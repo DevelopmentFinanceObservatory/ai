@@ -1,5 +1,3 @@
-"""The chart-intent parity rows and the frame and request builders that read them."""
-
 from __future__ import annotations
 
 import json
@@ -57,7 +55,6 @@ _RELATIVE = {
 _LISTED = ("country/FRA", "country/GBR", "country/USA")
 
 
-# Ten donors to Kenya, more than a line draws (the release's `MAX_LINE_CHART_SERIES`, 8).
 _OVER_LINE_CAP = (
     *_LISTED,
     "country/CAN",
@@ -70,14 +67,14 @@ _OVER_LINE_CAP = (
 )
 
 
-# The `code` of an outcome that wrote its card.
 _WRITTEN = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class Divergence:
-    """How a row diverges today: for each field of `chart_parity.Outcome`, the
-    (Studio, `/mcp`) values it holds, and the rule that closes it."""
+    """For each field of `chart_parity.Outcome` that differs, the (Studio, `/mcp`) values, and the
+    rule that closes it.
+    """
 
     reason: str
     pairs: Mapping[str, tuple[Any, Any]]
@@ -87,11 +84,8 @@ class Divergence:
 class Row:
     frame: FrameName
     recipe: Recipe
-    # "all" leaves the compared dimension unbound; "listed" shows `_LISTED`, "one"
-    # the first of them, and "over" `_OVER_LINE_CAP`.
     show: Literal["all", "listed", "one", "over"] = "listed"
     relative: bool = False
-    # The code both surfaces agree on: `_WRITTEN` for a card written.
     expect: str | None = _WRITTEN
     divergence: Divergence | None = field(default=None, compare=False)
 
@@ -115,9 +109,9 @@ async def held_frame(s: Surfaces, name: FrameName) -> Held:
 
 
 def _compared(view: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The view's one dimension holding several values, which every row compares, so
-    Studio's select states the compare `/mcp`'s `compare` names. An enrichment column
-    describing its members (`enriched_member`) compares nothing."""
+    """The view's one dimension with several values, which every row compares. An enrichment column
+    describing its members compares nothing.
+    """
     [compared] = [
         d for d in view["dimensions"] if d["total_count"] > 1 and enriched_member(d["name"]) is None
     ]
@@ -137,11 +131,10 @@ def _shown(row: Row) -> list[str] | None:
 
 
 def requests(row: Row, held: Held) -> tuple[dict[str, Any], dict[str, Any]]:
-    """`row` as Studio's `Chart` and as `/mcp`'s `chart` arguments: the same request."""
     compared = _compared(held.view)
     shown = _shown(row)
-    # Studio names its compare as the one plural dimension its select leaves open or
-    # lists, so the select binds the frame's StatVar as Studio's model does.
+    # Studio names its compare as the one plural dimension its select leaves open or lists, so the
+    # select must bind the frame's StatVar.
     [stat_var] = next(d for d in held.view["dimensions"] if d["name"] == "stat_var")["values"]
     select: dict[str, Any] = {"stat_var": stat_var}
     if shown is not None:
@@ -151,7 +144,6 @@ def requests(row: Row, held: Held) -> tuple[dict[str, Any], dict[str, Any]]:
         "title": _TITLE,
         "select_json": json.dumps(select),
         "latest_periods": _LATEST_PERIODS if row.relative else None,
-        # `/mcp` states no order: a cut orders itself largest first on either surface.
         "order": "largest_first" if row.recipe == "ranked_bar" and shown is not None else None,
     }
     mcp: dict[str, Any] = {"recipe": row.recipe, "compare": compared["name"], "title": _TITLE}
@@ -177,7 +169,6 @@ ROWS: dict[str, Row] = {
     ),
     # France's 2023 net ODA to Kenya is not positive, so neither card states a change.
     "open-headline-one": Row(frame="open", recipe="headline", show="one"),
-    # Both cards state the change between the window's ends, counted from the latest.
     "open-headline-one-relative": Row(frame="open", recipe="headline", show="one", relative=True),
     "open-table-listed": Row(frame="open", recipe="table"),
     "open-table-all": Row(frame="open", recipe="table", show="all"),
@@ -185,8 +176,8 @@ ROWS: dict[str, Row] = {
         frame="closed", recipe="trend", relative=True, expect="relative_period_on_closed_window"
     ),
     "closed-bar-listed": Row(frame="closed", recipe="ranked_bar"),
-    # Every row of a growth frame covers one span (2021/2024 here, 2019/2022 on
-    # `fixed`), which no line draws, so both surfaces refuse its type before any cap.
+    # Every row of a growth frame covers one span, which no line draws, so both surfaces refuse its
+    # type before any cap.
     "rolling-trend-all": Row(
         frame="rolling", recipe="trend", show="all", expect="frame_holds_one_span"
     ),
@@ -195,18 +186,18 @@ ROWS: dict[str, Row] = {
     ),
     "fixed-bar-listed": Row(frame="fixed", recipe="ranked_bar"),
     "fixed-trend-listed": Row(frame="fixed", recipe="trend", expect="frame_holds_one_span"),
-    # The latest four periods of a frame of one span reach the span, so each surface
-    # writes the card with no window, the card `fixed-bar-listed` writes.
+    # The latest four periods of a frame of one span reach the span, so each surface writes the card
+    # with no window.
     "fixed-bar-listed-relative": Row(frame="fixed", recipe="ranked_bar", relative=True),
-    # The kinds of a calculated frame's members are read as a stored one's are, so both
-    # surfaces cut it to the largest members, and state the cut.
+    # Both surfaces cut a calculated frame to its largest members and state the cut, as for a stored
+    # one.
     "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all"),
     "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
-    # No window and, over one period, no change: the card `fixed-headline-one` writes.
+    # No window and, over one period, no change.
     "fixed-headline-one-relative": Row(frame="fixed", recipe="headline", show="one", relative=True),
     # A ratio in `Percent` over several years: both cards state one change.
     "share-headline-one": Row(frame="share", recipe="headline", show="one"),
-    # One donor's aid measured against another's, which is a quotient and no share.
+    # One donor's aid measured against another's is a quotient, not a share.
     "ratio-headline-one": Row(frame="ratio", recipe="headline", show="one"),
     "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
     "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),

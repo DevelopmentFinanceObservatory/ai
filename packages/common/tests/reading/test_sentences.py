@@ -1,5 +1,3 @@
-"""`common.reading.sentences.first_sentence`."""
-
 from __future__ import annotations
 
 import pytest
@@ -14,12 +12,10 @@ from common.reading.sentences import first_sentence
             "The country, e.g. Kenya, whose aid is read.",
         ),
         ("Aid from the U.S. to Kenya. Later words.", "Aid from the U.S. to Kenya."),
-        # A semicolon joins two clauses of one sentence.
         (
             "The user's original query; required when `parts` is left out. More.",
             "The user's original query; required when `parts` is left out.",
         ),
-        # No word cap.
         (" ".join(["word"] * 40) + ". Next.", " ".join(["word"] * 40) + "."),
         ("Is it held? Yes.", "Is it held?"),
         ("No closing stop", "No closing stop"),

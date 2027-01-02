@@ -1,14 +1,5 @@
-"""How a unit reads in model-facing text and in stored JSON.
-
-A frame's `unit` cell is a unit ref (a plain string), a converted unit (a
-`dfo_frame_grammar.grammar.UnitRequest`), a composed unit (a
-`dfo_frame_grammar.grammar.ComposedUnit`, the unit of one measure divided by
-another), or `None`. A ref reads as itself in both forms. A converted unit
-reads in text as the price-basis words `get_data`'s digest uses, and in JSON
-as its request object. A composed unit reads in text as
-`<numerator> per <denominator>` and in JSON as its
-`{numerator, denominator}` object. The digest, each verb's trace and each
-unit refusal all render units through here.
+"""How a unit reads in model-facing text and in stored JSON, for the digest, each trace and each
+unit refusal.
 """
 
 from __future__ import annotations
@@ -34,16 +25,16 @@ def _price_basis(unit: UnitRequest) -> str:
 
 
 def converted_unit_label(unit: UnitRequest) -> str:
-    """`unit` in the price-basis words `get_data`'s digest uses, such as
-    "converted to constant 2020 prices, euros"."""
+    """The price-basis words `get_data`'s digest uses, such as "converted to constant 2020 prices,
+    euros".
+    """
     return f"converted to {_price_basis(unit)}"
 
 
 def _part_name(part: UnitPart) -> str:
-    """One side of a composed unit as text names it: a ref as itself, a
-    converted unit by its price basis alone ("constant 2020 prices, euros"),
-    and a side that declares no unit by the id of the StatVar it counts,
-    without the `dcid:` prefix."""
+    """A side that declares no unit goes by the id of the StatVar it counts, without the `dcid:`
+    prefix.
+    """
     if isinstance(part, str):
         return part
     if isinstance(part, UnitRequest):
@@ -52,8 +43,6 @@ def _part_name(part: UnitPart) -> str:
 
 
 def unit_name(unit: UnitCell) -> str:
-    """`unit` as text names it: a ref as itself, a converted unit by its
-    label, a composed unit as "<numerator> per <denominator>"."""
     if isinstance(unit, str):
         return unit
     if isinstance(unit, ComposedUnit):
@@ -62,17 +51,15 @@ def unit_name(unit: UnitCell) -> str:
 
 
 def unit_json(unit: UnitCell | None) -> str | dict[str, object] | None:
-    """`unit` as JSON carries it, in the frame grammar's own form: a ref as
-    itself, a converted unit as its request object (the `unit_request` a
-    refusal's candidate carries), a composed unit as its
-    `{numerator, denominator}` object."""
+    """The frame grammar's form: a refusal's candidate has a converted unit as this object."""
     return unit_cell_to_json(unit)
 
 
 def coordinate_text(cell: str | UnitCell | None) -> str | None:
-    """One cell of a series' coordinates as text, in the form `apis`' assembler
-    groups it under: a converted unit as `currency/prices[/base_year][/deflation_basis]`, a composed
-    unit as the RFC 8785 text of its JSON object, and any other cell as itself."""
+    """Must match the form `apis`' assembler groups a series under:
+    `currency/prices[/base_year][/deflation_basis]` for a converted unit, and RFC 8785 text for a
+    composed one.
+    """
     if isinstance(cell, UnitRequest):
         parts = (cell.currency, cell.prices, cell.base_year, cell.deflation_basis)
         return "/".join(str(part) for part in parts if part is not None)

@@ -1,16 +1,6 @@
-"""Async HTTP `Assembler` implementation over apis' presentation routes.
+"""The HTTP `Assembler` over apis' presentation routes.
 
-Copies `data_mcp.upstream.client.UpstreamClient`'s shape: one `httpx2.AsyncClient`
-behind a retry loop bounded by wall-clock, problem-body parsing that keeps a
-refusal's `code` intact, a span per call, injectable transport and sleep, and
-`route` kept separate from the interpolated path for span cardinality. No
-surface probe: the server's startup `release()` fetch already proves the
-surface is mounted before any tool call reaches this client.
-
-The `caller` kwarg on `create_component`/`revise_component` is
-presentation-mcp's own reading of the transport a write arrived on
-(`server._transport_caller`), and decides what a create is keyed on
-(`V2PresentationClient._idempotency_key`). The kind itself never goes on the wire.
+`caller` decides what a create is keyed on, and never goes on the wire.
 """
 
 from __future__ import annotations
@@ -66,22 +56,18 @@ from presentation_mcp.assembler.v2_client import V2PresentationClient, _validato
 from presentation_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
-# A fixed scope name, independent of this module's path, so spans keep one
-# instrumentation scope.
+# A fixed scope name, so that moving this module does not change the spans' instrumentation scope.
 tracer = trace.get_tracer("presentation_mcp.client")
 
 _INTERNAL_PREFIX = "/internal/"
 
 
 def _render_fix(exc: PlatformError) -> str | None:
-    """The other values a `/v2` problem offers, for the model to read. Their labels arrive
-    fenced (`PlatformAssembler._to_platform_error`)."""
     labels = [str(alt["label"]) for alt in exc.alternatives if alt.get("label") is not None]
     return f"legal values: {', '.join(labels)}" if labels else None
 
 
 def _retry_mode(exc: PlatformError) -> RetryMode:
-    """The retry mode a `/v2` problem's `action` names, else the one `retryable` states."""
     if exc.action is not None:
         return RETRY_MODE_BY_ACTION[exc.action]
     return RetryMode.RETRY_AFTER_DELAY if exc.retryable else RetryMode.DO_NOT_RETRY
@@ -92,11 +78,9 @@ def _checked_create_frame_ref(
 ) -> tuple[str, str | None] | Refusal | None:
     """Check a create's frame reference and return the pair it routes by.
 
-    A create's intent is complete. The platform resolves a `spec_` id with no
-    content_version to its newest version and stores that pair, so only another id
-    alone is refused. A content-keyed create needs the whole pair, since a `spec_` id
-    alone names a version that changes. `frame_ref` is create-only, so a revise's patch
-    naming one goes to the platform, which refuses it.
+    The platform resolves a `spec_` id with no `content_version` to its newest version, so only
+    another id alone is refused. A content-keyed create needs the whole pair, since the newest
+    version changes.
     """
     spec_id = frame_ref.get("spec_id") if isinstance(frame_ref, Mapping) else None
     content_version = frame_ref.get("content_version") if isinstance(frame_ref, Mapping) else None
@@ -110,11 +94,8 @@ def _checked_create_frame_ref(
 
 
 class PlatformAssembler:
-    """`Assembler` implementation calling apis' `/v2/components` and
-    `/internal/presentation/*` routes.
-
-    Use as an async context manager or call `aclose()` directly to release
-    the connection pool.
+    """`Assembler` over apis' `/v2/components` and `/internal/presentation/*` routes. Call `aclose`
+    to release the connection pool, or use it as an async context manager.
     """
 
     def __init__(
@@ -125,19 +106,7 @@ class PlatformAssembler:
         sleep: SleepFn = default_sleep,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        """Build a client from `settings`.
-
-        Args:
-            settings: The service's `Settings`, supplying the base URL and
-                the `upstream_*` timeout/retry knobs.
-            auth: Async credential provider, called once per call rather than
-                per attempt. The deployed assembler gets
-                `common.apis.auth.apis_auth_provider`'s Cloud Run ID token.
-                Injects nothing by default.
-            sleep: Backoff sleep, which tests replace to avoid waiting.
-            transport: `httpx2` transport override, `httpx2.MockTransport` in
-                tests.
-        """
+        """`auth` is called once per call, not per attempt."""
         self._v2 = V2PresentationClient(self)
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
@@ -154,8 +123,6 @@ class PlatformAssembler:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
-        # The key a create derives its `Idempotency-Key` under
-        # (`content_key`), `None` without `DFO_CALLER_PRINCIPAL`.
         self._chart_key = (
             None if self._caller_principal is None else chart_key(self._caller_principal)
         )
@@ -171,8 +138,7 @@ class PlatformAssembler:
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
             event_hooks={"request": [native_request_guard]},
         )
-        # The repr of each write reply `catalog_version` `_check_catalog_version`
-        # has logged as differing from the admitted release's.
+        # The `catalog_version` values already logged as differing from the admitted release's.
         self._unadmitted: set[str] = set()
 
     async def __aenter__(self) -> Self:
@@ -182,7 +148,6 @@ class PlatformAssembler:
         await self.aclose()
 
     async def aclose(self) -> None:
-        """Release the underlying connection pool."""
         await self._client.aclose()
 
     async def create_component(
@@ -193,22 +158,13 @@ class PlatformAssembler:
         rebuild_lost_frames: bool = False,
         content_keyed: bool = False,
     ) -> WriteReply | Refusal:
-        """Create a component, retrying transport failures and retryable 5xx replies.
+        """Create a component. The `Idempotency-Key` comes from what is posted, so a retry, or the
+        same call made again, answers the component the first one stored, for a Studio create
+        within one turn.
 
-        A native body goes to `/v2/components` as `native_create` writes it, and a catalogue
-        intent as `native.chart_create` translates it. The create carries an
-        `Idempotency-Key` derived from what it posts (`_idempotency_key`), so a retry, or
-        the same call made again, answers the component the first one stored, for a Studio
-        create within one turn.
-
-        With `content_keyed`, the `frame_ref` must be a whole `{spec_id, content_version}`
-        pair, since a `spec_` id alone names a version that changes and an identical create
-        would not draw the same chart. Anything else refuses `frame_ref_incomplete` before
-        any call.
-
-        With `rebuild_lost_frames`, a version whose files dfo-apis no longer holds is built
-        again, and the reply's `frame_note` names both versions. Without it, the platform's
-        refusal is the reply.
+        With `content_keyed`, a `frame_ref` that is no whole pair is refused, since an identical
+        create would not draw the same chart. With `rebuild_lost_frames`, a version whose files
+        dfo-apis no longer has is built again, and `frame_note` names both versions.
         """
         if "kind" in intent:
             if content_keyed:
@@ -260,8 +216,7 @@ class PlatformAssembler:
         write_token: str,
         caller: Caller,
     ) -> WriteReply | Refusal:
-        # A repeated identical patch is the platform's
-        # structural no-op, so a revise is safe to retry.
+        # The platform treats a repeated identical patch as no change, so a revise is safe to retry.
         if not COMPONENT_ID.fullmatch(component_id):
             if (refusal := component_id_refusal(component_id)) is not None:
                 return refusal
@@ -322,31 +277,17 @@ class PlatformAssembler:
             return self._refusal(exc)
 
     async def release(self) -> Mapping[str, Any]:
-        """The platform's release document, fetched fresh every call.
-
-        Raises `PlatformError`/`PlatformTransportError` on failure; it is the one
-        `Assembler` call with no `Refusal` path.
+        """The platform's release document, fetched on every call. It raises on failure, where the
+        other calls return a `Refusal`.
         """
         return await self._v2.release()
 
     def _write_reply(self, body: Mapping[str, Any], *, stored: bool = False) -> WriteReply:
-        """The wire's create/revise reply, mapped onto `WriteReply`.
+        """The reply as a `WriteReply`, without the wire's `affordance`, which names REST routes.
 
-        `catalog_version`, `composition_id`, and `composition_revision` are
-        omitted from `WriteReply`. A reply that minted a revision
-        under a `catalog_version` other than the one presentation-mcp admitted
-        at startup (`held_release`) logs an ERROR, once per distinct value: the
-        harness counts charts against the admitted release's limits, which the
-        minting release may have moved. A reply with no `catalog_version`, or
-        one that returns the `stored` revision of a revise that changed
-        nothing, minted nothing and logs nothing.
-        `resolved_payload` is kept verbatim for the server to carry in the tool result's
-        `_meta`. `write_token` is present on a create's reply alone.
-
-        The wire's `affordance` is the REST door's line naming its `PATCH`
-        and `GET` routes. This service omits it; the equivalent
-        guidance lives in `assembler/tool_schema.py`'s parameter descriptions, which
-        reach a model through `tools/list`.
+        A revision minted under another `catalog_version` than the admitted one logs an ERROR, once
+        per value, because the harness counts charts against the admitted release's limits. A
+        `stored` revision minted nothing.
         """
         if not stored:
             self._check_catalog_version(body.get("catalog_version"))
@@ -384,7 +325,6 @@ class PlatformAssembler:
         )
 
     def _refusal(self, exc: PlatformError) -> Refusal:
-        """Translate a `PlatformError` into the model-facing `Refusal`."""
         if isinstance(exc, PlatformTransportError):
             return Refusal(
                 error="transient_unavailable",
@@ -392,9 +332,8 @@ class PlatformAssembler:
                 detail=exc.detail or "The platform call failed before a response arrived.",
             )
         if exc.code is None:
-            # No problem body parsed: classified by status alone. `detail`
-            # holds prose describing the failure for an integrator to read.
-            # The status code is logged here for tracing.
+            # No problem body parsed, so the status alone classifies it. `detail` is prose for an
+            # integrator, so the status is logged here.
             logger.debug("platform call answered %s with no problem body", exc.status)
             if not exc.retryable:
                 detail = exc.detail or "The platform rejected this call and returned no reason."
@@ -429,15 +368,9 @@ class PlatformAssembler:
     async def _presentable(
         self, body: Mapping[str, Any]
     ) -> tuple[Mapping[str, Any], Sent | None] | Refusal:
-        """The intent `body` with its `frame_ref` turned into the pair the platform
-        holds, with what was sent for it (`None` when nothing was looked up), or the
-        refusal of a frame_ref no pair can be sent for (`_platform_pair`).
-
-        The `frame_ref` under `body` is not validated locally: intents are opaque to
-        this client (see `assembler/contract.py`). Only a `frame_ref` mapping that
-        carries both `spec_id` and `content_version` as strings is looked up;
-        anything else goes through as given, for the platform's own intent
-        validation to judge.
+        """`body` with its `frame_ref` turned into the pair the platform has, and what was sent for
+        it. A `frame_ref` that is no pair of strings goes through as given, for the platform to
+        judge.
         """
         frame_ref = body.get("frame_ref")
         if not isinstance(frame_ref, Mapping):
@@ -462,7 +395,6 @@ class PlatformAssembler:
         }, sent
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
-        """Select the stored native pair or the exact saved reference."""
         if OPS_ID.fullmatch(spec_id):
             read = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
         else:
@@ -508,36 +440,16 @@ class PlatformAssembler:
         retry: bool = True,
         redirect: bool = False,
     ) -> httpx2.Response:
-        """Issue one apis presentation call, retried within a wall-clock budget.
+        """One apis presentation call, retried within a wall-clock budget. `route` is the path
+        template, which bounds span cardinality. `redirect` returns a 308 as it came.
 
-        Args:
-            method: HTTP method, e.g. "GET" or "POST".
-            path: The interpolated request path, e.g.
-                `/v2/components/cmp_1`.
-            route: The path *template*, e.g.
-                `/v2/components/{component_id}`. Kept separate
-                from `path` because it lands on the span as `url.template`,
-                which bounds span cardinality.
-            json: JSON request body.
-            params: Query parameters.
-            headers: Further request headers, sent on every attempt.
-            redirect: Return a 308 as it came, for the caller to validate.
-
-        A path under `/internal/` is a first-party read, and this is the one place that
-        proves it: the call carries the workload's ID token as the service-token proof, and
-        `LIVE_REFRESH_PRINCIPAL` where set (`live_refresh_headers`). A visitor token in
-        `headers` travels with them, since a component drawing names its reader by it.
-        On `/v2` and `/internal/` the auth hook's `Authorization` moves to `TOKEN_HEADER`,
-        as `Authorization` there is the visitor's.
-
-        Returns:
-            The 2xx `httpx2.Response`.
+        Only here does a path under `/internal/` get its first-party proof. On `/v2` and
+        `/internal/` the auth hook's `Authorization` moves to `TOKEN_HEADER`, since `Authorization`
+        there is the visitor's.
 
         Raises:
-            PlatformError: apis returned a non-2xx response, or `not_configured` before
-                any call for an `/internal/` path with neither to prove it.
-            PlatformTransportError: no response was ever received, or the auth
-                provider could not mint a token and nothing was sent.
+            PlatformError: a non-2xx response, or `not_configured` for an `/internal/` path with no proof.
+            PlatformTransportError: no response, or the auth provider could not mint a token.
         """
         internal = path.startswith(_INTERNAL_PREFIX)
         try:
@@ -595,11 +507,9 @@ class PlatformAssembler:
                                 redirect=redirect,
                             )
                     except TimeoutError:
-                        # Builtin `TimeoutError`, distinct from
-                        # `httpx2.TimeoutException`. `asyncio.timeout` bounds
-                        # connect, write and pool as well as read, so an
-                        # attempt that keeps trickling bytes cannot outlive
-                        # the budget.
+                        # Builtin `TimeoutError`, distinct from `httpx2.TimeoutException`.
+                        # `asyncio.timeout` bounds the whole attempt, so one that keeps trickling
+                        # bytes cannot outlive the budget.
                         attempted = PlatformTransportError(
                             detail=f"attempt exceeded the call's {call_budget_s:.1f}s retry budget"
                         )
@@ -630,8 +540,8 @@ class PlatformAssembler:
                 await self._sleep(backoff)
 
             if result is None:
-                # Only on a zero or negative budget. A typed error keeps
-                # every failure leaving here a `PlatformError`.
+                # Only on a zero or negative budget. Every failure must leave here as a
+                # `PlatformError`.
                 result = PlatformTransportError(
                     detail=f"the call's {call_budget_s:.1f}s budget expired before any attempt"
                 )
@@ -651,12 +561,7 @@ class PlatformAssembler:
         timeout: float,
         redirect: bool = False,
     ) -> httpx2.Response | PlatformError:
-        """Issue one HTTP attempt, returning the response or a classified error.
-
-        Never raises for ordinary failure modes (transport errors, non-2xx
-        responses). Those become the return value, so `request()`'s retry
-        loop decides what to do with them.
-        """
+        """One HTTP attempt. Ordinary failures are returned, so that the retry loop decides."""
         try:
             response = await self._client.request(
                 method,
@@ -675,18 +580,11 @@ class PlatformAssembler:
         return self._to_platform_error(response)
 
     def _attempt_timeout(self, read: float) -> httpx2.Timeout:
-        """Build the per-attempt timeout, varying only the read deadline."""
         return httpx2.Timeout(self._connect_timeout_s, read=read)
 
     def _to_platform_error(self, response: httpx2.Response) -> PlatformError:
-        """Classify a non-2xx response into a `PlatformError`, a `/v2` problem by its
-        `action` (`common.apis.v2_problem`), with its text fenced and a refused
-        credential's action `stop` (`common.mcp.refusal.relayed_problem`).
-
-        A body that is no problem document is classified by its status
-        (`common.apis.parsers.transient_status`), with the wait its
-        `Retry-After` states, and leaves `code` as `None`; `code` is only
-        read off the wire.
+        """Classify a non-2xx response, with a problem's text fenced. `code` is only read off the
+        wire, so it is `None` for a body that is no problem document.
         """
         v2 = read_v2_problem(
             response.content,
@@ -716,18 +614,9 @@ class PlatformAssembler:
         )
 
     def _should_retry(self, error: PlatformError) -> bool:
-        """Whether `error` is eligible for another attempt.
-
-        Every call this client makes is safe to repeat: a read changes nothing,
-        a revise merges the same patch into the same stored intent, a create
-        carries its own `Idempotency-Key`, so the platform answers
-        a repeat with the draft the first attempt stored, and a version rebuild
-        joins the build the first attempt started.
-        A transport error is therefore always eligible, and so is a received
-        5xx that reports `retryable: true` (a platform `timeout` 504 can arrive
-        while the worker still commits). A 4xx problem describes the request, so
-        repeating it reproduces it. A 408 or 429 with no problem body is a proxy's
-        and can pass.
+        """Whether `error` is eligible for another attempt. Every call here is safe to repeat, so a
+        transport error and a retryable 5xx are. A 4xx problem would recur, but a 408 or 429 with
+        no problem body is a proxy's and can pass.
         """
         if isinstance(error, PlatformTransportError):
             return True

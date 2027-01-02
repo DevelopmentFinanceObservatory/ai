@@ -1,13 +1,6 @@
-"""`harness.cards.charts.intent.decide` on Studio's side, over the frames the parity test
-charts (`test_chart_intent_parity`), one test for each rule the two surfaces are to
-share (`chart_parity`'s divergences): an unbound select over the cap is cut, a
-listed select over the cap is refused, an unbound select over the cap on a period
-that moves is refused before the write, and a headline states no change.
-Each test pins the card Studio decides, so a change to one of these rules changes
-its test here. A revise is decided by `harness.studio.edit.decide`.
-
-The frames' rows are read as Studio reads them (`harness.tools.charts._decided`, which
-runs each read `decide` asks for), with dfo-apis' replies replayed."""
+"""`decide` on Studio's side, over the frames the parity test charts, with dfo-apis' replies
+replayed.
+"""
 
 from __future__ import annotations
 
@@ -63,6 +56,7 @@ from harness.cards.charts.revise import (
 from harness.cards.charts.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
+from harness.turn.slots.frames import frame_as_held
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 from presentation_mcp.assembler.contract import ChartLimits
 from testkit.harness.chart_limits import LIMITS
@@ -83,14 +77,12 @@ _LARGEST_FIRST_2024 = {"by": "value", "direction": "descending", "period": "2024
 async def _studio_decision(
     row_id: str, platform: Platform
 ) -> tuple[ChartIntent | ChartRefusal | Reads | None, dict[str, Any], dict[str, Any]]:
-    """What `decide` gives Studio's chart of parity row `row_id`, read as
-    `make_charts` reads it, with the select Studio's chart states and its frame's view."""
     row = ROWS[row_id]
     async with surfaces(platform) as s:
         held = await held_frame(s, row.frame)
         studio, _ = requests(row, held)
         chart = charts.Chart.model_validate({"frame": held.frame, **studio})
-        frame = ORCHESTRATOR_FRAMES_SLOT.read(s.call.state)[held.frame]
+        frame = frame_as_held(ORCHESTRATOR_FRAMES_SLOT.read(s.call.state)[held.frame])
         select = json.loads(chart.select_json)
         decided = await charts._decided(
             chart,
@@ -111,8 +103,6 @@ async def _studio_decides(
 
 
 async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
-    """The refusal `decide` gives Studio's chart of parity row `row_id`, with no
-    write sent to dfo-apis."""
     decided, _, _ = await _studio_decision(row_id, platform)
     assert isinstance(decided, ChartRefusal), decided
     writes = [e for e in platform.exchanges if e.method == "POST" and "components" in e.path]
@@ -123,8 +113,6 @@ async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
 async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     platform: Platform,
 ) -> None:
-    """Kenya's donors on a line chart are cut to the eight largest at the frame's newest
-    year, which most of them hold, and ordered there."""
     decided, _, view = await _studio_decides("open-trend-all", platform)
     newest = view["coverage"][-1]
 
@@ -136,8 +124,6 @@ async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
 async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
     platform: Platform,
 ) -> None:
-    """Ten listed donors on a line chart, which draws eight, are refused
-    `show_over_cap` before any write, naming the dimension and the cap."""
     refusal = await _studio_refuses("open-trend-over", platform)
 
     assert refusal["code"] == "show_over_cap"
@@ -147,8 +133,7 @@ async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
 async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
     platform: Platform,
 ) -> None:
-    """A chart of the latest four periods over Kenya's 143 donors is refused
-    `show_over_cap` before any write, since no pick made today would follow it."""
+    """No pick made today would follow the period."""
     refusal = await _studio_refuses("open-trend-all-relative", platform)
 
     assert refusal["code"] == "show_over_cap"
@@ -156,8 +141,6 @@ async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
 
 
 async def test_a_headline_of_one_period_states_no_change(platform: Platform) -> None:
-    """Studio's stat card of one donor states its value and no change on a frame of one
-    period, whatever its figures."""
     decided, select, view = await _studio_decides("fixed-headline-one", platform)
 
     assert len(set(view["coverage"])) == 1
@@ -165,8 +148,9 @@ async def test_a_headline_of_one_period_states_no_change(platform: Platform) -> 
 
 
 def test_a_request_holds_each_listed_value_once_in_first_seen_order() -> None:
-    """Studio's select lists and `/mcp`'s `show` drop a repeated value, as the platform
-    stores a select, so its schema's item bound and the distinct-value caps agree."""
+    """The platform stores a select without repeats, so its schema's item bound and the
+    distinct-value caps agree.
+    """
     studio = ChartRequest(type="table", select={"donor": ["b", "a", "b"], "unit": "USD"})
     public = ChartRequest(type="table", compare="donor", show=("b", "a", "b", "a"))
 
@@ -175,8 +159,7 @@ def test_a_request_holds_each_listed_value_once_in_first_seen_order() -> None:
 
 
 def test_a_read_comes_before_any_choice_the_rows_decide() -> None:
-    """An empty select is decided from its frame's rows, so `decide` asks for a
-    read of them, naming the selects to try, and reads none itself."""
+    """`decide` asks for a read, naming the selects to try, and reads nothing itself."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -201,8 +184,6 @@ def test_a_read_comes_before_any_choice_the_rows_decide() -> None:
     ],
 )
 def test_a_window_with_one_end_states_no_period(window: dict[str, Any], period: str | None) -> None:
-    """A line chart states the periods its window names, both ends or one period; a
-    window naming one end leaves the other to the frame, so the chart states none."""
     view = {
         "dimensions": [{"name": "stat_var", "values": ["dcid:aid"], "total_count": 1}],
         "coverage": ["2015", "2024"],
@@ -281,13 +262,10 @@ def test_a_headline_states_why_its_change_is_dropped(
     values: dict[str, float],
     dropped: str | None,
 ) -> None:
-    """A stat card asked for the change over a window of years records why it states
-    none: a frame of one period, a basis start the series holds no value at, or a
-    first value that is not positive. One over a window counted from the latest, as
-    Studio's `latest_periods` writes, states the window's ends as its basis, which
-    move with the data and are written as asked, whatever the rows hold today; a
-    window of the latest period alone has ends of one period, and states none. So does any
-    card on a frame of one period, one that follows the latest year (no `window`) included."""
+    """A window counted from the latest states its ends as the basis whatever the rows have today,
+    since they move with the data. A window of one period, or a frame of one, has no change to
+    state.
+    """
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -331,8 +309,6 @@ def test_a_headline_states_why_its_change_is_dropped(
 def test_a_card_of_one_value_states_its_one_year_over_a_window_of_several(
     type_: Any, select: dict[str, Any], period: str | None, periods: int
 ) -> None:
-    """A stat card and a bar per member hold the latest year's value, so neither is titled
-    by the count of years in its window, as a line of them is."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -371,9 +347,9 @@ _COMPOSED = '{"denominator":{"stat_var":"dcid:Count_Person"},"numerator":"USDoll
 def test_a_ratio_unit_is_one_the_unit_registry_reads_as_a_percent(
     unit: str | None, ratio: bool
 ) -> None:
-    """A ratio unit is one the spec-kit registry reads as `Percent` or `RelativeChange`,
-    a `dcid:` prefix dropped. A currency, a converted unit as the view renders it, a
-    composed unit, a rate and no unit at all are not."""
+    """`ratio_unit` follows the spec-kit registry: `Percent` or `RelativeChange`, a `dcid:` prefix
+    dropped.
+    """
     assert facts_.ratio_unit(unit) is ratio
 
 
@@ -419,9 +395,9 @@ def _unit_dimension(values: list[str], **extra: Any) -> dict[str, Any]:
 def test_a_series_unit_is_read_from_the_select_else_the_views_one_unit(
     select: dict[str, Any], dimensions: list[dict[str, Any]], unit: str | None
 ) -> None:
-    """A series' unit is the one its select names, else the one value of the view's
-    `unit` dimension, and unknown when the view lists several, cuts the list short, or
-    holds rows of no unit beside its one value, which dfo-apis counts outside it."""
+    """The unit is unknown when the view lists several, cuts the list short, or has rows of no unit
+    beside its one value, which dfo-apis counts outside it.
+    """
     assert series_unit({"dimensions": dimensions}, select) == unit
 
 
@@ -433,8 +409,7 @@ def test_a_series_unit_is_read_from_the_select_else_the_views_one_unit(
 def test_a_zero_first_value_drops_only_a_percent_change(
     derivation: str | None, dropped: str | None
 ) -> None:
-    """A share of zero in the first year has a defined difference, so only a percent
-    change, which divides by it, is dropped as `not_positive`."""
+    """Only a percent change divides by the first value."""
     values = {"2021": 0.0, "2022": 1.5}
 
     assert facts_._basis_dropped(["2021", "2022"], values, derivation) == dropped
@@ -499,11 +474,9 @@ def test_a_zero_first_value_drops_only_a_percent_change(
 def test_a_headline_on_a_series_in_a_percent_unit_states_a_difference(
     unit: str | None, asked: str, values: dict[str, float], derivation: str
 ) -> None:
-    """A headline's change on a series whose unit is a ratio (`ratio_unit`), a share, an
-    `SDG_PERCENT` series or a growth series of several periods, is a `difference`,
-    stated in percentage points, whatever derivation was asked or stored, and holds from
-    a first value of zero. A currency, a converted unit the view renders as text, a
-    composed unit, a rate and a series of no known unit keep the percent change."""
+    """The difference is in percentage points, and is stated from a first value of zero too,
+    whatever derivation was asked or stored.
+    """
     dimensions: list[dict[str, Any]] = [
         {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
     ]
@@ -564,11 +537,9 @@ def test_a_headlines_change_is_stated_in_the_unit_of_the_rows_it_binds(
     derivation: str,
     dropped: str | None,
 ) -> None:
-    """The unit a headline's change is stated in is the one its read rows hold, whatever
-    units the view lists: a share bound on a frame that also holds a currency states a
-    difference, and rows holding no unit keep the percent change. Over rows that went
-    unread the view's unit decides, and the change asked for keeps that derivation
-    (`ChartIntent.asked_change`) for a revise that keeps the stored change."""
+    """The view may list units the headline does not bind. Over unread rows the view's unit decides,
+    and `asked_change` keeps the derivation asked for, for a revise that keeps the stored change.
+    """
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2},
@@ -612,10 +583,6 @@ def test_a_headlines_change_is_stated_in_the_unit_of_the_rows_it_binds(
 def test_a_rolling_headlines_change_is_stated_in_the_unit_of_rows_read(
     held: HeldUnit | None, derivation: str
 ) -> None:
-    """A headline on a rolling frame counts its basis from the latest, so it reads no
-    values; where its rows are read for another reason their unit still decides the
-    change, and only over unread rows does the view, here listing several units, leave
-    the percent change asked for."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a"], "total_count": 1},
@@ -671,9 +638,6 @@ _GUARD_SELECT = {
 async def test_a_headline_given_its_rows_never_drops_its_change_unread(
     window: dict[str, Any] | None, rolls: bool, basis: list[Any] | None
 ) -> None:
-    """A guard over every window shape, frame and basis: a stat card asked for a
-    change on a frame whose rows hold both basis periods reads what its basis
-    needs, so its change is never dropped as `unread`."""
     change: dict[str, Any] = {"derivation": "percent_change"}
     if basis is not None:
         change["basis"] = basis
@@ -688,8 +652,6 @@ async def test_a_headline_given_its_rows_never_drops_its_change_unread(
 
 
 class _Reader:
-    """A `RowReader` over held rows, counting the reads it runs."""
-
     def __init__(self, held: Any = None) -> None:
         self.held = held
         self.reads = 0
@@ -705,9 +667,6 @@ class _Reader:
 async def test_the_driver_runs_two_reads_then_refuses(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A decision that keeps asking for reads gets two, then is refused
-    `reads_exhausted` with the placement fault, logged at ERROR naming its frame."""
-
     def asks_again(*_: Any, **__: Any) -> Reads:
         return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
 
@@ -763,9 +722,6 @@ def _held_providers() -> Any:
 
 @pytest.mark.parametrize("type_", ["line_chart", "bar_chart", "table"])
 async def test_a_compare_and_its_studio_select_decide_the_same_card(type_: str) -> None:
-    """On a frame of one plural dimension over every cap, Studio's request (the StatVar
-    bound, the providers left open) and `/mcp`'s (the providers named as compare, no
-    `show`) give the same cut, window, order and period."""
     ordered = type_ == "bar_chart"
     order = Order("descending") if ordered else None
     studio = ChartRequest(type=type_, select={"stat_var": "dcid:aid"}, order=order)
@@ -862,10 +818,9 @@ _TEN_ALONE = {
 def test_a_compare_binds_by_its_branch_and_says_why_its_members_are_drawn(
     request_: ChartRequest, view: dict[str, Any], select: Any, outcome: str
 ) -> None:
-    """`decide` binds a compare and its `show` by `bound_select`'s branches, and the
-    card says why it draws its members: as listed, every member, or refused. The
-    frame's rows were read and gave nothing, so ten providers, past the lines a line
-    chart draws, are written as asked."""
+    """The rows were read and gave nothing, so ten providers, past what a line chart draws, are
+    written as asked.
+    """
     decided = decide(request_, view, ChartFacts(rolls=False), Placement(read=True), limits=LIMITS)
 
     if select is None:
@@ -878,8 +833,6 @@ def test_a_compare_binds_by_its_branch_and_says_why_its_members_are_drawn(
 
 @pytest.mark.parametrize(("rolls", "cuts"), [(False, True), (True, False)])
 def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts: bool) -> None:
-    """A `show` naming ten donors on a trend is refused; leaving it out would cut the
-    providers to the largest on a frame that does not roll, and not on one that does."""
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
@@ -891,17 +844,12 @@ def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts:
 
 
 def _derived_view(name: str) -> dict[str, Any]:
-    """dfo-apis' view of a frame analysis-mcp derived from Kenya's aid by provider: its
-    growth over a fixed or a rolling span, or its ranking at one year
-    (`fixtures/cards/derived_frame_views.json`)."""
     views = Path(__file__).parents[2] / "fixtures" / "cards" / "derived_frame_views.json"
     return json.loads(views.read_text())[name]
 
 
 def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shape() -> None:
-    """dev's view of a ranked frame of 24 providers marks their party class and type
-    plural. Those describe a provider and split no series, so a headline of one
-    provider is not refused `select_shape` for leaving them unbound."""
+    """The plural party class and type describe a provider and split no series."""
     view = _derived_view("ranked_at_one_year")
     request = ChartRequest(
         type="stat_card", compare="financingProvider", show=("EuropeanUnionInstitutions",)
@@ -914,8 +862,6 @@ def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shap
 
 @pytest.mark.parametrize(("derived", "cuts"), [(False, True), (True, False)])
 def test_a_list_on_a_derived_frame_needing_kinds_offers_no_cut(derived: bool, cuts: bool) -> None:
-    """Leaving out a list of providers, a role whose members need their kinds, cuts on
-    a frame whose kinds are read; a derived frame's are not, so it offers none."""
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
@@ -936,8 +882,7 @@ def test_a_list_on_a_derived_frame_needing_kinds_offers_no_cut(derived: bool, cu
 
 
 def test_a_dimension_listing_its_values_without_a_count_is_counted_by_them() -> None:
-    """A view entry with no `total_count` counts the values it lists, so a compare of
-    thirty listed providers is cut and a line of them is bounded past what it draws."""
+    """An entry with no `total_count`."""
     view = {"dimensions": [{"name": "financingProvider", "values": _PROVIDERS}]}
 
     assert cut_dimension_of(select={}, view=view, compare="financingProvider") == (
@@ -959,9 +904,9 @@ def test_a_dimension_listing_its_values_without_a_count_is_counted_by_them() -> 
 def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut(
     column: str, cuts: bool
 ) -> None:
-    """A derived frame's cut reads no kinds, but one whose view lists the providers'
-    own kind or type column ranks by it, so leaving the list out may cut. A party's
-    class or whole column ranks nothing, so it offers no cut."""
+    """The cut ranks by the view's provider kind or type column. A party's class or whole column
+    ranks nothing.
+    """
     request = ChartRequest(
         type="line_chart", compare="financingProvider", show=tuple(_PROVIDERS[:10])
     )
@@ -982,8 +927,6 @@ def test_a_list_on_a_derived_frame_whose_rows_carry_kinds_offers_the_cut(
 
 
 class _RollsReader(_Reader):
-    """`_Reader` that also answers whether the frame rolls, counting the answers."""
-
     def __init__(self, held: Any = None, *, rolls: bool = False) -> None:
         super().__init__(held)
         self.answer = rolls
@@ -1002,8 +945,6 @@ class _RollsReader(_Reader):
 async def test_a_decision_asking_whether_the_frame_rolls_again_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Whether the frame rolls is read once. A decision that asks again after the
-    answer is a fault: refused `reads_exhausted`, with one read run."""
     monkeypatch.setattr(read_protocol, "decide", lambda *_, **__: facts_.ReadsRolls())
     reader = _RollsReader()
 
@@ -1025,8 +966,6 @@ async def test_a_decision_asking_whether_the_frame_rolls_again_is_refused(
 async def test_whether_the_frame_rolls_is_kept_through_the_reads_after_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A decision asking whether the frame rolls, then for its rows, then for its
-    members' kinds, reads whether it rolls once: each later read keeps the answer."""
     query = PlacementQuery(type="line_chart", select={}, view={})
     seen: list[Any] = []
 
@@ -1078,9 +1017,7 @@ _GRID_REQUESTS = [
 def test_a_decision_with_rolls_unread_asks_or_does_not_depend_on_them(
     view: dict[str, Any], placement: Placement
 ) -> None:
-    """Over a grid of requests, a decision made before whether the frame rolls is read
-    either asks for it or is the decision made under either answer, so no rule acts
-    on an unread value."""
+    """No rule may act on an unread value, over a grid of requests."""
     for request in _GRID_REQUESTS:
         unread = decide(request, view, ChartFacts(), placement, limits=LIMITS)
         if isinstance(unread, facts_.ReadsRolls):
@@ -1091,8 +1028,6 @@ def test_a_decision_with_rolls_unread_asks_or_does_not_depend_on_them(
 
 
 def _aid_rows(pairs: list[tuple[str, str]], *, periods: tuple[str, ...] = ("2023", "2024")) -> Any:
-    """Held rows of aid from each provider to each recipient `pairs` names, at
-    each of `periods`, the provider's value its number."""
     frame = Frame.build(
         role_keys=["financingProvider", "financingRecipient", "financingProvider_party_kind"],
         rows=[
@@ -1155,9 +1090,9 @@ _KENYA = {"financingRecipient": "country/KEN"}
 
 
 async def test_a_select_over_the_estimate_but_within_the_limit_is_drawn_whole() -> None:
-    """The view counts thirty providers, past the 24 bars a bar chart draws, but
-    only fifteen give to Kenya: the rows count fifteen series, so the bar chart
-    is drawn whole, uncut."""
+    """The view counts thirty providers, past the 24 bars, but the rows count fifteen giving to
+    Kenya.
+    """
     pairs = [(f"donor/{n:02d}", "country/KEN" if n < 15 else "country/ETH") for n in range(30)]
     request = ChartRequest(type="bar_chart", select=_KENYA)
 
@@ -1201,11 +1136,9 @@ _THREE_BY_TWELVE = [
 async def test_an_unranked_chart_over_two_dimensions_is_refused_with_their_counts(
     providers: list[str] | None, compare: str | None, count: int, kept: str | None
 ) -> None:
-    """Three recipients by twelve providers on a line chart multiply past its
-    eight lines, and no one ranking cuts both, so it is refused before the write
-    `chart_over_limit`, with each dimension's count from the rows and the one
-    kept as the series: the dimension the select lists, or the compare the
-    caller names."""
+    """No one ranking cuts both dimensions. The one kept as the series is the one the select lists,
+    or the compare the caller names.
+    """
     select: dict[str, Any] = {} if compare else {"stat_var": "dcid:aid"}
     if providers is not None:
         select["financingProvider"] = providers
@@ -1225,9 +1158,6 @@ async def test_an_unranked_chart_over_two_dimensions_is_refused_with_their_count
 
 
 async def test_a_window_past_the_points_limit_is_refused_before_the_write() -> None:
-    """A line chart of one series over a day frame of 600 days draws 600 points,
-    past the 500 one series draws, so it is refused `chart_over_limit` before
-    the write."""
     view = {
         "dimensions": [{"name": "stat_var", "values": ["dcid:aid"], "total_count": 1}],
         "period_grain": "day",
@@ -1243,9 +1173,7 @@ async def test_a_window_past_the_points_limit_is_refused_before_the_write() -> N
 
 
 async def test_a_moving_chart_counted_within_the_cap_is_drawn() -> None:
-    """A line chart on a rolling frame whose view counts twelve providers has its
-    rows counted: six give to Kenya, within its eight lines, so it is drawn
-    uncut rather than refused for a pick that would not follow its period."""
+    """The view counts twelve providers, but the rows count six giving to Kenya."""
     pairs = [(f"donor/{n:02d}", "country/KEN" if n < 6 else "country/ETH") for n in range(12)]
     request = ChartRequest(type="line_chart", select=_KENYA)
 
@@ -1274,9 +1202,6 @@ def _dim(name: str, count: int, *, plural: bool | None = None) -> dict[str, Any]
 
 
 def _continued() -> tuple[Any, dict[str, Any]]:
-    """Six providers' aid to Kenya, observed to 2020 and estimated after, each
-    estimate continuing its provider's series, so the view counts six series
-    and marks the method `plural: false`, as dfo-apis describes a continuation."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1305,19 +1230,15 @@ def _continued() -> tuple[Any, dict[str, Any]]:
 
 
 def _class(number: int, period: str, *, changes: int) -> str:
-    """A provider's party class: official for an odd number, and for provider
-    `changes`, private in 2023 and official from 2024."""
     if number == changes:
         return "official" if period == "2024" else "private"
     return "official" if number % 2 else "private"
 
 
 def _monthly(*, enriched: bool = False, changes: int = 0) -> tuple[Any, dict[str, Any]]:
-    """Thirty providers' aid to Kenya by month over 2023 and 2024; `enriched`,
-    by year, with each provider's party class and kind, enrichment columns the
-    view lists as dimensions, as dfo-apis serves an enriched frame's view.
-    Provider `changes`, the smallest unless named, is classed private in 2023
-    and official in 2024, so its rows hold two keys."""
+    """Provider `changes`, the smallest unless named, changes party class between the years, so its
+    rows have two keys.
+    """
     periods = (
         ["2023", "2024"]
         if enriched
@@ -1364,7 +1285,6 @@ def _monthly(*, enriched: bool = False, changes: int = 0) -> tuple[Any, dict[str
 
 
 def _days() -> tuple[Any, dict[str, Any]]:
-    """One series of daily values over 2,100 days."""
     first = date(2018, 1, 1)
     rows = [
         {
@@ -1386,9 +1306,6 @@ def _days() -> tuple[Any, dict[str, Any]]:
 
 
 def _days_with_invalid_days() -> tuple[Any, dict[str, Any]]:
-    """Six donors' daily values over the 400 calendar days from 2023-01-01,
-    and on 2023-02-29, 2023-02-30 and 2023-02-31, days the calendar lacks
-    that the frame holds, so dfo-apis counts 403 periods (`count_periods`)."""
     first = date(2023, 1, 1)
     days = [(first + timedelta(days=day)).isoformat() for day in range(400)]
     rows = [
@@ -1430,12 +1347,9 @@ _SIX_DONORS = [f"donor/{number:02d}" for number in range(6)]
 async def test_a_day_table_refused_for_its_rows_states_a_cap_that_passes(
     request_: ChartRequest,
 ) -> None:
-    """A table of donors over a day frame's 400 calendar days and the three
-    days the calendar lacks that it holds draws 403 periods of each, so four
-    donors fit 2,000 rows. The view counts 400 days, at which five fit, so a
-    list of five or six, in the select or in `show`, is checked against the
-    cap only once the rows are read, and is refused stating four. The table
-    rewritten with the four donors that cap allows is written."""
+    """The rows have 403 periods, so four donors fit 2,000 rows. The view counts 400 days, at which
+    five fit, so the cap is known only once the rows are read.
+    """
     held, view = _days_with_invalid_days()
 
     refused, _ = await _decided_over(request_, view, held)
@@ -1456,9 +1370,6 @@ async def test_a_day_table_refused_for_its_rows_states_a_cap_that_passes(
 
 
 def _seven_hundred_days() -> tuple[Any, dict[str, Any]]:
-    """Three donors' daily values over the 700 calendar days from 2022-01-01,
-    and on 2022-02-29, 2022-02-30, 2022-02-31 and 2022-04-31, days the
-    calendar lacks that the frame holds."""
     first = date(2022, 1, 1)
     days = [(first + timedelta(days=day)).isoformat() for day in range(700)]
     rows = [
@@ -1482,8 +1393,6 @@ def _seven_hundred_days() -> tuple[Any, dict[str, Any]]:
 
 
 class _CountingReader(_Reader):
-    """A `_Reader` that also answers whether the frame rolls, counting those reads."""
-
     def __init__(self, held: Any) -> None:
         super().__init__(held)
         self.rolls_reads = 0
@@ -1532,13 +1441,12 @@ _DAY_ONE = "2022-01-01"
 async def test_a_day_chart_reads_its_rows_only_when_held_days_could_pass_a_limit(
     request_: ChartRequest, outcome: tuple[str, int | None], reads: tuple[int, int | None]
 ) -> None:
-    """On a frame holding four days the calendar lacks, a window's periods are
-    read from its rows only when the most it can count, every such day held,
-    passes 500 while the view's calendar count does not. 498 calendar days
-    count 502 once read and are refused. 600 calendar days are past 500
-    whatever the frame holds, so they are refused unread, stating at least
-    600. Thirty days cannot reach a limit, and a window counted from the
-    latest never reads for held days, nor whether the frame rolls."""
+    """The rows are read only when the days the calendar lacks could take the count past 500 and the
+    calendar count alone does not.
+
+    498 calendar days count 502 once read. 600 are refused unread, stating at least 600. A window
+    counted from the latest never reads for them.
+    """
     held, view = _seven_hundred_days()
     request_ = dataclasses.replace(request_, select={"stat_var": "dcid:aid"})
     reader = _CountingReader(held)
@@ -1568,8 +1476,7 @@ async def test_a_day_chart_reads_its_rows_only_when_held_days_could_pass_a_limit
 
 
 def _deflated() -> tuple[Any, dict[str, Any]]:
-    """Thirty donors' aid in 2023, in constant 2024 dollars deflated on the
-    donor's basis, a unit cell dfo-apis keys `USD/constant/2024/donor`."""
+    """A unit cell deflated on the donor's basis, which dfo-apis keys `USD/constant/2024/donor`."""
     unit = {"currency": "USD", "prices": "constant", "base_year": 2024, "deflation_basis": "donor"}
     rows = [
         {
@@ -1591,8 +1498,6 @@ def _deflated() -> tuple[Any, dict[str, Any]]:
 
 
 def _derived_monthly() -> tuple[Any, dict[str, Any]]:
-    """Twenty donors' aid by month over 2015 to 2024 on a derived frame
-    that keeps every series in each period (`selects_per_period` false)."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1615,8 +1520,6 @@ def _derived_monthly() -> tuple[Any, dict[str, Any]]:
 
 
 def _top_five_each_year() -> tuple[Any, dict[str, Any]]:
-    """A derived frame keeping the five largest of thirty donors in each of
-    100 years (`selects_per_period`), a different five each year."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1638,8 +1541,6 @@ def _top_five_each_year() -> tuple[Any, dict[str, Any]]:
 
 
 def _regions() -> tuple[Any, dict[str, Any]]:
-    """Thirty donors' aid over 2020 to 2024, each donor in one of five regions,
-    a column the view lists that each donor determines."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1661,9 +1562,6 @@ def _regions() -> tuple[Any, dict[str, Any]]:
 
 
 def _reporting_organisations() -> tuple[Any, dict[str, Any]]:
-    """Thirty recipients over 2023 and 2024, the reporting organisation one in
-    2023 and another in 2024 on every row, a column the view lists no
-    dimension for, as dfo-analysis-engine writes it on an analysis output."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1685,8 +1583,6 @@ def _reporting_organisations() -> tuple[Any, dict[str, Any]]:
 
 
 def _paired(*, view_order: tuple[str, str]) -> tuple[Any, dict[str, Any]]:
-    """Thirty series keyed by two columns paired one to one, `aaa` before
-    `zzz` in the frame, the view listing them in `view_order`."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -1711,8 +1607,6 @@ def _paired(*, view_order: tuple[str, str]) -> tuple[Any, dict[str, Any]]:
 
 
 def _top_ten_each_month() -> tuple[Any, dict[str, Any]]:
-    """A derived frame keeping ten recipients in each of 240 months
-    (`selects_per_period`), the same ten every month."""
     months = [f"{year}-{month:02d}" for year in range(2005, 2025) for month in range(1, 13)]
     rows = [
         {
@@ -1739,10 +1633,6 @@ def _pairs() -> tuple[Any, dict[str, Any]]:
 
 
 def _two_selections(*, first: int, first_ends: str) -> tuple[Any, dict[str, Any]]:
-    """A derived frame keeping a selection in each of 120 months
-    (`selects_per_period`) for two StatVars: `first` donors of `dcid:aid`
-    through `first_ends`, and sixteen others of `dcid:loans` through
-    2023-12."""
     months = [f"{year}-{month:02d}" for year in range(2014, 2024) for month in range(1, 13)]
     rows = [
         {
@@ -1770,7 +1660,6 @@ def _two_selections(*, first: int, first_ends: str) -> tuple[Any, dict[str, Any]
 
 
 def _ten_recipients_monthly() -> tuple[Any, dict[str, Any]]:
-    """Ten recipients' monthly values over the 300 months of 2000 to 2024."""
     months = [f"{year}-{month:02d}" for year in range(2000, 2025) for month in range(1, 13)]
     rows = [
         {
@@ -1816,14 +1705,11 @@ _GRID_FRAMES = {
 
 
 def _cells(held: Any, name: str) -> list[Any]:
-    """The distinct cells of `name` among `held`'s rows, as a select spells them."""
     frame = held.frame
     return list(dict.fromkeys(frame.texts(name).cells))
 
 
 def _grid(held: Any, view: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every select that leaves each dimension of `view` unbound, binds it to
-    one value, or lists every value its rows hold."""
     options = []
     for dim in view["dimensions"]:
         cells = _cells(held, dim["name"])
@@ -1836,10 +1722,9 @@ def _grid(held: Any, view: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _resolved(held: Any, select: dict[str, Any], view: dict[str, Any]) -> int:
-    """The series `select` resolves to as dfo-apis resolves them, written out
-    from its rule: one for each distinct key, over every row matching the
-    select, of every dimension the view lists, a facet only when the select
-    binds it, by each row's own cell."""
+    """dfo-apis' rule written out: one series for each distinct key of every dimension the view
+    lists, a facet only when the select binds it.
+    """
     frame = held.frame
     keys = [
         dim["name"]
@@ -1864,10 +1749,7 @@ def _resolved(held: Any, select: dict[str, Any], view: dict[str, Any]) -> int:
 
 @pytest.mark.parametrize("frame", list(_GRID_FRAMES))
 def test_the_bound_is_never_below_the_series_dfo_apis_resolves(frame: str) -> None:
-    """Over every select of a grid on each frame, a continued series and an
-    enrichment column among them, the rows count the series dfo-apis resolves,
-    and the read-skip bound (`series_bound`) is never below them: listing both
-    methods of a continued series keys each method's rows apart."""
+    """Listing both methods of a continued series keys each method's rows apart."""
     held, view = _GRID_FRAMES[frame]()
     for select in _grid(held, view):
         resolved = _resolved(held, select, view)
@@ -1876,9 +1758,6 @@ def test_the_bound_is_never_below_the_series_dfo_apis_resolves(frame: str) -> No
 
 
 def test_a_column_its_members_determine_multiplies_no_series() -> None:
-    """Each of five providers holds one party class, two classes between them,
-    so the class keys no more series than the providers do, and the series
-    multiply over the providers alone."""
     held, view = _monthly(enriched=True)
     select = {"financingProvider": [f"donor/{number:02d}" for number in range(1, 6)]}
 
@@ -1889,9 +1768,7 @@ def test_a_column_its_members_determine_multiplies_no_series() -> None:
 
 
 def test_a_cut_ranks_its_members_without_a_column_they_determine() -> None:
-    """Thirty donors, each in one of five regions, are cut to the 24 largest:
-    the region each donor determines is left out of the ranking's key, as it is
-    left out of the dimensions the series multiply over, so the rows rank."""
+    """The region each donor determines is left out of the ranking's key, or no rows would rank."""
     held, view = _regions()
 
     cut = frame_rows.plan_cut(
@@ -1918,9 +1795,9 @@ def test_a_cut_ranks_its_members_without_a_column_they_determine() -> None:
 def test_an_enrichment_column_multiplies_only_when_listed(
     classes: list[str] | None, dimension: tuple[str, int] | None
 ) -> None:
-    """On the view, a provider's party class is determined by the provider, so
-    left unbound it multiplies nothing and the providers are the one dimension
-    a cut lists; listed, it multiplies them, and no one dimension is cut."""
+    """Left unbound, a provider's class multiplies nothing. Listed, it multiplies the providers, and
+    no one dimension is cut.
+    """
     _, view = _monthly(enriched=True)
     select: dict[str, Any] = {"stat_var": "dcid:aid"}
     if classes is not None:
@@ -1953,11 +1830,6 @@ _GRID_WINDOWS: dict[str, list[dict[str, Any] | None]] = {
 
 @pytest.mark.parametrize("frame", list(_GRID_FRAMES))
 async def test_every_chart_decided_after_a_count_is_within_the_limits(frame: str) -> None:
-    """Over every select of a grid on each frame, for each chart type, every
-    card `decide` writes, recounted with the select and window it writes, is
-    within the limits, and every refusal of several multiplying dimensions
-    names them (`fix.dimensions`). A table on a frame keeping a selection in
-    each period is recounted by the points it keeps (`kept_points`)."""
     held, view = _GRID_FRAMES[frame]()
     for select, type_, window in itertools.product(
         _grid(held, view), ("line_chart", "bar_chart", "table"), _GRID_WINDOWS[frame]
@@ -2161,46 +2033,17 @@ _KEN_MONTHS = {"start": "2015-01", "end": "2024-12"}
 async def test_a_chart_is_cut_or_refused_by_the_limit_dfo_apis_names(
     frame: str, request_: ChartRequest, outcome: tuple[str, int | None]
 ) -> None:
-    """A table whose window is wider than its frame's coverage is cut to the
-    providers that fit 2,000 rows over the window's 120 months, sixteen. Both
-    methods of a continued series key twelve series, so a line chart of them
-    is counted and refused. A one-series table over 2,100 days is past both
-    the 500 points and the 2,000 rows, and is refused for the points, as
-    dfo-apis checks them first. A bar chart over thirty providers, each with
-    its party class, is cut on the providers, the class they determine
-    multiplying nothing; when the largest provider changes class it holds two
-    series, so the cut keeps the 23 providers that resolve to 24; a select
-    listing the class multiplies the providers by it and is refused.
+    """dfo-apis checks the 500 points before the 2,000 rows. A unit key naming no deflation basis
+    binds the frame's one basis. A window that moves is never cut, only refused.
 
-    A unit key naming no deflation basis binds the frame's one basis, as
-    dfo-apis binds it, so the thirty donors are counted and cut to 24; a unit
-    key binding no cell matches no row, and is refused before the write. On a
-    derived frame keeping every series in each period, a table over 420 months
-    counts its rows and is cut to the four donors that fit 2,000 rows. On a
-    frame keeping five donors in each year, dfo-apis counts a table's rows by
-    the points kept, so a table listing 24 donors over 100 years is held by
-    the series limit alone and written as listed. A bar chart of thirty donors,
-    each in one of five regions, which the view counts as two plural
-    dimensions, is cut on the donors, the one dimension its rows show
-    multiplying the series. A column the view lists no dimension for, varying
-    by period, keys no series, so thirty recipients are cut to eight lines. Two
-    columns paired one to one are cut on whichever the compare, or the view's
-    order, names first. A table on a frame keeping ten recipients in each of
-    240 months keeps 2,400 points, past the 2,000 rows, so it is cut to the
-    eight that keep 1,920. A window from a label to the latest month, or from
-    a month counted from the latest to a label, is resolved at the selected
-    series' newest month and counted: 300 months of ten recipients is 3,000
-    rows, refused with the six that fit, since a window that moves is never
-    cut, and 180 months is 1,800 rows, written. A day window from a label to
-    the latest day counts its 700 calendar days and the four days the
-    calendar lacks that the frame holds, 704 points, and is refused. dfo-apis
-    moves a day by offset 0 only, so a window of the latest 600 days is
-    written as asked and left to dfo-apis to refuse. A table of the latest twelve months of a selection
-    of twenty donors keeps 240 points of those months and is written as
-    asked. A window counted from the latest is anchored at the newest month
-    the selected donors hold, 2021-12, two years before the frame's last, so
-    the last 100 months keep 2,400 points, and the table, whose window moves
-    with the data and so is never cut, is refused for its rows."""
+    A provider that changes class has two series, so a cut to 24 series keeps 23 providers.
+
+    On a frame keeping a selection in each period, a table's rows are the points kept. A window
+    counted from the latest is anchored at the newest month the selected donors have, 2021-12.
+
+    dfo-apis moves a day by offset 0 only, so a window of the latest 600 days is left to it to
+    refuse.
+    """
     held, view = _GRID_FRAMES[frame]()
 
     decided, _ = await _decided_over(
@@ -2271,9 +2114,6 @@ _AID = {"stat_var": "dcid:aid"}
 async def test_a_chart_naming_its_members_past_a_limit_is_refused_and_an_open_one_cut(
     request_: ChartRequest, outcome: tuple[str, int | None]
 ) -> None:
-    """Ten recipients over 240 months keep 2,400 rows, past a table's 2,000 and a line
-    chart's eight lines. A caller who names the ten is refused, whichever form names
-    them; one who leaves the recipients open has them cut to eight."""
     held, view = _ten_recipients_monthly()
 
     decided, _ = await _decided_over(request_, view, held)
@@ -2288,22 +2128,18 @@ async def test_a_chart_naming_its_members_past_a_limit_is_refused_and_an_open_on
     assert decided.rule == kind
 
 
-# dfo-apis' count vectors: frames, chart requests over them and what dfo-apis counted
-# and answered for each, copied from dfo-apis (`copied_from` in the file).
 _VECTORS = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "chart_count_vectors.json").read_text()
 )
 _VECTOR_FRAMES = {one["name"]: one for one in _VECTORS["frames"]}
-# The chart limits dfo-apis counted the vectors against.
 _VECTOR_LIMITS = ChartLimits.from_mapping(_VECTORS["limits"])
 
-# The cell a null role cell is built with, then set to null: `Frame.build` refuses
-# a null role cell, which a stored frame can hold.
+# `Frame.build` refuses a null role cell, which a stored frame can have, so the cell is set to null
+# after.
 _NULL_ROLE = "__null__"
 
 
 def _vector_frame(vector: dict[str, Any]) -> Any:
-    """The vector frame's rows as Studio reads them, a null role cell kept null."""
     rows = [
         {name: cell for name, cell in zip(vector["columns"], row, strict=True) if name != "status"}
         for row in vector["rows"]
@@ -2331,16 +2167,10 @@ def _vector_frame(vector: dict[str, Any]) -> Any:
 
 @pytest.mark.parametrize("vector", _VECTORS["requests"], ids=lambda vector: vector["case"])
 async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) -> None:
-    """Each of dfo-apis' count vectors, decided by Studio on the vector's frame:
-    the series the select resolves to, the periods its window spans and a table's
-    rows equal dfo-apis' counts wherever dfo-apis binds the select, and the outcome
-    matches its answer. A select
-    dfo-apis accepts is written as asked. One it refuses for a chart limit is
-    refused before the write for that limit at that cap, or cut to fit it. One it
-    refuses for its binding, such as a value or window that holds no row, is
-    written as asked, and the platform's refusal reaches the caller. On a frame
-    whose view states `selects_per_period` a table's rows are the points the
-    selection kept."""
+    """A select dfo-apis refuses for its binding, such as a value or window with no row, is written
+    as asked, and the platform's refusal reaches the caller. One it refuses for a chart limit is
+    refused or cut before the write.
+    """
     frame = _VECTOR_FRAMES[vector["frame"]]
     view, held = frame["view"], _vector_frame(frame)
     request = ChartRequest(type=vector["type"], select=vector["select"], window=vector["window"])
@@ -2360,8 +2190,6 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
     outcome = vector["outcome"]
     if outcome.get("error") != "binding_invalid":
         assert (count.series, count.rows) == (vector["series"], vector["rows"])
-    # A window the rows count again (`_recount_window`) states its periods on
-    # the count; one with an end counted from the latest needs its anchor.
     observed = [str(cell) for cell in held.frame.periods().cells if cell is not None]
     periods = count.periods
     if periods is None:
@@ -2381,8 +2209,7 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
         if "limit" in fix:
             assert (fix["limit"], fix["cap"]) == (outcome["limit"], outcome["cap"])
         else:
-            # A select the rows rank no members of is refused for the series
-            # the chart draws, which a table's rows limit gives over its periods.
+            # A select whose members the rows do not rank is refused for the series the chart draws.
             assert decided.refusal["code"] == HarnessCode.SHOW_OVER_CAP
             if outcome["limit"] == "MAX_TABLE_ROWS":
                 assert fix["cap"] == chart_draws(
@@ -2393,13 +2220,7 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
                 assert fix["cap"] == outcome["cap"]
 
 
-# ----------------------------------------------------------------------------
-# Revises: `revised_request` over a stored intent and an `Edit`
-
-
 def _stored_of(type_: str, decided: ChartIntent) -> dict[str, Any]:
-    """The intent the platform stores for the card `decided`, each member it leaves
-    out absent, as `harness.public_mcp.tools.chart.revise.intent_of` writes it."""
     stored: dict[str, Any] = {"type": type_, "select": decided.select}
     for key in ("window", "order", "change"):
         if (value := getattr(decided, key)) is not None:
@@ -2414,12 +2235,6 @@ def _order_of(stored: dict[str, Any]) -> Order | None:
 
 @pytest.mark.parametrize("frame", list(_GRID_FRAMES))
 async def test_a_revise_restating_what_it_wrote_writes_it_again(frame: str) -> None:
-    """Over every select of the grid, each chart type, each window and each order a
-    create can ask for, a revise restating the written window, order or select writes
-    the same select, window and order: a revise loses no field it keeps (a direction,
-    an order's period) and invents none (a window, a period on an order that had
-    none). A restated cut is a listed select by design, so the cut itself is not
-    compared."""
     held, view = _GRID_FRAMES[frame]()
     orders = (None, Order("descending"), Order("ascending"))
     for select, type_, window, order in itertools.product(
@@ -2456,8 +2271,6 @@ _STORED_LINE = {
 
 
 async def test_the_stored_line_the_revise_tests_read_is_one_decide_writes() -> None:
-    """`_STORED_LINE`, the stored intent the revise tests below read, is the card a
-    create of three listed providers over 2023 to 2024, ordered at 2023, writes."""
     request = ChartRequest(
         type="line_chart",
         compare="financingProvider",
@@ -2481,8 +2294,6 @@ async def test_the_stored_line_the_revise_tests_read_is_one_decide_writes() -> N
     ids=["title-only", "restated-type"],
 )
 def test_an_edit_naming_nothing_the_chart_draws_gives_no_request(edit: Edit) -> None:
-    """A revise of the title alone, and one restating the stored type, name nothing
-    the chart draws, so no request is decided and no frame is read."""
     assert revised_request(_STORED_LINE, edit, _PROVIDER_VIEW) is None
 
 
@@ -2578,9 +2389,9 @@ _OTHER_SELECT = {"financingProvider": [_PROVIDERS[0], _PROVIDERS[5]]}
 async def test_a_stored_orders_period_is_kept_only_beside_the_select_window_and_frame_it_ranked(
     stored: dict[str, Any], edit: Edit, asked: Order, written: dict[str, str]
 ) -> None:
-    """The order's period is the stored one only beside the select, window and frame it
-    ranked; a period the edit names afresh stands, and one equal to the stored period
-    counts as stored. A bar chart writes no period whatever it is asked."""
+    """A period the edit names afresh stands, and one equal to the stored period counts as stored. A
+    bar chart writes none.
+    """
     request = revised_request(stored, edit, _PROVIDER_VIEW)
 
     assert request is not None
@@ -2591,8 +2402,6 @@ async def test_a_stored_orders_period_is_kept_only_beside_the_select_window_and_
 
 
 def test_a_compare_with_no_show_drops_the_stored_period() -> None:
-    """A compare named with no show leaves its dimension to be cut or listed afresh, so
-    the stored order's period, ranked over the stored members, drops."""
     request = revised_request(_STORED_LINE, Edit(compare="financingProvider"), _PROVIDER_VIEW)
 
     assert request is not None
@@ -2604,8 +2413,6 @@ _RANKED_DONORS = [f"donor/{n:02d}" for n in range(30)]
 
 
 def _ranked_years(*, late: str | None = None) -> tuple[Any, dict[str, Any]]:
-    """Thirty donors over 2015 to 2023, the last donors largest to 2022 and the first
-    largest in 2023, and `late`, when given, a donor holding values to 2020 alone."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -2635,9 +2442,7 @@ def _ranked_years(*, late: str | None = None) -> tuple[Any, dict[str, Any]]:
 
 
 async def test_a_window_revise_keeps_the_members_ranked_in_the_old_window() -> None:
-    """Thirty donors on a line chart are cut to the eight largest at 2023. A revise of
-    the window to end in 2022 keeps those eight; the same revise naming the compare
-    with no show ranks them afresh at 2022, eight others."""
+    """Naming the compare with no show ranks the members afresh at 2022, which gives eight others."""
     held, view = _ranked_years()
     created, _ = await _decided_over(
         ChartRequest(type="line_chart", select={"stat_var": "dcid:aid"}), view, held
@@ -2661,9 +2466,6 @@ async def test_a_window_revise_keeps_the_members_ranked_in_the_old_window() -> N
 
 @pytest.mark.parametrize("late", [False, True], ids=["each-holds-the-pin", "one-ends-early"])
 async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> None:
-    """A ranked bar of five listed donors is pinned at its drawn period, 2023. A revise
-    naming other members keeps the pin; a member holding no value at the pin is
-    written, its bar empty there."""
     held, view = _ranked_years(late="donor/late" if late else None)
     created, _ = await _decided_over(
         ChartRequest(
@@ -2756,9 +2558,6 @@ async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> Non
 async def test_the_order_a_request_states_is_the_order_a_card_writes(
     type_: str, select: dict[str, Any], order: Order | None, written: dict[str, str] | None
 ) -> None:
-    """A line chart or table writes the order it is asked for, period included; a bar
-    chart drops the period, which its window pins; a stat card writes none; a cut
-    writes the direction it is asked for, else descending, at the period it ranked at."""
     request = ChartRequest(type=type_, select=select, order=order)
 
     decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
@@ -2768,10 +2567,9 @@ async def test_the_order_a_request_states_is_the_order_a_card_writes(
 
 
 async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> None:
-    """A line chart comparing thirty providers is cut to the eight largest at 2024 and
-    written with the StatVar bound beside them. A revise whose show names the same eight
-    keeps every other key of the stored select, so it selects what is stored and keeps
-    the order's period; a show naming others drops it."""
+    """A show naming the cut's eight members selects what is stored. One naming others drops the
+    period.
+    """
     held = _held_providers()
     created, _ = await _decided_over(
         ChartRequest(type="line_chart", compare="financingProvider"), _PROVIDER_VIEW, held
@@ -2795,8 +2593,6 @@ async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> 
     assert other.select == {"stat_var": "dcid:aid", "financingProvider": list(members[:3])}
 
 
-# dev's views of the two growth frames the parity test charts, every row of each
-# covering one span: `fixed` (2019/2022) and `rolling` (2021/2024), whose span moves.
 _FIXED_SPAN = "growth_over_a_fixed_span"
 _ROLLING_SPAN = "growth_over_a_rolling_span"
 _SPAN_AID = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
@@ -2907,13 +2703,10 @@ _SPAN_ROWS = {
 def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
     row: str, refused: str | None, written: tuple[str | None, str | None, str | None] | None
 ) -> None:
-    """Every row of a growth frame covers one span, which dfo-apis binds as the frame's
-    one period. A line chart, and a bar chart of one series, cannot draw it and are
-    refused naming the type, which offers other types than the one refused. A window holding the whole span is written as none, and
-    marked dropped when it named other periods; the card states the span, except on a
-    frame that rolls, whose span moves. A window holding only part of it, or none, is
-    refused naming the window. A headline's change is dropped, whatever basis it
-    states and whether the frame rolls."""
+    """dfo-apis binds the span as the frame's one period. A window over the whole span is written as
+    none, and one over part of it is refused. The card states the span except on a frame that
+    rolls.
+    """
     key, request = _SPAN_ROWS[row]
     rolls = key == _ROLLING_SPAN
 
@@ -2937,8 +2730,6 @@ def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
 
 
 def test_an_order_on_a_frame_of_one_span_states_no_period() -> None:
-    """A table ranked at 2022 on a frame of the one period 2019/2022 is ranked at the
-    span, the one period dfo-apis ranks at there, so its order states none."""
     key, request = _SPAN_ROWS["table-ranked-at-a-year"]
 
     decided = decide(
@@ -2959,9 +2750,7 @@ def test_an_order_on_a_frame_of_one_span_states_no_period() -> None:
 def test_a_line_on_a_frame_of_one_span_is_offered_a_bar_only_with_members_to_compare(
     view: str | None, types: list[str]
 ) -> None:
-    """dfo-apis offers a bar chart for a frame of one span only when it has members to
-    compare, so the refusal of a line chart offers one only when the view holds a
-    dimension of several members that is no facet."""
+    """dfo-apis offers a bar chart for a frame of one span only when it has members to compare."""
     held = (
         _derived_view(view)
         if view is not None
@@ -2986,10 +2775,9 @@ def test_a_line_on_a_frame_of_one_span_is_offered_a_bar_only_with_members_to_com
 async def test_a_bar_listing_no_dimension_on_a_frame_of_one_span_is_refused_once_it_counts_one() -> (
     None
 ):
-    """A bar chart binding Kenya and listing no provider could draw one bar for each of
-    three providers, so the view's bound leaves it open; its rows hold one provider
-    giving to Kenya, which dfo-apis draws as one bar of its one period and refuses. The
-    rows are read for the count, and the chart is refused before the write."""
+    """The view's bound allows three providers, but the rows have one giving to Kenya, which
+    dfo-apis refuses as one bar of one period.
+    """
     span = ("2019/2022",)
     pairs = [("donor/00", "country/KEN"), ("donor/01", "country/ETH"), ("donor/02", "country/ETH")]
     view = _aid_view(3, 2, coverage=["2019/2022", "2019/2022"])
@@ -3000,9 +2788,6 @@ async def test_a_bar_listing_no_dimension_on_a_frame_of_one_span_is_refused_once
     assert isinstance(decided, ChartRefusal), decided
     assert decided.refusal["fix"]["argument"] == "type"
     assert reader.reads == 1
-
-
-# The patch a revise writes: `revise_patch` of a decided intent over the stored one
 
 
 _STORED_HEADLINE = {
@@ -3122,12 +2907,10 @@ _BY_LABEL = {**_STORED_LINE, "order": {"by": "label", "direction": "ascending"}}
 def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
     stored: dict[str, Any], intent: dict[str, Any], kwargs: dict[str, Any], patch: dict[str, Any]
 ) -> None:
-    """A revise patches each field its decided intent changes, null for one it drops,
-    except two it keeps as stored: an order an `Order` cannot state when the revise
-    names no order, and a change dropped only because the rows went unread over the
-    stored window and basis, whatever members the revise draws, which the platform
-    checked when it was written, unless the frame's periods moved. The kept change takes
-    the derivation asked for, a difference on a series in a ratio unit."""
+    """The platform checked the stored change when it was written, so a change dropped only because
+    rows went unread is kept unless the frame's periods moved. An order no `Order` can state is
+    kept too.
+    """
     written = {key: value for key, value in intent.items() if value is not None}
     options = {"order_named": False, "asked_change": None, "change_dropped": None, **kwargs}
 
@@ -3150,9 +2933,7 @@ def test_a_revise_patch_keeps_what_the_revise_could_not_state_or_read(
 def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
     window: dict[str, str] | None, periods_moved: bool, change: dict[str, Any]
 ) -> None:
-    """A revise keeps the stored change, and drops its basis for `decide` to work out
-    again over a new window, or over a frame whose periods moved, whatever its window
-    says."""
+    """`decide` works the basis out again over the new window or frame."""
     assert (
         revised_change(
             _STORED_HEADLINE["change"],
@@ -3199,10 +2980,9 @@ def test_a_revised_change_drops_its_basis_when_the_periods_it_compares_may_go(
 def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_states(
     stored: dict[str, Any], coverage: list[str] | None, moved: bool
 ) -> None:
-    """A chart drawn again on another frame under its stored window keeps the periods
-    it states only where the frame's coverage holds each of them: its change's basis,
-    its window's ends and the period its order ranks at. A view stating no coverage
-    holds none."""
+    """A chart drawn on another frame keeps its stated periods only where that frame's coverage has
+    each of them. A view stating no coverage has none.
+    """
     view = {"coverage": coverage} if coverage is not None else {}
     window = stored.get("window")
     assert frame_moves_periods(stored, view, window=window, new_frame=True) is moved
@@ -3245,11 +3025,8 @@ def test_a_frame_moves_periods_when_its_coverage_may_not_hold_one_the_chart_stat
 def test_a_new_frame_moves_periods_under_any_window_but_the_stored_one(
     stored: dict[str, Any], window: dict[str, str] | None, new_frame: bool, moved: bool
 ) -> None:
-    """A headline's basis was worked out over its stored window, so on another frame
-    it stands only under that window, even where the frame's coverage holds every
-    period the headline states. A request naming no window over a card stored with
-    none moves a basis of fixed periods too, and keeps one counted from the latest.
-    In place, a window the revise states is `revised_change`'s to judge, and a
-    cleared one keeps the basis."""
+    """A headline's basis was worked out over its stored window, so on another frame it stands only
+    under that window. In place, a stated window is `revised_change`'s to judge.
+    """
     view = {"coverage": ["2015", "2023"]}
     assert frame_moves_periods(stored, view, window=window, new_frame=new_frame) is moved

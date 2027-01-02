@@ -1,12 +1,4 @@
-"""Tests for `harness.pipeline.execution.run`: the step loop, retries, checks and transitions.
-
-Every case runs an approved retrieve-then-aggregate plan against a scripted
-surface carrying the real servers' schemas, so the executor's own surface
-check passes and what is asserted is how it handles what the tools answer.
-`execute_approved_plan` is the one public entry, so every test drives the run
-through it; `_run` is a thin wrapper that returns just the outcome, for tests
-that do not care about the finished plan's status.
-"""
+"""The step loop's retries, checks and transitions, against the real servers' schemas."""
 
 from __future__ import annotations
 
@@ -140,8 +132,6 @@ RequirementFactory = Callable[..., DatasetRequirement]
 
 
 class _Sleeps:
-    """Records the waits the executor asks for instead of waiting."""
-
     def __init__(self) -> None:
         self.delays: list[float] = []
 
@@ -163,11 +153,6 @@ def _surface(
 
 
 async def _run(plan: Plan, *, surface: ScriptedSurface, sleep: _Sleeps, **kwargs: Any) -> Any:
-    """Run `plan` through `execute_approved_plan` and return just the outcome.
-
-    `**kwargs` forwards to `execute_approved_plan` -- `capabilities`, for a
-    test that needs a capability row other than the production table's own.
-    """
     _, outcome = await execute_approved_plan(plan, surface=surface, sleep=sleep, **kwargs)
     return outcome
 
@@ -184,7 +169,6 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert outcome.revision == plan_revision(plan)
     (get_data_call, aggregate_call) = surface.calls
     assert get_data_call == ("get_data", {"spec_id": SPEC_KENYA})
-    # The binding resolved to the frame get_data's version result named.
     assert aggregate_call[1]["frame_ref"] == {
         "spec_id": SPEC_KENYA,
         "content_version": "cv_" + "1" * 32,
@@ -192,8 +176,7 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert aggregate_call[1]["aggregation"] == "sum"
     assert [step.step_id for step in outcome.steps] == ["debt", "totals"]
     assert outcome.results["totals"].spec_id == RESULT_FRAME["spec_id"]
-    # `get_data`'s structured result is a version result, which carries no `rows`
-    # field of its own kind; `aggregate`'s does, read off `RESULT_FRAME`.
+    # `get_data`'s result is a version result, which has no `rows` field.
     assert outcome.steps[0].row_count is None
     assert outcome.steps[1].row_count == RESULT_FRAME["rows"]
     (evidence,) = outcome.evidence
@@ -201,14 +184,13 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert evidence.frame_ref.spec_id == SPEC_KENYA
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.citation.startswith("World Bank")
-    # The version's dataset is the approved one, which proves its membership, and the
-    # source's unit states a currency and no price basis: the run records the basis as
-    # what it could not confirm.
+    # The source's unit states a currency and no price basis, so the run records the basis as what
+    # it could not confirm.
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
 
 
 class _JsonLedger(InMemoryRunLedger):
-    """Hands each run back as a store does: read from its JSON (`stored_run`)."""
+    """Hands each run back read from its JSON, as a store does."""
 
     @override
     async def get(self, run_id: str) -> RunRecord | None:
@@ -219,10 +201,7 @@ class _JsonLedger(InMemoryRunLedger):
 async def test_a_step_record_carries_the_list_lines_its_digest_declares(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The list lines a result declares in `_meta` reach the step record and the
-    summary a hand-back reads, and stay out of the stored outcome. The ledger keeps
-    them beside it, so the run answered again from its stored record hands its digest
-    back with the same cut: the series counted, and Source and the warning kept."""
+    """A run answered again from its stored record must cut its digest the same way."""
     series = [
         f"Series {i}: first US$1{i}.40 million (2015), last US$9.80 million" for i in range(12)
     ]
@@ -343,7 +322,7 @@ async def test_a_plan_pinning_raw_schema_hashes_runs_against_the_same_schemas(
     plan = approved_plan()
     legacy = with_raw_schema_pins(plan, real_schemas)
     assert plan.workflow is not None and legacy.workflow is not None
-    # The served schemas carry prose, so the raw pins differ from the structural ones.
+    # The served schemas contain prose, so the raw pins differ from the structural ones.
     assert {s.input_schema_hash for s in legacy.workflow.steps}.isdisjoint(
         {s.input_schema_hash for s in plan.workflow.steps}
     )
@@ -417,9 +396,8 @@ async def test_a_tools_output_schema_or_version_changing_since_compiling_stops_t
 async def test_a_tool_whose_schema_cannot_be_hashed_is_a_surface_changed_refusal(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `aggregate`'s live schema now embeds an integer RFC 8785 cannot encode.
-    # The executor's own surface check refuses typed (`SURFACE_CHANGED`)
-    # rather than letting `UnhashableSchemaError` escape uncaught.
+    # RFC 8785 cannot encode this integer. The executor refuses `SURFACE_CHANGED` and lets no
+    # `UnhashableSchemaError` escape.
     unhashable = [
         schema.model_copy(update={"parameters": {**schema.parameters, "maximum": 2**53}})
         if schema.name == "aggregate"
@@ -440,10 +418,8 @@ async def test_a_tool_whose_schema_cannot_be_hashed_is_a_surface_changed_refusal
 async def test_a_transport_failure_on_get_data_is_not_retried(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `get_data`'s mint is not safely retryable
-    # (services/data-mcp/src/data_mcp/get_data/tool.py:715-733): a transport
-    # failure on it stops the run after one attempt, not
-    # `MAX_ATTEMPTS_PER_STEP`.
+    # `get_data`'s mint is not safely retryable, so a transport failure on it stops the run after
+    # one attempt.
     surface = _surface(
         real_schemas, manifest(), get_data=[ToolSurfaceUnavailableError("gone", retryable=True)]
     )
@@ -458,9 +434,7 @@ async def test_a_transport_failure_on_get_data_is_not_retried(
 async def test_a_transport_failure_on_a_retryable_tool_is_retried_and_the_run_goes_on(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `aggregate` has no capability row saying otherwise, so it keeps today's
-    # retry behaviour; `get_data`'s own non-retryable case is
-    # `test_a_transport_failure_on_get_data_is_not_retried`.
+    # `aggregate` has no capability row that turns its retries off.
     sleeps = _Sleeps()
     surface = _surface(
         real_schemas,
@@ -491,14 +465,11 @@ async def test_a_transport_failure_its_raise_site_marked_final_is_not_retried(
 
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
-    # One get_data call, then one `aggregate` call that is not asked again.
     assert len(surface.calls) == 2
     assert (outcome.retryable, stop_cause(outcome)) == (False, StopCause.HARNESS)
 
 
 class _AggregatesLostToADownServer(ScriptedSurface):
-    """A scripted surface whose `aggregate` calls reach a server that is down."""
-
     async def call_tool(
         self,
         *,
@@ -557,18 +528,15 @@ async def test_a_transport_that_never_answers_stops_the_run_after_the_last_attem
 
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
-    # One get_data call, then `aggregate` retried up to the cap.
     assert len(surface.calls) == 1 + MAX_ATTEMPTS_PER_STEP
 
 
 async def test_a_refusal_that_names_a_delay_is_retried_after_it(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # On `get_data`, deliberately: `retry_on_transport_failure` covers
-    # transport failures only. A refusal carrying `retry_after_delay` means
-    # the server answered and the mint did not happen, so that retry stays
-    # even on a tool a transport failure would not retry
-    # (`test_a_transport_failure_on_get_data_is_not_retried`).
+    # On `get_data`, deliberately: a refusal with `retry_after_delay` means the server answered and
+    # the mint did not happen, so that retry stays even on a tool a transport failure would not
+    # retry.
     sleeps = _Sleeps()
     surface = _surface(
         real_schemas,
@@ -643,9 +611,7 @@ async def test_a_raising_progress_callback_never_fails_the_run(
 
 
 class _ReportingSurface(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` sends two progress reports naming
-    the `spec_id` it was called with, yielding to the event loop after each,
-    so two concurrent retrievals interleave their reports."""
+    """`get_data` yields after each of two progress reports, so concurrent retrievals interleave."""
 
     async def call_tool(
         self,
@@ -664,9 +630,6 @@ class _ReportingSurface(ScriptedSurface):
 async def test_two_concurrent_steps_report_under_their_own_step_ids(
     two_source_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # "debt" and "pop" share wave 0, so their calls run at once and their
-    # reports interleave on one callback. The one scripted manifest does not
-    # answer "pop", so only "totals", which rests on "debt", runs after them.
     surface = _ReportingSurface(
         schemas=real_schemas,
         responses={"get_data": [ok(manifest())], "aggregate": [ok(RESULT_FRAME)]},
@@ -723,9 +686,7 @@ async def test_a_delay_a_tool_names_is_capped_and_an_unusable_one_falls_back_to_
 
 
 class _RefusedOnceSurface(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` refuses each `spec_id`'s first call
-    with `retry_after_delay` and 2s named, the way a full row budget refuses
-    every call that reaches it, then answers that spec's own manifest."""
+    """`get_data` refuses each `spec_id`'s first call with a 2s wait, as a full row budget does."""
 
     def __init__(self, *, manifests: Mapping[str, dict[str, Any]], **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -756,9 +717,8 @@ async def test_two_calls_refused_together_retry_at_different_moments(
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # Both retrievals share wave 0 and are refused with the same named 2s. A
-    # fixed wait would send both retries at the same instant, into the same
-    # full budget; the jitter draws each wait between 2s and 4s.
+    # A fixed wait would send both retries at the same instant into the same full budget. The jitter
+    # draws each wait between 2s and 4s.
     debt, population = source(), population_source()
     surface = _RefusedOnceSurface(
         schemas=real_schemas,
@@ -784,8 +744,7 @@ async def test_two_calls_refused_together_retry_at_different_moments(
 
 
 def test_the_step_budget_covers_every_attempt_at_its_timeout_and_the_longest_retry_delays() -> None:
-    # The longest wait `retry_delay` can ask for before each retry: a named
-    # delay far past the cap, or none at all and the backoff alone.
+    # The longest wait comes from a named delay far past the cap, or from the backoff alone.
     longest_delays = sum(
         max(retry_delay({"retry_after_s": 10**9}, attempt), retry_delay({}, attempt))
         for attempt in range(MAX_ATTEMPTS_PER_STEP - 1)
@@ -804,9 +763,7 @@ def test_the_step_budget_covers_every_attempt_at_its_timeout_and_the_longest_ret
 
 @pytest.fixture
 def short_budget(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolCapability, ...]:
-    """Capabilities whose `get_data` call times out at 50ms, with no retry delay
-    counted and a 50ms evidence allowance: a 200ms step budget for the retrieval.
-    """
+    """A 50ms timeout, no retry delay and a 50ms evidence allowance: a 200ms step budget."""
     monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
@@ -855,7 +812,6 @@ async def test_a_slow_attempt_record_spends_none_of_the_step_budget(
     real_schemas: list[ToolSchema],
     short_budget: tuple[ToolCapability, ...],
 ) -> None:
-    """The step is accepted, and the turn hears its `get_data` spec fetched."""
     uses: list[tuple[str, str]] = []
     token = current_spec_uses.set(lambda use, spec_id: uses.append((use, spec_id)))
     try:
@@ -905,17 +861,15 @@ async def test_a_statistics_fetch_that_never_answers_stops_at_its_step_budget(
     assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
     assert outcome.step_id == "debt"
     assert outcome.completed == ()
-    # The budget ran out in the evidence check, so the step's result was
-    # never accepted and the turn hears no fetched spec.
+    # The budget ran out in the evidence check, so the result was never accepted and the turn hears
+    # no fetched spec.
     assert uses == []
 
 
 async def test_statistics_that_cannot_be_read_this_time_stop_the_step_as_transient(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """A read of the frame's statistics a later try can get past is a failed transport, so
-    the step stops `transport_failed` with the read's own detail rather than as a
-    requirement the data does not meet."""
+    """A later try can get past this, so it is not a requirement the data fails to meet."""
 
     async def unreachable(_retrieved: Any) -> None:
         raise StatisticsUnreachableError("the frame store did not answer")
@@ -938,9 +892,8 @@ async def test_statistics_that_cannot_be_read_this_time_stop_the_step_as_transie
 async def test_a_refresh_then_retry_refusal_sends_the_requirement_back_to_discovery(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `upstream_version_changed` reproduces identically on a bare retry, so
-    # the executor does not retry it: the requirement and its source go back
-    # to the planner as `RediscoveryNeeded`, and `get_data` is called once.
+    # `upstream_version_changed` reproduces identically on a bare retry, so the requirement goes
+    # back to the planner.
     surface = _surface(
         real_schemas,
         manifest(),
@@ -959,9 +912,8 @@ async def test_a_refresh_then_retry_refusal_sends_the_requirement_back_to_discov
 async def test_a_definition_no_longer_held_sends_the_requirement_back_to_discovery(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `definition_not_held` is `correct_and_retry` on the wire, but the
-    # approved spec_id has left the store: a bare retry reproduces it, and
-    # only a new discovery under a new revision changes what gets retrieved.
+    # `definition_not_held` is `correct_and_retry` on the wire, but a bare retry reproduces it: only
+    # a new discovery under a new revision changes what gets retrieved.
     fix = {"definition_id": SPEC_KENYA, "next_step": "search"}
     surface = _surface(
         real_schemas,
@@ -979,7 +931,6 @@ async def test_a_definition_no_longer_held_sends_the_requirement_back_to_discove
 
 
 def _refused_by(tool: str, body: Mapping[str, Any]) -> ToolCallResult:
-    """What `tool` answers when dfo-apis refuses its call with the `/v2` problem `body`."""
     problem = v2_problem({"type": "about:blank", **body})
     assert isinstance(problem, V2Problem)
     served = (
@@ -1015,12 +966,19 @@ _STARTS_AGAIN = "starts again at 00:00 UTC, in about 22 hours."
         ),
         (
             "ip:" + "1" * 32,
+            "model_spend",
+            "The amount set for new questions in words is used up, and they can be asked again "
+            "later, in about 22 hours.",
+            True,
+        ),
+        (
+            "ip:" + "1" * 32,
             "read-heavy",
             f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
             True,
         ),
     ],
-    ids=["guest", "signed-in", "unnamed", "reads"],
+    ids=["guest", "signed-in", "unnamed", "model-spend", "reads"],
 )
 async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_it_returns(
     approved_plan: PlanFactory,
@@ -1044,7 +1002,6 @@ async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_i
             "params": {"allowance": allowance},
         },
     )
-    # What the agent reads when it makes the call itself.
     assert told in (refused.structured_content or {})["message"]
     answers = {"get_data": [ok(manifest())]} | {tool: [refused]}
     surface = _surface(real_schemas, manifest(), **answers)
@@ -1058,8 +1015,7 @@ async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_i
     failed = failed_step(outcome)
     assert failed["code"] == "allowance_exhausted"
     assert _user_sentence(failed) == told
-    # The agent reads the reader's sentence and starts no other plan or fetch. `ctx` is
-    # read only to give the plan call back.
+    # `ctx` is read only to give the plan call back.
     after, given_back = _after_stop(None, failed, None)  # type: ignore[arg-type]
     assert not given_back
     assert "No other plan, fetch or calculation" in after
@@ -1134,8 +1090,7 @@ async def _assert_rediscovery_stops(
 async def test_a_refused_steps_detail_carries_the_message_and_no_envelope(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The detail reaches the planner's replan prompt, cut at 2,000 characters. A
-    refusal's text is its message alone, with the envelope in `_meta`."""
+    """The detail reaches the planner's replan prompt, cut at 2,000 characters."""
     served = to_tool_result(ToolRefusal.internal_error(tool="aggregate"))
     text = served.content[0].text
     assert isinstance(text, str)
@@ -1178,11 +1133,8 @@ async def test_a_step_is_checked_against_the_source_it_was_bound_to_not_whatever
     population_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # get_data answers the debt step (bound to Kenya's debt source) with the
-    # population source's manifest: a different spec_id and identity, under
-    # the very same tool. The step is checked against the source it was
-    # compiled to retrieve, not whichever spec_id the manifest happens to
-    # name, so this is still checked, and fails, as source drift.
+    # The debt step is answered with the population source's manifest. The step is checked against
+    # the source it was compiled to retrieve, whichever `spec_id` the manifest names.
     wrong = manifest_for(population_source())
     surface = ScriptedSurface(
         schemas=real_schemas, responses={"get_data": [ok(wrong)], "aggregate": [ok(RESULT_FRAME)]}
@@ -1196,13 +1148,7 @@ async def test_a_step_is_checked_against_the_source_it_was_bound_to_not_whatever
 
 
 class _RacingSurface:
-    """A `ToolSurface` whose `get_data` answers two concurrent retrievals apart by `spec_id`:
-    the Kenya debt call raises after a short delay, and the population call
-    succeeds only after a longer one. A wave that stops at the first exception
-    rather than waiting for the rest of it would see the population call still
-    short of its own delay when the run raises; one that awaits the whole wave
-    sees it finish.
-    """
+    """The debt call raises first, so a wave that stops at it leaves the population call unfinished."""
 
     def __init__(self, schemas: list[ToolSchema], population_manifest: dict[str, Any]) -> None:
         self.schemas = list(schemas)
@@ -1233,12 +1179,8 @@ async def test_an_unexpected_exception_in_one_step_waits_for_its_wave_before_pro
     population_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # `two_source_plan`'s two retrievals, "debt" and "pop", share wave 0. An
-    # exception `_attempt` never caught (anything but `Stopped`) must still
-    # let the wave's other step run to completion, not abandon it unawaited
-    # the moment the first exception surfaces.
-    # The run is recorded failed, and what is raised names it, the defect
-    # its cause.
+    # "debt" and "pop" share wave 0. An exception `_attempt` does not catch must still let the
+    # wave's other step run to completion.
     surface = _RacingSurface(real_schemas, manifest_for(population_source()))
     ledger = InMemoryRunLedger()
 
@@ -1257,9 +1199,8 @@ async def test_an_unexpected_exception_in_one_step_waits_for_its_wave_before_pro
 async def test_a_retrieval_reminted_under_another_id_is_still_checked_against_its_source(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `get_data` may answer with a version of another dataset; the approved source is
-    # found by the id the step was compiled to call with, and the drift check compares
-    # the version's dataset with it.
+    # The drift check finds the approved source by the id the step was compiled to call with, so a
+    # version of another dataset is compared with that.
     reminted = manifest()
     reminted["version"]["dataset"] = {"id": "spec_" + "e" * 32}
     surface = _surface(real_schemas, reminted)
@@ -1281,10 +1222,7 @@ async def test_a_run_refuses_world_read_member_by_member_over_earth_alone(
     monkeypatch: pytest.MonkeyPatch,
     members: bool,
 ) -> None:
-    """World read member by member over a source binding Earth alone, in a plan
-    approved while admission's evidence check let it through (patched out here):
-    the run's own check refuses it before any reader takes the world for its
-    countries."""
+    """Admission's check is patched out, as for a plan approved before admission refused it."""
     earth = ResolvedEntity(role="observationAbout", ref="Earth", label="World")
     world = source(
         entities=(earth,),
@@ -1314,8 +1252,7 @@ async def test_a_run_refuses_world_read_member_by_member_over_earth_alone(
 
 
 class _BySpecSurface(ScriptedSurface):
-    """A `ScriptedSurface` whose `get_data` answers each call with the manifest held
-    for the spec_id it names."""
+    """`get_data` answers each call with the manifest of the `spec_id` it names."""
 
     def __init__(self, schemas: list[ToolSchema], manifests: Mapping[str, dict[str, Any]]) -> None:
         super().__init__(schemas=schemas, responses={})
@@ -1340,11 +1277,7 @@ async def test_a_wholes_retrieval_is_held_to_the_parties_its_part_covers(
     manifest_for: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The United States' ODA to Kenya as a share of its whole over every donor, whose
-    source binds Kenya and which Search summed over the donors, so the plan sums them
-    (`Plan.whole_sums`). The whole states no entity, and its retrieval answering
-    with Uganda's aid is refused, since the whole covers what its part covers,
-    Kenya included."""
+    """The whole states no entity. Uganda's aid is refused, since it covers what its part covers."""
     usa = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
     uganda = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
@@ -1437,12 +1370,10 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
     monkeypatch: pytest.MonkeyPatch,
     paired: bool,
 ) -> None:
-    """US bilateral ODA as a share of its whole over every provider. The part's search
-    bound "United States" to `country/USA`, which its source labels "USA"; the
-    whole's source, Search's answer to a request with no words, labels it "United
-    States of America" and binds no row. The run checks the whole's retrieval on its
-    approved source viewed with its part's name facts, so the donor is met; with the
-    pairing bypassed it is not, and the run refuses `requirement_unmet`."""
+    """The sources label `country/USA` differently, and the whole's binds no row.
+
+    Without the part's name facts the run refuses `requirement_unmet`.
+    """
     usa = ResolvedEntity(role="origin", ref="country/USA", label="USA")
     period = Period(start=2015, end=2024)
     identity = {"stat_var": "ODA", "entities": {"origin": [usa.ref]}}
@@ -1458,7 +1389,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
         decision_ids=["measure"],
         measure="total ODA",
         period=period,
-        whole_of=WholeOf(part="us_bilateral", axis="provider"),
+        whole_of=WholeOf(part="us_bilateral", axis="flow_scope"),
     )
     share = share_of("share", "us_bilateral", "us_total")
     part_source = source(
@@ -1469,7 +1400,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
     whole_source = source(
         spec_id=SPEC_POPULATION,
         entities=(usa.model_copy(update={"label": "United States of America"}),),
-        identity=identity,
+        identity={**identity, "stat_var": "ODATotal"},
     )
     draft = Plan(
         question="What share of US ODA was bilateral?",
@@ -1623,8 +1554,8 @@ async def test_a_refusal_whose_fix_is_a_methodological_alternative_goes_back_to_
     code: str,
     fix: dict[str, Any],
 ) -> None:
-    # Each of these carries the alternatives the user could choose between;
-    # picking one changes the plan, so the planner gets them, not a dead end.
+    # Each of these has alternatives for the user. Picking one changes the plan, so the planner gets
+    # them.
     surface = _surface(
         real_schemas, manifest(), aggregate=[refusal(code, "correct_and_retry", fix=fix)]
     )
@@ -1643,10 +1574,9 @@ async def test_a_refusal_whose_fix_is_a_methodological_alternative_goes_back_to_
 async def test_a_correction_the_compiler_already_rules_out_stops_the_run_with_the_fix_kept(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema], code: str
 ) -> None:
-    # The compiler writes every column list from the source's own roles and
-    # reports `join_no_common_key_columns` itself, so either reaching the
-    # executor is a compiler bug, not a choice for the user. The tool's own
-    # `fix` still rides along on the refusal, unacted on.
+    # The compiler writes every column list from the source's roles and reports
+    # `join_no_common_key_columns` itself, so either one reaching the executor is a compiler bug,
+    # and the user is offered no choice.
     fix = {"parameter": "group_by", "available": ["recipient", "creditor"]}
     surface = _surface(
         real_schemas, manifest(), aggregate=[refusal(code, "correct_and_retry", fix=fix)]
@@ -1663,9 +1593,8 @@ async def test_a_correction_the_compiler_already_rules_out_stops_the_run_with_th
 async def test_a_terminal_step_that_produced_no_frame_is_refused_not_a_crash(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `Workflow` rejects a terminal id it does not hold, so this can only be
-    # reached by a workflow that bypassed its own validation -- but the run
-    # answers with a typed refusal naming the step, not a `KeyError`.
+    # `Workflow` rejects a terminal id it does not have, so only a workflow that bypassed its
+    # validation gets here.
     approved = approved_plan()
     assert approved.workflow is not None
     workflow = approved.workflow.model_copy(
@@ -1716,7 +1645,7 @@ async def test_a_retrieval_missing_one_of_two_named_entities_leaves_it_out_and_r
     on_missing: str,
     accepted: bool,
 ) -> None:
-    # Kenya's series stopped before the period: the retrieval holds Ghana's alone.
+    # Kenya's series stopped before the period, so the retrieval has Ghana's alone.
     ghana_only = manifest()
     ghana_only["statistics"][0]["entities"] = [{"role": "recipient", "ref": "country/GHA"}]
     surface = _surface(real_schemas, ghana_only)
@@ -1738,7 +1667,6 @@ async def test_a_retrieval_missing_one_of_two_named_entities_leaves_it_out_and_r
         assert isinstance(outcome, Refused), outcome
         assert outcome.refusal is RefusalKind.REQUIREMENT_UNMET
         findings = outcome.issues
-        # The approved source resolves Kenya, so the user named it right.
         failed = failed_step(outcome)
         assert failed["code"] == "entity_no_series"
         assert "resolves no entity" not in failed["message"]
@@ -1765,7 +1693,7 @@ async def test_a_retrieval_missing_a_required_entity_is_not_evidence(
     assert "entity_no_series" in [issue.code.value for issue in outcome.issues]
     # The stop names the source it read, as a `RediscoveryNeeded` does.
     assert outcome.spec_id == SPEC_KENYA
-    # The verb never ran: evidence is checked before anything depends on it.
+    # Evidence is checked before anything depends on it.
     assert [name for name, _ in surface.calls] == ["get_data"]
 
 
@@ -1794,8 +1722,7 @@ async def test_missing_years_are_recorded_or_refused_as_the_requirement_says(
     ("lookup", "labels"),
     [
         pytest.param("graph", ["Kenya", "Germany", None], id="named-by-the-graph"),
-        # A lookup that fails or hangs leaves the donors unlabelled, and the
-        # step goes on, whatever lookup was injected.
+        # A lookup that fails or hangs leaves the donors unlabelled, and the step goes on.
         pytest.param("graph-fails", ["Kenya", None, None], id="graph-lookup-fails"),
         pytest.param("raises", ["Kenya", None, None], id="injected-lookup-raises"),
         pytest.param("hangs", ["Kenya", None, None], id="injected-lookup-hangs"),
@@ -1810,13 +1737,11 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
     lookup: str,
     labels: list[str | None],
 ) -> None:
-    """Kenya's series from two donors miss years. The approved source labels
-    Kenya, so the run asks for the donors' names alone, and keeps the name
-    the graph gives one and none for the one it does not hold."""
+    """The source labels Kenya, so the run asks the graph for the donors' names alone."""
     sparse = manifest()
     (row,) = sparse["statistics"]
     row["observations"] = 7
-    # The same list the statistics fetch reads, replaced in place.
+    # The statistics fetch reads this same list, so it is replaced in place.
     sparse["statistics"][:] = [
         {**row, "entities": [*row["entities"], {"role": "donor", "ref": donor}]}
         for donor in ("donor/DEU", "donor/XYZ")
@@ -1860,8 +1785,8 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
     ]
 
 
-# Graph nodes recorded from the nodes route: a CRS purpose code, whose label carries its
-# code system after it, and a node of another kind.
+# Recorded from the nodes route: a CRS purpose code, whose label ends with its code system, and a
+# node of another kind.
 _NODES = Path(__file__).resolve().parents[4] / "data-mcp" / "tests" / "fixtures"
 _CODE_NODE = CodeNode.model_validate_json((_NODES / "upstream" / "node_code.json").read_text())
 _OTHER_NODE = OtherNode.model_validate_json((_NODES / "upstream" / "node_other.json").read_text())
@@ -1870,18 +1795,17 @@ _OTHER_NODE = OtherNode.model_validate_json((_NODES / "upstream" / "node_other.j
 @pytest.mark.parametrize(
     ("cell", "label"),
     [
-        # Text the nodes route refuses as a dcid is not asked for.
+        # The nodes route refuses text as a dcid, so it is not asked for.
         pytest.param("humanitarian aid", None, id="text"),
-        # A breakdown cell holds the code's dcid (dfo-apis `datasets_api.decode`). It
-        # takes the code's label without its code system, as the figures name it.
+        # A breakdown cell has the code's dcid. It takes the code's label without its code system,
+        # as the figures name it.
         pytest.param(
             _CODE_NODE.ref,
             "civilian peace-building, conflict prevention and resolution",
             id="code-dcid",
         ),
-        # A code dcid the graph does not name keeps no label, so a note counts its series.
+        # A note counts the series of a code dcid the graph does not name.
         pytest.param("CRSPurposeCode99999", None, id="code-dcid-unnamed"),
-        # A dcid the graph holds as no code of the cell's axis keeps no label.
         pytest.param(_OTHER_NODE.ref, None, id="not-a-code"),
     ],
 )
@@ -1894,9 +1818,6 @@ async def test_a_series_breakdown_cell_is_named_by_the_graph_only_as_a_code_of_i
     cell: str,
     label: str | None,
 ) -> None:
-    """Two series miss years: one from a donor, one under a breakdown's sector cell.
-    The donor is named by the graph in every case, and the sector when its cell is
-    the dcid of a code of its axis."""
     sparse = manifest()
     (row,) = sparse["statistics"]
     row["observations"] = 7
@@ -2035,9 +1956,6 @@ async def test_an_unreadable_surface_stops_the_run_before_any_call(
     assert surface.calls == []
 
 
-# -- the shape check and the empty-result rule ----------------------------------------
-
-
 @pytest.fixture
 def three_step_plan(
     decision: Callable[..., Decision],
@@ -2046,10 +1964,7 @@ def three_step_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Plan:
-    """retrieve -> aggregate (non-terminal) -> aggregate (terminal): proves a
-    non-terminal step's own zero-row result does not refuse the run on its
-    own, since the empty-result rule applies to a terminal step alone.
-    """
+    """The middle aggregate is not terminal: the empty-result rule is for terminal steps alone."""
     dataset = requirement()
     totals = derived_requirement()
     totals_again = derived_requirement(id="annual_totals_again", input_id="annual_totals")
@@ -2105,11 +2020,7 @@ async def test_a_terminal_step_finishes_only_once_its_frame_stands(
     stands: bool,
     endings: list[tuple[str, str, str | None]],
 ) -> None:
-    """The run ends the terminal `totals` finished only when its frame
-    stands as an answer, and refused with the answer check's code otherwise,
-    so a caller left with no outcome, as a ledger fault after the answer
-    check leaves `execute`, never reads a refused one as complete. A
-    finished step carries its call's answer and how long the call took."""
+    """A caller left with no outcome, as after a ledger fault, must not read a refusal as complete."""
     result = RESULT_FRAME if stands else {**RESULT_FRAME, "rows": 0, "stat_var_count": 0}
     surface = _surface(real_schemas, manifest(), aggregate=[ok(result)])
     heard: list[StepEnding] = []
@@ -2128,10 +2039,8 @@ async def test_a_terminal_step_finishes_only_once_its_frame_stands(
 async def test_a_zero_row_terminal_result_is_refused(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `aggregate`'s own capability row leaves `empty_is_an_answer` at its
-    # `False` default, so a terminal aggregate matching nothing is refused,
-    # not silently completed (`ac1024c`'s own behaviour, per `run.py:36-43`
-    # at the time this rule did not exist).
+    # `aggregate`'s capability row leaves `empty_is_an_answer` at `False`, so a terminal aggregate
+    # matching nothing is refused.
     empty = {**RESULT_FRAME, "rows": 0, "stat_var_count": 0}
     surface = _surface(real_schemas, manifest(), aggregate=[ok(empty)])
 
@@ -2145,10 +2054,8 @@ async def test_a_zero_row_terminal_result_is_refused(
 async def test_a_zero_row_terminal_result_is_accepted_when_its_capability_says_so(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # Stands in for `filter`'s own `empty_is_an_answer=True` row on the
-    # terminal step's tool, isolating the empty-result rule itself from a
-    # full filter chain: a filter matching nothing is a real answer, and it
-    # is the capability row alone that says so.
+    # Stands in for `filter`'s `empty_is_an_answer=True` row: a filter matching nothing is a real
+    # answer.
     empty = {**RESULT_FRAME, "rows": 0, "stat_var_count": 0}
     permissive = tuple(
         c.model_copy(update={"empty_is_an_answer": True}) if c.tool.name == "aggregate" else c
@@ -2202,8 +2109,8 @@ async def test_a_step_records_the_counts_its_result_declares(
     gdp_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # `get_data`'s manifest never carries the member, so both retrievals
-    # record 0 whatever the quotient declares.
+    # `get_data`'s manifest never has the member, so both retrievals record 0 whatever the quotient
+    # declares.
     plan = two_input_plan(kind="quotient_of")
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2231,9 +2138,8 @@ async def test_a_step_records_the_counts_its_result_declares(
 async def test_a_declared_shape_differing_from_the_prediction_is_refused(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `totals`'s step carries `expected_role_keys=()`; a result declaring a
-    # role column the plan was not compiled to expect is a mismatch between
-    # what the tool actually did and what compiling predicted it would do.
+    # `totals` has `expected_role_keys=()`, so a declared role column differs from what compiling
+    # predicted.
     mismatched = {**RESULT_FRAME, "role_keys": ["reporter"]}
     surface = _surface(real_schemas, manifest(), aggregate=[ok(mismatched)])
 
@@ -2249,9 +2155,8 @@ async def test_a_declared_measure_count_is_compared_only_once_there_are_rows_to_
 ) -> None:
     two_measures = {**RESULT_FRAME, "stat_var_count": 2}
     zero_row_two_measures = {**RESULT_FRAME, "rows": 0, "stat_var_count": 2}
-    # The empty-result rule is a separate check from the shape check this
-    # test is about, so `aggregate` is made permissive of an empty result
-    # here to isolate the measure-count comparison on its own.
+    # `aggregate` may be empty here, so that the empty-result rule does not hide the measure-count
+    # comparison.
     permissive = tuple(
         c.model_copy(update={"empty_is_an_answer": True}) if c.tool.name == "aggregate" else c
         for c in CAPABILITIES
@@ -2272,12 +2177,8 @@ async def test_a_declared_measure_count_is_compared_only_once_there_are_rows_to_
 
     assert isinstance(refused, Refused)
     assert refused.refusal is RefusalKind.SHAPE_MISMATCH
-    # With zero rows there is no stat_var to count, so the measure mismatch
-    # is not compared and only the (matching) role keys are.
+    # With zero rows there is no stat_var to count, so only the role keys are compared.
     assert isinstance(accepted, Accepted), accepted
-
-
-# -- concurrent, independent steps ----------------------------------------------------
 
 
 async def test_two_independent_retrievals_run_concurrently_and_land_in_workflow_order(
@@ -2288,10 +2189,8 @@ async def test_two_independent_retrievals_run_concurrently_and_land_in_workflow_
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # `get_data` is delayed, so the two retrievals overlap only if the run
-    # actually holds both in flight at once rather than awaiting one to
-    # completion before starting the other -- a serial loop could never
-    # push `max_concurrency` past 1.
+    # `get_data` is delayed, so that only a run with both retrievals in flight at once pushes
+    # `max_concurrency` past 1.
     surface = ScriptedSurface(
         schemas=real_schemas,
         responses={
@@ -2305,9 +2204,7 @@ async def test_two_independent_retrievals_run_concurrently_and_land_in_workflow_
 
     assert isinstance(outcome, Accepted), outcome
     assert surface.max_concurrency == 2
-    # `workflow.steps` interleaves the two retrieve/aggregate pairs
-    # (`debt`, `totals`, `pop`, `population_totals_op`); the wave that ran
-    # `debt` and `pop` together does not disturb that order.
+    # The record keeps workflow order, although `debt` and `pop` ran together in one wave.
     assert [step.step_id for step in outcome.steps] == [
         "debt",
         "totals",
@@ -2322,11 +2219,8 @@ async def test_two_independent_retrievals_run_concurrently_and_land_in_workflow_
 async def test_an_aggregate_never_starts_before_its_own_retrieval_returns(
     three_step_plan: Plan, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `three_step_plan` is a straight chain (retrieve -> aggregate ->
-    # aggregate); delaying `get_data` proves the chain is honoured rather
-    # than merely inferred from a passing outcome -- a step that started
-    # early would overlap the delayed retrieval and push `max_concurrency`
-    # past 1.
+    # A step that started early would overlap the delayed retrieval and push `max_concurrency` past
+    # 1.
     surface = ScriptedSurface(
         schemas=real_schemas,
         responses={"get_data": [ok(manifest())], "aggregate": [ok(RESULT_FRAME)]},
@@ -2346,10 +2240,8 @@ async def test_a_refusal_on_one_of_two_concurrent_retrievals_leaves_the_other_it
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    # `debt`'s `get_data` call is delayed and then transport-fails; `pop`'s
-    # own `get_data` call, in the same wave, succeeds well before the
-    # delay elapses. The step reading `pop` rests on no stop, so it runs and
-    # answers, and `totals`, which reads `debt`, does not run.
+    # `debt`'s `get_data` call is delayed and then fails in transport, after `pop`'s has succeeded.
+    # Only the step that reads `pop` runs.
     for _ in range(3):
         surface = ScriptedSurface(
             schemas=real_schemas,
@@ -2412,12 +2304,7 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     two_source_plan: PlanFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`stopped = stopped or outcome` used to keep only the first `Stopped` in
-    wave order and drop `pop`'s own refusal; a wave that surfaces two stale
-    sources should let one replan fix both. Both retrievals refuse with
-    `upstream_version_changed`, one of the refusals the existing fixtures
-    already produce (see `test_a_refresh_then_retry_refusal_sends_the_
-    requirement_back_to_discovery`)."""
+    """A wave that surfaces two stale sources lets one replan fix both."""
     surface = ScriptedSurface(
         schemas=real_schemas,
         responses={
@@ -2454,10 +2341,7 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_reports_eac
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Both terminal steps finish with zero rows, which no aggregate's answer
-    may hold. The run reports a stop for each, so the planner's replan reads
-    both, and each step ends refused with the answer check's code, also as the outcome alone states it, for a run read back from the ledger
-    or another caller's drive, which records no endings here."""
+    """The outcome alone must state the same endings, for a run read back from the ledger."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2532,12 +2416,7 @@ async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_cod
     second: ToolCallResult,
     stop: tuple[RefusalKind, str, str | None],
 ) -> None:
-    """`totals` matches no rows while its sibling terminal step stops for a
-    reason of its own: the answer check finding no row count, a frame the
-    run cannot read, or the tool's refusal. Whichever stop the run comes to,
-    and whether or not the answer check ran, `totals` ends refused with its
-    own `empty_answer` and the sibling with its own stop's code. The outcome
-    names both, a stop met while the steps ran before one of the answer check."""
+    """`totals` matches no rows while its sibling stops for another reason."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2590,9 +2469,7 @@ async def test_a_stopped_run_answers_with_the_finished_terminal_steps_an_accepte
     rows: int,
     answers: list[str],
 ) -> None:
-    """`totals` finishes in the wave where its sibling terminal step refuses.
-    Zero rows from `aggregate`, whose empty result is not an answer, keeps it
-    out of the stop's `answers`, as `EMPTY_ANSWER` would on an accepted run."""
+    """Zero rows from `aggregate` is not an answer, so it stays out of the stop's `answers`."""
     surface = ScriptedSurface(
         schemas=real_schemas,
         responses={
@@ -2612,19 +2489,12 @@ async def test_a_stopped_run_answers_with_the_finished_terminal_steps_an_accepte
     assert list(outcome.answers) == answers
 
 
-# -- wave concurrency is bounded -------------------------------------------------------
-
 _SIX_REQ_IDS = tuple(f"req{n}" for n in range(6))
 _SIX_SPEC_IDS = tuple(f"spec_{chr(ord('a') + n) * 32}" for n in range(6))
 
 
 class _ConcurrencyProbeSurface:
-    """Answers each `get_data` call by its own `spec_id` and every `aggregate`
-    call with the same result, and records the in-flight call count at the
-    moment each call is made (increment, yield to the loop, decrement) --
-    the highest count observed is the most calls this surface ever held in
-    flight at once, at the point of call.
-    """
+    """Records the highest number of calls in flight at once."""
 
     def __init__(self, *, schemas: list[ToolSchema], manifests: dict[str, dict[str, Any]]) -> None:
         self.schemas = list(schemas)
@@ -2661,9 +2531,7 @@ def six_step_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Plan:
-    """Six independent retrieve-then-aggregate pairs: every retrieve step is
-    level 0, with no binding on any other, so all six share the first wave.
-    """
+    """No retrieve step has a binding on another, so all six share the first wave."""
     totals_ids = [f"totals{n}" for n in range(6)]
     requirements = [requirement(id=req_id) for req_id in _SIX_REQ_IDS]
     totals = [
@@ -2727,9 +2595,6 @@ async def test_a_wave_wider_than_the_bound_queues_at_the_point_of_call(
     assert surface.peak_in_flight == 2
 
 
-# default_fetch_series_stats: the per-series statistics of a retrieval
-
-
 async def test_a_version_holding_no_rows_has_no_series_to_read(
     monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
 ) -> None:
@@ -2751,9 +2616,7 @@ async def test_a_version_whose_frame_the_store_does_not_hold_stops_the_step_unus
     real_schemas: list[ToolSchema],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A version names its series by label alone, so their StatVars and entities are read
-    from the frame data-mcp registered (`frame_series_statistics`). A frame the store does
-    not hold leaves the series unchecked, which is no fact of the data."""
+    """Series' `StatVar`s and entities are read from the registered frame, not the version."""
     monkeypatch.setattr(
         "harness.pipeline.execution.statistics.frame_series_statistics",
         _frame_series_statistics,

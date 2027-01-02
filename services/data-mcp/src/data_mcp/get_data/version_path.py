@@ -1,47 +1,12 @@
 """`get_data` on a stored dataset through dfo-apis' `/v2` version routes.
 
-`read_stored_version` reads the dataset as it stands. A call that asks for other places or
-years, a sum or a breakdown reads the dataset `data_mcp.get_data.asked` finds for it, through
-`read_registered` and `version_result` as well. A read takes the latest version in two API calls when it is stored: the
-version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version's
-facts, which link its canonical Parquet file, and the rows route
-(`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers 302 to a
-signed storage URL, whose GET is not a dfo-apis call. The facts carry the sentence,
-coverage, series figures, citation and warnings the digest names, so the call reads them
-in the same two calls and never asks route 8 for a `format=` redirect, which answers
-without them. The result carries the moves the frame's row count allows
-(`frame_moves_meta`).
+A stored version is read in two API calls: the version request (route 8), whose facts have
+everything the digest names, and the rows route (route 11). The request never asks for a `format=`
+redirect, which answers without the facts.
 
-A version request that outlasts its `Prefer: wait` answers 202 with a job, which this
-module follows through the job read (route 12) until it succeeds, fails, or reaches the
-call's post-mint reserve, where it refuses `operation_still_processing` as a v1 mint
-operation does. A succeeded job links the version it built (`result.href`), whose
-facts the version read (route 10) gives. A dataset id of identity version 1 that dfo-apis maps answers 308 to
-the same route on its identity version 2 dataset, which this module follows once.
-
-A problem refuses as the v1 problem of the same code does
-(`data_mcp.refusals.v2_problem`). A code that says dfo-apis holds no such dataset
-refuses `definition_not_held` only when the version request (route 8, after its one
-308 too) answers it; the same code from a failed job, the job, version or rows route
-refuses with that code. The canonical file is the facts' `files.frame` when they list
-one, else their `files.parquet` (`_canonical_format`). It
-registers through `data_mcp.frames.register.register_canonical`, the registration a v1
-mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
-is read back with no file request, a fetched file registers once its rows hash to the
-facts' `rows_sha256`. No read writes a mint record: the frame's trace names the
-version (`MaterialisationTrace.dataset_content_version`) and marks it a `/v2` version
-(`MaterialisationTrace.v2_version`), so a reader of the pair finds
-a `/v2` frame (`common.materialisation.stores.holder.stored_version`), which no version 1
-route serves.
-
-A call that asks for `place_types` reads the version's CSV file beside the canonical file
-(route 11 `format=csv`, a third API call), the two fetched at once. The CSV holds the same rows in the same order,
-then per role its `_label` and `_code` and the enrichment columns a v1 mint's
-`options.enrichment: "default"` gave: `{role}_type`, and on a flow party role
-`{role}_party_kind`, `{role}_party_class` and `{role}_party_whole`. `with_place_types`
-adds those enrichment columns to the canonical frame as role keys, an empty cell written
-`UNTYPED`, and the frame is registered as a rendering of the version, named by its
-columns and the CSV's digest (`frame_ref_for`, `data_mcp.frames.register.register_rendering`).
+No read writes a mint record: the frame's trace names the version and marks it a `/v2` version,
+which no version 1 route serves. A frame with `place_types` is registered as a rendering of the
+version, named by its columns and the CSV's digest.
 """
 
 from __future__ import annotations
@@ -61,6 +26,7 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis import versions
 from common.apis.derive import BuildTimedOut, derivation_of
+from common.apis.held_back import held_back_runs_of, within_read
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
@@ -70,9 +36,10 @@ from common.mcp.refusal import shape_mismatch_detail
 from common.mcp.warning_audience import for_model
 from common.mcp.warning_text import model_detail
 from common.moves.rules import FrameFacts, moves_meta
+from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
-from common.reading.share_amounts import stated_amounts
-from common.reading.version_notes import listed_series, series_lines
+from common.reading.share_amounts import stated_amounts, stated_unit
+from common.reading.version_notes import listed_series, series_lines, version_heading
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
@@ -134,19 +101,15 @@ from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
-# The warning a fault while building a result's moves logs (`frame_moves_meta`).
 NEXT_LINE_FAILED = "next_line_failed"
 
-# The problem codes that say dfo-apis holds no dataset under the id when the version
-# request answers them, or no version it names, which `get_data` refuses
-# `definition_not_held` as it refuses an id neither store holds. A `not_found` names a job
-# or code the route does not hold, not the dataset.
+# The codes that say dfo-apis has no such dataset or version when the version request answers them.
+# A `not_found` names a job or code the route does not have, so it is not one of them.
 NOT_HELD_CODES = frozenset({"dataset_unknown", "version_unknown", "dataset_not_carried_over"})
 
-# Seconds of the call's deadline the store write leaves for rendering the result.
 _AFTER_WRITE_RESERVE_S = 1.0
 
-# The transport of the signed storage URL's GET, `None` for the network. Tests replace it.
+# `None` for the network. Tests replace it.
 storage_transport: httpx2.AsyncBaseTransport | None = None
 
 # The wait between job reads when dfo-apis did not apply `Prefer: wait`. Tests replace it.
@@ -162,8 +125,8 @@ class Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of th
 
 
 def _refuse_not_held(exc: UpstreamError, *, dataset_id: str) -> None:
-    """Refuse `definition_not_held` where the version request's failure `exc` states a
-    code that says dfo-apis holds no such dataset; else return, and the caller re-raises.
+    """Return when `exc` states another code, and the caller re-raises. Use it for the version
+    request alone: the same code from a job, version or rows route refuses with that code.
 
     Raises:
         Refused: The version request answered a code in `NOT_HELD_CODES`.
@@ -181,7 +144,6 @@ def _unusable(detail: str) -> Refused:
 
 
 def _refusal_of(unread: versions.VersionUnread) -> ToolRefusal:
-    """data-mcp's refusal of a version `common.apis.versions` could not read."""
     match unread:
         case versions.BuildFailed(problem=problem):
             return refusal_for_v2_problem(problem, tool="get_data")
@@ -204,7 +166,6 @@ def _refusal_of(unread: versions.VersionUnread) -> ToolRefusal:
 
 @contextmanager
 def refusing() -> Generator[None]:
-    """Raise a version the block could not read as `Refused`."""
     try:
         yield
     except versions.VersionUnread as unread:
@@ -212,16 +173,15 @@ def refusing() -> Generator[None]:
 
 
 def api_path(location: str, *, what: str) -> str:
-    """`common.apis.versions.api_path`, refusing as this module does."""
     with refusing():
         return versions.api_path(location, what=what)
 
 
 @dataclass(frozen=True, kw_only=True)
 class VersionPending:
-    """A version request dfo-apis answered with a job that had not ended: `job_id`, its
-    last `status`, and the wait its `Retry-After` named, else `DEADLINE_RETRY_AFTER_S`.
-    The same request sent again answers the same job, or the version once it is built."""
+    """A version request dfo-apis answered with a job that had not ended. The same request sent
+    again answers the same job, or the version once it is built.
+    """
 
     job_id: str
     status: str
@@ -241,11 +201,8 @@ async def _version_answered(
     deadline: CallDeadline,
     follow_job: bool,
 ) -> dict[str, Any]:
-    """The facts the version request's `response` gives (`versions.version_answered`).
-
-    Raises:
-        _Pending: With `follow_job` false, the request answered a job that had not
-            ended.
+    """Raises `_Pending` when `follow_job` is false and the request answered a job that had not
+    ended.
     """
     with refusing():
         try:
@@ -271,7 +228,6 @@ async def _version_answered(
 async def read_version(
     client: UpstreamClient, dataset: str, cv: str, *, deadline: CallDeadline, exact: bool = False
 ) -> dict[str, Any]:
-    """The facts of the version `cv` of `dataset` (route 10, `versions.read_version`)."""
     with refusing():
         facts = await versions.read_version(
             client, dataset, cv, deadline=deadline, allow_redirect=not exact
@@ -291,7 +247,6 @@ async def _fetch_file(
     what: str = "Parquet file",
     budget_s: float | None = None,
 ) -> bytes:
-    """The version's file in `file_format`, checked against the sha256 its facts name."""
     with refusing():
         data = await versions.fetch_file(
             client,
@@ -306,18 +261,15 @@ async def _fetch_file(
 
 
 def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]:
-    """`frame`, a version's canonical frame, with the enrichment columns of its roles
-    the version's CSV file `data` holds (`enrichment_role`), and those columns' names.
+    """`frame` with the enrichment columns of its roles from the version's CSV file, and those
+    columns' names.
 
-    The CSV holds the canonical frame's rows in its order, so each enrichment cell joins
-    the row at its position, once every role cell of the CSV equals the frame's. An
-    empty cell, which apis writes for a place with no type or a party with no kind, is
-    `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
+    The CSV has the frame's rows in its order, so cells join by position, once every role cell of
+    the CSV equals the frame's. apis writes an empty cell for a place with no type or a party with
+    no kind, which becomes `UNTYPED`.
 
-    Raises:
-        Refused: `upstream_response_unusable` when the CSV does not parse, lacks
-            required type or kind columns for populated roles, or its rows do not line up
-            with the frame's.
+    Raises `Refused` when the CSV does not parse, lacks required type or kind columns for populated
+    roles, or its rows do not line up with the frame's.
     """
     roles = list(observed_shape(frame)[0])
     try:
@@ -386,9 +338,7 @@ def _checked_against_ceiling(row_count: int, *, settings: Settings) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class RegisteredFrame:
-    """The frame of a version, held in the frame store under `ref`: its columns, its role
-    keys, its distinct StatVar count, each distinct unit its rows hold, and `alone`, the
-    value of each role column whose rows all hold the same one."""
+    """`alone` has the value of each role column whose rows all have the same one."""
 
     ref: FrameRef
     columns: tuple[str, ...]
@@ -428,19 +378,13 @@ async def _register(
     deadline: CallDeadline,
     csv_fetch: asyncio.Task[bytes] | None = None,
 ) -> RegisteredFrame:
-    """Register the version's canonical frame under `ref` through `register_canonical`,
-    and return the frame read as it is held.
+    """Register the version's canonical frame under `ref` and return the frame read. With
+    `csv_fetch`, the running fetch of the CSV file, the frame has the places' types and is a
+    rendering of `ref`.
 
-    A pair the store holds is read back with no file request. Otherwise the canonical file
-    is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
-    its rows hash to their `rows_sha256`. No mint record is written: the trace names the
-    version. With `csv_fetch`,
-    the running fetch of the version's CSV file, the frame read holds the places' types
-    (`with_place_types`) and is held as a rendering of `ref`, under the pair its columns
-    and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV downloads
-    while the store is read and the canonical file fetched, and is awaited once
-    `register_canonical` returns: outside the store read's timeout, with no row claim
-    held across the download. `register_rendering` claims the rows again for its write.
+    `csv_fetch` is awaited once `register_canonical` returns: outside the store read's timeout, and
+    with no row claim kept across the download. `register_rendering` claims the rows again for its
+    write.
 
     Raises:
         Refused: A refusal, or a degrade that leaves no registered frame.
@@ -518,9 +462,7 @@ def _trace(
     columns: tuple[str, ...] = (),
     artifact_digest: str | None = None,
 ) -> MaterialisationTrace:
-    """The trace the frame held under `ref`, read from the version `dataset`, is stored
-    with: the canonical frame with no options, a rendering with its `columns` and the
-    digest of the CSV file they came from."""
+    """A rendering is stored with its `columns` and the digest of the CSV file they came from."""
     return MaterialisationTrace(
         upstream_trace=dict(facts.get("trace") or {}),
         spec_id=ref.spec_id,
@@ -530,15 +472,14 @@ def _trace(
         dataset_content_version=dataset.content_version,
         v2_version=True,
         derivation=derivation_of(facts),
-        # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
-        # frame-grammar cv_ is recorded for the store's content-version check.
+        # A `/v2` cv_ hashes the dataset beside the rows, so the frame-grammar cv_ is recorded for
+        # the store's content-version check.
         rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
     )
 
 
 def _registered_or_refused(outcome: MaterialisationOutcome, *, ref: FrameRef) -> None:
-    """Raise `Refused` unless `outcome` registered the frame held under `ref`: its own
-    refusal, else `service_unavailable` for a degrade that leaves no registered frame."""
+    """A degrade that leaves no registered frame raises `service_unavailable`."""
     if outcome.refusal is not None:
         raise Refused(outcome.refusal)
     if outcome.status != "registered":
@@ -554,14 +495,8 @@ def _registered_or_refused(outcome: MaterialisationOutcome, *, ref: FrameRef) ->
 def _digest(
     facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int, notes: Sequence[str] = ()
 ) -> GetDataDigest:
-    """The digest of a version read from its facts, in the order the mint digest
-    (`compose_get_data_digest`) prints the same parts: the sentence, the coverage, the
-    warnings that qualify it, one line per series of a version within
-    `STATISTICS_SERIES_CAP` series (`_series_lines`) or what a wider one is split by
-    (`split_line`), the source, the years held back, the group totals left out, and the
-    other warnings a model reads, all within `budgeted_notes`' budgets. `notes`, on what the
-    call itself changed, follow the sentence."""
-    lines = [str(facts.get("sentence") or f"Retrieved dataset {ref.spec_id}."), *notes]
+    """`notes` are on what the call itself changed."""
+    lines = [*(version_heading(facts) or [f"Retrieved dataset {ref.spec_id}."]), *notes]
     coverage = facts.get("coverage")
     coverage = coverage if isinstance(coverage, Mapping) else {}
     if (coverage_text := _coverage_line(coverage)) is not None:
@@ -572,8 +507,8 @@ def _digest(
     )
     lines.extend(budgeted.coverage)
     series = _series_lines(facts)
-    if series and (unit := _shared_unit(facts)) is not None:
-        lines.append(f"Values in {unit}.")
+    if series and (unit := _unit_line(facts)) is not None:
+        lines.append(unit)
     if series and (amounts := stated_amounts(facts)) is not None and amounts.whole:
         lines.extend(note for note in [amounts.unit_note] if note)
     series_at = len(lines)
@@ -583,9 +518,7 @@ def _digest(
         lines.append(split)
     if (source := source_line(facts)) is not None:
         lines.append(source)
-    held_back = coverage.get("held_back")
-    if isinstance(held_back, list) and held_back:
-        lines.append(f"Held back from the frame: {joined([str(run) for run in held_back])}.")
+    lines.extend(_held_lines(coverage))
     if (left_out := _left_out_line(facts)) is not None:
         lines.append(left_out)
     lines.extend(budgeted.other)
@@ -594,6 +527,23 @@ def _digest(
     return GetDataDigest(
         text=SECTION_BREAK.join(lines), list_lines=series_runs(lines, series_at, series)
     )
+
+
+def _held_lines(coverage: Mapping[str, Any]) -> list[str]:
+    """One line for each run of partial or projected years the version reaches, then the other
+    counts of `held_back`, which states every run first and in other words.
+    """
+    runs = coverage.get("held_back_runs")
+    stated = coverage.get("held_back")
+    others = (stated if isinstance(stated, list) else [])[len(runs) if runs else 0 :]
+    last = coverage.get("to")
+    reached = within_read(
+        held_back_runs_of(coverage), last_year=last if isinstance(last, int) else None
+    )
+    lines = [held_fact_line(run) for run in reached]
+    if others:
+        lines.append(f"Held back from the frame: {joined([str(each) for each in others])}.")
+    return lines
 
 
 def _coverage_line(coverage: Mapping[str, Any]) -> str | None:
@@ -611,7 +561,6 @@ def _coverage_line(coverage: Mapping[str, Any]) -> str | None:
 
 
 def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
-    """The facts' warnings that state a `detail`, each as a model reads it (`model_detail`)."""
     stated = facts.get("warnings")
     entries = stated if isinstance(stated, list) else []
     return [
@@ -624,24 +573,35 @@ def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
 
 
 def _series_lines(facts: Mapping[str, Any]) -> list[str]:
-    """One line for each series the digest lists (`common.reading.version_notes`). A lone series
-    has no label, which the sentence states, and starts "First"."""
+    """A lone series has no label, which the sentence states, and starts "First". A change has no
+    percentage, since the facts do not say whether the values are differences.
+    """
     lines = series_lines(
-        facts, cap=STATISTICS_SERIES_CAP, names_one=False, amounts=stated_amounts(facts)
+        facts,
+        cap=STATISTICS_SERIES_CAP,
+        names_one=False,
+        relative=False,
+        amounts=stated_amounts(facts),
     )
     return lines if len(lines) > 1 else [line[:1].upper() + line[1:] for line in lines]
 
 
-def _shared_unit(facts: Mapping[str, Any]) -> str | None:
-    """The unit every listed series states, `None` when they differ or state none."""
+def _unit_line(facts: Mapping[str, Any]) -> str | None:
+    """`None` when the listed series state several units or none. The lines print a value stored in
+    millions as "US$845.5 million", so a reader of a unit that names its scale would apply it again.
+    """
     units = {entry.get("unit") for entry, _ in listed_series(facts, cap=STATISTICS_SERIES_CAP)}
     unit = units.pop() if len(units) == 1 else None
-    return unit if isinstance(unit, str) else None
+    if not isinstance(unit, str):
+        return None
+    reading = stated_unit(facts.get("unit"))
+    if reading is None or reading.scale == 1:
+        return f"Values in {unit}."
+    return f"The source's unit is {unit}. The values below have that scale applied."
 
 
 def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
-    """What a version too wide to list is split by (`split_line`), read off the facts'
-    `dimensions`, `None` for a version listed series by series or with no series."""
+    """`None` for a version listed series by series or with no series."""
     total = facts.get("series_total")
     if type(total) is not int or not total or listed_series(facts, cap=STATISTICS_SERIES_CAP):
         return None
@@ -664,7 +624,6 @@ def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
 
 
 def source_line(facts: Mapping[str, Any]) -> str | None:
-    """The facts' cited sources as the mint digest's Source line (`citation_line`)."""
     citation = facts.get("citation")
     entries = citation if isinstance(citation, list) else []
     sources = [
@@ -679,8 +638,7 @@ def source_line(facts: Mapping[str, Any]) -> str | None:
 
 
 def _left_out_line(facts: Mapping[str, Any]) -> str | None:
-    """The group totals a definition that leaves party totals out left out of the frame,
-    by label, counted alone past `_LEFT_OUT_TOTALS_CAP`."""
+    """By label, counted alone past `_LEFT_OUT_TOTALS_CAP`."""
     stated = facts.get("party_totals_left_out")
     if not isinstance(stated, list) or not stated:
         return None
@@ -696,7 +654,6 @@ def _left_out_line(facts: Mapping[str, Any]) -> str | None:
     return f"Left out of the frame: {len(totals)} {noun}{names}."
 
 
-# At most this many left-out group totals are named; past it they are only counted.
 _LEFT_OUT_TOTALS_CAP = 10
 
 
@@ -714,20 +671,15 @@ async def _read_frame(
     exact: bool = False,
     beside: Callable[[Mapping[str, Any]], Coroutine[Any, Any, None]] | None = None,
 ) -> tuple[dict[str, Any], RegisteredFrame]:
-    """The facts of the latest version of `dataset_id`, or of its stored version
-    `content_version` (route 10, `read_version`) where given, and its frame as it is
-    registered (`_register`), read with the
-    places' types when `place_types` is set. The version request and the job read wait
-    until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
-    version read, the file read, the parse and the store write share. With
-    `background` the version request asks for a background build and sends
-    `Prefer: wait=0`. `beside` is what the caller reads with the facts while the frame is read
-    and stored; its failure is raised once the frame is stored.
+    """The facts of the latest version, or of `content_version`, and its registered frame.
+
+    The version request and the job read stop at the call's `CallBudget.post_mint_reserve_s`, which
+    the version read, the file read, the parse and the store write share. A failure of `beside` is
+    raised once the frame is stored.
 
     Raises:
         Refused: The read refused.
-        _Pending: With `follow_job` false, the version request answered a job that had
-            not ended.
+        _Pending: With `follow_job` false, the request answered a job that had not ended.
         UpstreamError: A dfo-apis call failed.
     """
     waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
@@ -738,13 +690,17 @@ async def _read_frame(
     else:
         try:
             with refusing():
-                response = await versions.post_version_request(
-                    client,
-                    dataset_id,
-                    wait=0 if background else versions.wait_s(waits_until),
-                    deadline=waits_until,
-                    background=background,
-                )
+                if background:
+                    response = await versions.start_version(
+                        client, dataset_id, deadline=waits_until, background=True
+                    )
+                else:
+                    response = await versions.post_version_request(
+                        client,
+                        dataset_id,
+                        wait=versions.wait_s(waits_until),
+                        deadline=waits_until,
+                    )
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
             raise
@@ -779,8 +735,6 @@ async def _read_facts(
     deadline: CallDeadline,
     place_types: bool,
 ) -> RegisteredFrame:
-    """The frame of the version `facts` states as it is registered (`_register`), with the
-    places' types when `place_types` is set."""
     try:
         ref = FrameRef.model_validate(
             {"spec_id": dataset_ref_id(facts.get("dataset")), "content_version": facts.get("id")}
@@ -790,8 +744,8 @@ async def _read_facts(
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     if type(rows) is int:
-        # Refused before any file is read, so a version past the ceiling stays out of
-        # memory. The Parquet footer's count is checked again once the file is read.
+        # Refused before any file is read, so a version past the ceiling stays out of memory. The
+        # Parquet footer's count is checked again once the file is read.
         _checked_against_ceiling(rows, settings=settings)
     csv_fetch = None
     if place_types:
@@ -825,16 +779,9 @@ async def read_registered(
     background: bool,
     beside: Callable[[Mapping[str, Any]], Coroutine[Any, Any, None]] | None = None,
 ) -> tuple[dict[str, Any], RegisteredFrame]:
-    """The facts and the registered frame of the latest version of `dataset_id`, read
-    through the `/v2` version routes. `place_types` reads the version's CSV file too
-    and adds the places' types to the frame (`with_place_types`). `beside` runs with the
-    facts while the frame is read (`_read_frame`).
-
-    The version request and the job read wait as `_read_frame` says. With `background`
-    neither waits: dfo-apis queues the build of a version it does not store as a
-    background job, and the call refuses `operation_still_processing` at once, which
-    leaves the next request for the dataset to join that job. `Prefer: wait=0` keeps the
-    request from waiting on a build it joins.
+    """`beside` runs with the facts while the frame is read. With `background` no request waits:
+    dfo-apis starts the build, and the call refuses `operation_still_processing` at once, which
+    leaves the next request for the dataset to join that job.
 
     Raises:
         Refused: The read refused.
@@ -874,8 +821,6 @@ async def read_stored_version(
     place_types: bool = False,
     background: bool = False,
 ) -> ToolResult:
-    """`get_data`'s result (`version_result`) for the latest version of `dataset_id` as it
-    stands, read as `read_registered` reads it, or its refusal."""
     try:
         facts, frame = await read_registered(
             client=client,
@@ -903,17 +848,9 @@ def version_result(
     entity_labels: Mapping[str, str] | None = None,
     derived: Mapping[str, Any] | None = None,
 ) -> ToolResult:
-    """`get_data`'s result for the version `facts` states, whose frame is registered as
-    `frame`.
-
-    The result's text is the digest (`_digest`) of `told`, `facts` unless given, with `notes`
-    and the `breakdown_note`, and its `_meta` names the frame's pair under
-    `FRAME_REF_META_KEY`, the digest's series lines under `DIGEST_LIST_LINES_META_KEY`, and the
-    frame's moves (`frame_moves_meta`), which the combined server renders as the digest's
-    `Next:` line. Its structured content holds the version's facts as `version`, the pair as
-    `frame_ref`, the frame's `role_keys` and `stat_var_count`, the label of each place the call
-    named as `entity_labels`, for a calculation what it was made from as `derived`, and why a
-    breakdown has one group as `breakdown_note`, for a reader that shows no digest.
+    """`told` is what the digest reads, `facts` unless given. `entity_labels`, `derived` and
+    `breakdown_note` are in the structured content for a reader that shows no digest. `derived`
+    is what a calculation was made from, and `breakdown_note` why a breakdown has one group.
     """
     pair = frame.ref.model_dump(mode="json")
     digest = _digest(
@@ -953,11 +890,9 @@ async def read_typed_version(
     exact: bool = False,
     place_types: bool = True,
 ) -> ToolResult:
-    """The stored version `content_version` of `dataset_id`, read through route 10 and
-    registered, enriched with place types when requested, as the result
-    `read_version_types` returns: structured content holding the registered frame's
-    pair as `frame_ref`; or its refusal. `exact` requires facts for the requested
-    pair and refuses a version-route redirect before registration."""
+    """The stored version, registered, as the result `read_version_types` returns. `exact` refuses a
+    version-route redirect before registration.
+    """
     try:
         _, frame = await _read_frame(
             get_client(),
@@ -988,14 +923,9 @@ async def read_typed_version(
 
 
 def frame_moves_meta(frame_ref: FrameRef, *, rows: int) -> dict[str, Any] | None:
-    """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
-    (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, for which Jev reads the result's text. The moves are those the frame's
-    `rows` allow.
-
-    The moves are advice on a call that already succeeded, so a fault while building
-    them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
-    would without one."""
+    """The moves are advice on a call that already succeeded, so a fault while building them gives
+    no entry and one `NEXT_LINE_FAILED` warning.
+    """
     try:
         return moves_meta(FrameFacts(frame_ref=frame_ref, rows=rows))
     except Exception as exc:
@@ -1016,18 +946,14 @@ def frame_moves_meta(frame_ref: FrameRef, *, rows: int) -> dict[str, Any] | None
 async def request_in_background(
     *, client: UpstreamClient, dataset_id: str, deadline: CallDeadline
 ) -> ToolResult:
-    """A background call's answer: the version request for `dataset_id` sent with
-    `Prefer: wait=0`, so dfo-apis starts building a version it does not store and
-    answers at once. Outcome `"minted"` when it stores the latest version (200 or 201),
-    `"queued"` when a job builds it (202), a refusal otherwise. dfo-apis runs the job
-    whether or not anyone waits on it, and answers a later request for the same dataset
-    from that job or the version it built. Reads no file and registers no frame."""
+    """Start the build of `dataset_id` without waiting for it: `"minted"` when dfo-apis stores the
+    latest version (200 or 201), `"queued"` when a job builds it (202). dfo-apis runs the job
+    whether or not anyone waits. Registers no frame.
+    """
     try:
         try:
             with refusing():
-                response = await versions.post_version_request(
-                    client, dataset_id, wait=0, deadline=deadline
-                )
+                response = await versions.start_version(client, dataset_id, deadline=deadline)
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
             raise

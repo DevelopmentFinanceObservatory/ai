@@ -1,6 +1,3 @@
-"""`get_data` with a `question` (`data_mcp.get_data.question`): one call reads the data where
-the answer settles on one dataset, and returns the answer where it does not."""
-
 from __future__ import annotations
 
 import json
@@ -40,8 +37,6 @@ _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures-v2"
 
 
 def _answer(*statuses: str) -> dict[str, Any]:
-    """An answer whose parts have `statuses`, in order: a generated one, or for `candidates`
-    two readings of one name."""
     if statuses == ("candidates",):
         readings = [
             {
@@ -69,7 +64,6 @@ def _answer(*statuses: str) -> dict[str, Any]:
 
 
 def _definite(parts: int = 1) -> dict[str, Any]:
-    """An answer of `parts` definite parts, all on `_DATASET`."""
     answer = _answer(*["definite"] * parts)
     for part in answer["parts"]:
         part["dataset"] = {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}

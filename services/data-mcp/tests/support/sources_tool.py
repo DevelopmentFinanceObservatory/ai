@@ -1,5 +1,3 @@
-"""Helpers the sources/test_tool tests share with other test modules."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -8,8 +6,6 @@ CRS = "provenance/OECDCreditorReportingSystem"
 
 
 def _catalogue() -> dict[str, Any]:
-    """A source catalogue as `GET /api/graph/sources` serves it: two publishers,
-    one with a description-less dataset and an exclusion."""
     return {
         "sources": [
             {
@@ -22,7 +18,8 @@ def _catalogue() -> dict[str, Any]:
                     {
                         "ref": CRS,
                         "label": "OECD Creditor Reporting System (CRS)",
-                        "provenances": [{"ref": CRS, "label": "OECD CRS"}],
+                        "origin": "dfo",
+                        "provenances": [{"ref": CRS, "label": "OECD CRS", "origin": "dfo"}],
                         "description": (
                             "The Creditor Reporting System (CRS) is the OECD's activity-level "
                             "database of development finance. Each record is a project."
@@ -42,6 +39,7 @@ def _catalogue() -> dict[str, Any]:
                     {
                         "ref": "dc/base/WorldDevelopmentIndicators",
                         "label": "World Development Indicators",
+                        "origin": "base",
                         "provenances": [],
                         "description": None,
                         "license_type": "Creative Commons Attribution License",
@@ -59,7 +57,6 @@ def _catalogue() -> dict[str, Any]:
 
 
 def _documentation(**overrides: Any) -> dict[str, Any]:
-    """A source document as `GET /api/graph/documentation/{dcid}` serves it."""
     doc: dict[str, Any] = {
         "details": {
             "name_of_source": "OECD Creditor Reporting System (CRS)",

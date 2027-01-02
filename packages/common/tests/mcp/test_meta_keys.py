@@ -1,5 +1,3 @@
-"""`common.mcp.meta_keys` declares every `_meta` key, and no other source module spells one."""
-
 from __future__ import annotations
 
 import ast
@@ -9,8 +7,8 @@ from common.mcp import meta_keys
 from common.mcp.meta_keys import DECLARED, HARNESS_ONLY, HOST_KEYS, Audience
 
 _ROOT = Path(__file__).resolve().parents[4]
-# Every declared key but `STEPS_META_KEY` starts so; that one is matched exactly, so a
-# dataset ref such as "dfo/crs" is no key.
+# `STEPS_META_KEY` has another prefix and is matched exactly, so a dataset ref such as "dfo/crs" is
+# no key.
 _KEY_PREFIX = "org.one.dfo/"
 
 

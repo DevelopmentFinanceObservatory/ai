@@ -1,29 +1,10 @@
 """Every tool a `/mcp` result names is a tool `/mcp` lists or a `run_steps` op.
 
-The corpus is the recorded replies the repo holds, each served as `/mcp` serves it:
+The corpus is recorded replies, each served as `/mcp` serves it. A name counts in `fix.tool` or
+`fix.op`, as a word in a refusal, and in backticks in a success.
 
-- `fixtures/public_mcp/public_mcp_chart_replies.json`, the `describe_frame`, `rank` and
-  `write_component` replies deployed dev gave to charts: each as the `chart` tool answers
-  it (`harness.public_mcp.ops.answers.as_tool_result`), a refusal as the chart's own and a success
-  with the text `chart` writes (`harness.public_mcp.tools.chart.run.answer_text`), and each
-  frame read as the `describe` tool answers it;
-- presentation-mcp's recorded `describe_component` result, taken with
-  `include_projection` left at `auto`, whose projection is the one a chart's write
-  carries to a host that draws views: as a chart's answer;
-- data-mcp's route 4 answers to the recorded searches (each valid row of
-  `fixtures-v2/manifest.json`), as `search`'s digest on `/mcp`
-  (`data_mcp.search.tool.render_answer_digest` with
-  `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
-- dfo-apis' problem documents, parsed as data-mcp's client parses them: one of every code
-  the `/v2` contract registers, as `get_data` and `download_data` refuse it, and Search's (route 5's refusal of a unit edit,
-  `public_mcp/route5_unit_request_unsupported.json`, copied unchanged from dfo-apis'
-  `contract/v2/fixtures/T08.json`, and `share_wholes_through_search.json` here) as
-  `search` refuses them. `/mcp` serves these
-  three tools' refusals with their envelope in `_meta` (`shape_result`).
-
-A name counts where a refusal's envelope (`envelope_of`) holds it in `fix.tool` or
-`fix.op`, at any depth, where a refusal's text or `_meta` holds it as a word, and where
-a success's text or `_meta` puts it in backticks.
+`route5_unit_request_unsupported.json` is copied unchanged from dfo-apis'
+`contract/v2/fixtures/T08.json`.
 """
 
 from __future__ import annotations
@@ -70,15 +51,14 @@ _FIXTURES = Path(__file__).parents[1] / "fixtures"
 _SEARCH_ANSWERS = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures-v2"
 _PRESENTATION_FIXTURES = Path(__file__).resolve().parents[3] / "presentation-mcp/tests/fixtures"
 
-# What a caller of `/mcp` can call: its tools, and the ops of a `run_steps` step.
+# `/mcp`'s tools and the ops of a `run_steps` step.
 CALLABLE = frozenset((*TOOL_ORDER, *OPS))
 _BACKTICKED = re.compile(r"`([a-z_]+)`")
 _WORD = re.compile(r"\b([a-z_]+)\b")
 
 
 async def _child_tools() -> frozenset[str]:
-    """Every tool the mounted children serve. presentation-mcp registers its tools at
-    startup, so its names are those its public shapes and `describe_component` cover."""
+    """presentation-mcp's names are those its public shapes and `describe_component` cover."""
     served = {tool.name for child in CHILDREN for tool in await child.list_tools()}
     return frozenset({*served, *PRESENTATION_SHAPES, "describe_component"})
 
@@ -107,9 +87,7 @@ def _tool_result(
 
 
 def _as_chart(result: OpResult) -> ToolResult:
-    """`result` as the `chart` tool answers it: a refusal as the chart's own, and a
-    success as a create's text (`answer_text`) for a client the server cannot see the
-    capabilities of, with its `structuredContent` and `_meta`."""
+    """As a create's text, for a client whose capabilities the server cannot see."""
     if result.ok:
         text = answer_text(result, views=ViewSupport.UNKNOWN)
         result = OpResult(
@@ -130,7 +108,6 @@ def _text_result(text: str) -> ToolResult:
 
 
 def _search_answer_names() -> list[str]:
-    """The route 4 answer of each recorded search data-mcp's manifest marks valid."""
     manifest = json.loads((_SEARCH_ANSWERS / "manifest.json").read_text())
     return sorted(row["v2"] for row in manifest["rows"] if row["status"] == "valid")
 
@@ -195,14 +172,12 @@ def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
 
 
 def _parsed(answered: Mapping[str, Any]) -> Any:
-    """`answered` as data-mcp's client reads it off a response (`UpstreamError`)."""
     client = UpstreamClient(settings=Settings())
     response = httpx2.Response(answered["status"], json=dict(answered))
     return client._to_upstream_error(response)
 
 
 def _passed(tool: str, refusal: Any) -> ToolResult:
-    """`refusal` as `/mcp` serves `tool`'s refusal (`shape_result`)."""
     return shape_result(to_tool_result(refusal), tool=None)
 
 
@@ -245,9 +220,7 @@ async def test_a_served_result_names_only_what_mcp_lists(name: str, result: Tool
 
 
 def test_a_childs_refusal_fix_names_the_public_tool_and_its_arguments() -> None:
-    """The recorded `rank` refusal, served by `chart` on `/mcp` (`shape_result`), names
-    `chart` and lists `chart`'s arguments in the envelope its `_meta` carries, and sends
-    no `structuredContent`."""
+    """The envelope is in `_meta`, and no `structuredContent` is sent."""
     chart_replies = json.loads(
         (_FIXTURES / "public_mcp" / "public_mcp_chart_replies.json").read_text()
     )

@@ -1,12 +1,4 @@
-"""Tests for rolling periods in `harness.pipeline.execution.run`: ordering, the year a
-group stands on, and its refusals.
-
-Every case runs an approved plan holding a rolling growth and a rolling filter
-over one retrieval against a scripted surface carrying the real servers'
-schemas, so the arguments the run writes are checked against the tools as
-served. The surface has no answer for `resolve_anchor`, so a run that calls it does
-not pass. `test_wide_frame.py` runs a rolling step on the real analysis-mcp server.
-"""
+"""Rolling periods in `harness.pipeline.execution.run`, checked against the real servers' schemas."""
 
 from __future__ import annotations
 
@@ -88,7 +80,6 @@ def _surface(
     newest: str = "2024",
     **overrides: Any,
 ) -> ScriptedSurface:
-    """A surface answering every tool of `plan`, its relative years counted from `newest`."""
     responses: dict[str, Any] = {
         "get_data": [ok(manifest)],
         **analysis_answers(plan, newest=newest),
@@ -112,9 +103,6 @@ async def _run(plan: Plan, surface: ScriptedSurface, **kwargs: Any) -> Any:
 
 def _calls(surface: ScriptedSurface, tool: str) -> list[dict[str, Any]]:
     return [arguments for name, arguments in surface.calls if name == tool]
-
-
-# --- Ordering ------------------------------------------------------------------------
 
 
 def _step(step_id: str, tool: str, *, reads: str | None = None, **args: Any) -> WorkflowStep:
@@ -147,8 +135,8 @@ def _step(step_id: str, tool: str, *, reads: str | None = None, **args: Any) -> 
 def test_a_join_of_rolling_steps_is_one_call_and_a_fixed_step_runs_after_its_bindings(
     rolling: dict[str, Any] | None, waves: list[tuple[str, ...]]
 ) -> None:
-    # `both` reads `change` and `level`, so the three are one calculation, which waits for
-    # `summed`. No other step reads the two, so neither is called by itself.
+    # `both` reads `change` and `level`, so the three are one calculation, which waits for `summed`,
+    # and neither is called by itself.
     args = {} if rolling is None else {"rolling": rolling}
     both = WorkflowStep.model_validate(
         _step("both", "join", reads="change").model_dump()
@@ -221,22 +209,21 @@ async def test_rolling_steps_are_sent_relative_years_and_their_answers_name_the_
     ]
     for sent in (growth, kept):
         assert not {"rolling", "anchor_key"} & set(sent)
-    # The growth and the filter each stand on the debt retrieval alone, so the outcome
-    # names their year once, and not the population retrieval neither reads.
+    # The growth and the filter stand on the debt retrieval alone, so the population retrieval's
+    # year is not named.
     (anchor,) = outcome.anchors
     assert (anchor.period, anchor.steps, anchor.roots) == ("2025", ("change", "newest"), ("debt",))
     assert [entry["spec_id"] for entry in anchor.populations if isinstance(entry, dict)] == [
         SPEC_KENYA
     ]
-    # The wave's two rolling steps were in flight together.
     assert surface.max_concurrency >= 2
 
 
 async def test_a_newest_period_before_the_plans_stops_the_run_and_no_figure_of_it_stands(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # Planned against 2024; fewer than half the series now hold 2024, so the
-    # newest year is 2023 and the years the user approved are not the ones read.
+    # Planned against 2024. Fewer than half the series have 2024, so the newest year is 2023 and the
+    # years the user approved are not the ones read.
     plan = rolling_plan()
     surface = _surface(plan, real_schemas, manifest(), newest="2023")
 
@@ -244,7 +231,6 @@ async def test_a_newest_period_before_the_plans_stops_the_run_and_no_figure_of_i
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN
-    # Every step of the group stands on the period, so each has the stop.
     assert outcome.step_id == "change"
     assert [(stop.step_id, stop.payload) for stop in outcome.also_stopped] == [
         ("newest", outcome.payload)
@@ -326,8 +312,6 @@ def joined_filters(
     population_source: Callable[..., SelectedSource],
     requirement: Callable[..., DatasetRequirement],
 ) -> Plan:
-    """The last five years of the debt service, joined to those of the population. The
-    parameter names the terminal steps."""
     return plan_of(
         [
             requirement(period_end_open=True),
@@ -397,8 +381,7 @@ async def test_a_join_of_rolling_steps_is_one_calculation_with_its_own_latest_ye
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The join counts from 2024 and the debt service alone from 2026. The debt service is
-    called by itself only where it is an answer, and the notes then tell the years apart."""
+    """The join counts from 2024 and the debt service alone from 2026."""
     plan = joined_filters
     answers = analysis_answers(plan)
     paid = ok({**(answers["filter"][0].structured_content or {}), "role_keys": ["recipient"]})
@@ -446,8 +429,7 @@ async def test_a_step_states_that_the_data_of_a_step_it_reads_changed(
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The join reads the retrievals itself, so its answer states what changed for it, and a
-    caution on the filter's own rows stays with the filter."""
+    """The join reads the retrievals itself. A caution on the filter's rows stays with the filter."""
     answers = analysis_answers(joined_filters)
     moved = {"code": DATASET_MOVED, "severity": "warn", "message": "The data changed."}
     other = {"code": "unit_per_series", "severity": "warn", "message": "Units differ."}
@@ -515,8 +497,9 @@ async def test_a_rolling_step_over_a_rolling_step_counts_one_year_with_it(
     real_schemas: list[ToolSchema],
     requirement: Callable[..., DatasetRequirement],
 ) -> None:
-    """The second filter reads the years up to the one before the latest. Alone it would count
-    from the latest of those, so the two are one calculation."""
+    """The second filter reads years up to the one before the latest, and alone would count from
+    those.
+    """
     before = (PeriodThreshold(op="lte", year=2023, rolling=RelativePeriod(offset=-1)),)
     last_two = (PeriodThreshold(op="gte", year=2022, rolling=RelativePeriod(offset=-2)),)
     plan = plan_of(
@@ -568,9 +551,8 @@ async def test_a_rolling_step_that_stops_leaves_the_others_on_their_own_year(
 async def test_a_rolled_start_before_the_datasets_first_year_leaves_no_figure(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # Search states the dataset from 2010, and the retrieved series start in
-    # 2015. A newest year of 2018 puts the five-year growth's start in 2013;
-    # the filter keeps 2018, which is held.
+    # The retrieved series start in 2015. A newest year of 2018 puts the five-year growth's start in
+    # 2013, while the filter keeps 2018.
     plan = rolling_plan(newest=2018, start=2010)
     surface = _surface(plan, real_schemas, manifest(), newest="2018")
 
@@ -592,7 +574,6 @@ async def test_a_rolled_start_before_the_datasets_first_year_leaves_no_figure(
     }
     for named in ("external debt service paid", "2015", "2013"):
         assert named in outcome.payload.message
-    # The wave's other rolling step stands.
     assert [record.step_id for record in outcome.completed] == ["debt", "newest"]
     assert [anchor.period for anchor in outcome.anchors] == ["2018"]
 
@@ -600,8 +581,7 @@ async def test_a_rolled_start_before_the_datasets_first_year_leaves_no_figure(
 @pytest.mark.parametrize(
     ("own", "join", "stops", "answers"),
     [
-        # The filter answers from 2024, and the join counts its own copy of it from 2018,
-        # which starts before the data.
+        # The join counts its copy of the filter from 2018, which starts before the data.
         ("2024", "2018", [("paid", "rolling_window_outside_dataset")], ["total"]),
         (None, "2024", [("paid", "operation_uncovered")], ["joined"]),
         (
@@ -625,8 +605,9 @@ async def test_a_stop_ends_what_reads_the_call_it_stopped_and_not_the_step_it_na
     stops: list[tuple[str, str]],
     answers: list[str],
 ) -> None:
-    """`joined` computes `paid` inside its own call, and `total` reads the frame of
-    `paid`'s separate call."""
+    """`joined` computes `paid` inside its call, and `total` reads the frame of `paid`'s separate
+    call.
+    """
     period = Period(start=2010, end=2018)
     kept = (PeriodThreshold(op="gte", year=2014, rolling=RelativePeriod(offset=-4)),)
     debt = requirement(period_end_open=True).model_copy(update={"period": period})
@@ -717,11 +698,7 @@ def plan_of(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> PlanFactory:
-    """Return a factory for an approved plan over the requirements and operations it is given.
-
-    Each dataset requirement is discovered as its entry of `sources`, or the Kenya `source`;
-    `first_years` states the first year on record of the datasets it names.
-    """
+    """A factory for an approved plan. `first_years` states its datasets' first years on record."""
 
     def _plan(
         requirements: list[Any],
@@ -774,7 +751,6 @@ def plan_of(
 
 
 def _series(manifest: dict[str, Any], *, first: str, latest: dict[str, str]) -> dict[str, Any]:
-    """`manifest` holding one series of Kenya's from `first` and one per entity of `latest`, each ending in its year."""
     template = manifest["statistics"][0]
     manifest["statistics"][:] = [
         {
@@ -795,11 +771,10 @@ async def test_a_lagging_anchor_leaves_a_rolling_filter_five_years_of_a_dataset_
     real_schemas: list[ToolSchema],
     requirement: Callable[..., DatasetRequirement],
 ) -> None:
-    """Two of three series end in 2023, so the anchor is 2023, the year the filter
-    is planned from, and the dataset's stated 2020-2024 would leave the filter 2020
-    on. It reads the dataset from 1990 instead, through its own retrieval, so it
-    keeps 2019-2023, and the total beside it keeps the stated years and reports the
-    two series short of 2024."""
+    """Two of three series end in 2023, so the stated 2020-2024 would leave the filter 2020 on.
+
+    It reads the dataset from 1990 separately, and the total beside it keeps the stated years.
+    """
     since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-4)),)
     total = aggregate_of("total", "annual_debt_service", GroupBy.ENTITY)
     plan = plan_of(
@@ -894,7 +869,7 @@ async def test_a_step_still_computing_says_so_and_for_how_long(
 
     assert isinstance(outcome, Accepted), outcome
     waiting = [step for step, message in heard if message and message.startswith("Still computing")]
-    # `get_data` reports its own wait.
+    # `get_data` reports its wait separately.
     assert set(waiting) == {"change"}
     assert heard[-1][1] == RESULT_RECEIVED
 

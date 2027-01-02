@@ -1,6 +1,3 @@
-"""`harness.identity_references_export`: the references in the documents the harness's writers
-store, the part a migrated database gives, and each refusal."""
-
 from __future__ import annotations
 
 import io
@@ -35,7 +32,6 @@ _FIXTURES: Final = Path(__file__).parent / "fixtures"
 _BLOCK: Final[_Json] = json.loads(
     (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
 )
-# What dfo-apis answered to the version 1 mint of a dataset combining two tables.
 _COMBINED: Final[_Json] = json.loads(
     (
         Path(__file__).parents[2]
@@ -57,9 +53,6 @@ def _cv(n: int) -> str:
 _OPS: Final = "ops_" + "a" * 32
 _OCV: Final = "ocv_" + "b" * 32
 _SECRETS: Final = ("user-1", "conv-secret", "tok-secret", "What did Kenya receive?")
-
-
-# --- the references of a document -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -154,8 +147,6 @@ def test_a_dataset_member_naming_no_id_is_counted_by_what_it_names() -> None:
 
 
 def test_every_id_of_the_recorded_documents_is_a_reference() -> None:
-    """The recorded plans, frames, results and turns hold the shapes the writers store. Their
-    text gives the ids a second time."""
     read = 0
     for path in sorted(_FIXTURES.rglob("*.json")):
         document = json.loads(path.read_text())
@@ -165,11 +156,7 @@ def test_every_id_of_the_recorded_documents_is_a_reference() -> None:
     assert read > 1000
 
 
-# --- the part of a database -------------------------------------------------------------
-
-
 async def _insert(engine: AsyncEngine, table: str, **values: Any) -> int | None:
-    """Insert one row, a dict or list as the JSON its writer stores."""
     names = ", ".join(values)
     marks = ", ".join(
         f"CAST(:{name} AS json)" if isinstance(value, dict | list) else f":{name}"
@@ -184,13 +171,10 @@ async def _insert(engine: AsyncEngine, table: str, **values: Any) -> int | None:
 
 
 def _computed(n: int) -> _Json:
-    """A computed frame's result, with the digest of its bytes."""
     return {"spec_id": _OPS, "content_version": _OCV, "frame_content_version": _cv(n)}
 
 
 async def _seeded(engine: AsyncEngine) -> None:
-    """A conversation whose run, plan, turn and records the stores wrote (`seed`), and a row of
-    each other form."""
     clock = await StoreClock.start(engine)
     seeded = await seed(engine, clock, "conv-secret", user_text="What did Kenya receive?")
     pk = seeded.pk
@@ -210,7 +194,6 @@ async def _seeded(engine: AsyncEngine) -> None:
         requested_spec_id=_spec(3),
         requested_content_version="cv_damaged",
         members=[member],
-        # A pair whose id one line names and whose version another does.
         warnings=[{"code": "x", "message": f"frames {_spec(1)}/{_cv(1)} {_spec(1)}/{_cv(4)}"}],
     )
     await _insert(
@@ -223,10 +206,8 @@ async def _seeded(engine: AsyncEngine) -> None:
             # Forms no writer uses, whose version the walk does not pair.
             "seen": {f"{_spec(4)}?v={_cv(8)}": True},
             "other": {"dataset_id": _spec(4), "content_version": _cv(9)},
-            # A computed frame's digest is no version of a dataset, except under another key.
             "computed": [_computed(20), json.dumps(_computed(21)), _computed(22)],
             "stored_frame_content_version": _cv(22),
-            # The document of another dataset.
             "source": {"spec_id": _spec(4), "identity": {**_IDENTITY, "extra": 1}},
         },
     )
@@ -302,7 +283,6 @@ async def _seeded(engine: AsyncEngine) -> None:
         kind=record.kind,
         body=record.body,
     )
-    # A question's options, one a dataset and one its place alone.
     options = [{"spec_id": _spec(15), "label": "Aid"}, {"spec_id": "o2", "label": "Loans"}]
     await _insert(
         engine,
@@ -313,7 +293,6 @@ async def _seeded(engine: AsyncEngine) -> None:
         kind=record.kind,
         body={"questions": [{"candidates": options}]},
     )
-    # The before-image of a card's lineage a conversion deleted.
     await _insert(
         engine,
         "plan_rewrite_backup",
@@ -331,7 +310,6 @@ async def _seeded(engine: AsyncEngine) -> None:
 
 
 async def _run(engine: AsyncEngine, out: Path | str) -> tuple[int, _Json, str]:
-    """The exit status, the line printed, and everything printed."""
     stdout, stderr = io.StringIO(), io.StringIO()
     status = await export.run(engine, release="r1", out=str(out), stdout=stdout, stderr=stderr)
     printed = stdout.getvalue() + stderr.getvalue()
@@ -360,7 +338,6 @@ async def test_the_part_of_a_database_the_stores_wrote(
         "store": "ai",
         "release": "r1",
     }
-    # Every source has a row, and as many lines as the database counted.
     assert set(trailer["counts"]) == {source.name for source in export.SOURCES}
     assert all(trailer["counts"].values())
     assert Counter(trailer["counts"]) == Counter(line["source"] for line in lines) + Counter(
@@ -392,13 +369,10 @@ async def test_the_part_of_a_database_the_stores_wrote(
     }.items():
         assert pair in _pairs(lines, source), source
     assert [line["spec_id"] for line in lines if line.get("version_dropped")] == [_spec(3)]
-    # The identity goes on one line, and only of an id it hashes to.
     defined = [
         line["definition"] for line in lines if line["spec_id"] == _DEFINED if "definition" in line
     ]
     assert defined == [_IDENTITY]
-    # A column no source reads is searched: an id some line names is accounted for, one that no
-    # line names is listed.
     unextracted = {
         column.split(".", 1)[1]: ids["unextracted"]
         for column, ids in trailer["text_ids"].items()
@@ -432,7 +406,7 @@ async def test_the_part_of_a_database_the_stores_wrote(
 async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_key_is_listed(
     pg_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """The run ledger and the card lineage hold a `get_data` result whole, its trace included."""
+    """The run ledger and the card lineage keep a `get_data` result whole, its trace included."""
     seeded = await seed(
         pg_engine, await StoreClock.start(pg_engine), "conv-combined", user_text="Aid?"
     )
@@ -467,7 +441,6 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
             content_version=version,
             members=members,
         )
-        # The before-image a conversion keeps holds the row as a member.
         await _insert(
             pg_engine,
             "plan_rewrite_backup",
@@ -491,8 +464,6 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
         "runs.retrievals": 2,
     }
 
-    # A version under another key of a component, one beside the components, the digest itself
-    # under another key, and a longer value at the known key.
     first, second = _COMBINED["trace"]["components"]
     trace = {
         **_COMBINED["trace"],
@@ -546,7 +517,6 @@ async def test_archived_adk_tables_are_searched_in_whichever_schema_holds_them(
 
 @asynccontextmanager
 async def _other_schema(engine: AsyncEngine) -> AsyncIterator[str]:
-    """A second schema of the database, dropped after the test."""
     async with engine.connect() as conn:
         name = f"{(await conn.execute(text('SELECT current_schema()'))).scalar_one()}_other"
     await execute(engine, f"CREATE SCHEMA {name}")
@@ -556,11 +526,7 @@ async def _other_schema(engine: AsyncEngine) -> AsyncIterator[str]:
         await execute(engine, f"DROP SCHEMA {name} CASCADE")
 
 
-# --- refusals ---------------------------------------------------------------------------
-
-
 async def _refusal(engine: AsyncEngine, tmp_path: Path) -> str:
-    """What a run that refuses prints. It leaves no file."""
     out = tmp_path / "ai.jsonl"
     status, line, printed = await _run(engine, out)
     assert status == 1
@@ -602,7 +568,6 @@ async def test_a_table_of_another_schema_stops_the_run(
 
 @asynccontextmanager
 async def _reader(engine: AsyncEngine) -> AsyncIterator[tuple[AsyncEngine, str]]:
-    """An engine connected as a role that can read every table and owns none, and the role."""
     async with engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar_one()
     role = f"{schema}_reader"
@@ -625,7 +590,6 @@ async def _reader(engine: AsyncEngine) -> AsyncIterator[tuple[AsyncEngine, str]]
 async def test_a_column_the_role_cannot_read_stops_the_run(
     pg_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """A missing grant on the table, and one on the schema of a table the role may read."""
     async with _other_schema(pg_engine) as other, _reader(pg_engine) as (reader, role):
         await execute(
             pg_engine,

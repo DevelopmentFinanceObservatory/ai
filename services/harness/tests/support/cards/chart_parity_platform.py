@@ -1,62 +1,12 @@
-"""dfo-apis' HTTP replies for `test_chart_intent_parity`, replayed or recorded.
+"""dfo-apis' HTTP replies for `test_chart_intent_parity`, replayed or recorded at
+`httpx2.AsyncHTTPTransport`, so each in-process server runs its real code.
 
-`fixtures/cards/chart_parity/` maps each HTTP request the in-process servers send
-dfo-apis (data-mcp's mints, artifact and graph reads, presentation-mcp's frame views and
-writes, analysis-mcp's runner calls, the harness's recipe reads) to the replies deployed
-dfo-apis gave it, in the order dfo-apis gave them. `platform` patches `httpx2.AsyncHTTPTransport`,
-the transport every one of those clients sends through, so each server runs its own code
-end to end and only dfo-apis' replies are replayed. It also puts back the graph reads the
-suite's conftest replaces (`_REAL_GRAPH`), so recording reads the real graph.
-Replay supplies the recorded graph facts by exact node ID through the native readers
-and provides explicit chart timing controls for the known fixture pairs. The chart
-reads and writes still use the recorded requests. The rolling-card suite covers
-the native timing operation and its refusals.
+A key's recorded replies answer in turn, and one send more gets 599 `unrecorded`, which every client
+treats as a transport failure. Signed queries and write tokens are removed from the fixture. Files
+under `bodies/` are named by the SHA-256 of their bytes, so no formatter may touch them.
 
-A request is keyed by its method, its path and query with dfo-apis' origin left out, the
-`x-dfo-` headers dfo-apis branches on (a secret one by presence, never by value), and its
-body (`request_key`): a JSON body by its RFC 8785 form, less the members a client mints
-afresh for each send at the one route it mints them for (`_MINTED`), any other body by
-its SHA-256. A caller and a turn are keyed by their kind (`_CALLER`), since a test has its
-own conversation and a recording its own visitors, so every test of a request shares its
-replies. A test answers a key's recorded replies in turn and refuses the next send
-of it with 599 `unrecorded`, as it refuses a key with none, unless the key's route is a
-poll (`_POLLED`), whose last reply repeats. Every client refuses a 599 as a transport
-failure, so a test that sends a request more often than it was recorded fails.
-
-The fixture keeps no credential, and a recording client is handed the same redacted reply.
-A link to a file, in a redirect or a JSON body, loses its signed query, and one on a local
-file host (`CHART_PARITY_LINK_ORIGIN`) is kept as a link to the object store, so a
-recording reads the same whichever host served it; the read that follows is sent to the
-link dfo-apis gave. A create's write token is replaced by a stand-in. `write` then looks
-for the secret of every request sent (`_SECRET_HEADERS`, `Authorization`), for the query
-of every signed link and for a signature's parameters in each key, header and body, and
-writes nothing when it finds one.
-
-The fixture is a folder. `replies.json` maps each key to its replies, each a status, the
-headers a client reads and the name of its body's file under `bodies/`. A body file is
-named by the SHA-256 of its bytes, so a body dfo-apis gave more than once is stored once: a
-JSON body as indented JSON (`.json`), any other body as the bytes dfo-apis sent (`.bin`), and
-either gzip-compressed (`.gz`) where its bytes exceed `_PLAIN_LIMIT`, so every file stays
-under the 5 MB the repository's pre-commit hook admits. A body is read byte for byte
-(`.gitattributes` marks the folder `-text`, and the pre-commit fixers skip it), and a
-body whose bytes no longer hash to its name refuses to replay. Each reply to a path the
-pinned `/v2` contract covers is held to it as it is replayed or recorded
-(`testkit.stub_transport.hold_reply`), so a reply the contract has moved past fails the test
-that is served it.
-
-Each test starts from empty process state: a conversation id of its own, no
-materialisation store (the servers' lifespans install fresh ones), no
-series statistics held, no runner client and no data-mcp client, so the requests a test
-sends do not hang on which tests ran before it in its process.
-
-To record, run `record_chart_parity.py --origin` with the dfo-apis to record from, which
-it passes on as `CHART_PARITY_APIS_URL`; recording without that variable is refused, and a
-replay stands in `http://localhost:8083`. It runs the tests serially with
-`CHART_PARITY_RECORD=1`: a send past a key's recorded replies goes to dfo-apis and its reply
-joins them, and the fixture is written again at the end of each test, which then waits for as long as
-its requests take at fifteen a minute. Recording under
-xdist is refused, since each worker would write its own fixture. A recording signs its
-requests with the two principals the environment holds (`chart_parity.surfaces`).
+To record, run `record_chart_parity.py --origin` with the dfo-apis to record from. It runs serially,
+since each xdist worker would write a different fixture.
 """
 
 from __future__ import annotations
@@ -92,31 +42,21 @@ from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 from testkit.stub_transport import hold_reply, off_contract
 
-# The folder replayed, or recorded into: the committed one unless `CHART_PARITY_FIXTURE`
-# names another.
 FIXTURE_ENV = "CHART_PARITY_FIXTURE"
 FIXTURE = Path(
     os.environ.get(FIXTURE_ENV)
     or Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
 )
-# The fixture's index, and the folder of reply bodies it names.
 _INDEX = "replies.json"
 _BODIES = "bodies"
-# The size past which a body file is stored gzip-compressed, below the 5,000 KB
-# `check-added-large-files` admits.
 _PLAIN_LIMIT = 4_000_000
 RECORD_ENV = "CHART_PARITY_RECORD"
-# dfo-apis' origin, which keys leave out. Recording takes it from `CHART_PARITY_APIS_URL`;
-# a replay sends nothing, and stands in the origin every service's settings default to.
 APIS_URL_ENV = "CHART_PARITY_APIS_URL"
 _APIS_ORIGIN = os.environ.get(APIS_URL_ENV, "http://localhost:8083").rstrip("/")
-# The members a client draws afresh for each send, by the route it sends them to:
-# presentation-mcp's write token for a create.
+# The members a client draws afresh for each send, by route, which keys leave out.
 _MINTED = {("POST", "/api/presentation/components"): frozenset({"write_token"})}
-# The routes a client polls, whose last recorded reply answers every later send. No
-# request these tests send is a poll today.
+# The routes a client polls, whose last recorded reply answers every later send.
 _POLLED: frozenset[tuple[str, str]] = frozenset()
-# The `x-dfo-` headers that carry a secret, keyed by presence alone.
 _SECRET_HEADERS = frozenset(
     {
         "x-dfo-principal",
@@ -126,31 +66,24 @@ _SECRET_HEADERS = frozenset(
         "x-dfo-visitor-token",
     }
 )
-# A caller or turn, which `request_key` keeps as its kind alone.
+# A caller or turn, keyed by its kind alone, since each test and each recording has different ones.
 _CALLER = re.compile(r"(conversation:|ip:)[0-9a-f]{32}|(tr_)[0-9a-f]{16}")
-# The object store dfo-apis' artifact links redirect to: its signed query is a
-# credential until it expires, so it is neither kept nor keyed.
+# The signed query of the object store's links is a credential until it expires, so it is neither
+# kept nor keyed.
 _SIGNED_HOST = "storage.googleapis.com"
-# The origin of a local dfo-apis' file links, which stand in for the object store's.
+# The origin of a local dfo-apis' file links, which are kept as object-store links.
 LINK_ORIGIN_ENV = "CHART_PARITY_LINK_ORIGIN"
 _LINK_ORIGIN = os.environ.get(LINK_ORIGIN_ENV, "").rstrip("/")
-# The parameters and assignments that make a link a signed one.
 _SIGNATURE = re.compile(rb"(?i)x-goog-(?:signature|credential)|googleaccessid|[?&]signature=")
-# A create's write token, kept in the fixture as `_RECORDED_TOKEN`.
 _TOKEN_KEY = "write_token"
 _RECORDED_TOKEN = "cmw_recorded"
-# The paths the pinned `/v2` contract covers, whose replies are held to it as they are
-# replayed or recorded (`hold_reply`).
 _CONTRACT_PATHS = ("/v2/", "/v/", "/internal/")
-# The paths of dfo-apis' own routes, so a link to one on `_LINK_ORIGIN` is no file.
+# dfo-apis' routes, so a link to one on `_LINK_ORIGIN` is no file.
 _API_PATHS = (*_CONTRACT_PATHS, "/api/")
-# The wait after a recorded test for each request it sent, under fifteen a minute in all.
+# The wait after a recorded test for each request it sent, to stay under fifteen a minute.
 _RECORDED_SEND_S = 4.5
-# The reply headers a client reads, or the contract requires of a reply it reads.
 _KEPT_HEADERS = ("content-type", "etag", "location", "retry-after")
 _REAL_SEND = httpx2.AsyncHTTPTransport.handle_async_request
-# What the suite's conftest replaces for every test, as production calls it: the runner
-# client the analysis verbs build, and the graph reads that resolve and name entities.
 _REAL_RUNNER_CLIENT = derived._default_client
 _REAL_GRAPH = (
     (resolution, "resolve_entities", resolution.resolve_entities),
@@ -172,8 +105,6 @@ def _route(request: httpx2.Request) -> tuple[str, str]:
 
 
 def request_key(request: httpx2.Request) -> str:
-    """`request`'s key: its method, its URL less dfo-apis' origin (and less the signed
-    query of an object-store read), its `x-dfo-` headers and its body."""
     content = request.content
     if not content:
         body = ""
@@ -190,16 +121,13 @@ def request_key(request: httpx2.Request) -> str:
     headers = sorted(
         f"{name}=<set>" if name in _SECRET_HEADERS else f"{name}={_CALLER.sub(r'\1\2<set>', value)}"
         for name, value in request.headers.items()
-        if name.startswith("x-dfo-")
+        if name.startswith("x-dfo-") and name != "x-dfo-client"
     )
     return " ".join([request.method, where, ",".join(headers), body])
 
 
 @dataclass(frozen=True, kw_only=True)
 class Exchange:
-    """One request a test sent dfo-apis: its method, path and JSON body, and the
-    status it was answered with."""
-
     method: str
     path: str
     body: Any
@@ -207,11 +135,6 @@ class Exchange:
 
 
 class Platform:
-    """dfo-apis as recorded: `replies` holds each key's replies in the order dfo-apis gave
-    them, as the fixture's index names them (`recorded` reads one key's in full),
-    `exchanges` each request a test sent, in order, with the status it was answered,
-    and `conversation` the conversation id of the test running."""
-
     def __init__(self, path: Path = FIXTURE, *, record: bool = False) -> None:
         self.path = path
         self.record = record
@@ -219,22 +142,18 @@ class Platform:
         self.replies: dict[str, list[dict[str, Any]]] = (
             json.loads(index.read_text()) if index.exists() else {}
         )
-        # Each body read or recorded, by its file name.
         self._bodies: dict[str, bytes] = {}
         self._served: dict[str, int] = {}
         self.exchanges: list[Exchange] = []
         self.unrecorded: list[str] = []
-        # The requests this test sent dfo-apis itself, not the file store.
         self.sent = 0
         self.conversation = "conv-chart-parity"
-        # While recording, each file link the client was handed, with the link dfo-apis
-        # gave, which the read that follows is sent to.
+        # While recording, the link dfo-apis gave for each file link the client was given, to which
+        # the next read is sent.
         self._signatures: dict[str, str] = {}
-        # While recording, the secret of every request sent.
         self._secrets: set[bytes] = set()
 
     def reset(self, *, conversation: str) -> None:
-        """Start a test under `conversation`: no request sent yet."""
         self.conversation = conversation
         self._served.clear()
         self.exchanges.clear()
@@ -267,8 +186,6 @@ class Platform:
         return self._answered(request, reply)
 
     def recorded(self, key: str) -> list[dict[str, Any]]:
-        """`key`'s replies in the order dfo-apis gave them, each its status, headers and
-        `json` body or `content` bytes."""
         return [self._reply_of(entry) for entry in self.replies[key]]
 
     def _reply_of(self, entry: dict[str, Any]) -> dict[str, Any]:
@@ -276,8 +193,8 @@ class Platform:
         if name not in self._bodies:
             stored = (self.path / _BODIES / name).read_bytes()
             body = gzip.decompress(stored) if name.endswith(".gz") else stored
-            # A body rewritten since it was recorded, such as by a line-ending fix,
-            # no longer matches its name and would replay bytes dfo-apis never sent.
+            # A body rewritten since it was recorded, such as by a line-ending fix, would replay
+            # bytes dfo-apis never sent.
             if not name.startswith(hashlib.sha256(body).hexdigest() + "."):
                 raise ValueError(f"chart parity body {name} does not hash to its name")
             self._bodies[name] = body
@@ -300,8 +217,9 @@ class Platform:
         return {"status": reply["status"], "headers": reply["headers"], "body": name}
 
     def _unsigned(self, text: str) -> str:
-        """`text`, or the object-store link with no query it is kept as when it is a link
-        to a file, whose own link the read that follows is sent to."""
+        """`text`, or for a link to a file the object-store link with no query. The signed link is
+        remembered for the read that follows.
+        """
         if not text.startswith(("https://", "http://")):
             return text
         try:
@@ -321,7 +239,6 @@ class Platform:
         signed = self._signatures.get(str(request.url))
         if signed is None:
             return request
-        # The link's own host, which the request built for it names.
         headers = [(name, value) for name, value in request.headers.items() if name != "host"]
         return httpx2.Request(request.method, signed, headers=headers)
 
@@ -338,12 +255,11 @@ class Platform:
         return response
 
     def write(self) -> None:
-        """Write the index, each body it names that the folder lacks, and delete any
-        body it no longer names.
+        """Write the index and each new body, and delete any body the index does not name.
 
         Raises:
-            ValueError: A key, header or body holds a secret or a signed link
-                (`_refuse_secrets`). Nothing is written.
+            ValueError: A key, header or body has a secret or a signed link.
+                Nothing is written.
         """
         self._refuse_secrets()
         bodies = self.path / _BODIES
@@ -361,8 +277,9 @@ class Platform:
         (self.path / _INDEX).write_text(index)
 
     def _refuse_secrets(self) -> None:
-        """Refuse a recording that holds a secret one of its requests carried, or the query
-        of a signed link. The error names where it is, never what it is."""
+        """Refuse a recording that contains a secret or the query of a signed link. The error names
+        where it is, never what it is.
+        """
         signed = {httpx2.URL(link).query for link in self._signatures.values()}
         # A query with no signature, such as an emulator's `alt=media`, is no secret.
         secrets = self._secrets | {query for query in signed if _SIGNATURE.search(b"?" + query)}
@@ -373,7 +290,6 @@ class Platform:
 
 
 def _secrets_of(request: httpx2.Request) -> set[bytes]:
-    """The value of each header of `request` that carries a secret, a bearer's token alone."""
     values = [
         value
         for name, value in request.headers.items()
@@ -405,8 +321,9 @@ def _redacted(body: Any, unsigned: Callable[[str], str]) -> Any:
 
 
 def _kept(reply: dict[str, Any], unsigned: Callable[[str], str]) -> dict[str, Any]:
-    """`reply` as the fixture keeps it: each link to a file as `unsigned` gives it, and a
-    create's write token, which revises the card on dfo-apis, replaced by a stand-in."""
+    """`reply` as the fixture keeps it. A create's write token is replaced, since it can revise the
+    card on dfo-apis.
+    """
     if "json" in reply:
         reply = {**reply, "json": _redacted(reply["json"], unsigned)}
     headers = reply["headers"]
@@ -428,8 +345,9 @@ _SESSION: Platform | None = None
 
 
 def session_platform() -> Platform:
-    """The run's one `Platform`: recording when `CHART_PARITY_RECORD` is set, which a
-    worker of an xdist run refuses."""
+    """The run's one `Platform`. Recording under xdist is refused, since each worker would write a
+    different fixture.
+    """
     global _SESSION  # noqa: PLW0603
     if _SESSION is None:
         record = bool(os.environ.get(RECORD_ENV))
@@ -449,8 +367,6 @@ def _fresh_state() -> None:
     runner_holder.set(None)
 
 
-# Timing controls for the chart matrix. The old recording predates the exact
-# timing route. Fixed and rolling cases are declared here as test inputs.
 _ALL_WINDOW = {"kind": "all"}
 _CLOSED_WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2022}
 _TIMING_CASES = (
@@ -482,8 +398,6 @@ def _replay_chart_facts(monkeypatch: pytest.MonkeyPatch, replayed: Platform) -> 
         periods, window = _TEST_TIMING[pair]
         return FrameTiming(canonical=ref, periods=frozenset(periods), window=dict(window))
 
-    # These are the recorded node facts, with the old transport left in the
-    # recording. The native reader seam supplies those same facts by exact id.
     nodes: dict[str, node_lookup.NodeOutcome] = {}
     for key in replayed.replies:
         if not key.startswith("POST /api/graph/nodes "):
@@ -520,12 +434,12 @@ def _replay_chart_facts(monkeypatch: pytest.MonkeyPatch, replayed: Platform) -> 
 
 @pytest.fixture
 def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Platform]:
-    """The run's `Platform`, answering every request to dfo-apis at the origin it was
-    recorded from (`DFO_APIS_URL` pinned, and presentation-mcp's cached settings cleared
-    before and after so they read it), with the calls the
-    suite's conftest replaces put back as production makes them, under a conversation of
-    the test's own and empty process state. A test that sent a request past its recorded
-    replies fails."""
+    """The run's `Platform`, at the origin it was recorded from, with the calls conftest replaces
+    put back.
+
+    Each test gets a new conversation and empty process state, so its requests do not depend on
+    which tests ran before. A test that sent a request past its recorded replies fails.
+    """
     replayed = session_platform()
 
     async def send(self: httpx2.AsyncHTTPTransport, sent: httpx2.Request) -> httpx2.Response:
@@ -547,8 +461,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     _fresh_state()
     if replayed.record:
         replayed.write()
-        # The replies in between are recorded, so the wait falls here and no call's deadline
-        # runs through it.
+        # The wait falls here so that no call's deadline runs through it.
         time.sleep(replayed.sent * _RECORDED_SEND_S)
     assert not replayed.unrecorded, f"requests past their recorded replies: {replayed.unrecorded}"
     legacy = [exchange.path for exchange in replayed.exchanges if exchange.path.startswith("/api/")]

@@ -20,18 +20,15 @@ from data_mcp.refusals.refusal import ToolRefusal
 
 logger = logging.getLogger(__name__)
 
-# The Agent Skills name rule the Skills API reads ids by: kebab-case segments
-# of lower-case letters and digits, at most 64 characters.
+# The Agent Skills name rule.
 SKILL_ID_MAX_CHARS = 64
 _SKILL_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
-# The Skills API routes this segment to a door of its own, so no skill
-# carries it as an id.
+# The Skills API has a route of its own at this segment.
 _RESERVED_SKILL_IDS = frozenset({"healthz"})
 
-# A bundle-relative path: `SKILL.md`, or kebab-case segments whose last ends
-# in one extension, as a folder followed by a file name does. A path with `..`, a
-# leading slash or a backslash falls outside it.
+# `SKILL.md`, or kebab-case segments whose last ends in one extension. A path with `..`, a leading
+# slash or a backslash does not match.
 SKILL_MAIN_FILE = "SKILL.md"
 PATH_MAX_CHARS = 512
 _SEGMENT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -39,15 +36,11 @@ _PATH_PATTERN = re.compile(rf"{_SEGMENT}(?:/{_SEGMENT})*\.[a-z0-9]+")
 
 _DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
-# The front matter `metadata` key that marks a skill for every conversation. The
-# Agent Skills specification leaves `metadata` to each publisher as a map of
-# strings, and the Skills API serves the front matter whole, every scalar a
-# string, so `dfo-advertised: true` arrives as `"true"`. A model learns of any
-# other skill when a `search` result names it.
+# Marks a skill for every conversation. The Skills API serves each front matter scalar as a string,
+# so `dfo-advertised: true` arrives as `"true"`.
 ADVERTISED_METADATA_KEY = "dfo-advertised"
 
-# The most characters one page of a skill file carries. A page ends at the
-# last line break in its second half, or at this count when there is none.
+# A page ends at the last line break in its second half, or at this count when there is none.
 PAGE_CHARS = 32_000
 _SKILL_TOOL = "get_skill"
 
@@ -55,9 +48,7 @@ _SKILL_TOOL = "get_skill"
 class SkillReadRefused(Exception):  # noqa: N818 -- carries a refusal, not a fault
     """A Skills API read that ended in a refusal a caller can act on.
 
-    `upstream_code` is the `code` of the `UpstreamError` the read failed with,
-    and `None` for a read refused before it was sent or whose answer was
-    unusable.
+    `upstream_code` is `None` for a read refused before it was sent or whose answer was unusable.
     """
 
     def __init__(self, refusal: ToolRefusal, *, upstream_code: str | None = None) -> None:
@@ -102,31 +93,24 @@ class SkillSummary(BaseModel):
 
     @property
     def main_file(self) -> SkillFile:
-        """The manifest entry for `SKILL.md`, which the manifest lists first."""
         return self.resources[0]
 
     @property
     def other_files(self) -> list[SkillFile]:
-        """Every manifest entry after `SKILL.md`, in path order."""
         return self.resources[1:]
 
     @property
     def advertised(self) -> bool:
-        """Whether the skill is marked for every conversation, so the skill listings
-        (`resources/list`, `skills/list`) name it: its front matter's `metadata`
-        maps `dfo-advertised` to `"true"`. Every skill, advertised or not, reads by id.
-        """
+        """Every skill, advertised or not, reads by id."""
         return self.advertised_value == "true"
 
     @property
     def advertised_value(self) -> object:
-        """The front matter's `metadata.dfo-advertised` as written, or `None` without one."""
         metadata = self.frontmatter.get("metadata")
         return metadata.get(ADVERTISED_METADATA_KEY) if isinstance(metadata, dict) else None
 
     @property
     def description(self) -> str | None:
-        """The front matter's `description`, when it is a string."""
         description = self.frontmatter.get("description")
         return description if isinstance(description, str) else None
 
@@ -169,10 +153,7 @@ class Page:
 
 @dataclass(frozen=True, kw_only=True)
 class Cacheable[T]:
-    """A Skills API answer and the seconds its `Cache-Control: max-age` lets it be held.
-
-    `max_age_s` is 0 when the answer carried no `max-age`.
-    """
+    """`max_age_s` is 0 when the answer had no `max-age`."""
 
     value: T
     max_age_s: int
@@ -182,11 +163,8 @@ _warned_advertised_marks: set[tuple[str, str]] = set()
 
 
 def advertised_skills(catalogue: SkillList) -> list[SkillSummary]:
-    """The skills of `catalogue` the skill listings name, in catalogue order.
-
-    A skill whose `dfo-advertised` holds any value other than `"true"`, such as
-    `"True"` or `"yes"`, is left out. The first listing to meet each (skill id, value)
-    pair in the process warns, naming the skill and the value.
+    """A skill whose `dfo-advertised` is any value other than `"true"`, such as `"True"` or `"yes"`,
+    is left out with a warning, once for each (skill id, value) pair in the process.
     """
     advertised = []
     for skill in catalogue.skills:
@@ -207,15 +185,11 @@ def advertised_skills(catalogue: SkillList) -> list[SkillSummary]:
 
 
 def listed_skills(catalogue: SkillList) -> list[tuple[SkillSummary, dict[str, Any]]]:
-    """The advertised skills of `catalogue` that a listing can name, each with its
-    SEP-2640 entry, in catalogue order: advertised, and with an entry FastMCP's
-    `MCPSkill` accepts.
+    """The advertised skills that `skills/list` and `resources/list` both name, each with its
+    SEP-2640 entry.
 
-    `skills/list` and the `SKILL.md` and `_manifest` resources of `resources/list`
-    take this set, so the listings agree on which skills they name. A skill whose
-    entry FastMCP refuses is left out, since `Client.list_skills` refuses the whole
-    list over one such entry; the first listing to leave out each (skill id, reason)
-    warns.
+    A skill whose entry FastMCP's `MCPSkill` refuses is left out with a warning, since
+    `Client.list_skills` refuses the whole list over one such entry.
     """
     listed = []
     for skill in advertised_skills(catalogue):
@@ -229,16 +203,11 @@ def listed_skills(catalogue: SkillList) -> list[tuple[SkillSummary, dict[str, An
 
 
 def skill_uri(skill_id: str, path: str = SKILL_MAIN_FILE) -> str:
-    """The `skill://` URI of one file of a skill."""
     return f"skill://{skill_id}/{path}"
 
 
 class UnreadableSkillEntryError(ValueError):
-    """A skill whose SEP-2640 entry FastMCP's `MCPSkill` refuses.
-
-    `str(exc)` is the full detail. `category` is its text before the first colon,
-    at most `_CATEGORY_MAX_CHARS` characters, a bounded key for warning once.
-    """
+    """`category` is the text of `str(exc)` before the first colon, a bounded key for warning once."""
 
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
@@ -249,17 +218,11 @@ _CATEGORY_MAX_CHARS = 80
 
 
 def skill_entry(skill: Skill) -> dict[str, Any]:
-    """`skill` as a SEP-2640 skill entry: `uri`, `frontmatter`, and `resources`
-    as the full manifest of `uri`, `digest` and `size`.
-
-    `frontmatter` is the parse of `SKILL.md`'s front matter block that
-    `listed_skill_entry` makes of the list door's copy, so every surface that
-    states a skill's front matter (`skills/list`, `skills/get` and the `get_skill`
-    tool's structured result) states the same values.
+    """`skill` as a SEP-2640 skill entry.
 
     Raises:
         UnreadableSkillEntryError: FastMCP's `MCPSkill` refuses the entry, so
-            `Client.get_skill` would too. The caller words the consequence.
+            `Client.get_skill` would too.
     """
     block = frontmatter_block(skill.content_text)
     if block is None:
@@ -268,7 +231,6 @@ def skill_entry(skill: Skill) -> dict[str, Any]:
 
 
 def entry_refusal(skill_id: str, unreadable: UnreadableSkillEntryError) -> SkillReadRefused:
-    """The refusal of a read whose skill entry FastMCP refuses."""
     return SkillReadRefused(
         ToolRefusal.upstream_response_unusable(
             detail=(
@@ -279,8 +241,7 @@ def entry_refusal(skill_id: str, unreadable: UnreadableSkillEntryError) -> Skill
 
 
 def _validated_entry(skill: SkillSummary, block: str) -> dict[str, Any]:
-    """The entry for `skill` with the front matter parsed from `block`, once
-    `MCPSkill`, the model FastMCP's client validates each entry with, accepts it."""
+    """`MCPSkill` is the model FastMCP's client validates each entry with."""
     frontmatter, error = _parse_skill_md(block)
     if frontmatter is None:
         raise UnreadableSkillEntryError(error)
@@ -300,8 +261,9 @@ def _validated_entry(skill: SkillSummary, block: str) -> dict[str, Any]:
 
 
 def _validation_detail(exc: ValidationError) -> str:
-    """The messages of `exc`, each followed by `at` and its field path when it has one,
-    so the text before the first colon names the failure without the path."""
+    """Each message is followed by `at` and its field path, so the text before the first colon names
+    the failure without the path.
+    """
     return "; ".join(
         error["msg"].removeprefix("Value error, ")
         + (f": at {'.'.join(map(str, error['loc']))}" if error["loc"] else "")
@@ -309,17 +271,14 @@ def _validation_detail(exc: ValidationError) -> str:
     )
 
 
-# The (surface, skill id, category) triples an unreadable entry has warned of in this process.
 _warned_unreadable_entries: set[tuple[str, str, str]] = set()
 
 
 def warn_entry_unreadable(
     surface: str, skill_id: str, unreadable: UnreadableSkillEntryError, *, outcome: str
 ) -> None:
-    """Warn that `skill_id`'s entry is unreadable on `surface`, with `outcome` stating
-    what the surface does about it, the first time the process meets the (`surface`,
-    `skill_id`, category) triple. The category is bounded, so the set stays small
-    while the message carries the full detail.
+    """Once per (`surface`, `skill_id`, category) in the process. The category is bounded, so the
+    set stays small.
     """
     key = (surface, skill_id, unreadable.category)
     if key in _warned_unreadable_entries:
@@ -340,11 +299,9 @@ _FRONTMATTER_BLOCK = re.compile(
 
 
 def frontmatter_block(text: str) -> str | None:
-    """`text`'s front matter block, from the opening `---` line through the closing
-    `---` line and its newline, or `None` when `text` has none: the cut the Skills API
-    makes for a list entry's `frontmatter_text`. Either delimiter line may carry
-    trailing spaces or tabs, and the closing one begins its line. One leading byte
-    order mark is not part of the block, as FastMCP decodes a `SKILL.md` as `utf-8-sig`.
+    """Must make the cut the Skills API makes for a list entry's `frontmatter_text`. Either
+    delimiter line may end in spaces or tabs. A leading byte order mark is left out of the block,
+    as FastMCP decodes a `SKILL.md` as `utf-8-sig`.
     """
     match = _FRONTMATTER_BLOCK.match(text.removeprefix("\ufeff"))
     return match.group(0) if match else None
@@ -352,12 +309,8 @@ def frontmatter_block(text: str) -> str | None:
 
 @lru_cache(maxsize=256)
 def _parse_skill_md(block: str) -> tuple[dict[str, Any] | None, str]:
-    """FastMCP's parse of one front matter block: the front matter, or `None` and
-    the error's message.
-
-    FastMCP logs one INFO line per parse when `metadata` holds a non-string value or
-    `allowed-tools` is a list, so the parse is cached by block, which fixes it once
-    per skill version.
+    """The front matter, or `None` and the error's message. Cached by block, since FastMCP logs one
+    INFO line per parse when `metadata` has a non-string value or `allowed-tools` is a list.
     """
     try:
         return AuthoredSkill.from_files({SKILL_MAIN_FILE: block}).frontmatter.root, ""
@@ -368,11 +321,10 @@ def _parse_skill_md(block: str) -> tuple[dict[str, Any] | None, str]:
 
 
 def listed_skill_entry(skill: SkillSummary) -> dict[str, Any]:
-    """`skill` as the SEP-2640 entry `skills/list` names, its front matter parsed from
-    the list entry's `frontmatter_text` as `skill_entry` parses the whole file's block.
+    """The entry for `skills/list`, from the list entry's `frontmatter_text`.
 
     Raises:
-        UnreadableSkillEntryError: the Skills API serves no `frontmatter_text`, or
+        UnreadableSkillEntryError: The Skills API serves no `frontmatter_text`, or
             FastMCP's `MCPSkill` refuses the entry.
     """
     if skill.frontmatter_text is None:
@@ -381,7 +333,6 @@ def listed_skill_entry(skill: SkillSummary) -> dict[str, Any]:
 
 
 def check_skill_id(skill_id: str) -> ToolRefusal | None:
-    """A refusal for an id no skill can carry, or `None` for one that might."""
     if not _SKILL_ID_PATTERN.fullmatch(skill_id) or len(skill_id) > SKILL_ID_MAX_CHARS:
         return ToolRefusal.request_invalid(
             tool=_SKILL_TOOL,
@@ -398,7 +349,6 @@ def check_skill_id(skill_id: str) -> ToolRefusal | None:
 
 
 def check_path(path: str) -> ToolRefusal | None:
-    """A refusal for a path no skill file can carry, or `None` for one that might."""
     if path == SKILL_MAIN_FILE or (len(path) <= PATH_MAX_CHARS and _PATH_PATTERN.fullmatch(path)):
         return None
     return ToolRefusal.request_invalid(
@@ -412,7 +362,6 @@ def check_path(path: str) -> ToolRefusal | None:
 
 
 def check_digest(digest: str) -> ToolRefusal | None:
-    """A refusal for a digest that is not `sha256:` and 64 hex digits."""
     if _DIGEST_PATTERN.fullmatch(digest):
         return None
     return ToolRefusal.request_invalid(
@@ -506,11 +455,8 @@ def _guide(skill_id: str) -> _LocalGuide:
 
 
 async def fetch_skill_list() -> Cacheable[SkillList]:
-    """Read the configured catalogue, with its `max-age`.
-
-    Raises:
-        SkillReadRefused: the Skills API refused, or its answer is not a list
-            of skills whose manifests open with `SKILL.md`.
+    """Raises `SkillReadRefused` when the Skills API refuses, or when a manifest in its answer does
+    not open with `SKILL.md`.
     """
     return Cacheable(
         value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
@@ -519,22 +465,16 @@ async def fetch_skill_list() -> Cacheable[SkillList]:
 
 
 async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
-    """Read one skill from the configured catalogue, with its `max-age`.
-
-    Raises:
-        SkillReadRefused: the id is malformed, the Skills API refused, or its
-            answer is not a skill whose manifest opens with `SKILL.md`.
+    """Raises `SkillReadRefused` when the id is malformed, the Skills API refuses, or the manifest
+    does not open with `SKILL.md`.
     """
     _raise_if_refused(check_skill_id(skill_id))
     return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
 
 
 async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
-    """Read one file from the configured catalogue.
-
-    Raises:
-        SkillReadRefused: the id or path is malformed, the Skills API refused,
-            or its answer is not a skill file.
+    """Raises `SkillReadRefused` when the id or path is malformed, the Skills API refuses, or its
+    answer is not a skill file.
     """
     _raise_if_refused(check_skill_id(skill_id) or check_path(path))
     if (file := _guide(skill_id).files.get(path)) is None:
@@ -546,14 +486,7 @@ async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
 
 
 def page_of(text: str, offset: int) -> Page:
-    """The page of `text` that starts at character `offset`.
-
-    A page holds at most `PAGE_CHARS` characters and, when the text goes on
-    past it, ends just after the last line break in its second half, or at
-    `PAGE_CHARS` when that half has none. `next_offset` is where the next
-    page starts, and `None` on the last page. The caller checks that
-    `offset` lies inside `text`.
-    """
+    """The caller checks that `offset` lies inside `text`. `next_offset` is `None` on the last page."""
     end = offset + PAGE_CHARS
     if end >= len(text):
         return Page(text=text[offset:], offset=offset, next_offset=None)
@@ -563,10 +496,7 @@ def page_of(text: str, offset: int) -> Page:
 
 
 def offset_refusal(offset: int, *, path: str, length: int) -> ToolRefusal | None:
-    """A refusal for an `offset` outside a text of `length` characters.
-
-    Offset 0 is always valid, so an empty file still reads as one empty page.
-    """
+    """Offset 0 is always valid, so an empty file still reads as one empty page."""
     if offset == 0 or 0 < offset < length:
         return None
     return ToolRefusal.request_invalid(
@@ -580,7 +510,6 @@ def offset_refusal(offset: int, *, path: str, length: int) -> ToolRefusal | None
 
 
 def continuation_line(*, skill_id: str, path: str, page: Page, length: int, digest: str) -> str:
-    """The closing line of a page that stops short of the end: the exact call next."""
     return (
         f"This page ends at character {page.next_offset:,} of {length:,}. Read the rest with "
         f'get_skill(skill_id="{skill_id}", path="{path}", offset={page.next_offset}, '
@@ -588,23 +517,18 @@ def continuation_line(*, skill_id: str, path: str, page: Page, length: int, dige
     )
 
 
-# The tool name in a call line a page prints, `get_skill_file(skill_id=...`.
 _FILE_CALL_LINE = re.compile(r"\bget_skill_file(?=\(skill_id=)")
 
 
 def name_get_skill_in_call_lines(text: str) -> str:
-    """`text` with each printed `get_skill_file(skill_id=...` call line naming `get_skill`.
-
-    Both agents hold one skill tool, `get_skill`, which takes the same arguments. A
-    page stored before that, and a recording made from data-mcp's two-tool shape,
-    print the other name. Prose that mentions `get_skill_file` stays as written.
-    Delete this once no stored turn predates the single tool.
+    """Stored pages and recordings of data-mcp's two-tool shape print `get_skill_file`, which
+    neither agent has. Prose that mentions it stays as written. Delete this once no stored turn
+    predates the single tool.
     """
     return _FILE_CALL_LINE.sub("get_skill", text)
 
 
 def with_closing_line(page_text: str, line: str) -> str:
-    """`page_text` followed by `line` after a blank line."""
     separator = "\n" if page_text.endswith("\n") else "\n\n"
     return f"{page_text}{separator}{line}" if page_text else line
 

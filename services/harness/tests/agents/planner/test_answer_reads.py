@@ -1,6 +1,3 @@
-"""The planner's searches read a `/v2` answer, as data-mcp's `search` answers with
-`search_reads_v2_answer` on, over the generated `/v2` answers data-mcp's tests hold."""
-
 from __future__ import annotations
 
 import json
@@ -69,8 +66,6 @@ _SCENARIOS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
 
 def _definite(*, stated_drop: bool) -> dict[str, Any]:
-    """The first generated single-part definite answer whose part states a
-    `stated_choice_not_applied` departure, or states none."""
     for path in sorted(_FIXTURES.glob("*envelope.json")):
         answer = json.loads(path.read_text())
         if answer.get("status") == "declined" or len(answer["parts"]) != 1:
@@ -85,8 +80,6 @@ def _definite(*, stated_drop: bool) -> dict[str, Any]:
 
 
 class _Answering:
-    """A surface whose `search` answers `answer` as the `/v2` answer."""
-
     def __init__(self, answer: dict[str, Any]) -> None:
         self.answer = answer
 
@@ -135,8 +128,8 @@ async def test_a_definite_answer_is_shown_and_held_as_its_part() -> None:
 
 
 async def test_a_held_search_keeps_the_rows_its_words_bound() -> None:
-    # "G7" names the Group of Seven only through the row Search bound for the word; no
-    # label of the part reads "G7".
+    # "G7" names the Group of Seven only through the row Search bound: no label of the part reads
+    # "G7".
     answer = json.loads(
         (
             _FIXTURES
@@ -158,8 +151,6 @@ async def test_a_held_search_keeps_the_rows_its_words_bound() -> None:
 
 
 def _scenario_part(name: str, index: int = 0) -> dict[str, Any]:
-    """Part `index` of the route 4 answer dfo-apis' client scenario `name` records
-    (`tests/fixtures/answers_v2`)."""
     answer = json.loads((_SCENARIOS / f"{name}_response_json.json").read_text())
     return answer["parts"][index]
 
@@ -189,9 +180,9 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
     decisions = scope_choice_decisions({spec_id: PinSource(answer=part, settled=True)})
 
     by_axis = {d.scope.axis: d for d in decisions[spec_id] if d.scope is not None}
-    assert set(by_axis) == {"measure_basis", "provider"}
-    provider = by_axis["provider"]
-    listed = [a for a in part["alternatives"] if a.get("axis") == "provider"]
+    assert set(by_axis) == {"measure_basis", "flow_scope"}
+    provider = by_axis["flow_scope"]
+    listed = [a for a in part["alternatives"] if a.get("axis") == "flow_scope"]
     assert provider.scope is not None
     assert [o.option_id for o in provider.scope.options] == [a["id"] for a in listed]
     assert [o.status for o in provider.scope.options] == ["available", "available", "unavailable"]
@@ -204,11 +195,11 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
 def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"flow_scope": SWITCHED}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
-    (provider,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "provider"]
+    (provider,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "flow_scope"]
     assert provider.resolved_by is ResolvedBy.USER
     assert provider.rationale.endswith("on the plan.")
 
@@ -228,8 +219,6 @@ def test_a_basis_the_user_chose_claims_no_choice_of_the_prices_in_its_label(how:
 
 
 class _NoPicks:
-    """A session in which the user picked no spec_id answering an ask."""
-
     def elected_spec_ids(self) -> frozenset[str]:
         return frozenset()
 
@@ -286,9 +275,9 @@ async def test_the_planner_reads_a_shown_part_as_its_source() -> None:
 
 
 def test_a_shown_part_reads_with_the_rows_its_block_binds() -> None:
-    """A shown part's source keeps the rows the search that carried it bound
-    (`_bound_refs`), so a set named by the user's words, "DAC countries", binds its
-    ref at admission as it does in the block's own source."""
+    """A set named by the user's words, "DAC countries", binds its ref only through the rows the
+    part's search bound.
+    """
     (part,) = _definite(stated_drop=False)["parts"]
     spec_id = part["dataset"]["id"]
     row = BoundEntity(
@@ -303,7 +292,6 @@ def test_a_shown_part_reads_with_the_rows_its_block_binds() -> None:
     assert source.bound_refs == (row,)
 
 
-# A base definition as dfo-apis' route 6 serves it (`read_dataset_definition`).
 _DEFINITION: dict[str, Any] = identity_v2.made(
     shape={"measure": "dcid:Amount", "population_type": "dcid:ODA"},
     roles={"provider": ["country/GBR"]},
@@ -389,8 +377,6 @@ def test_a_parts_measure_key_leaves_out_its_window_and_prices() -> None:
 
 
 class _NoSearch:
-    """A surface no call may reach: every read the test makes goes to dfo-apis."""
-
     async def call_tool(self, **call: Any) -> ToolCallResult:
         raise AssertionError(f"unexpected search: {call}")
 
@@ -398,11 +384,9 @@ class _NoSearch:
 async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_described_part(
     decision: Any,
 ) -> None:
-    """A share of a gross basic-health-care part over a part a search answered on net,
-    neither basis stated: alignment reads both `/v2` parts through the typed reader,
-    moves the second onto the first's gross, and compiles it by posting the edit its
-    gross alternative carries, then describing the stored dataset; the plan pins the
-    described dataset."""
+    """Neither part's basis is stated, so alignment moves the second part, answered on net, onto the
+    first's gross.
+    """
     health = _scenario_part("answer-definite-fetch.exchanges_0")
     total = _scenario_part("choose-part-by-mention.exchanges_1")
     described = search_answer(
@@ -419,7 +403,6 @@ async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_desc
     )
     requests: list[httpx2.Request] = []
 
-    # Over the years the requirements read, so no copy over them is asked for.
     window = {"kind": "range", "from": 2015, "to": 2022}
     stored = identity_v2.made(shape={"measure": "amount"}, window=window)
 
@@ -496,9 +479,9 @@ async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_desc
 
 
 async def test_a_search_in_the_planners_words_marks_the_axes_its_words_settled() -> None:
-    """The planner's own search answers basic health care, an axis its words settled,
-    and the measure basis and provider by default: the held part's block marks the
-    sector alone as the planner's, so no scope decision states it as the user's."""
+    """The words settled the sector alone. The measure basis and provider are defaults, so no scope
+    decision may state them as the user's.
+    """
     answer = json.loads(
         (_SCENARIOS / "answer-definite-fetch.exchanges_0_response_json.json").read_text()
     )
@@ -513,9 +496,9 @@ async def test_a_search_in_the_planners_words_marks_the_axes_its_words_settled()
 
 
 def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> None:
-    """A `/v2` part lists every rule axis it offers, so its block says how its series is
-    counted and is never marked unread; a candidate it offers states no alternatives,
-    so its block is marked unread and its scope is read by describing it."""
+    """A candidate states no alternatives, so its block is marked unread and its scope is read by
+    describing it.
+    """
     answer = _definite(stated_drop=False)
     (part,) = answer["parts"]
     entry = {"dataset": dict(part["dataset"])}
@@ -525,10 +508,6 @@ def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> N
 
 
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
-    """A share input pinned to a `/v2` candidate, whose part states no scope
-    alternatives: its scope is read by one describe of the candidate's dataset on
-    route 4 and one read of its definition on route 6, and the described part stands
-    in its block, unmarked, held with that definition."""
     candidate_id = f"spec_{'c' * 32}"
     entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
     block = scope_unread(entry_block(entry))

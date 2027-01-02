@@ -1,5 +1,3 @@
-"""The conversation, principal and segment constants and conversation seeding of the turn-store tests."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -18,7 +16,6 @@ SEGMENT = "segment-a"
 
 
 async def create_conversation(engine: AsyncEngine, *, segment_id: str | None = SEGMENT) -> int:
-    """Insert the conversation row, its lease held by `segment_id`."""
     async with engine.begin() as conn:
         return (
             await conn.execute(
@@ -33,7 +30,6 @@ async def create_conversation(engine: AsyncEngine, *, segment_id: str | None = S
         ).scalar_one()
 
 
-# A run record as admitted.
 ADMITTED_RUN = new_run(
     idempotency_key="key",
     submission_digest="d" * 64,

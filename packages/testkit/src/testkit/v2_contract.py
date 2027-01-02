@@ -1,17 +1,9 @@
-"""dfo-apis' `/v2` contract as the suites check against it: the copied
-`openapi.strict.json` data-mcp's tests keep, the closed form dfo-apis' own tests validate
-against. The published `openapi.json` leaves a reply open to members and values it does not
-state, so a stale double would pass it.
+"""dfo-apis' `/v2` contract as the suites check against it, from `openapi.strict.json`. The
+published `openapi.json` leaves a reply open to members and values it does not state, so a stale
+double would pass it.
 
-`problem` builds a refusal from the contract's problem registry (`x-problem-registry`), so
-a fake states the status and action dfo-apis does and no member the contract lacks.
-`search_answer` builds a route 4 answer, held to the reply the route declares.
-`check_body` holds a posted body to a component schema, `check_header` a request's
-header to its parameter's, and `check_reply` a served reply to the operation it answers.
-
-A JSON reply is checked whole. Any other body, such as an event stream or a file, is held to
-its status, media type and headers alone: the events of a `text/event-stream` reply are not
-checked. No dfo-ai client reads one.
+A JSON reply is checked whole. Any other body is checked by its status, media type and headers
+alone, so the events of a `text/event-stream` reply are not checked. No dfo-ai client reads one.
 """
 
 from __future__ import annotations
@@ -40,8 +32,7 @@ def contract() -> dict[str, Any]:
 
 
 def problem_codes(*, in_answer: bool = False) -> dict[str, tuple[int, str]]:
-    """Each code of the registry a refused call states, with its status and action. The codes
-    an answered question states under a 200 are left out unless `in_answer`."""
+    """The codes an answered question states under a 200 are left out unless `in_answer`."""
     return {
         code: (row["status"], row["action"])
         for code, row in contract()["x-problem-registry"].items()
@@ -50,7 +41,6 @@ def problem_codes(*, in_answer: bool = False) -> dict[str, tuple[int, str]]:
 
 
 def route_codes(method: str, path: str) -> frozenset[str]:
-    """The problem codes the contract lists on `method path`, with those any route raises."""
     return frozenset(
         {
             *contract()["paths"][path][method.lower()]["x-problem-codes"],
@@ -67,8 +57,9 @@ def _validator(schema: str) -> Validator:
 
 
 def _told(error: ValidationError) -> str:
-    """`error` with its place, read into the branch of a `oneOf` or `anyOf` the value comes
-    closest to: one whose `const` it meets, then the one it breaks in the fewest places."""
+    """`error` with its place, read into the branch of a `oneOf` or `anyOf` the value comes closest
+    to.
+    """
     if error.validator not in ("oneOf", "anyOf") or not error.context:
         return f"{error.json_path}: {error.message}"
     branches: dict[object, list[ValidationError]] = {}
@@ -82,30 +73,24 @@ def _told(error: ValidationError) -> str:
 
 
 def check_body(schema: str, body: object) -> None:
-    """Hold `body` to the contract's component `schema`.
-
-    Raises:
-        AssertionError: `body` breaks the schema, naming each place.
-    """
     errors = [_told(error) for error in _validator(schema).iter_errors(body)]
     assert errors == [], f"outside {schema}: {errors}"
 
 
-# The reply headers dfo-ai reads from a route the contract states, by their lower-case name.
-# The contract also requires `Cache-Control` on every reply, which dfo-ai reads only from
-# dfo-apis' version 1 routes, so a double may leave it out.
+# The reply headers dfo-ai reads. The contract also requires `Cache-Control` on every reply, which
+# dfo-ai reads only from dfo-apis' version 1 routes, so a double may leave it out.
 _READ_HEADERS = ("location", "retry-after", "etag", "vary")
-# The statuses whose declared `Location` a client follows, so the reply must carry one.
 _LOCATED = frozenset({302, 303, 307, 308})
-# The statuses every route may answer with `Retry-After` (`ProblemRetry`), on a route that
-# reaches them through its `default` response.
+# The statuses every route may answer with `Retry-After`, on a route that reaches them through its
+# `default` response.
 _RETRIED = frozenset({429, 500, 503})
 
 
 @cache
 def _templates() -> tuple[tuple[re.Pattern[str], str], ...]:
-    """Each contract path as a pattern, the most literal first, so `/v2/graph/node/detail`
-    wins over a template that would read `detail` as a parameter."""
+    """The most literal first, so `/v2/graph/node/detail` wins over a template that would read
+    `detail` as a parameter.
+    """
     paths = sorted(contract()["paths"], key=lambda path: (path.count("{"), -len(path)))
     return tuple(
         (re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$"), path) for path in paths
@@ -113,11 +98,6 @@ def _templates() -> tuple[tuple[re.Pattern[str], str], ...]:
 
 
 def operation(method: str, path: str) -> tuple[str, dict[str, Any]]:
-    """The contract's path template that `path` falls under and its `method` operation.
-
-    Raises:
-        AssertionError: the contract has no such operation.
-    """
     for pattern, template in _templates():
         if pattern.match(path) and (found := contract()["paths"][template].get(method.lower())):
             return template, found
@@ -138,16 +118,9 @@ def _schema_validator(template: str, method: str, status: str, media: str) -> Va
 
 
 def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
-    """Hold `reply`, served for `method path`, to the operation it answers: a status the
-    operation lists, a media type the status lists and a body its schema admits, each read
-    header (`_READ_HEADERS`) the status requires (`Location` where the status is followed),
-    the ones it declares and, on a problem, a `code` the route lists or every route raises with `status`
-    equal to the HTTP status. A status that declares a body is served with one. A HEAD is
-    held to the status and headers of GET, with no body.
-
-    Raises:
-        AssertionError: `reply` breaks the operation, naming each place. It is recorded
-            (`testkit.refusals.refuse`), so a caller that catches it still fails its test.
+    """Raises `AssertionError` when `reply` breaks the operation it answers, and records it, so a
+    caller that catches it still fails its test. A HEAD is checked against the status and headers
+    of GET, with no body.
     """
     if (refusal := reply_refusal(method, path, reply)) is not None:
         refuse(refusal)
@@ -156,9 +129,9 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
 def reply_refusal(
     method: str, path: str, reply: httpx2.Response, *, body_alone: bool = False
 ) -> str | None:
-    """What `check_reply` refuses `reply` for, or `None` where the contract admits it. With
-    `body_alone`, `reply` stands for a parsed body, so the headers its status requires are
-    not asked of it."""
+    """What `check_reply` refuses `reply` for, or `None`. With `body_alone`, `reply` stands for a
+    parsed body, so the headers its status requires are not asked of it.
+    """
     try:
         _hold(method, path, reply, body_alone=body_alone)
     except AssertionError as refused:
@@ -230,12 +203,8 @@ def _hold(method: str, path: str, reply: httpx2.Response, *, body_alone: bool) -
 
 
 def check_header(parameter: str, request: httpx2.Request) -> str:
-    """The one value `request` sends for the contract's header `parameter`, held to its
-    schema.
-
-    Raises:
-        AssertionError: `request` sends the header no times or twice, or its value breaks
-            the schema.
+    """The one value `request` sends for the contract's header `parameter`. Raises `AssertionError`
+    when it is sent no times or twice, or breaks the schema.
     """
     stated = contract()["components"]["parameters"][parameter]
     values = request.headers.get_list(stated["name"])
@@ -244,17 +213,15 @@ def check_header(parameter: str, request: httpx2.Request) -> str:
     return values[0]
 
 
-# The release id an answer is stamped with where a test states none.
 RELEASE = "b" * 64
 
 
 def search_answer(
     *parts: Mapping[str, Any], question: str = "dataset", release: str = RELEASE, **members: Any
 ) -> dict[str, Any]:
-    """The route 4 answer of `parts`, with `members` set beside or over its own, held to the
-    reply `POST /v2/search/resolve` declares. Its status is the one its parts share, `mixed`
-    where they differ and `no_data` where it has none; its question is by default the one
-    dfo-apis states on the answer describing a dataset."""
+    """The answer's status is the one its parts share, `mixed` where they differ and `no_data` where
+    it has none.
+    """
     statuses = {str(part.get("status")) for part in parts} or {"no_data"}
     document = {
         "release": release,
@@ -269,9 +236,6 @@ def search_answer(
 
 
 def service_document(**members: Any) -> dict[str, Any]:
-    """The `GET /v2` service document of a preview deployment with no caps or deprecations
-    stated and the limits the contract requires, with `members` set beside or over them, held to the contract's
-    `ServiceDocument`."""
     document = {
         "stability": "preview",
         "formats": ["csv", "parquet"],
@@ -284,7 +248,6 @@ def service_document(**members: Any) -> dict[str, Any]:
     return document
 
 
-# The retention of a version no component keeps.
 _EXPIRES = {"retention": "temporary", "expires_at": "2027-01-15T00:00:00Z"}
 
 
@@ -296,9 +259,7 @@ def as_input(
     one_member: Container[str] = (),
     **members: Any,
 ) -> dict[str, Any]:
-    """The `as_input` of a dataset with the columns `keys`, `single`, `summed` and `unstated`,
-    with `members` set over those of a base dataset of amounts. `one_member` are the keys that
-    hold one member."""
+    """`one_member` are the keys that have one member."""
     states = {"key": keys, "single": single, "summed": summed, "unstated": unstated}
     columns = [
         {"name": name, "state": state, **({"one_member": True} if name in one_member else {})}
@@ -317,13 +278,13 @@ def as_input(
 
 
 _PARTIES = ("provider", "recipient")
-# The code systems whose codes add up.
 ADDITIVE = ("crsPurpose", "financeType", "flowType")
 
 
 def base_as_input(definition: Mapping[str, Any], *, places: bool = True) -> dict[str, Any]:
-    """The `as_input` dfo-apis states for the base `definition`. One that names no role holds
-    every place, unless its measure has no `places`."""
+    """The `as_input` dfo-apis states for the base `definition`. One that names no role has every
+    place, unless its measure has no `places`.
+    """
     slots = (definition.get("shape") or {}).get("slots") or {}
     several = {
         name: isinstance(held, Mapping) and len(held.get("set") or ()) > 1
@@ -352,9 +313,6 @@ def base_as_input(definition: Mapping[str, Any], *, places: bool = True) -> dict
 
 
 def dataset(dataset_id: str, **members: Any) -> dict[str, Any]:
-    """The base dataset routes 5 and 6 serve for `dataset_id`, with no version built, with
-    `members` set beside or over its own, held to the contract's `Dataset`. One that states a
-    base `definition` has the `as_input` that follows from it."""
     definition = members.get("definition")
     stated = definition is not None and "steps" not in definition
     document = {
@@ -370,7 +328,6 @@ def dataset(dataset_id: str, **members: Any) -> dict[str, Any]:
 
 
 def dataset_created(dataset_id: str, **members: Any) -> httpx2.Response:
-    """Route 5's 201: `dataset(dataset_id, **members)` with the link to it."""
     return httpx2.Response(
         201,
         json=dataset(dataset_id, **members),
@@ -382,8 +339,6 @@ JOB_ID = "job_" + "0" * 26
 
 
 def job(status: str, *, done: bool = False, **members: Any) -> dict[str, Any]:
-    """The build job dfo-apis serves for `JOB_ID` in `status`, with `members` set beside or
-    over its own, held to the contract's `Job`."""
     dataset_id = "spec_" + "1" * 32
     document = {
         "id": JOB_ID,
@@ -407,9 +362,6 @@ def component(
     schema: str = "Component",
     **members: Any,
 ) -> dict[str, Any]:
-    """The unpublished component dfo-apis serves for `component_id` at `revision`, with
-    `members` set beside or over its own, held to `schema`: `Component`, or
-    `ComponentDrawing` for the body the drawing route serves."""
     created_at = "2026-12-15T00:00:00Z"
     document = {
         "id": component_id,
@@ -426,10 +378,6 @@ def component(
 
 
 def version_facts(dataset_id: str, version_id: str, **members: Any) -> dict[str, Any]:
-    """The facts route 8 and route 10 serve for `version_id` of `dataset_id`: a temporary
-    version of one place and year with no series listed and no file, with `members` set
-    beside or over them, held to the contract's `VersionFacts`. It expires unless `members`
-    states another retention."""
     facts = {
         "id": version_id,
         "dataset": {"id": dataset_id, "href": f"/v2/datasets/{dataset_id}"},
@@ -448,8 +396,6 @@ def version_facts(dataset_id: str, version_id: str, **members: Any) -> dict[str,
 
 
 def problem(code: str, **members: Any) -> dict[str, Any]:
-    """The problem document dfo-apis answers for `code`, with `members` beside the status and
-    action its registry row states, held to the contract's `Problem`."""
     status, action = problem_codes()[code]
     document = {
         "type": "about:blank",
@@ -467,9 +413,7 @@ def problem(code: str, **members: Any) -> dict[str, Any]:
 def problem_response(
     code: str, *, headers: Mapping[str, str] | None = None, **members: Any
 ) -> httpx2.Response:
-    """`problem(code, **members)` as the response dfo-apis sends, with the `Retry-After` the
-    contract requires of a 429, a 500 and a 503: `headers`' own, else the body's
-    `retry_after`, else one second."""
+    """The contract requires `Retry-After` of a 429, a 500 and a 503."""
     document = problem(code, **members)
     sent = httpx2.Headers({"content-type": "application/problem+json"})
     if document["status"] in _RETRIED:

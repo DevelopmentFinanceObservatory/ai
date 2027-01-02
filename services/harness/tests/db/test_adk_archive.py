@@ -32,7 +32,6 @@ from ..support.db.adk_tables import (
 
 
 async def _resolved(engine: AsyncEngine, name: str) -> str | None:
-    """The schema-qualified relation `name` resolves to through `search_path`."""
     async with engine.connect() as conn:
         return (
             await conn.execute(
@@ -50,9 +49,6 @@ async def _resolved(engine: AsyncEngine, name: str) -> str | None:
 async def _split_layout(
     engine: AsyncEngine, tmp_path: Path
 ) -> AsyncIterator[tuple[AsyncEngine, str, str]]:
-    """The harness tables in the test schema and ADK's, with rows and an owned
-    sequence, in a second schema after it on `search_path`, migrated through
-    0004. Yields an engine on that `search_path` and both schemas."""
     await migrate_through_0004(engine, tmp_path)
     async with engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
@@ -94,7 +90,6 @@ async def _archive_relations(engine: AsyncEngine, *schemas: str) -> set[str]:
 
 
 def _archived_split(schema: str, adk_schema: str) -> set[str]:
-    """Every relation `archive` renames in the split layout."""
     return (
         {f"{_home(table, schema, adk_schema)}.adk_archive_{table}" for table in ARCHIVED}
         | {f"{_home(table, schema, adk_schema)}.adk_archive_{table}_pkey" for table in ARCHIVED}
@@ -106,7 +101,6 @@ def _archived_split(schema: str, adk_schema: str) -> set[str]:
 
 
 async def _verb(engine: AsyncEngine, verb: str, *, apply: bool = True) -> int:
-    """Run `verb`, naming a backup id, which an applied drop needs."""
     return await adk_archive.run(engine, verb=verb, apply=apply, backup="1732441200000")
 
 
@@ -122,7 +116,6 @@ async def test_archive_dry_runs_then_renames_a_split_layout_and_a_rerun_finds_no
 
         assert await _verb(split, "archive") == 0
         assert capsys.readouterr().out.splitlines()[1:] == printed.splitlines()[1:]
-        # The heading, the renames and the line recording 0005 as applied.
         assert len(printed.splitlines()) == 2 + len(_archived_split(schema, adk_schema))
         assert "INSERT INTO harness_schema_migrations" in printed.splitlines()[-1]
         assert await _archive_relations(split, schema, adk_schema) == _archived_split(
@@ -139,9 +132,6 @@ async def test_archive_dry_runs_then_renames_a_split_layout_and_a_rerun_finds_no
 async def test_restore_brings_back_every_table_of_a_split_layout_and_drop_adk_discards_adks(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """ADK's tables in one schema and the import ledger in another both rename
-    back, with their indexes and sequences; `drop-adk` then drops ADK's five
-    tables and leaves the ledger."""
     async with _split_layout(pg_empty_engine, tmp_path) as (split, schema, adk_schema):
         before = {table: await table_rows(split, table) for table in ARCHIVED}
         assert await _verb(split, "archive") == 0
@@ -172,8 +162,9 @@ async def test_restore_brings_back_every_table_of_a_split_layout_and_drop_adk_di
 async def test_restore_refuses_while_fresh_adk_tables_resolve_ahead_of_the_archive(
     pg_empty_engine: AsyncEngine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An ADK-reading image started after the archive creates its tables in the
-    first schema on `search_path`, where they would hide the restored ones."""
+    """An ADK-reading image started after the archive creates its tables where they would hide the
+    restored ones.
+    """
     async with _split_layout(pg_empty_engine, tmp_path) as (split, schema, adk_schema):
         assert await _verb(split, "archive") == 0
         await execute(split, *ADK_V1_DDL)
@@ -195,8 +186,6 @@ async def test_restore_rolls_back_when_a_restored_name_resolves_to_another_table
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The check after renaming holds without the check before it."""
-
     async def no_conflicts(conn: object, archived: object) -> list[str]:
         return []
 
@@ -215,8 +204,6 @@ async def test_restore_rolls_back_when_a_restored_name_resolves_to_another_table
 
 
 async def _archived_by_startup(engine: AsyncEngine, tmp_path: Path) -> None:
-    """ADK's tables with one imported ledger session, archived by a start
-    that applied 0005 and recorded it."""
     await migrate_through_0004(engine, tmp_path)
     await execute(engine, *ADK_V1_DDL, *ADK_ROWS)
     assert await apply_pending(engine) == through_the_last_migration()
@@ -235,8 +222,6 @@ async def _recorded(engine: AsyncEngine) -> bool:
 
 
 async def _start(engine: AsyncEngine) -> None:
-    """Run startup's migrations and checks, failing on any retry."""
-
     async def no_retry(seconds: float) -> None:
         raise AssertionError(f"startup retried after {seconds}s")
 
@@ -244,7 +229,6 @@ async def _start(engine: AsyncEngine) -> None:
 
 
 async def _start_refused(engine: AsyncEngine) -> server_module._MigrationRefusedError:
-    """Startup refuses with DFA05 at its first attempt. Returns the refusal."""
     with pytest.raises(server_module._MigrationRefusedError) as refusal:
         await _start(engine)
     assert refusal.value.sqlstate == "DFA05"
@@ -252,19 +236,15 @@ async def _start_refused(engine: AsyncEngine) -> server_module._MigrationRefused
 
 
 def _drop_adk_rows(printed: str) -> int:
-    """The conversation count `drop-adk` printed."""
     (rows,) = re.findall(r"^adk_archive drop-adk: \S+ holds (\d+) conversations$", printed, re.M)
     return int(rows)
 
 
 def _restore_lacks(printed: str) -> list[list[str]]:
-    """The tables each of `restore`'s summary lines printed as missing from
-    the archive."""
     found = re.findall(r"^adk_archive restore: .*; missing from the archive: (.+)$", printed, re.M)
     return [[] if names == "none" else names.split(", ") for names in found]
 
 
-# The queries deploy/README.md gives for `DFA02` and `DFA07`.
 _README_QUERIES = re.findall(
     r"^```sql\n(.*?)\n```$",
     (Path(__file__).parents[4] / "deploy" / "README.md").read_text(),
@@ -278,7 +258,6 @@ async def _rows(engine: AsyncEngine, query: str) -> list[tuple[Any, ...]]:
 
 
 def _names(tables: tuple[str, ...]) -> set[str]:
-    """The unqualified names of the schema-qualified `tables`."""
     return {table.rsplit(".", 1)[1] for table in tables}
 
 
@@ -304,12 +283,9 @@ async def test_after_restore_archive_refuses_until_sessions_are_imported_and_ope
     capsys: pytest.CaptureFixture[str],
     close: str,
 ) -> None:
-    """A restore leaves 0005 recorded, so a start of this image beside the
-    restored tables renames nothing and refuses. `archive` meets 0005's DFA02
-    check for a session the ADK-reading image wrote, then its own DFA07 check
-    for the turn that image left open on ADK, and renames once the session is
-    imported and the turn closed or held in `turn_cursors`; startup then
-    proceeds."""
+    """A restore leaves 0005 recorded, so this image's start renames nothing and refuses. `archive`
+    runs 0005's DFA02 check, then its DFA07 check for a turn left open on ADK.
+    """
     await _archived_by_startup(pg_empty_engine, tmp_path)
     assert await _verb(pg_empty_engine, "restore") == 0
     assert await _recorded(pg_empty_engine)
@@ -352,10 +328,9 @@ async def test_after_restore_archive_refuses_until_sessions_are_imported_and_ope
 
 @contextlib.asynccontextmanager
 async def _maintenance_role(engine: AsyncEngine, *grants: str) -> AsyncGenerator[AsyncEngine]:
-    """A login role that owns the tables `archive` renames, with CREATE on
-    their schema and what recording 0005 needs, plus `grants` (each with a
-    `{role}` placeholder). Yields an engine connected as it on `engine`'s
-    `search_path`, then drops the role."""
+    """A login role that owns the tables `archive` renames and has what recording 0005 needs, plus
+    `grants`.
+    """
     role = f"archive_{uuid.uuid4().hex[:12]}"
     async with engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
@@ -409,11 +384,9 @@ async def test_archive_as_a_role_with_column_grants_refuses_until_its_open_turn_
     grants: tuple[str, ...],
     sqlstate: str,
 ) -> None:
-    """A role that owns ADK's tables and reads `conversations` through column
-    grants alone can run 0005. `archive` runs as it the open-turn check
-    first, which refuses with DFA07 when it can read the turn left open on
-    ADK, and with the database's own refusal when it cannot read a column it
-    needs; either way it renames nothing."""
+    """The role can run 0005, so `archive` runs the open-turn check first. Where the role cannot
+    read a column the check needs, the database refuses.
+    """
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(
         pg_empty_engine,
@@ -458,9 +431,7 @@ async def test_archive_open_turn_check_needs_each_column_its_refusal_names(
     table: str,
     column: str,
 ) -> None:
-    """The refusal names the columns the check reads: a role holding exactly
-    them reaches DFA07, and a role short of any one refuses with 42501 and a
-    message that lists every column."""
+    """A role with exactly the named columns reaches DFA07, and one short of any refuses with 42501."""
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(
         pg_empty_engine,
@@ -487,8 +458,6 @@ async def test_archive_open_turn_check_needs_each_column_its_refusal_names(
 async def test_startup_reports_no_archive_beside_a_foreign_table_of_an_archive_name(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """A table of an `adk_archive_<name>` name without the archive's columns is
-    another service's, so beside restored tables startup reports no archive."""
     await _archived_by_startup(pg_empty_engine, tmp_path)
     assert await _verb(pg_empty_engine, "restore") == 0
     await execute(pg_empty_engine, "CREATE TABLE adk_archive_adk_ledger_imports (x int)")
@@ -504,14 +473,10 @@ async def test_startup_reports_no_archive_beside_a_foreign_table_of_an_archive_n
 async def test_startup_refuses_a_fresh_adk_table_created_after_the_archive_until_drop_adk(
     pg_empty_engine: AsyncEngine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An ADK-reading image started after the archive creates its tables and
-    writes a ledger session. Startup refuses, naming the live table beside
-    its own archive twin. `archive` refuses with 0005's DFA02, since no
-    `adk_ledger_imports` resolves to clear it, so the remedy is `drop-adk`,
-    which prints the conversations it discards in a dry run and with
-    `--apply`, and refuses `--apply` without a numeric `--backup`. Startup
-    proceeds once it has run. After `drop-archive` a fresh table has no twin,
-    and startup refuses the same way."""
+    """An ADK-reading image started after the archive creates its tables and writes a session.
+    `archive` refuses with DFA02, and no `adk_ledger_imports` resolves to clear it, so the remedy
+    is `drop-adk`.
+    """
     await _archived_by_startup(pg_empty_engine, tmp_path)
     await _start(pg_empty_engine)
     sessions = next(statement for statement in ADK_V1_DDL if "TABLE sessions" in statement)
@@ -609,8 +574,6 @@ async def test_restore_and_drop_archive_refuse_a_foreign_table_of_an_archive_nam
     capsys: pytest.CaptureFixture[str],
     verb: str,
 ) -> None:
-    """A table of an archive name earlier on `search_path` without the
-    archived table's columns is another service's."""
     async with _split_layout(pg_empty_engine, tmp_path) as (split, schema, adk_schema):
         assert await _verb(split, "archive") == 0
         await execute(split, f"CREATE TABLE {schema}.adk_archive_sessions (x int)")
@@ -708,8 +671,9 @@ async def test_a_drop_refuses_while_another_object_depends_on_a_table(
     verb: str,
     view: str,
 ) -> None:
-    """The drop names every table without `CASCADE`, so the foreign key
-    between `events` and `sessions` resolves and a view on one refuses."""
+    """The drop names every table without `CASCADE`, so the foreign key between `events` and
+    `sessions` resolves and a view on one refuses.
+    """
     await _archived_by_startup(pg_empty_engine, tmp_path)
     if verb == "drop-adk":
         assert await _verb(pg_empty_engine, "restore") == 0
@@ -743,8 +707,7 @@ def test_no_database_configured_exits_2(monkeypatch: pytest.MonkeyPatch) -> None
 def test_an_invalid_database_configuration_exits_2_without_printing_the_input(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Both backends set fails `Settings` validation. Pydantic's own text
-    quotes the start of the input, which holds `DATABASE_URL`."""
+    """Pydantic's text quotes the start of the input, which has `DATABASE_URL`."""
     monkeypatch.setenv("DATABASE_URL", "S3CRET")
     monkeypatch.setenv("SESSION_STORE_INSTANCE_CONNECTION_NAME", "proj:region:instance")
 

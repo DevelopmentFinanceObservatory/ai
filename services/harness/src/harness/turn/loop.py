@@ -1,47 +1,12 @@
-"""The turn loop: run the node a turn's cursor stands at, and the nodes its edges lead to, until the
-turn pauses or ends, writing the cursor at every node boundary.
+"""The turn loop: run the node at a turn's cursor and those its edges lead to, until the turn pauses
+or ends.
 
-`drive` runs nodes. At each boundary it writes, in one `TurnStore` call, the node the turn moves to
-and that node's input, the state with its spec blocks, and the transcript records appended since the
-last write; a pause writes the question and an end closes the turn. Only then does it run the node's
-`after_commit` work and emit the event that reports the boundary, so a client never sees a step the
-store does not hold. The next node takes its input as the cursor stored it.
+Each boundary is one write of the cursor, the state and the transcript. Only after it commits does
+the loop run `after_commit` work and emit the event, so a client never sees a step the store does
+not have. After a crash the next segment runs the node at the cursor from its start.
 
-A node that raises, a boundary write that did not commit for any reason but a lost lease, a moved
-cursor or an answer to no open pause, and an owed answer the store lacks each close the turn
-`failed`, with `failure`'s record of the exception as its error. A boundary write, an answer's
-acceptance or a close that raised any error but `WriteNotEncoded` is read back first (`_read_back`):
-one that committed, its acknowledgement lost, carries on as written, and a turn another write closed
-takes the stored outcome. A cursor naming a node the running `Graph` lacks, or paused at a node that
-cannot resume, closes the turn `abandoned` with a `TurnExpired` error, before any answer to it is
-accepted. No turn is carried across a graph change. A close that cannot be written is logged and
-leaves the turn running or paused as last written, for a Stop or the conversation's next turn to
-close. The segment ends `unclosed` and reports the error (`TurnFailed`).
-
-A segment runs a node only on a cursor that is current (`TurnStore.load`). A crash leaves the cursor
-as last written. The segment that takes the turn over runs the node at the cursor from its start,
-with the state, specs and transcript as of that write. It runs `run`, or `resume` with the answer
-the turn accepted when the cursor owes it (`Cursor.owed`).
-
-`run_segment` runs `drive` under the conversation's lease (`StudioStore.renew`), renewing it every
-`HEARTBEAT_INTERVAL_S`. The renewal reports the Stop live for the turn, posted from any instance
-(`StudioStore.request_cancel`, `harness.turn.conversation.store.standing.StopState`). While a node holds the
-turn's `StopScope` armed, the first Stop ends only the scope's work, and the turn's next pause write
-records it taken, which ends it. Any other Stop cancels the node and closes the turn `cancelled`. A
-lost lease cancels the node and leaves the cursor to the instance that holds the lease. Either way
-the segment then reads the turn back, and reports a close or a pause that committed before the cut
-as the store holds it. A pause the segment wrote is reported (`Paused`) and kept, whichever cut came
-after it.
-
-The caller may hand `run_segment` an event that makes the heartbeat renew at once (`renew_now`). A
-Stop posted on the instance that runs the segment then reaches the node without waiting for the next
-beat.
-
-A turn no segment runs is closed without running its node: `stop_turn` closes it `cancelled` on a
-Stop that found no live segment (the turn paused, or left running by a segment whose lease lapsed),
-and `stop_turn_on` does so in the transaction that records the turn closed,
-`reject` closes a paused turn `done` on the user's reject of its open pause, and `abandon_on` closes
-an open turn `abandoned` in the transaction that opens the conversation's next turn.
+A write that raised may have committed, so it is read back before the turn is closed. Only
+`WriteNotEncoded` never committed. A turn is not carried across a graph change.
 """
 
 from __future__ import annotations
@@ -85,13 +50,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The edge target that ends the turn.
 END = "end"
 
 
 class TurnExpired(Exception):  # noqa: N818 -- names the turn's state, as the cursor does
-    """The cursor names a node the running graph lacks, or stands paused at
-    a node with no `resume`."""
+    """The cursor names a node the running graph lacks, or is paused at a node with no `resume`."""
 
 
 class TurnAbandoned(Exception):  # noqa: N818 -- names the turn's state, as the cursor does
@@ -104,12 +67,11 @@ class NoEdge(Exception):  # noqa: N818 -- names the missing edge
 
 @dataclass(frozen=True)
 class Graph[E]:
-    """The nodes by name, the edges by `(node, label)`, and the node a turn
-    opens at. Every edge leaves a node and reaches a node or `END`. Every
-    edge a node names in `Node.stop_edges` reaches a node that pauses (one
-    with a `resume`), so the Stop its `StopScope` took is recorded by that
-    node's pause. `E` is the type of the events the nodes emit beside the
-    loop's own."""
+    """The nodes by name, and the edges by `(node, label)`.
+
+    Every edge in a node's `Node.stop_edges` must reach a node that pauses, because that node's
+    pause records the Stop its `StopScope` took. `E` is the type of the events the nodes emit.
+    """
 
     start: str
     nodes: Mapping[str, Node[E]]
@@ -147,9 +109,7 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class Answer:
-    """The user's answer `value` to the turn's open pause `(interrupt_id, round)`,
-    and `request`, the answer as the client sent it, which the
-    turn records beside it (`TurnStore.record_answer`)."""
+    """`request` is the answer as the client sent it, which the turn records beside it."""
 
     interrupt_id: str
     round: int
@@ -159,19 +119,18 @@ class Answer:
 
 @dataclass
 class _Owed:
-    """The works after its commit that the node `node` asked for
-    (`NodeCtx.after_commit`), each run at most once: `started` counts the
-    works, in order, that have started. The write before them holds the
-    node's outcome, and a crash between the two loses the works the same
-    way."""
+    """The works a node asked to run after its commit, each run at most once. A crash between the
+    commit and the works loses them.
+    """
 
     ctx: NodeCtx[Any]
     node: str
     started: int = 0
 
     async def run(self) -> None:
-        """Run, in order, each work that has not started yet. A failure is
-        logged and the next work runs."""
+        """Run, in order, each work that has not started. A failure is logged and the next work
+        runs.
+        """
         works = self.ctx.committed
         while self.started < len(works):
             work = works[self.started]
@@ -184,10 +143,9 @@ class _Owed:
 
 @dataclass(frozen=True)
 class _Writing:
-    """A boundary write the segment `segment_id` is making from the cursor
-    at `version`, the event that reports it (a pause's `Paused`, or a move to
-    `following` or the end, `END`, reported by a `NodeDone`), and the node's
-    work its commit is owed (`owed`)."""
+    """A boundary write in progress from the cursor at `version`, the event that reports it, and the
+    work its commit is owed.
+    """
 
     reports: Paused | NodeDone
     version: int
@@ -196,11 +154,9 @@ class _Writing:
     owed: _Owed = field(compare=False, hash=False)
 
     def committed(self, stored: Cursor) -> bool:
-        """Whether `stored`, the turn as read back, holds this write: the
-        one write after `version`, by this segment (`Cursor.written_by`),
-        paused on this pause's `interrupt_id`, at `following`, or closed
-        `done`. A write another segment made at the same version, after a
-        lost lease, is not this one."""
+        """Whether `stored` has this write. A write another segment made at the same version, after
+        a lost lease, is not this one.
+        """
         if stored.version != self.version + 1 or stored.written_by != self.segment_id:
             return False
         if isinstance(self.reports, Paused):
@@ -216,25 +172,21 @@ class _Writing:
 
 @dataclass
 class Segment:
-    """One run of the loop under one lease: the cursor as last written, how
-    the run ended (`None` while it runs), the boundary write the segment
-    is making and has not yet reported (`writing`), and what hears each
-    pause the segment's writes commit (`paused`, `note_pause`)."""
+    """One run of the loop under one lease. `outcome` is `None` while it runs, and `writing` is the
+    boundary write not yet reported.
+    """
 
     cursor: Cursor
     outcome: Outcome | None = None
     writing: _Writing | None = None
     paused: Callable[[Cursor], None] | None = None
-    # The round of the last pause handed to `paused`.
+    # The round of the last pause given to `paused`.
     _noted: int | None = field(default=None, repr=False)
 
     def note_pause(self, stored: Cursor) -> None:
-        """Hand `stored`, a pause this segment's write committed, to
-        `paused`, once per pause: the pause write's commit hands it over
-        (`TurnStore.pause`), and a read back that finds a pause write
-        committed whose acknowledgement was lost does (`_after_failed_write`,
-        `_settle`). A cursor that is not paused is ignored. A failure is
-        logged."""
+        """Give `stored` to `paused`, once per pause, since both the write's commit and a read back
+        can report it. A cursor that is not paused is ignored, and a failure is logged.
+        """
         if self.paused is None or stored.status is not TurnStatus.PAUSED or stored.pause is None:
             return
         if self._noted == stored.pause.round:
@@ -246,20 +198,14 @@ class Segment:
             logger.exception("turn %s: the pause's own work failed", stored.turn_index)
 
 
-# The attributes an exception sets to name the MCP call whose pinned timeout
-# it hit (`harness.studio.clients.executor`).
+# The attributes that name the MCP call whose pinned timeout an exception hit.
 _TIMEOUT_ATTRIBUTES = ("timeout_tool", "timeout_key")
 
 
 def failure(node: str, error: Exception) -> dict[str, Any]:
-    """The error a turn closed on `error` at `node` records: `node`, the
-    exception's `type` and `message`, whether a later attempt may not meet
-    it (`transient`, `harness.pipeline.surface.tool_surface.transient`), the `refusal` it states
-    when it states one, and `timeout_tool` and `timeout_key` when it hit an
-    MCP call's pinned timeout. These are what the Studio error frame reads
-    off the exception (`harness.studio.translate.fatal.stream_fatal`), so a
-    reader of the closed turn with no exception at hand words the same
-    frame."""
+    """The record of `error` a closed turn keeps. It must have what the Studio error frame reads off
+    the exception, so that a reader with no exception words the same frame.
+    """
     recorded: dict[str, Any] = {
         "node": node,
         "type": type(error).__name__,
@@ -287,21 +233,13 @@ async def _close_on_error(
     error: Exception,
     emit: Callable[[TurnEvent], None],
 ) -> Segment:
-    """Close the turn `status` on `error` at `node` and report `error`. A close
-    that cannot encode its values (`WriteNotEncoded`) never committed and is
-    not read back. A close the store refuses for any other reason but those
-    `_NOT_THE_TURNS` names may still have committed, its acknowledgement
-    lost, so the turn is read back (`_read_back`). A close that committed
-    ends as one that returned. A turn another write closed ends on its
-    stored outcome, with `error` reported all the same: the node failed,
-    whoever closed the turn, unless a cut is pending. A write that raised
-    and finds the turn closed by another reports nothing, since no node
-    failed (`_after_failed_write`, `_settle_answer`). A turn still open, or one
-    that cannot be read, is left as last written, running or paused, for a
-    Stop or the conversation's next turn to close: the segment ends
-    `unclosed` and `error` is reported. The close and the read are steps of
-    `drive` (`_step`), so a cut pending raises it, which the segment settles
-    on."""
+    """Close the turn on `error` at `node` and report `error`.
+
+    A close that raised may have committed, so the turn is read back. A turn another write closed
+    keeps its stored outcome, and `error` is reported all the same, since the node failed. A turn
+    still open or unreadable is left for a Stop or the next turn to close, and the segment ends
+    `unclosed`.
+    """
     try:
         segment.cursor = await _step(
             store.finish(
@@ -345,16 +283,10 @@ async def _close_on_error(
 async def _close_on_taken_stop(
     store: TurnStore, segment: Segment, *, key: TurnKey, segment_id: str
 ) -> Segment:
-    """Close the turn `cancelled` on the Stop its `StopScope` took, whose
-    pause never came, without writing the node's outcome. A close the store
-    refuses for any reason but those `_NOT_THE_TURNS` names may still have
-    committed (its acknowledgement lost), so the turn is read back
-    (`_read_back`). A turn the store closed keeps that outcome. One that is
-    open, or cannot be read, is left running with the Stop live, for the
-    segment's closing write to close (`StudioStore.close_segment`). The
-    segment ends `unclosed` and emits no `TurnFailed`. The close and the
-    read are steps of `drive` (`_step`), so a cut pending raises it, which
-    the segment settles on."""
+    """Close the turn `cancelled` on the Stop its `StopScope` took, whose pause never came. The
+    node's outcome is not written. A turn still open after a failed close is left with the Stop
+    live, for the segment's closing write to close.
+    """
     try:
         segment.cursor = await _step(
             store.finish(segment.cursor, segment_id=segment_id, status=TurnStatus.CANCELLED)
@@ -404,18 +336,12 @@ async def _read_back(
     then: Callable[[Cursor], Awaitable[None]] | None = None,
     reraising: bool = False,
 ) -> tuple[_Landed, Cursor | None]:
-    """Read the turn back after the write `what`, made from `before`, raised
-    `error`, once any write to it still in flight has settled
-    (`TurnStore.settled_turn`, bounded at `SETTLE_TIMEOUT_S`), and say what
-    the write left with the turn as stored (`None` when it cannot be read).
-    `holds` tells whether the stored turn holds the write. When it does,
-    `then` runs in the same step as the read, so work a commit is owed runs
-    even when a cut became pending during the read. The read is a step of
-    `drive` (`_step`), so a cut pending raises it once the read and `then`
-    return. The write's failure is logged as a warning before the read, and
-    the outcome after it, with `error`'s traceback when the turn does not
-    carry on as written, unless the caller logs it (`reraising`), whether it
-    raises it again or not."""
+    """Read the turn back after the write `what` raised `error`, once any write in flight has
+    settled, and say what the write left. `stored` is `None` when it cannot be read.
+
+    `then` runs in the same step as the read when `holds` finds the write, so that work a commit is
+    owed runs even when a cut became pending during the read.
+    """
     logger.warning("turn %s: %s raised %r; reading the turn back", key, what, error)
 
     async def read() -> Cursor:
@@ -455,9 +381,7 @@ async def _read_back(
 
 
 def _closes(before: Cursor, *, segment_id: str, status: TurnStatus) -> Callable[[Cursor], bool]:
-    """Whether a stored turn holds the close `status` `segment_id` wrote
-    from `before`: the one write after it, by that segment, closed
-    `status`."""
+    """Whether a stored turn has the close `segment_id` wrote from `before`."""
 
     def holds(stored: Cursor) -> bool:
         return (
@@ -469,24 +393,20 @@ def _closes(before: Cursor, *, segment_id: str, status: TurnStatus) -> Callable[
     return holds
 
 
-# The longest the commit's owed work `_settle` starts may run, and the
-# tasks running it, each held until it ends (`pending_owed_work`).
+# The longest that owed work may run after its segment was cut, and its tasks.
 OWED_WORK_TIMEOUT_S = 30.0
 OWED_WORK: set[asyncio.Task[None]] = set()
 
 
 def pending_owed_work() -> frozenset[asyncio.Task[None]]:
-    """The tasks running a committed write's owed work that a cut segment
-    left behind (`_settle`), for the app's shutdown to wait on."""
+    """The running owed-work tasks of cut segments, for the app's shutdown to wait on."""
     return frozenset(OWED_WORK)
 
 
 def _start_owed(owed: _Owed, key: TurnKey) -> None:
-    """Run the works of `owed` not yet started in a task of their own,
-    bounded at `OWED_WORK_TIMEOUT_S` and held in `OWED_WORK` until it ends,
-    when any exception it ended on, a cancellation included, is logged. The
-    process lifecycle keeps it too: the shutdown waits for it with the owners,
-    then cancels it if it runs on, before the clients it calls through close."""
+    """Run the works of `owed` not yet started in a separate, bounded task. The process lifecycle
+    keeps it too, since the shutdown must wait for it before it closes the clients it calls.
+    """
 
     async def bounded() -> None:
         async with asyncio.timeout(OWED_WORK_TIMEOUT_S):
@@ -521,14 +441,10 @@ async def _commit_boundary(
     segment: Segment,
     lineage: SegmentLineage | None,
 ) -> Cursor:
-    """Write the boundary after `node` (`_write_boundary`), hold the written
-    cursor on `segment`, then run the node's work after the commit
-    (`segment.writing.owed`). `drive` awaits the two as one step, so a write
-    that caught a cut and returned still runs the work its commit is owed
-    before the cut is raised again, and a cut during that work leaves
-    `segment` holding the cursor the write committed. A cut that ends the
-    write before every work started leaves them to `_settle`, which starts
-    those not yet started once it finds the write committed."""
+    """Write the boundary after `node`, then run the work its commit is owed. `drive` awaits both as
+    one step, so a write that caught a cut and returned still runs that work before the cut is
+    raised again.
+    """
     written = await _write_boundary(
         store,
         cursor,
@@ -558,32 +474,17 @@ async def _after_failed_write(
     error: Exception,
     emit: Callable[[TurnEvent], None],
 ) -> bool:
-    """Settle `segment` after its boundary write after `node`
-    (`segment.writing`) raised `error`, for any reason but those
-    `_NOT_THE_TURNS` names. A write that could not encode its values
-    (`WriteNotEncoded`) never committed, and closes the turn `failed` at
-    once (`_close_on_error`). Any other write may have committed and lost
-    its acknowledgement, so the turn is read back (`_read_back`). A turn
-    that holds the write (`_Writing.committed`) takes the stored cursor and
-    runs the node's work after the commit (`_Writing.owed`) in the same step
-    as the read, as a write that returned does (`_commit_boundary`), and
-    `True` is returned for `drive` to report the boundary and go on. The
-    lineage generations a committed write stores are not recorded on the
-    segment's `SegmentLineage`, so the segment's next write writes those
-    rows again, at the same generations. A turn at the version the write
-    started from holds no write, and is closed `failed` from the cursor as
-    read. A turn another writer closed ends the segment on the stored
-    outcome and reports nothing, since the node did not fail; a node's own
-    failure is reported whoever closed the turn (`_close_on_error`). A read
-    back that fails, or an open turn another write moved, is left as stored:
-    the segment ends `unclosed` and reports `error`, as when a close cannot
-    be written. That includes a write that landed and that another segment
-    then wrote over, under a lease that lapsed, before the read back: the
-    stored turn no longer holds the write, so its boundary is not reported.
-    A pause the store confirmed by its transaction's status
-    (`TurnStore.pause`) has written its `paused` line all the same. A cut
-    pending raises with `segment.writing` still held, which the segment
-    settles on."""
+    """Settle `segment` after its boundary write raised `error`. Returns `True` when the turn has
+    the write, for `drive` to report the boundary and go on.
+
+    A turn still at the version the write started from is closed `failed`. One another writer closed
+    takes the stored outcome and reports nothing, since the node did not fail. One that cannot be
+    read, or that another write moved, ends the segment `unclosed`, also when this write landed
+    first.
+
+    The lineage generations the write stored are not recorded on `SegmentLineage`, so the next write
+    writes those rows again at the same generations.
+    """
     writing = segment.writing
     assert writing is not None
 
@@ -636,7 +537,6 @@ async def _after_failed_write(
 
 
 def _following(graph: Graph[Any], node: str, result: Next | Pause) -> str | None:
-    """The node `result` leads to, or `None` for a pause."""
     if isinstance(result, Pause):
         return None
     following = graph.edges.get((node, result.label))
@@ -646,14 +546,11 @@ def _following(graph: Graph[Any], node: str, result: Next | Pause) -> str | None
 
 
 def _lineage_scope(key: TurnKey) -> str:
-    """The conversation the process's frame lineage store holds `key`'s
-    frames under (`harness.pipeline.surface.context.ledger_conversation_id`), which the
-    turn store keeps and restores them by."""
     return ledger_conversation_id(key.principal, key.conversation_id)
 
 
-# A boundary write fails with one of these when the turn belongs to another
-# writer or the answer named no open pause. They pass up and close nothing.
+# The turn belongs to another writer, or the answer named no open pause. These pass up and close
+# nothing.
 _NOT_THE_TURNS = (SegmentLost, CursorStale, PauseNotOpen)
 
 
@@ -671,11 +568,9 @@ async def _write_boundary(
     lineage: SegmentLineage | None,
     paused: Callable[[Cursor], None],
 ) -> Cursor:
-    """The write that records `node`'s `result`: a pause under
-    `interrupt_id`, the turn's end, or the move to `following`. A pause
-    records the Stop the turn's `StopScope` took (`StopScope.taken`), which
-    ends that Stop, and hands the paused cursor to `paused` once it commits.
-    A pause or move writes the frame lineage of the segment's `lineage`."""
+    """The write that records `node`'s `result`. A pause also records the Stop the turn's
+    `StopScope` took, which ends that Stop.
+    """
     if isinstance(result, Pause):
         ctx.transcript.append(
             entries.pause(
@@ -724,19 +619,15 @@ type _Close = Callable[[TurnStatus, str, Exception], Awaitable[Segment]]
 
 
 class _Stops(Exception):  # noqa: N818 -- carries how the segment ends, not an error kind
-    """`_enter` found the turn cannot go on (`_Closes`, `_Ends`)."""
+    """The turn cannot go on."""
 
     async def end(
         self, segment: Segment, *, node: str, emit: Callable[[TurnEvent], None], close: _Close
     ) -> Segment:
-        """End `segment` at `node`, closing the turn through `close` when the
-        turn closes."""
         raise NotImplementedError
 
 
 class _Closes(_Stops):
-    """The turn closes with `status` and `error`."""
-
     def __init__(self, status: TurnStatus, error: Exception) -> None:
         super().__init__(str(error))
         self.status = status
@@ -750,8 +641,7 @@ class _Closes(_Stops):
 
 
 class _Ends(_Stops):
-    """The turn as stored must not be closed here. The segment ends
-    `outcome`, reporting `error` when one is given (`TurnFailed`)."""
+    """The turn as stored must not be closed here. `error`, when given, is reported."""
 
     def __init__(self, outcome: Outcome, error: Exception | None) -> None:
         super().__init__(outcome.value)
@@ -778,19 +668,12 @@ async def _enter[E](
     segment_id: str,
     answer: Answer | None,
 ) -> tuple[Node[E], dict[str, Any] | None]:
-    """The node at the cursor and the answer it owes its `resume`, if any:
-    `answer`, accepted here, or the answer the cursor owes from before a
-    crash. Whether the running graph can run or resume the node is checked
-    before `answer` is accepted, so a turn that expires stores no answer.
+    """The node at the cursor and the answer it owes its `resume`, if any. Whether the graph can run
+    the node is checked before `answer` is accepted, so a turn that expires stores no answer.
 
-    Raises:
-        PauseNotOpen: `answer` names a pause the turn does not have open.
-        _Closes: the running graph cannot run or resume the node
-            (`abandoned`), accepting the answer failed and did not commit
-            (`failed`), or the owed answer is not stored (`failed`).
-        _Ends: accepting the answer failed and the turn, read back, was
-            closed by another write (its stored outcome), moved by one, or
-            could not be read (`unclosed`, reporting the error).
+    Raises `PauseNotOpen` when `answer` names a pause the turn does not have open, `_Closes` when
+    the turn must close, and `_Ends` when accepting the answer failed and the stored turn must not
+    be closed.
     """
     cursor = segment.cursor
     node = cursor.node
@@ -856,11 +739,9 @@ async def _answer_read_back(
     answer: Answer,
     error: Exception,
 ) -> tuple[_Landed, Cursor | None]:
-    """The read back after accepting `answer` from `before` raised `error`
-    (`_read_back`): the accepting write is held by a stored turn one
-    version on, written by `segment_id`, running and owing the answer to
-    `answer`'s pause. An answer JSON cannot hold (`WriteNotEncoded`) never
-    committed and is not read back."""
+    """The read back after accepting `answer` raised `error`. An answer JSON cannot encode never
+    committed and is not read back.
+    """
     if isinstance(error, WriteNotEncoded):
         logger.error("turn %s: accepting the answer failed", key, exc_info=error)
         return _Landed.NOT_COMMITTED, None
@@ -882,14 +763,8 @@ async def _answer_read_back(
 def _settle_answer(
     read_back: tuple[_Landed, Cursor | None], segment: Segment, *, error: Exception
 ) -> None:
-    """Take the turn `_answer_read_back` found onto `segment` and return for
-    an accepted answer, or raise how the segment ends otherwise.
-
-    Raises:
-        _Closes: the answer did not commit (`failed`).
-        _Ends: the turn was closed by another write, which reports nothing
-            since no node failed, or was moved by one, or could not be read,
-            which reports `error`.
+    """Return for an accepted answer, or raise how the segment ends. A turn another write closed
+    reports nothing, since no node failed.
     """
     landed, stored = read_back
     if stored is not None:
@@ -906,12 +781,9 @@ def _settle_answer(
 
 
 async def _step[T](step: Awaitable[T]) -> T:
-    """Await one step of `drive` (a node's run, a write, the work after a
-    commit, a close, a read) and raise the cancellation the running task was
-    sent and has not taken back (`asyncio.Task.cancelling`), once the step
-    returns or in place of the exception it raised. A step that caught the
-    cut and went on therefore neither writes, closes nor moves the turn on,
-    and the segment settles on its cut (`run_segment`)."""
+    """Await one step of `drive`, then raise any cancellation the task was sent. A step that caught
+    the cut and went on therefore neither writes, closes nor moves the turn on.
+    """
     try:
         result = await step
     except Exception as exc:
@@ -938,60 +810,15 @@ async def drive[E](
     stop: StopScope,
     answer: Answer | None = None,
 ) -> Segment:
-    """Run the turn from where `segment.cursor` stands until it pauses or
-    ends, writing each boundary under `segment_id`'s lease, and return
-    `segment` with its last cursor and outcome.
+    """Run the turn from `segment.cursor` until it pauses or ends. Claim the lease before reading
+    the cursor, since no node runs on a cursor another write has moved.
 
-    `emit` hears the loop's own `TurnEvent`s and every event of the graph's own
-    type `E` its nodes emit, in the order they happen.
+    A Stop the `StopScope` took must be recorded by a pause of the node that took it, or of the node
+    one of its stop edges leads to. A turn that goes another way closes `cancelled` in place of that
+    node's write.
 
-    The turn and its transcript are read in one snapshot that also checks
-    the cursor is still current (`TurnStore.load`), so the caller reads the
-    cursor after claiming the lease and no node runs on a cursor another
-    write has moved or closed. A paused cursor takes `answer`, which the
-    first write accepts (`TurnStore.record_answer`) before the paused node's
-    `resume` runs. A running cursor runs its node from its start. Once the
-    turn goes on, and before its node runs, the lineage of each frame the
-    turn names is brought into step with its rows, best effort
-    (`TurnStore.restore_frame_lineage`), so an answer the turn refuses or a
-    turn that closes does not wait for that read. The segment's
-    `SegmentLineage` is made before the restore (`TurnStore.start_segment`),
-    goes to the restore and each of the segment's pause and move writes, and
-    is ended however the segment returns (`TurnStore.end_segment`).
-
-    A write that cannot encode its values (`WriteNotEncoded`, a value JSON
-    cannot hold) closes the turn `failed` at the node whose outcome it was writing.
-    A write that fails for any other reason but those `_NOT_THE_TURNS`
-    names (a database error, a lost connection) is read back
-    (`_after_failed_write`). One that committed, its acknowledgement lost,
-    is reported and goes on as a write that returned does. One that did not
-    commit closes the turn `failed` at that node. One whose turn another
-    writer closed ends on the stored outcome. One whose turn cannot be read,
-    or is open and moved some other way, leaves the turn as stored and ends
-    the segment `unclosed`.
-
-    A Stop the turn's `StopScope` took (`StopScope.taken`) must be recorded
-    by a pause of the node that took it, or of the node one of its stop
-    edges leads to (`Node.stop_edges`, which `Graph` checks reach a node
-    that pauses). When the node that took it ends the turn or leaves on
-    another edge, or the node after it returns anything but a pause, the
-    turn closes `cancelled` in place of that node's write.
-
-    A cut (a Stop that ends the turn, a lost lease, a client that left)
-    reaches the node as a cancellation of the task running `drive`. Every
-    step `drive` awaits runs through `_step`, which raises the cancellation
-    again once the step returns or raises, so work that catches it neither
-    writes the node's result, closes the turn `failed`, nor leads to another
-    node, and the segment settles on the cut as when the cancellation
-    escapes (`run_segment`). A cut that lands once a move or end committed is
-    settled on the turn as stored, which reports that boundary's `NodeDone`
-    (`_settle`).
-
-    Raises:
-        ValueError: the cursor is paused and no `answer` was given.
-        PauseNotOpen: `answer` names a pause the turn does not have open.
-        SegmentLost: `segment_id` does not hold the conversation's lease.
-        CursorStale: another writer moved the cursor, or the turn is closed.
+    Raises `ValueError` for a paused cursor with no `answer`, `PauseNotOpen`, `SegmentLost`, and
+    `CursorStale` when another writer moved the cursor or closed the turn.
     """
     cursor = segment.cursor
     if cursor.status in CLOSED:
@@ -1022,15 +849,13 @@ async def drive[E](
     except _Stops as stopping:
         return await stopping.end(segment, node=node, emit=emit, close=close)
     cursor = segment.cursor
-    # Made before any await, so the segment's kept frames stop being exempt
-    # from the provenance store's bound however the segment ends, a cut
-    # during or just after the restore included (`TurnStore.end_segment`).
+    # Made before any await, so that the segment's kept frames stop being exempt from the provenance
+    # store's bound however the segment ends, also on a cut during the restore.
     lineage = store.start_segment(lineage_scope=_lineage_scope(key))
     try:
         await _step(store.restore_frame_lineage(cursor, lineage))
         while True:
-            # The node works on a copy, so whatever it changes in place, the
-            # cursor keeps the state as stored until a write stores the node's.
+            # The node works on a copy, so that the cursor keeps the state as stored until a write.
             ctx = NodeCtx[E](
                 key=key,
                 inputs=cursor.inputs,
@@ -1059,9 +884,8 @@ async def drive[E](
                     or result.label not in target.stop_edges
                 )
             ):
-                # The scope's Stop is recorded by a pause of the node that took it
-                # or of the node one of its stop edges leads to. A turn that
-                # leaves another way, ends, or goes past that node is stopped.
+                # The Stop must be recorded by a pause of the node that took it or of the node one
+                # of its stop edges leads to.
                 return await _close_on_taken_stop(store, segment, key=key, segment_id=segment_id)
 
             interrupt_id = wire_id("int")
@@ -1081,8 +905,7 @@ async def drive[E](
                 segment_id=segment_id,
                 owed=_Owed(ctx, node),
             )
-            # A cut that lands from the write on is settled on the turn as
-            # stored, which reports the boundary a write committed (`_settle`).
+            # A cut that lands from the write on is settled on the turn as stored.
             try:
                 cursor = segment.cursor = await _step(
                     _commit_boundary(
@@ -1135,14 +958,11 @@ async def drive[E](
 
 
 async def stop_turn(store: TurnStore, cursor: Cursor, *, segment_id: str) -> Cursor:
-    """Close the open turn at `cursor` `cancelled` without running its node,
-    writing under `segment_id`, the conversation lease the caller claimed.
-    It serves the Stop of a turn no segment runs, paused on a question or
-    left running by a segment whose lease lapsed. A paused turn's pause is
-    dropped, so an answer to it is refused (`PauseNotOpen`).
+    """Close an open turn no segment runs as `cancelled`, without running its node. `segment_id` is
+    the lease the caller claimed. An answer to its dropped pause is refused.
 
     Raises:
-        SegmentLost: `segment_id` does not hold the conversation's lease.
+        SegmentLost: `segment_id` is not the conversation's lease.
         CursorStale: another writer moved the cursor, or closed the turn.
     """
     return await store.finish(cursor, segment_id=segment_id, status=TurnStatus.CANCELLED)
@@ -1151,16 +971,8 @@ async def stop_turn(store: TurnStore, cursor: Cursor, *, segment_id: str) -> Cur
 async def stop_turn_on(
     conn: AsyncConnection, cursor: Cursor, *, segment_id: str, now: datetime
 ) -> Cursor:
-    """Close the open turn at `cursor` `cancelled` as `stop_turn` does, on
-    `conn`, in the caller's transaction (`finish_on`), stamping the runs the
-    close ends with `now`. The Stop of a turn no segment runs
-    (`harness.studio`) runs it in the transaction of the save that records
-    the turn closed `cancelled`, so the record commits only with the cursor
-    closed.
-
-    Raises:
-        SegmentLost: `segment_id` does not hold the conversation's lease.
-        CursorStale: another writer moved the cursor, or closed the turn.
+    """`stop_turn` in the caller's transaction, so that the record of the turn commits only with the
+    cursor closed.
     """
     return await finish_on(
         conn, cursor, segment_id=segment_id, status=TurnStatus.CANCELLED, now=now
@@ -1168,14 +980,11 @@ async def stop_turn_on(
 
 
 async def reject(store: TurnStore, cursor: Cursor, *, segment_id: str, answer: Answer) -> Cursor:
-    """Close the paused turn at `cursor` `done` on the user's reject of its
-    open pause, writing under `segment_id`, the conversation lease the
-    caller claimed. The paused node does not run. `answer` joins the
-    turn's transcript in the same write.
+    """Close the paused turn `done` on the user's reject, without running its node.
 
     Raises:
         PauseNotOpen: `answer` names a pause the turn does not have open.
-        SegmentLost: `segment_id` does not hold the conversation's lease.
+        SegmentLost: `segment_id` is not the conversation's lease.
         CursorStale: another writer moved the cursor, or closed the turn.
     """
     require_open_pause(cursor, interrupt_id=answer.interrupt_id, round=answer.round)
@@ -1190,8 +999,6 @@ async def reject(store: TurnStore, cursor: Cursor, *, segment_id: str, answer: A
 
 
 def _abandoned(cursor: Cursor) -> dict[str, Any]:
-    """The error a turn closed `abandoned` at `cursor` records: a
-    `TurnAbandoned` at the node it stands at."""
     left = TurnAbandoned(
         f"turn {cursor.turn_index} was left {cursor.status.value} at {cursor.node!r} "
         "when the next turn opened"
@@ -1200,15 +1007,11 @@ def _abandoned(cursor: Cursor) -> dict[str, Any]:
 
 
 async def abandon_on(conn: AsyncConnection, cursor: Cursor, *, segment_id: str) -> Cursor:
-    """Close the open turn at `cursor` `abandoned` without running its node,
-    on `conn`, in the caller's transaction (`finish_on`), writing under
-    `segment_id`, the conversation lease the caller claimed to open the
-    conversation's next turn. Its error is a `TurnAbandoned` at the node it
-    stands at. A paused turn's pause is dropped. `/turn` (`harness.studio`)
-    runs it in the transaction of the save that begins the next turn.
+    """Close the open turn `abandoned` without running its node, in the transaction that begins the
+    conversation's next turn.
 
     Raises:
-        SegmentLost: `segment_id` does not hold the conversation's lease.
+        SegmentLost: `segment_id` is not the conversation's lease.
         CursorStale: another writer moved the cursor, or closed the turn.
     """
     return await finish_on(
@@ -1241,38 +1044,20 @@ async def _settle(
     segment_id: str,
     emit: Callable[[TurnEvent], None],
 ) -> None:
-    """Set `segment`'s cursor and outcome after the heartbeat cut its node off
-    for a Stop or a lost lease. The node may have been inside a boundary's
-    write, which may have committed, so the turn is read back as stored once
-    any write to it still in flight has settled (`TurnStore.settled_turn`).
-    When that read fails and the write's own acknowledgement holds the write
-    (`segment.cursor`), the segment settles on that cursor; otherwise the
-    read's error is raised. A turn the store closed keeps that outcome. A
-    Stop closes any other `cancelled`, a pause the segment wrote included,
-    since the user stopped the turn; work the pause's commit started (early
-    mints) runs to completion and is discarded, and work it had not started
-    is not started. After a lost lease a pause the segment was writing that
-    committed keeps the turn paused, and its `Paused` is emitted here when
-    the cut came before `drive` emitted it, so the client gets the question
-    the store holds. A turn still running is left to the instance that holds
-    the lease. A move or end the segment was writing that committed has its
-    `NodeDone` emitted here when the cut came before `drive` emitted it,
-    whether the cut came while the write's acknowledgement was awaited,
-    during the node's work after the commit, or after it. A Stop's close
-    that raises is read back (`_read_back`): a turn it, or another write,
-    closed takes the stored outcome; any other raises the close's error. Any
-    other write of the segment's that committed has the works its commit is
-    owed (`_Writing.owed`) that had not started when the cut came started
-    here in a task of their own (`_start_owed`), bounded at
-    `OWED_WORK_TIMEOUT_S`, without waiting for them, so a Stop's close goes
-    on at once. A write another segment's later write moved past before the
-    read back is not found committed, so its owed work is dropped; the
-    conversation's next turn lists the hand-back it would have acknowledged
-    again."""
+    """Set `segment`'s cursor and outcome after a Stop or a lost lease cut its node off. A boundary
+    write may have committed, so the turn is read back first.
+
+    A Stop closes any open turn `cancelled`, a pause the segment wrote included. After a lost lease,
+    a turn still running is left to the instance that has the lease. A committed boundary the cut
+    kept `drive` from reporting is reported here.
+
+    Owed work that had not started runs in a separate task, so that a Stop's close does not wait. A
+    write that a later segment moved past is not found committed, so its owed work is dropped.
+    """
     try:
         stored = await store.settled_turn(segment.cursor.id)
     except Exception:
-        # The write's own acknowledgement still tells the turn as written.
+        # The write's acknowledgement still tells the turn as written.
         if segment.writing is None or not segment.writing.committed(segment.cursor):
             raise
         logger.exception(
@@ -1286,8 +1071,8 @@ async def _settle(
     if isinstance(reported, Paused):
         # The pause committed, whatever cut came after it.
         segment.note_pause(stored)
-    # A Stop closes a pause it cut, so the pause's owed work (early mints)
-    # would be for a question no one can answer.
+    # A Stop closes a pause it cut, so the pause's owed work (early mints) would be for a question
+    # no one can answer.
     if reported is not None and not (isinstance(reported, Paused) and cut_by is Outcome.CANCELLED):
         assert writing is not None
         _start_owed(writing.owed, key)
@@ -1348,58 +1133,15 @@ async def run_segment[E](
     renew_now: asyncio.Event | None = None,
     paused: Callable[[Cursor], None] | None = None,
 ) -> Segment:
-    """`drive` the turn at `cursor` under `segment_id`, the conversation
-    lease the caller claimed, renewing it every `heartbeat_seconds`, or at
-    once whenever `renew_now` is set, and return the segment once the turn
-    pauses or ends, a Stop closes it, or the lease is lost.
+    """`drive` the turn under the lease `segment_id`, renewing it. Read `cursor` after claiming the
+    lease. `paused` hears each pause the segment commits, once, and must not await.
 
-    A renewal reports the Stop live for the turn (`Renewal.stop_id`). While
-    a node holds the turn's `StopScope` armed, the first Stop it reports
-    sets the scope's event and the scope keeps its id (`StopScope.take`),
-    with no write. The node goes on, and the turn's next pause write records
-    the id taken (`TurnStore.pause`), so renewals stop reporting it. That
-    pause is the node's own or that of the node one of its stop edges leads
-    to (a switch's offer, `Node.stop_edges`). A turn that leaves another
-    way, ends, or goes further without it closes `cancelled` (`drive`).
-    Until then the Stop stays live, and a client that leaves first leaves
-    it to the segment's closing write. Any other Stop cancels the node,
-    leaves no task of the segment running but the work a committed write is
-    owed, which belongs to the commit and runs on, bounded (`_settle`,
-    `pending_owed_work`), and closes the turn `cancelled`. One a renewal
-    reads after the drive finished is left to the segment's closing write,
-    which acts on a Stop still live
-    (`StudioStore.close_segment`). A renewal that finds the lease
-    taken, or that keeps failing until the lease's deadline
-    (`StudioStore.lease_deadline`, dated from the claim or the last renewal
-    that landed), cancels the node and ends the segment `lost` without
-    writing the cursor. After either cut the turn is read back (`_settle`),
-    so a close or pause that committed before the cut is reported as
-    stored.
+    A Stop met while a `StopScope` is armed ends only that scope's work. Any other Stop cancels the
+    node and closes the turn `cancelled`. A lease lost or not renewed by its deadline ends the
+    segment `lost`, without writing the cursor. The scope is marked only on a Stop, since after a
+    lost lease or a client that left the work is kept for a later segment.
 
-    `cursor` must be read after the caller claimed the lease. `drive`
-    refuses one another write has moved since (`CursorStale`).
-
-    `paused`, when given, hears each pause the segment's writes commit, once
-    per pause, with the paused cursor (`Segment.note_pause`): from the pause
-    write's own commit (`TurnStore.pause`), or from the read back that finds
-    a pause committed whose acknowledgement was lost, whatever cut followed
-    it. It must not await.
-
-    The node's work tells the two cuts apart through the scope. A Stop marks
-    it (`StopScope.mark_turn_stopped`) before cancelling the node, so the
-    work ends what it started (an executor run is recorded failed), and a
-    lost lease leaves it unmarked, so that work is left for the instance
-    that holds the lease now.
-
-    Cancelling the caller (a client that left) cancels the node with the
-    scope unmarked and leaves the cursor as last written, for a later
-    segment to take over: the conversation's next `/turn`, which abandons
-    the turn and carries its unfinished runs on, or a retried `/interrupt`,
-    which runs the node at the cursor again.
-
-    Raises:
-        What `drive` raises, except `SegmentLost`, which ends the segment
-        `lost`.
+    Raises what `drive` raises, except `SegmentLost`.
     """
     segment = Segment(cursor=cursor, paused=paused)
     stop = StopScope()
@@ -1444,8 +1186,8 @@ async def run_segment[E](
             if stop.take(renewal.stop_id):
                 continue
             if task.done():
-                # The turn's last write landed before this renewal read the
-                # Stop: the segment's closing write acts on it.
+                # The turn's last write landed before this renewal read the Stop, so the segment's
+                # closing write acts on it.
                 return
             end(Outcome.CANCELLED)
             return
@@ -1465,8 +1207,8 @@ async def run_segment[E](
         except SegmentLost:
             segment.outcome = Outcome.LOST
         except Exception:
-            # A lease lost to failing renewals usually means the database
-            # is unreachable, so the read can fail too. The segment is lost.
+            # A lease lost to failing renewals usually means the database is unreachable, so the
+            # read can fail too. The segment is lost.
             if ended[0] is not Outcome.LOST:
                 raise
             logger.exception("turn %s: reading the turn after losing the lease failed", key)

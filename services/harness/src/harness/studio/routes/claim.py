@@ -46,21 +46,17 @@ from harness.wire.base import ErrorCode, ToolError
 
 logger = logging.getLogger("harness.studio")
 
-# The form of the account digest the website sends in `x-dfo-account`: the
-# hex HMAC-SHA256 of the account id, as its event export writes it.
+# The website sends the hex HMAC-SHA256 of the account id, as its event export writes it.
 _ACCOUNT_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 def studio_identity(
     *, account: str | None, caller: str | None, settings: Settings
 ) -> tuple[str | None, str | None]:
-    """The account and visitor a Studio request names: `account` when it is
-    an account digest, `caller` when it is an address caller
-    (`common.service.caller.ADDRESS_CALLER`), `None` for each otherwise. Call it only
-    once `principal_for` admitted the request, since the proxy that holds the
-    bearer token vouches for both headers. With no
-    `settings.studio_api_token` the route is open, nothing vouches, and both
-    are `None`."""
+    """The account digest and address caller a request names. Call it only once `principal_for`
+    admitted the request, since the proxy with the bearer token vouches for both headers. With no
+    `studio_api_token` both are `None`.
+    """
     if settings.studio_api_token is None:
         return None, None
     account = (account or "").strip().lower()
@@ -72,12 +68,9 @@ def studio_identity(
 
 
 def studio_caller(*, caller: str | None, settings: Settings) -> str | None:
-    """The caller a Studio request serves, whose allowance its dfo-apis calls count
-    under (`common.service.caller.set_supplied_end_caller`): `caller`, the
-    `x-dfo-caller` the website's proxy identified, when it is a `user:` account or an
-    `ip:` visitor (`common.service.caller.WEBSITE_CALLER`), `None` otherwise. As with
-    `studio_identity`, only a request the bearer check admitted with
-    `settings.studio_api_token` set names one."""
+    """The caller whose allowance the request's dfo-apis calls count under. Only a request the
+    bearer check admitted with `studio_api_token` set names one.
+    """
     if settings.studio_api_token is None:
         return None
     caller = (caller or "").strip().lower()
@@ -87,10 +80,10 @@ def studio_caller(*, caller: str | None, settings: Settings) -> str | None:
 def name_visitor(
     values: list[str] | None, address: list[str] | None, *, settings: Settings
 ) -> None:
-    """Keep the visitor credential and address of an admitted Studio proxy request.
-
-    A repeated credential header is kept as one joined value, which has no token's form:
-    the turn then holds a sign-in it cannot send, and a component create refuses."""
+    """Keep the visitor credential and address of an admitted proxy request. A repeated credential
+    header is kept as one joined value, which has no token's form, so a create refuses rather
+    than send either.
+    """
     trusted = bool(settings.studio_api_token)
     current_visitor_token.set(", ".join(values) if trusted and values else None)
     address_key = address[0] if trusted and address and len(address) == 1 else None
@@ -100,10 +93,7 @@ def name_visitor(
 
 
 def name_callers(principal: str, conversation_id: str, end_caller: str | None) -> None:
-    """Name the conversation, its caller and `end_caller` in the request task's context
-    before its first load, so the dfo-apis calls a load's conversion makes, and every
-    later call of the request, carry both callers
-    (`common.service.caller.vouched_caller_headers`)."""
+    """Call it before the request's first load, whose conversion can call dfo-apis."""
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     set_supplied_caller(current_conversation_caller())
@@ -111,13 +101,7 @@ def name_callers(principal: str, conversation_id: str, end_caller: str | None) -
 
 
 def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
-    """The 409 `TRANSIENT_UNAVAILABLE` every claim conflict answers with,
-    whichever guard caught it: the process-local lock (`acquire_or_conflict`),
-    a live segment lease held by any instance (`SegmentBusy`), or the store's
-    compare-and-swap on the `/turn` claim (`ConversationStale`).
-    `retry_after_seconds` defaults to a flat 5s for the process-local and
-    claim guards, which carry no TTL of their own to report. A `SegmentBusy`
-    conflict passes its own remaining TTL."""
+    """The default delay is for conflicts that have no TTL to report."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
@@ -132,18 +116,10 @@ def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) ->
 async def acquire_or_conflict(
     store: StudioStore, principal: str, conversation_id: str
 ) -> LockHold | JSONResponse:
-    """Take the conversation's lock BEFORE loading or touching any turn
-    state.
-
-    The check-and-acquire pair has no suspension point between them on
-    the uncontended fast path, so two concurrent requests cannot both
-    pass. A lazily-acquired lock let them race past the 409 guard and
-    clobber each other's turn state and cancel event. The request lets go
-    of the hold on every early-exit path (`release_claim`), or hands it to
-    the stream's owner (`harness.studio.stream.stream.open_stream`), which lets go
-    once the segment ends. Returns the request's hold on the lock, not a
-    conversation, since a lock exists (and can be contended) before this
-    store has ever loaded or created the conversation it names.
+    """Take the conversation's lock BEFORE loading or touching any turn state. The check and the
+    acquire must have no suspension point between them, or two concurrent requests both pass and
+    overwrite each other's turn state. The request must release the hold on every early exit or
+    hand it to the stream's owner.
     """
     lock = store.lock_for(principal, conversation_id)
     if lock.locked():
@@ -153,27 +129,18 @@ async def acquire_or_conflict(
 
 
 class ClaimLost(Exception):  # noqa: N818 -- names the outcome, not an error kind
-    """A Stop's own close of the turn gave way to another writer: its claim
-    lost to another request, the lease it claimed was taken over, or the
-    turn moved since it was read. The turn did not close. When the claim
-    committed, its lease is dropped, and what committed under it (the Stop
-    it recorded, and perhaps the turn's record saved closed) leaves the turn
-    open with a Stop live, which whoever claims next acts on. The caller
-    decides again from the stored state."""
+    """A Stop's close gave way to another writer, and the turn did not close. The caller decides
+    again from the stored state.
+    """
 
 
 async def _act_on_stop(
     studio: StudioRunner, principal: str, conversation_id: str
 ) -> Response | None:
-    """Act on a Stop live for the conversation's turn
-    (`StudioStore.stop_live`) before a request claims the conversation: the
-    open turn, running or paused, is closed `cancelled` under a claim of its
-    own (`_stop_turn_at`). Returns `None` once the turn is closed or none is
-    open, and otherwise the error to answer: the 503 `_stop_turn_at` answers
-    when the close fails, or a retryable 409 when its claim lost to another
-    request or the turn moved first. With no open turn the Stop names a turn
-    claimed and not yet opened, whose live lease refuses this request's
-    claim."""
+    """Close the open turn a live Stop names, before a request claims the conversation. `None` once
+    it is closed or none is open, else a 503 or a retryable 409. With no open turn the Stop names
+    one claimed and not yet opened, whose live lease refuses this request's claim.
+    """
     cursor = await studio.turns.open_cursor(principal, conversation_id)
     if cursor is None:
         return None
@@ -188,13 +155,9 @@ async def _act_on_stop(
 async def close_stopped_turn(
     studio: StudioRunner, principal: str, conversation_id: str
 ) -> Response | None:
-    """The Stop handling `/turn` and `/interrupt` share when a Stop is live
-    for the conversation's open turn, found before the claim
-    (`StudioStore.stop_live`) or by the claim save (`StopPending`): give up
-    the request's working copy, reload the conversation and close the turn
-    under a claim of its own (`_act_on_stop`). Returns that act's refusal,
-    `None` once the turn is closed. The caller holds the conversation lock
-    throughout and decides when to release it."""
+    """Reload the conversation and close the turn a live Stop names. The caller must have the
+    conversation lock throughout.
+    """
     studio.store.drop_draft(principal, conversation_id)
     await studio.store.load(principal, conversation_id, convert=False)
     return await _act_on_stop(studio, principal, conversation_id)
@@ -209,9 +172,6 @@ async def answer_after_stop(
     *,
     turn: ConversationState | None = None,
 ) -> Response:
-    """Close the turn a live Stop names (`close_stopped_turn`), let go of
-    `hold` (`unclaimed`, given `turn`), and answer that close's refusal,
-    else `then`."""
     refused = await close_stopped_turn(studio, principal, conversation_id)
     return await unclaimed(
         studio.store, principal, conversation_id, hold, refused or then, turn=turn
@@ -229,31 +189,13 @@ async def release_claim(
     turn: ConversationState | None = None,
     unsure: str | None = None,
 ) -> None:
-    """Let go of a request whose stream never started, on every path,
-    cancellation included. A claim that never committed gives up its
-    working copy (`StudioStore.drop_draft`). A claim that committed
-    (`segment_id`) drops its lease (`StudioStore.drop_lease`, which runs to
-    the end under cancellation). A claim save that raised with the live
-    state not holding its segment (`unsure`) may still have committed, a
-    COMMIT that landed and then timed out say, so that lease is dropped all
-    the same: `drop_lease` clears only that segment's lease, and a failure
-    there is logged and leaves the lease to its TTL. A claim save that
-    closes the open turn `abandoned` confirms a COMMIT that raised by its
-    transaction's status, and returns with the turn's line once it finds it
-    committed (`StudioStore.save`), so that line is lost only when the
-    status stayed unknown for its limit. A request opens no span before its stream,
-    whose owner opens one: `turn`, the working copy its claim began or
-    resumed a turn on, gets a zero-length `turn.segment` span on the turn's
-    trace (`record_unstreamed_span`) whose status says what let it go. `cause`,
-    the exception that ended the request, gives `cancelled` when it is this
-    task's own cancellation (the client gone) and `failed` otherwise, a
-    `CancelledError` an inner task let out among them, and a refusal, with
-    no `cause`, gives `not_started`. Then `hold` lets go of the lock,
-    whatever recording the span raised, and that span is exported, and with
-    it any turn line the claim save wrote, an abandoned turn's close, which no
-    stream then exports. It does nothing once `hold` has let go: the working copy and the lease are then
-    another request's, so a request cancelled while it exports the span
-    leaves the next request's claim alone."""
+    """Let go of a request whose stream never started, on every path, cancellation included.
+
+    A claim save that raised may still have committed, so the lease `unsure` is dropped too, since
+    `drop_lease` clears only that segment's. `turn` gets a zero-length span, exported here since no
+    stream is left to do it. Nothing is done once `hold` has let go, since the working copy and the
+    lease are then another request's.
+    """
     if not hold.held:
         return
     task = asyncio.current_task()
@@ -293,25 +235,11 @@ async def release_claim(
 async def _stop_open_turn(
     studio: StudioRunner, principal: str, conversation_id: str
 ) -> Response | None:
-    """Close what a Stop that found no live segment leaves, closing the turn
-    the conversation holds open and clearing its pending interrupts, and
-    save it. Returns the error to answer when the turn could not be closed,
-    and `None` otherwise.
+    """Close what a Stop that found no live segment leaves. Returns a retryable 503 when the close
+    fails, which leaves the turn open with a Stop live.
 
-    An open turn, paused on a question or left running by a segment whose
-    lease lapsed or whose client left, is closed `cancelled` under a lease
-    this claims and drops at the end (`_stop_turn_at`), which ends the runs
-    it left computing, so no later turn carries them on. When that close
-    fails, a retryable 503 is answered and the turn stays open with a Stop
-    live, which the next claimant or a retried Stop acts on. With no open
-    turn, the lease on record is cleared. It has lapsed, since
-    `request_cancel` found no live segment and the save refuses if one went
-    live since, and clearing it fences out a stream running under it, whose
-    writes are fenced on the lease id alone.
-
-    Raises:
-        ClaimLost: another request claimed the conversation, or moved its
-            turn, since this request found no live lease.
+    With no open turn, the lapsed lease is cleared, which fences out a stream still running under
+    it. Raises `ClaimLost` when another request claimed the conversation or moved its turn.
     """
     cursor = await studio.turns.open_cursor(principal, conversation_id)
     if cursor is None:
@@ -331,25 +259,11 @@ async def _stop_open_turn(
 async def _stop_turn_at(
     studio: StudioRunner, principal: str, conversation_id: str, cursor: Cursor
 ) -> Response | None:
-    """Close the open turn at `cursor` `cancelled` under a lease this claims
-    with a save that acts on any Stop live for it (`StudioStore.save` with
-    `stopping`), and drop the lease. Under the lease this records a Stop of
-    its own (`StudioStore.request_cancel`), then, in one transaction, saves
-    the turn's record closed with its pending interrupts cleared
-    (`_save_turn_closed`) and closes the turn's cursor, which ends the runs
-    it left computing and ends the Stop (`harness.turn.loop.stop_turn_on`),
-    so the record commits only with the cursor closed. Returns `None` once
-    the turn is closed, and a retryable 503 when a write fails. The turn
-    then stays open, record and cursor, with a Stop live, so the next
-    claimant closes it (`_act_on_stop`) and no later turn carries its runs
-    on. The save of the
-    turn's record closed writes its `cancelled` line and `turn` outcome,
-    which this exports, since no stream runs to.
+    """Close the open turn at `cursor` `cancelled` under a lease this claims, and drop the lease.
+    The record closes in the transaction that closes the cursor, so a failure leaves both open
+    with a Stop live for the next claimant.
 
-    Raises:
-        ClaimLost: the claim lost to another request, the lease was taken
-            over before the writes landed, or the turn moved since `cursor`
-            was read.
+    Raises `ClaimLost` when the lease was lost or the turn moved since `cursor` was read.
     """
     segment_id: str | None = None
     try:
@@ -359,9 +273,7 @@ async def _stop_turn_at(
         # Each is raised before the claim save's COMMIT.
         raise ClaimLost from exc
     except BaseException:
-        # Any other failure of the claim save may have committed its lease,
-        # a cancel during the COMMIT say, so the lease is dropped
-        # (`StudioStore.drop_lease` clears only this segment's).
+        # Any other failure may have committed the lease, such as a cancel during the COMMIT.
         if segment_id is not None:
             await studio.store.drop_lease(principal, conversation_id, segment_id)
         raise
@@ -405,7 +317,6 @@ async def _stop_turn_at(
     finally:
         await studio.store.drop_lease(principal, conversation_id, segment_id)
         if wrote:
-            # No stream is left to export the close's outcome.
             await flush_telemetry()
     return None
 
@@ -419,18 +330,11 @@ async def _save_turn_closed(
     clear_lease: bool = False,
     alongside: Callable[[AsyncConnection, int], Awaitable[None]] | None = None,
 ) -> bool:
-    """Save the conversation's turn closed `cancelled` when it is open,
-    keeping the records `open_turn`, its cursor, holds (`keep_turn_records`),
-    with its pending interrupts cleared, so an answer to one is refused.
-    With `clear_lease`, the lease on record is cleared too. `alongside` runs
-    in the save's transaction (`StudioStore.save`), so what it writes, the
-    close of the turn's cursor, commits with the record or not at all. The change is made
-    on a working copy (`StudioStore.draft`) and saved (`StudioStore.save`):
-    only once the save commits does the live state take it. The save
-    writes the close's `cancelled` line and `turn` outcome once it commits
-    (`StudioStore.save`). Returns whether it wrote one, for a caller with no
-    stream to export it. Raises what the save raises, with the live state as
-    it was."""
+    """Save the open turn closed `cancelled`, its pending interrupts cleared so an answer to one is
+    refused. `alongside` runs in the save's transaction, so the cursor closes with the record or
+    not at all. Returns whether the save wrote the turn's line, for a caller with no stream to
+    export it.
+    """
     work = studio.store.draft(principal, conversation_id)
     work.pending.clear()
     if work.turn_index and not work.turn.recorded:
@@ -457,15 +361,9 @@ async def release_claim_save(
     turn: ConversationState | None,
     saving: str | None,
 ) -> None:
-    """Let go of a request whose claim save, of the segment `segment_id`,
-    or the work before it ended on `cause` (`release_claim`). A claim save
-    that raised once its write committed, cancelled during the commit say,
-    still handed its segment to the live state (`StudioStore.save`), whose
-    lease is dropped as any committed claim's. One the live state does not
-    hold may still have committed, a COMMIT that landed and then timed out
-    say, so its lease, `saving` while the save ran, is dropped too
-    (`unsure`). A failure before the save started drops nothing. Either way
-    the span ends as `cause` reads."""
+    """Let go of a request whose claim save, or the work before it, ended on `cause`. A save that
+    raised may still have committed, so its lease is dropped too.
+    """
     live = store.current(principal, conversation_id)
     held = (
         segment_id is not None
@@ -494,8 +392,6 @@ async def unclaimed(
     *,
     turn: ConversationState | None = None,
 ) -> Response:
-    """Answer `response` for a request whose claim save never committed,
-    once it has let go of it (`release_claim`, given `turn`), so the live
-    state stays as loaded."""
+    """Answer `response` once the request has let go of a claim that never committed."""
     await release_claim(store, principal, conversation_id, hold, None, turn=turn)
     return response

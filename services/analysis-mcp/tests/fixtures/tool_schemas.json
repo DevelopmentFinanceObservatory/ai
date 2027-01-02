@@ -88,7 +88,7 @@
           "type": "array"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -3194,7 +3194,7 @@
         },
         "entity_by": {
           "default": [],
-          "description": "Column names identifying each entity whose own growth rate is computed. Empty treats the whole frame as one entity's series.",
+          "description": "Column names identifying each entity whose own growth rate is computed. Name every column that tells the frame's series apart, since each entity takes one series. Empty treats the whole frame as one entity's series.",
           "items": {
             "type": "string"
           },
@@ -5685,7 +5685,7 @@
       "additionalProperties": false,
       "properties": {
         "aggregation": {
-          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window.",
+          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window, so over several years name one year in window_start and window_end, or set this.",
           "type": "string"
         },
         "allow_sparse_breakdowns": {
@@ -5739,7 +5739,7 @@
           "type": "boolean"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -6655,7 +6655,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Divide a numerator by a denominator, per matched (key, period).\n\n`operation` picks the form. `share` (the default) gives the numerator's\nshare of a total that contains it in per cent, unit `Percent` (5.3 means\n5.3%), the unit a published \"% of GDP\" series carries. `quotient` is any\nother division, in one unit or two, such as one donor's aid by another's\nor GDP by population; the result's unit\nis \"<numerator's unit> per <denominator's unit>\", and a side that is a\nshare, a growth rate or a quotient already refuses\n(`quotient_of_side_unit_unsupported`). Either way the result is one series\nunder its own stat_var.\n\nEach side is narrowed by its own `entity` binding, then every remaining\nrow sharing both `numerator_by`'s key values and a `time_period` is\nsummed. `numerator_by` left empty (the default) gives one row per period,\nno role columns. `denominator_by` pairs each `numerator_by` column with\nthe denominator's column carrying that role, by name; left empty, the\ndenominator is pooled (one total per period, shared by every numerator\nkey). A non-empty `denominator_by` must name every `numerator_by`\ncolumn, and a share refuses a key outside `numerator_by`\n(`op_spec_invalid`). A numerator key with no denominator match, a key\nsharing no period, and a period one side holds alone are left out and\nrecorded, never counted as zero; the digest names them. The call refuses\nonly when nothing is left to divide (`share_of_key_unmatched`,\n`share_of_grain_mismatch`, `quotient_of_no_key_matched`,\n`comparison_periods_disjoint`). A period whose denominator sums to zero\nrefuses a share (`share_of_zero_denominator`, retryable with another\ndenominator source); a quotient leaves that cell out and refuses only\nwhen every cell divides by zero (`quotient_of_zero_denominator`). A\ngenuine overflow (`non_finite_result`) is not retryable.",
+    "description": "Divide a numerator by a denominator, per matched (key, period).\n\n`operation` picks the form. `share` (the default) gives the numerator's\nshare of a total that contains it, or of another measure in its unit, in per cent, unit `Percent` (5.3 means\n5.3%), the unit a published \"% of GDP\" series carries. `quotient` is any\nother division, in one unit or two, such as one donor's aid by another's\nor GDP by population; the result's unit\nis \"<numerator's unit> per <denominator's unit>\", and a side that is a\nshare, a growth rate or a quotient already refuses\n(`quotient_of_side_unit_unsupported`). Either way the result is one series\nunder its own stat_var.\n\nEach side is narrowed by its own `entity` binding, then every remaining\nrow sharing both `numerator_by`'s key values and a `time_period` is\nsummed. `numerator_by` left empty (the default) gives one row per period,\nno role columns. `denominator_by` pairs each `numerator_by` column with\nthe denominator's column carrying that role, by name; left empty, the\ndenominator is pooled (one total per period, shared by every numerator\nkey). A non-empty `denominator_by` must name every `numerator_by`\ncolumn, and a share refuses a key outside `numerator_by`\n(`op_spec_invalid`). A numerator key with no denominator match, a key\nsharing no period, and a period one side holds alone are left out and\nrecorded, never counted as zero; the digest names them. The call refuses\nonly when nothing is left to divide (`share_of_key_unmatched`,\n`share_of_grain_mismatch`, `quotient_of_no_key_matched`,\n`comparison_periods_disjoint`). A period whose denominator sums to zero\nrefuses a share (`share_of_zero_denominator`, retryable with another\ndenominator source); a quotient leaves that cell out and refuses only\nwhen every cell divides by zero (`quotient_of_zero_denominator`). A\ngenuine overflow (`non_finite_result`) is not retryable.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -6813,7 +6813,7 @@
         },
         "operation": {
           "default": "share",
-          "description": "share (the default): a per cent of a total that contains the numerator. quotient: any other division, such as one donor's aid over another's, or GDP per person.",
+          "description": "share (the default): a per cent of a total that contains the numerator, or of another measure in the same unit, such as aid as a per cent of GDP. quotient: any other division, such as one donor's aid over another's, or GDP per person.",
           "enum": [
             "share",
             "quotient"
@@ -6821,7 +6821,7 @@
           "type": "string"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
+          "description": "Keep only the places at this level before the call, such as Country. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
           "enum": [
             "Country",
             "Continent",

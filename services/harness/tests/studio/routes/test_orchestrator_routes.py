@@ -1,6 +1,4 @@
-"""The orchestrator's turns over the Studio routes: a plain answer, a search,
-fetch and chart that lands a card, and the request's budget switching to the
-fallback model and closing a call."""
+"""The orchestrator's turns over the Studio routes."""
 
 from __future__ import annotations
 
@@ -75,8 +73,8 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     assert call["context"] is not None
     tools = [f.get("tool") for f in frames if f["event"] == "activity.step"]
     assert {"search", "fetch", "make_charts", "write_component"} <= set(tools)
-    # Both calls of the first response show before either closes, which the page reads
-    # as the turn's opening, matching on `search` (docs/studio-contract-v1.md).
+    # The page reads both calls as the turn's opening, matching on `search`
+    # (docs/studio-contract-v1.md).
     opening = [(f["tool"], f["status"]) for f in frames if f.get("tool")][:4]
     assert opening[:2] == [("recall", "running"), ("search", "running")]
     assert {tool for tool, status in opening[2:] if status != "running"} == {"recall", "search"}
@@ -94,12 +92,10 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     ]
 
 
-# A reply that sends nothing for longer than any test's budget allows.
 _STALLED = Reply(chunks=[[types.Part.from_text(text="too late")]], stall_s=30.0)
 
 
 def _turn_lines(caplog: Any) -> list[dict[str, Any]]:
-    """The JSON fields of every `studio.turn` line logged."""
     return [
         fields
         for record in caplog.records
@@ -111,9 +107,7 @@ def _turn_lines(caplog: Any) -> list[dict[str, Any]]:
 async def test_a_call_with_no_first_chunk_switches_the_turn_to_the_fallback_model(
     pg_engine: AsyncEngine, caplog: Any
 ) -> None:
-    """The first call misses its first-chunk deadline. The status line says
-    Studio is switching, the call is sent again to the fallback model, which
-    answers, and the turn's line names the fallback."""
+    """The first call misses its first-chunk deadline."""
     app, model = orchestrator_app(
         _STALLED,
         types.Part.from_text(text="Kenya's GDP was $101 billion."),
@@ -145,8 +139,7 @@ async def test_a_call_with_no_first_chunk_switches_the_turn_to_the_fallback_mode
 async def test_a_call_cut_on_model_time_closes_the_turn_with_its_stop_and_no_error(
     pg_engine: AsyncEngine, caplog: Any
 ) -> None:
-    """A call the request's model time cuts closes the turn normally, and the
-    turn's line names the stop and no error."""
+    """The request's model time cuts the call."""
     app, model = orchestrator_app(
         _STALLED,
         engine=pg_engine,

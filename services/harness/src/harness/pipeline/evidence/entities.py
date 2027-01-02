@@ -1,5 +1,3 @@
-"""`RetrievalEvidence` and the entity checks."""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -161,23 +159,13 @@ class RetrievalEvidence(StrictModel):
 
 
 def entity_matches(entity: Entity, resolved: Sequence[ResolvedEntity]) -> list[ResolvedEntity]:
-    """Return every resolved entity whose `label` matches `entity.name`, case-folded.
-
-    Matched by name alone, before role narrows the field -- what
-    `resolve_entity` starts from, and what a finding reports as what was
-    found when the name alone does not pick out one resolution.
-    """
     wanted = entity.name.casefold()
     return [one for one in resolved if one.label.casefold() == wanted]
 
 
 def resolve_entity(entity: Entity, resolved: Sequence[ResolvedEntity]) -> ResolvedEntity | None:
-    """Return the one resolved entity that answers `entity`, or `None` when none or several do.
-
-    Matches `Entity.name` against `label`, case-folded. When the requirement
-    states a role, a match whose role column names it, or sits on the same
-    side of the flow (`donor` and `origin`), is preferred, so a name
-    resolving under several role columns is told apart.
+    """The one resolved entity whose label answers `entity`, or `None` when none or several do. A
+    match whose role column fits the stated role is preferred.
     """
     wanted = entity.name.casefold()
     matches = [one for one in resolved if one.label.casefold() == wanted]
@@ -187,21 +175,12 @@ def resolve_entity(entity: Entity, resolved: Sequence[ResolvedEntity]) -> Resolv
 
 
 def bound_refs_of(entity: Entity, source: SelectedSource | RetrievalEvidence) -> tuple[str, ...]:
-    """The refs Search bound for the entity rows `entity` names (`SelectedSource.bound_refs`).
+    """The refs Search bound for the entity rows `entity` names, or none when it names no row.
 
-    `Entity.name` names the rows whose identity, a pinned dcid or a
-    stated name, it equals case-folded and whose `role_text` fits its
-    role: names it, sits on its side of the flow, or is unstated, as is a
-    role the requirement leaves unstated. Else it names the rows whose
-    text it equals and whose role fits. So of a row written "Congo" from
-    and one written "Congo" to and named "Republic of the Congo", a
-    recipient "Congo" names the second. When no row fits its role, it
-    names the rows of its identity, else of its text, so a row bound on
-    the other side is still reported against the role asked. Empty when
-    it names no row.
-
-    An entity with a `dcid` names the rows pinning that node first, so two
-    entities written "Congo" and pinned apart each name their own row.
+    An entity with a `dcid` names the rows pinning that node first, so two written "Congo" and
+    pinned apart each name their own. Otherwise rows whose role fits come before the rest, and among
+    each, a match on identity before one on text. A row bound on the other side is still returned
+    when none fits, so it is reported against the role asked.
     """
     if pinned := _pinned_refs(entity, source):
         return pinned
@@ -216,45 +195,30 @@ def bound_refs_of(entity: Entity, source: SelectedSource | RetrievalEvidence) ->
 
 
 def _pinned_refs(entity: Entity, source: SelectedSource | RetrievalEvidence) -> tuple[str, ...]:
-    """The refs Search bound for the rows whose identity is `entity`'s `dcid`; empty without one."""
     if entity.dcid is None:
         return ()
     return _refs_of([row for row in source.bound_refs if row.identity == entity.dcid])
 
 
 def _refs_of(rows: Sequence[BoundEntity]) -> tuple[str, ...]:
-    """The refs Search bound for `rows`, each once, in order."""
     return tuple(dict.fromkeys(ref for row in rows for ref in row.refs))
 
 
 def resolve_bound(
     entity: Entity, source: SelectedSource | RetrievalEvidence
 ) -> ResolvedEntity | None:
-    """Return the one entity of `source` whose ref Search bound for the rows `entity` names
-    (`bound_refs_of`), or `None` when none or several do.
-
-    A stated role tells apart a ref resolved under several role columns.
-    """
     return _one_by_ref(entity, source.entities, bound_refs_of(entity, source))
 
 
 def resolve_name(
     entity: Entity, source: SelectedSource | RetrievalEvidence
 ) -> ResolvedEntity | None:
-    """Return the one entity of `source` that `entity` names, by the row Search bound, by label, or else by ref.
+    """The one entity of `source` that `entity` names, or `None`.
 
-    The refs Search bound for the rows `entity` names answer first
-    (`resolve_bound`), so "G7" names the published total labelled "Group
-    of Seven", and a donor "Congo" the Congo its own row pins whatever
-    the other Congo is labelled. Else its name is matched by label
-    (`resolve_entity`), and a name Search bound no row for is looked up
-    in the refs the graph resolved the requirement's names to
-    (`SelectedSource.entity_refs`), so "United States" names the entity
-    labelled "United States of America". A stated role tells apart a ref
-    resolved under several role columns, as it does a label.
-
-    An entity with a `dcid` names the entity of the refs Search bound for
-    the rows pinning it, else of the `dcid` itself, and no other.
+    The refs Search bound answer first, so "G7" names the total labelled "Group of Seven". Then its
+    label does, then the refs the graph resolved the name to, so "United States" names "United
+    States of America". An entity with a `dcid` names the one its pinned rows or the `dcid` itself
+    name, and no other.
     """
     if entity.dcid is not None:
         refs = _pinned_refs(entity, source) or (entity.dcid,)
@@ -273,7 +237,6 @@ def resolve_name(
 def _one_by_ref(
     entity: Entity, resolved: Sequence[ResolvedEntity], refs: Sequence[str]
 ) -> ResolvedEntity | None:
-    """The one of `resolved` whose ref is among `refs`, told apart by `entity`'s role; `None` when none or several are."""
     matches = [one for one in resolved if one.ref in refs]
     if len(matches) > 1:
         matches = [one for one in matches if role_fits(entity.role, one.role)]
@@ -283,26 +246,11 @@ def _one_by_ref(
 def resolve_group(
     entity: Entity, source: SelectedSource | RetrievalEvidence
 ) -> ResolvedGroup | None:
-    """Return the one named set of `source` that `entity` names, or `None` when none or several do.
+    """The one named set of `source` that `entity` names, or `None` when none or several do.
 
-    The refs Search bound for the rows `entity` names (`bound_refs_of`)
-    decide. They name a set when they hold its `ref`, `total` or
-    `group_id`, so "G7" binding `GroupOfSeven` names the set however
-    Search labels it. They also name a set when they are exactly the
-    parties the source binds on the set's role column, whole (a whole
-    population) or less their first ref (a set read as its members,
-    whose row leads with the set's own ref, a total the set may not
-    state: "DAC countries" binds `DACCountriesTotal` and then the DAC
-    members). Search gives a role a set only when the role binds exactly
-    that set's members or its total, so the refs are compared as sets,
-    and an empty side matches nothing.
-
-    An entity Search bound no row for is matched against the set's
-    `label`, case-folded, as a source stored without rows states it.
-
-    A stated role has to name the set's role column or sit on its side of
-    the flow (`donor` and `origin`), so "G7" asked for as a recipient is
-    not the G7 whose members give.
+    The refs Search bound for its rows decide, however Search labels the set. An entity without a
+    row is matched by label, as in a source stored without rows. A stated role has to fit the set's
+    role column, so "G7" as a recipient is not the G7 whose members give.
     """
     bound = bound_refs_of(entity, source)
     matches = [
@@ -321,11 +269,12 @@ def resolve_group(
 def _binds_group(
     bound: tuple[str, ...], group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
 ) -> bool:
-    """Whether the refs `bound` for one entity are `group`: its own ref, total or registry id,
-    or exactly the parties `source` binds on its role column (`held_as`), whole or less
-    the first ref.
-    A set read as its published total binds that total alone, so other parties on the
-    column are those of a set beside it.
+    """Whether the refs `bound` for one entity are `group`: its ref, total or registry id, or
+    exactly the parties `source` binds on its role column.
+
+    Those parties may come after one leading ref, since the row of a set read as its members starts
+    with the set's ref or a total the set may not state. A set read as its published total binds
+    that total alone, so other parties on the column belong to a set beside it.
     """
     if {group.ref, group.total, group.group_id} & set(bound):
         return True
@@ -338,8 +287,6 @@ def _binds_group(
 def held_as(
     group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
 ) -> tuple[ResolvedEntity, ...]:
-    """The parties `source` binds on `group`'s role column, less the published totals of
-    the other sets it states there."""
     others = {
         one.total for one in source.groups if one.role == group.role and one.total != group.total
     }
@@ -349,15 +296,9 @@ def held_as(
 def named_members(
     entity: Entity, source: SelectedSource | RetrievalEvidence
 ) -> tuple[ResolvedEntity, ...]:
-    """The entities of `source` that `entity` names, empty when it names none.
-
-    A name matching one of the source's named sets (`resolve_group`) names
-    every entity the source resolves on that set's role column, which is the
-    set's members or the one party that is its published total
-    (`ResolvedGroup.total`), but no other set's total (`held_as`). Any
-    other name names the one entity `resolve_name` finds, by label or by
-    the ref the graph resolved the name to. Callers compare the result by `ref`, so a member is named
-    whatever label it carries.
+    """The entities of `source` that `entity` names, empty when it names none. A named set names
+    every entity on its role column but another set's total. Compare the result by `ref`, since
+    labels differ.
     """
     group = resolve_group(entity, source)
     if group is not None:
@@ -369,14 +310,10 @@ def named_members(
 def own_parties(
     entity: Entity, source: SelectedSource | RetrievalEvidence
 ) -> tuple[ResolvedEntity, ...]:
-    """The parties of `source` that `entity` alone names, for a reader that tells them from
-    every other party on their column.
+    """The parties of `source` that `entity` alone names, whoever else is on their column.
 
-    A set read as its published total is that one party, at the total's node or, on a copy
-    of a dataset (`harness.plan.search.groups.with_sets_of`), the set's own. A set read as
-    its members is the parties the source states as its members (`ResolvedGroup.members`),
-    whoever else is on the column. Any other name is what `named_members` gives, which
-    reads a set as the parties on its column.
+    A set read as its published total is that one party, at the total's node or, on a copy of a
+    dataset, the set's. A set read as its members is the parties the source states as its members.
     """
     group = resolve_group(entity, source)
     if group is None:
@@ -392,17 +329,16 @@ def own_parties(
 def parties_on(
     source: SelectedSource | RetrievalEvidence, column: str
 ) -> tuple[ResolvedEntity, ...]:
-    """The parties `source` binds on the role column `column`."""
     return tuple(one for one in source.entities if one.role == column)
 
 
 def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | None:
-    """The graph node of a member a sum over `source` leaves out or a filter keeps: the one
-    resolved for its name and side (`SelectedSource.left_out_nodes`), else the one party
-    `source` binds under that name; `None` where it holds neither. It is `None` too where the
-    source holds several nodes for the name and `left_out` states no `dcid`, since only the
-    user settles which it means. A group the source reads by its members has no such party,
-    since the source holds no ref of the group's alone."""
+    """The graph node of a member a sum over `source` leaves out or a filter keeps, or `None`.
+
+    It is `None` where the source has several nodes for the name and `left_out` states no `dcid`,
+    since only the user settles which it means, and for a group read by its members, which has no
+    ref in the source.
+    """
     held = [
         node
         for node in source.left_out_nodes
@@ -423,7 +359,6 @@ def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | No
 
 
 def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
-    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
     dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
     return tuple(
         ref
@@ -437,13 +372,8 @@ def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple
 def named_by_column(
     requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
 ) -> dict[str, frozenset[str]]:
-    """The refs `requirement`'s entities name on each role column of `source`: the parties
-    each names alone (`own_parties`).
-
-    `harness.pipeline.compilation.shapes` marks a column binding a party outside them `surplus`
-    (`binds_unnamed`), and a column absent here, where the requirement names
-    nobody, is one no filter keeping named parties could narrow
-    (`harness.pipeline.compilation.checks.width.WidthChecks._names_a_party_on`).
+    """The refs `requirement`'s entities name on each role column of `source`. On a column absent
+    here the requirement names nobody, so no filter keeping named parties could narrow it.
     """
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
@@ -457,7 +387,6 @@ def binds_unnamed(
     column: str,
     named: Mapping[str, Collection[str]],
 ) -> bool:
-    """Whether `source` binds a party on `column` that `named` (`named_by_column`) leaves out."""
     held = named.get(column, ())
     return any(entity.role == column and entity.ref not in held for entity in source.entities)
 
@@ -465,15 +394,11 @@ def binds_unnamed(
 def named_on_open_axes(
     requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
 ) -> tuple[Entity, ...]:
-    """The entities `requirement` names on a side of a flow `source` leaves open, that `source` does not resolve.
+    """The entities `requirement` names on a side of a flow `source` leaves open, that `source` does
+    not resolve.
 
-    An entity whose role names a side of a flow one of the source's open
-    axes holds, and that names nothing the source holds (`named_members`),
-    is a name Search never bound: an open side binds no party, so the
-    run-time check, which resolves each name through the approved source,
-    can never find it. "United States" as a donor on a source holding every
-    donor open is one. An entity with no role, or with a role naming no side
-    of a flow, and a source whose open axes were never read, give none.
+    An open side binds no party, and the run-time check resolves each name through the approved
+    source, so it could never find these.
     """
     open_sides = {flow_side(axis.column) for axis in source.open_entity_axes or ()}
     return tuple(
@@ -487,7 +412,6 @@ def named_on_open_axes(
 
 
 def role_fits(role: str | None, column: str) -> bool:
-    """Whether the requirement's `role` phrase, `None` when unstated, allows the role `column`."""
     if role is None or role.casefold() == column.casefold():
         return True
     side = flow_side(role)
@@ -495,24 +419,17 @@ def role_fits(role: str | None, column: str) -> bool:
 
 
 def coverage_severity(requirement: DatasetRequirement) -> Severity:
-    """How a gap the evidence cannot rule out bears on `requirement`."""
     return Severity.ERROR if requirement.coverage.on_missing == "fail" else Severity.WARNING
 
 
-# --- Entities -----------------------------------------------------------------
-
-# The role column that holds the subject of a measure, the place.
 _PLACE_COLUMN = "observationAbout"
-# The fewest members a population holds: one member is an entity, not a
-# population to rank or total.
+# One member is an entity, and there is nothing to rank or total.
 _POPULATION_MINIMUM = 2
 
 
 def _roles_conflict(phrase: str, column: str) -> bool:
-    """Whether `phrase` and `column` name opposite sides of the flow.
-
-    Only a conflict the lexicon can see is reported: a phrase or a column it
-    does not know, and two words on the same side, are not a conflict.
+    """Whether `phrase` and `column` name opposite sides of the flow. A word the lexicon does not
+    know conflicts with nothing.
     """
     phrase_side, column_side = flow_side(phrase), flow_side(column)
     return phrase_side is not None and column_side is not None and phrase_side != column_side
@@ -521,31 +438,15 @@ def _roles_conflict(phrase: str, column: str) -> bool:
 def open_axes_for(
     across: Sequence[str], open_entity_axes: Sequence[OpenEntityAxis] | None
 ) -> tuple[OpenEntityAxis, ...] | str:
-    """The open entity axis each `across` word covers, in `across` order, or why no such set exists.
+    """The open entity axis each `across` word covers, in `across` order, or the reason no such set
+    exists, as a sentence a finding can use.
 
-    The one place a plan's party words ("donor", "country") are matched to a
-    source's open columns. `harness.plan.terms.parties.across_party` reads each word: a
-    side of a flow, or the place. A word it cannot read describes a narrower
-    population than a party ("African country", "bilateral donor", "donor
-    countries"), which an open axis does not hold: the axis ranks every
-    member.
+    A word narrower than a party, such as "African country", covers none, since an open axis ranks
+    every member. Every covered axis needs at least two members by the source's count, so an
+    uncounted axis is no population.
 
-    A word naming a side of a flow covers the one open axis on that side. A
-    place word covers the source's place axis, `observationAbout`, when that
-    axis is open over several members. Otherwise it covers the one open
-    flow axis holding several members that no other word covers, which is
-    how a source keyed by debtor or recipient states its countries. Every
-    covered axis has to hold at least two members by the source's own count:
-    an axis `search` did not count, or one holding a single member, is no
-    population. Every open axis no word covers has to hold exactly one
-    member. One holding several, or an uncounted one, is a party the
-    requirement neither names nor states, and every row of the population
-    would repeat once per member of it. `open_entity_axes` of `None`, a
-    source whose axes were never read, matches nothing.
-
-    Returns:
-        The covered `OpenEntityAxis` of each word, or the reason no set of axes
-        matches, as a sentence a finding can carry.
+    Every other open axis needs exactly one member, or each row would repeat once per member of a
+    party the requirement does not state.
     """
     parties: list[Party] = []
     for word in across:
@@ -579,18 +480,12 @@ def open_axes_for(
 def _place_axis(
     word: str, open_entity_axes: Sequence[OpenEntityAxis], *, taken: Iterable[OpenEntityAxis]
 ) -> OpenEntityAxis | str:
-    """The open axis the place `word` covers (`open_axes_for`), or why no one axis is it.
+    """The open axis the place `word` covers, or why no one axis is it.
 
-    `observationAbout`, open over several members, holds the places a measure
-    is about, at every level. Without it the word names the open party of a
-    flow, the one flow axis open over several members that no other word
-    covers, as IDS holds its debtors on `destination`. That axis keeps its
-    flow role, and every member it holds stays in, organisations included.
-    A CRS donor axis covered by "country" holds the agencies beside the
-    donor countries. The retrieval serves the axis without its group totals
-    (the definition's `party_totals: left_out`), and the data's residuals stay in.
-    Two such flow axes leave the word naming neither, and the
-    reason asks for each party to be stated.
+    `observationAbout` comes first. Without it the word names the one flow axis open over several
+    members that no other word covers, as IDS has its debtors on `destination`. That axis keeps its
+    flow role and every member, so a CRS donor axis covered by "country" includes agencies and the
+    data's residuals. Group totals are left out.
     """
     if not open_entity_axes:
         return f"the source leaves no axis open, so it holds no population of every {word!r}"
@@ -614,7 +509,7 @@ def _place_axis(
             "be any of them; state each party the requirement covers in `across`, such as "
             "'donor' and 'recipient'"
         )
-    # A place axis holding one place is named, so the population check says why it is none.
+    # A place axis of one place is returned, so the population check says why it is none.
     if place is not None:
         return place
     return (
@@ -628,7 +523,6 @@ def _no_population_reason(
     axes: Sequence[OpenEntityAxis],
     open_entity_axes: Sequence[OpenEntityAxis],
 ) -> str | None:
-    """Why the open `axes` the `across` words cover hold no population of every member, or `None`."""
     covered = {axis.column for axis in axes}
     if extra := [
         axis for axis in open_entity_axes if axis.column not in covered and axis.member_count != 1
@@ -658,17 +552,14 @@ def _no_population_reason(
 
 
 def _quoted(across: Sequence[str]) -> str:
-    """The `across` words for a sentence: "'donor'" or "'donor' and 'recipient'"."""
     return joined([repr(word) for word in across], oxford=False)
 
 
 def _axis_party(column: str) -> Party | None:
-    """The party an open column holds: a side of a flow, the place for `observationAbout`, or `None`."""
     return flow_side(column) or ("place" if column == _PLACE_COLUMN else None)
 
 
 def _not_a_party_reason(across: str) -> str:
-    """Why the `across` word names no party an open axis holds whole."""
     party_word = place_qualified_party(across)
     if party_word is not None:
         return (
@@ -688,7 +579,6 @@ def _not_a_party_reason(across: str) -> str:
 
 
 def _off_party_reason(across: str, party: Party, open_entity_axes: Sequence[OpenEntityAxis]) -> str:
-    """Why the `across` word, naming the `party` side of a flow, matches no one open axis of the source."""
     if not open_entity_axes:
         return f"the source leaves no axis open, so it holds no population of every {across!r}"
     if len(open_entity_axes) > 1:
@@ -718,12 +608,8 @@ def _off_party_reason(across: str, party: Party, open_entity_axes: Sequence[Open
 def _resolved_by_ref(
     entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> ResolvedEntity | None:
-    """The entity `entity` names by ref when no label of `evidence` matches it, or `None`.
-
-    At discovery the source's own refs answer (`resolve_name`). A
-    manifest names only refs, so at run time `entity` is resolved through
-    the approved source, by label or by ref, and the retrieval has to hold
-    that ref.
+    """A manifest names only refs, so at run time the approved source resolves the name and the
+    retrieval has to have that ref.
     """
     if evidence.origin == "discovery":
         return resolve_name(entity, evidence)
@@ -736,11 +622,6 @@ def _resolved_by_ref(
 def _resolved_by_bound(
     entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> ResolvedEntity | None:
-    """The entity whose ref Search bound for the rows `entity` names (`resolve_bound`), or `None`.
-
-    At discovery the source's own rows answer. A manifest states none, so
-    at run time the approved source's do.
-    """
     if evidence.origin == "discovery":
         return resolve_bound(entity, evidence)
     return resolve_bound(entity, approved) if approved is not None else None
@@ -749,10 +630,8 @@ def _resolved_by_bound(
 def _named_group(
     entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> ResolvedGroup | None:
-    """The named set `entity` names (`resolve_group`), or `None`.
-
-    At discovery the source's own `groups` answer. A manifest states none,
-    so at run time the set is the approved source's.
+    """A manifest states no named sets and no bound rows, so at run time the approved source's
+    answer.
     """
     if evidence.origin == "discovery":
         return resolve_group(entity, evidence)
@@ -765,15 +644,13 @@ def _group_present(
     approved: SelectedSource | None,
     group: ResolvedGroup,
 ) -> bool:
-    """Whether the retrieval holds `group`, the set `entity` names (`_named_group`), as its members or its published total.
+    """Whether the retrieval has `group`, the set `entity` names, as its members or its published
+    total.
 
-    At discovery naming one of the source's sets is enough. A manifest names
-    only refs, so at run time the retrieval has to hold one of the entities
-    the approved source resolved as the set's own (`own_parties`), so a party
-    beside the set is no proof of it, or the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
-    definition binds the total, such as `DACCountriesTotal` for "DAC
-    countries", while an approved source recorded in a stored conversation may
-    state the set's node on the column, or no entity there at all.
+    At run time the retrieval needs one of the set's parties, since a party beside the set is no
+    proof of it, or the set's ref or published total. A `/v2` definition binds the total, while an
+    approved source in a stored conversation may state the set's node on the column, or no entity
+    there at all.
     """
     if evidence.origin == "discovery":
         return True
@@ -786,12 +663,9 @@ def _group_present(
 def _group_reading_issues(
     requirement: DatasetRequirement, entity: Entity, group: ResolvedGroup
 ) -> list[EvidenceIssue]:
-    """The issues, if any, with how the source binds `group`, the set `entity` names, against what it asks for.
-
-    An entity with `members` set asks for each member, so a set the source
-    binds as its published total, or as the totals of a whole population
-    (`ResolvedGroup.reads_total`), does not answer it. One without accepts
-    either reading.
+    """The issues with how the source binds `group`. An entity with `members` set asks for each
+    member, so a set bound as its total, or as the totals of a whole population, does not answer
+    it.
     """
     if not entity.members or not group.reads_total:
         return []
@@ -818,11 +692,6 @@ def _group_reading_issues(
 def _search_bound(
     entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> tuple[str, ...]:
-    """The refs Search bound for the rows `entity` names (`bound_refs_of`).
-
-    At discovery the source's own rows answer. A manifest states none, so
-    at run time the approved source's do.
-    """
     if evidence.origin == "discovery":
         return bound_refs_of(entity, evidence)
     return bound_refs_of(entity, approved) if approved is not None else ()
@@ -831,12 +700,11 @@ def _search_bound(
 def _read_as_one_issue(
     requirement: DatasetRequirement, entity: Entity, resolved: ResolvedEntity
 ) -> EvidenceIssue:
-    """The `group_read_as_entity` error for `entity`, asked for member by member,
-    which the source binds as the one entity `resolved` and no named set.
+    """The `group_read_as_entity` error for `entity`, asked for member by member, which the source
+    binds as the one entity `resolved`.
 
-    Called where Search bound at most one ref for the name: a row of several
-    refs is Search reading the set as its members, whatever number of them
-    holds data.
+    Call it only where Search bound at most one ref for the name. A row of several refs is a set
+    read as its members, however many have data.
     """
     return EvidenceIssue(
         code=EvidenceIssueCode.GROUP_READ_AS_ENTITY,
@@ -856,7 +724,6 @@ def entity_issues(
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
 ) -> list[EvidenceIssue]:
-    """The findings on the entities `requirement` names and the population it leaves open."""
     issues = _named_entity_issues(requirement, evidence, approved) if requirement.entities else []
     if requirement.across:
         issues.extend(_open_axis_issues(requirement, requirement.across, evidence, approved))
@@ -866,14 +733,9 @@ def entity_issues(
 
 
 def opens_place_axis(open_entity_axes: Sequence[OpenEntityAxis] | None) -> bool:
-    """Whether a source leaves its place axis open over more than one place.
-
-    Such a retrieval holds every place with data at every level, the world,
-    regions, countries and their subdivisions, so a rank, a total or a share
-    over it keeps one level first (`harness.plan.shapes.rules`). The place axis is the
-    one `observationAbout` holds, the column `open_axes_for` reads as the
-    place party. One member is a single place, such as Earth for a worldwide
-    total, and an uncounted axis may hold every place.
+    """Whether a source leaves its place axis open over more than one place. Such a retrieval has
+    places at every level, so a rank, a total or a share over it keeps one level first. An
+    uncounted axis may have every place.
     """
     return any(
         _axis_party(axis.column) == "place" and axis.member_count != 1
@@ -884,12 +746,8 @@ def opens_place_axis(open_entity_axes: Sequence[OpenEntityAxis] | None) -> bool:
 def _unstated_place_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> list[EvidenceIssue]:
-    """Whether a source leaves the place open under a requirement whose `across` does not say so.
-
-    `across` naming the place party is how a plan states that its retrieval
-    holds every level of place, which the plan's level rule, the compiler's
-    `place_types` request and the card all read, so a source that
-    `opens_place_axis` under a requirement with no `across` is refused.
+    """An issue where a source opens its place axis under a requirement with no `across`, which is
+    what the plan's level rule, the compiler's `place_types` request and the card read.
     """
     open_entity_axes = (
         approved.open_entity_axes if approved is not None else evidence.open_entity_axes
@@ -918,19 +776,14 @@ def _open_axis_issues(
     evidence: RetrievalEvidence,
     approved: SelectedSource | None,
 ) -> list[EvidenceIssue]:
-    """Whether the source holds every member of each population `across` names.
+    """Whether the source has every member of each population `across` names.
 
-    At discovery the source's own open entity axes have to answer `across`
-    (`open_axes_for`). A manifest states none, so at run time the approved
-    source's answer it, and the retrieval has to hold at least two distinct
-    entities under the column it carries each covered axis in
-    (`_retrieved_column`), the fewest a population has. A sum of the approved
-    dataset names no entity on an axis it adds up, so there the members it
-    adds up have to be two or more (`_added_up_count`). Each axis holding
-    fewer is its own finding. The count is not compared with the axis's
-    `member_count`: that counts the members (a flow side's parties, a place
-    axis's places) `search` found with data in the years the source was
-    resolved for, which a period amended or rolled since no longer matches.
+    A manifest states no open axes, so at run time the approved source's answer `across`, and the
+    retrieval needs at least two entities on each covered axis, or two members added up where a sum
+    leaves the axis out.
+
+    The axis's `member_count` is not compared, since it counts members with data in the years the
+    source was resolved for, which an amended or rolled period no longer matches.
     """
     open_entity_axes = (
         approved.open_entity_axes if approved is not None else evidence.open_entity_axes
@@ -996,11 +849,9 @@ def _added_up_count(
     axis: OpenEntityAxis, evidence: RetrievalEvidence, approved: SelectedSource | None
 ) -> int | None:
     """How many members of `axis` a sum of the `approved` dataset adds up, or `None` where the
-    retrieval is no such sum or keeps the axis apart, whose members its rows name.
-
-    The count is the one the result states for the version it was summed from
-    (`SummedDataset.added_up`). A result that states none is a sum of the approved dataset all
-    the same, so the count that dataset was approved with stands."""
+    retrieval is no such sum or keeps the axis apart. A sum that states no count falls back to
+    the count its dataset was approved with.
+    """
     summed, word = evidence.summed, word_of(axis.column)
     if (
         summed is None
@@ -1013,13 +864,9 @@ def _added_up_count(
 
 
 def _retrieved_column(column: str, evidence: RetrievalEvidence) -> str | None:
-    """The role column of the retrieval carrying the approved source's open `column`, or `None`.
-
-    A column the series statistics name binds to itself, as a place's
-    `observationAbout` does. A flow axis (`origin`) binds to the one column
-    the manifest's coverage dimensions place on it (`financingProvider`), by
-    the rule the executor binds a step's columns with
-    (`harness.pipeline.surface.frame_columns.columns_on_axes`).
+    """The role column of the retrieval for the approved source's open `column`, or `None`. A flow
+    axis (`origin`) may be under another name (`financingProvider`), found by the rule the
+    executor binds a step's columns with.
     """
     if any(entity.role == column for entity in evidence.entities):
         return column
@@ -1034,23 +881,9 @@ def _named_entity_issues(
 ) -> list[EvidenceIssue]:
     """Whether the source resolves each entity `requirement` names, under the role it asks for.
 
-    A name is met by a named set the source binds (`_group_present`), as
-    its members or, unless the entity asks for its members, as its
-    published total (`_group_reading_issues`); by the entity whose ref
-    Search bound for the rows it names (`_resolved_by_bound`), at run time
-    as the approved source resolved it, so two rows written "Congo" each
-    meet their own; by a resolved entity's label; or, through
-    `resolve_name`, by the ref the graph resolved the name to, at run time
-    as the approved source resolved it (`_resolved_by_ref`). An entity
-    asking for its members that one of the last three meets is
-    `group_read_as_entity` (`_read_as_one_issue`) where Search bound at most
-    one ref for it: World read member by member binds `Earth` alone, so a
+    An entity asking for its members that is met as one entity is `group_read_as_entity` where
+    Search bound at most one ref for it. World read member by member binds `Earth` alone, so a
     reader would take the world for its members.
-
-    A name the approved source resolves and the retrieval holds no series
-    for, such as a donor whose reporting stopped before the requirement's
-    period, is `entity_no_series`, and left out (`_left_out_severity`) where
-    the run can answer for the entities that remain, which the answer names.
     """
     if not evidence.entities:
         unbound = named_on_open_axes(requirement, evidence)
@@ -1074,7 +907,6 @@ def _named_entity_issues(
 def _unbound_issue(
     requirement: DatasetRequirement, entity: Entity, evidence: RetrievalEvidence
 ) -> EvidenceIssue:
-    """The `entity_missing` error for `entity`, named on a side the source leaves open (`named_on_open_axes`)."""
     columns = sorted(
         axis.column
         for axis in evidence.open_entity_axes or ()
@@ -1099,17 +931,11 @@ def _entity_findings(
     evidence: RetrievalEvidence,
     approved: SelectedSource | None,
 ) -> tuple[list[EvidenceIssue], list[tuple[ResolvedEntity | None, EvidenceIssue]]]:
-    """`_named_entity_issues` over a source that resolves entities: the
-    findings on the entities it meets, and for each entity it misses the
-    approved source's entity for it (`resolve_name`), `None` where there is
-    none, with its finding.
+    """The findings on the entities a source meets, and for each entity it misses the approved
+    source's entity for it, or `None`, with its finding.
 
-    A missing name the approved source never resolved, and every missing
-    name at compile time and at discovery (`approved` is `None`), is
-    `entity_missing`: the source knows no such entity. A missing name the
-    approved source resolved is `entity_no_series`: the name is right and
-    the retrieval holds no series for it, at the severity
-    `_left_out_severity` gives.
+    A missing name is `entity_no_series` where the approved source resolved it, since the name is
+    right and the retrieval has no series for it. Any other is `entity_missing`.
     """
     labels = [entity.label for entity in evidence.entities]
     issues: list[EvidenceIssue] = []
@@ -1198,14 +1024,11 @@ def _left_out_severity(
     present: Sequence[Entity],
     approved: SelectedSource,
 ) -> Severity:
-    """How a run-time retrieval holding no series for `resolved`, an entity
-    `requirement` names as the approved source resolved it, bears on `requirement`.
+    """How a run-time retrieval with no series for `resolved` bears on `requirement`.
 
-    A `WARNING`, so the run answers for the rest, when `requirement` reports
-    gaps rather than failing on them and another entity it names that is
-    `present` sits on `resolved`'s column of the approved source
-    (`_approved_column`). An `ERROR` otherwise: a column with no named
-    entity left has nothing to answer for.
+    It is a `WARNING` when `requirement` only reports gaps and another entity it names is `present`
+    on the same column. Otherwise it is an `ERROR`, since a column with no named entity left has
+    nothing to answer for.
     """
     if requirement.coverage.on_missing == "fail":
         return Severity.ERROR
@@ -1215,8 +1038,6 @@ def _left_out_severity(
 
 
 def _approved_column(entity: Entity, approved: SelectedSource) -> str | None:
-    """The column of `approved` that `entity` names: its resolved entity's,
-    or the named set's (`resolve_group`), or `None`."""
     if (resolved := resolve_name(entity, approved)) is not None:
         return resolved.role
     group = resolve_group(entity, approved)
@@ -1228,11 +1049,9 @@ def left_out_entities(
     evidence: RetrievalEvidence,
     approved: SelectedSource,
 ) -> dict[ResolvedEntity, EvidenceIssue]:
-    """Each entity `requirement` names that a run-time check of `evidence`
-    left out (`_left_out_severity`), as the approved source resolved it,
-    with its `entity_no_series` warning. Each finding is paired with the
-    entity it was made for, so two entities written alike each answer for
-    their own."""
+    """Each entity a run-time check of `evidence` left out, with its `entity_no_series` warning. Two
+    entities written alike each have their finding.
+    """
     if not requirement.entities or not evidence.entities:
         return {}
     _, missing = _entity_findings(requirement, evidence, approved)
@@ -1248,11 +1067,8 @@ def _role_issues(
 ) -> list[EvidenceIssue]:
     """Whether the role column `entity` resolved under answers the role it asked for.
 
-    Compares sides of the flow, not words: `debtor` against a `recipient`
-    column is the same party and stays silent, `creditor` against `debtor`
-    is an error. A phrase or a column the lexicon cannot place is unverified
-    rather than fine. The exact check needs `search` to echo which requested
-    entity each resolved entity answers.
+    It compares sides of the flow, so `debtor` against a `recipient` column is the same party. A
+    phrase or a column the lexicon cannot place is unverified.
     """
     if entity.role is None or entity.role.casefold() == resolved.role.casefold():
         return []

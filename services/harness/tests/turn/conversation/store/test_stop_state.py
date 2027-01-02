@@ -1,33 +1,12 @@
-"""The Stop on the store: the predicate that says whether a Stop is live
-(`harness.turn.conversation.store.standing.StopState.live`), and every short sequence of the
-writes that touch a Stop, run against Postgres.
+"""Every short sequence of the writes that touch a Stop, run against Postgres.
 
-Each store write is one transaction that locks the conversation row before
-it reads any Stop state, so the store's behaviours are the serial orders of
-its writes. `test_every_sequence_of_stop_writes_keeps_the_invariants` runs
-every sequence of up to `DEPTH` operations from a turn that is streaming,
-and every sequence of up to `LAPSED_STOP_DEPTH` of the operations a Stop
-on a lapsed lease needs to reach the next turn, and asserts six invariants
-at each step that could break one:
+Each store write is one transaction that locks the conversation row before it reads any Stop state,
+so the store's behaviours are the serial orders of its writes. The search asserts the invariants
+after each step. It merges sequences that end in the same `World.state`, since they behave alike
+from there.
 
-- no claim that starts or resumes work commits while a Stop is live;
-- a close `cancelled` leaves no `admitted` or `running` run;
-- a close `cancelled` closes the turn the Stop names (`stop_turn`);
-- a Stop names no turn later than the one the conversation was on when it
-  was requested, so a Stop sent after a turn's cursor closed is not read as
-  the next turn's. The one exception is a Stop requested on a `/turn`'s
-  lease between its claim and the save that begins its turn: that Stop
-  names the turn the save opens (`World.cancel`);
-- a closing write that cleared the lease leaves no live Stop;
-- a closing write that saved, or closed the turn on a Stop, leaves the
-  conversation's record and the turn's cursor agreeing on whether the
-  turn is closed, and the lease clear.
-
-The search runs breadth first and merges sequences that end in the same
-state (`World.state`): the stored row, cursors and runs with their ids
-renamed in order of appearance, and what each actor holds. Two sequences
-that end in one state behave alike from there, so each state is extended
-once.
+A Stop names no turn later than the conversation's when it was requested, except one requested
+between a `/turn`'s claim and the save that begins its turn, which names that turn.
 """
 
 from __future__ import annotations
@@ -53,12 +32,10 @@ from ....support.turn.turn_store import (
 
 PRINCIPAL = "user-1"
 CONVERSATION = "conv-1"
-# The longest sequence the search over every operation runs.
 DEPTH = 5
-# Six operations carry a Stop on a lapsed lease into the next turn (cancel,
-# done, lapse, claim, open, renew), which `claim_turn_lease` must stamp with
-# the turn it names. The search at that depth runs those operations only,
-# since six of all twelve takes twice as long and finds nothing more.
+# The operations that take a Stop on a lapsed lease into the next turn, which `claim_turn_lease`
+# must stamp with the turn it names. The deeper search runs these only, since six of all twelve
+# takes twice as long and finds nothing more.
 LAPSED_STOP = ("cancel", "done", "lapse", "claim", "open", "renew")
 LAPSED_STOP_DEPTH = 6
 _START = 1_000.0
@@ -103,12 +80,11 @@ def test_a_stop_is_live_while_the_turn_it_names_is_open_and_its_scope_did_not_ta
 
 
 class World:
-    """One conversation, the stores that stand for its instances, and what
-    the instance streaming it holds: `holder`, the store that claimed the
-    lease `segment_id`; `acting`, set when that claim acts on a Stop;
-    `to_open`, set while the turn it claimed has not begun; `reported`, the
-    Stop its last renewal reported live; and `requested_at`, the latest turn
-    the last Stop request may name."""
+    """One conversation, its instances' stores, and what the streaming instance has: `holder`
+    claimed the lease `segment_id`, `acting` is set when that claim acts on a Stop, `to_open`
+    while its turn has not begun, `reported` is the Stop its last renewal reported live, and
+    `requested_at` the latest turn the last Stop request may name.
+    """
 
     def __init__(self, engine: AsyncEngine, clock: StoreClock) -> None:
         self.engine = engine
@@ -125,8 +101,6 @@ class World:
         return StudioStore(self.engine, **self.clock.store_kwargs)
 
     async def reset(self) -> None:
-        """An empty conversation table and the clock at its start, then a
-        first turn claimed and opened by one instance."""
         async with self.engine.begin() as conn:
             await conn.execute(text("DELETE FROM conversations"))
         await self.clock.set(_START)
@@ -137,10 +111,6 @@ class World:
         await self.open()
 
     async def _claim(self, store: StudioStore, *, begin: bool, stopping: bool = False) -> bool:
-        """Claim the conversation on `store` as the routes do: `/turn`'s
-        lease alone when `begin`, which `open` then begins the turn under, and
-        otherwise `/interrupt`'s claim save. Returns whether the claim
-        committed."""
         if begin:
             try:
                 lease = await store.claim_turn_lease(PRINCIPAL, CONVERSATION)
@@ -205,28 +175,25 @@ class World:
     def _streaming(self) -> bool:
         return self.holder is not None and not self.acting and not self.to_open
 
-    # --- the operations -------------------------------------------------
-
     async def cancel(self) -> None:
-        """A Stop request. One that lands on a `/turn`'s lease before the
-        save that begins its turn is stamped by that turn's writes, so it
-        may name the turn the save opens, one past the row's."""
+        """A Stop on a `/turn`'s lease before the save that begins its turn is stamped by that
+        turn's writes, so it may name the turn one past the row's.
+        """
         if await self.instance().request_cancel(PRINCIPAL, CONVERSATION):
             row = await self._row()
             beginning = self.to_open and row.lease_segment_id == self.segment_id
             self.requested_at = row.turn_index + (1 if beginning else 0)
 
     async def check_stop_turn(self) -> None:
-        """A Stop names a turn no later than the one its request may name
-        (`cancel`), whichever write stamped it."""
         stop_turn = (await self._row()).stop_turn
         assert stop_turn is None or (
             self.requested_at is not None and stop_turn <= self.requested_at
         ), "a Stop sent before a turn began names that turn"
 
     async def renew(self) -> None:
-        """The holder's heartbeat, which `/turn` starts with the stream, once
-        the save that begins its turn has committed."""
+        """The holder's heartbeat, which `/turn` starts once the save that begins its turn has
+        committed.
+        """
         if self.holder is None or self.segment_id is None or self.to_open:
             return
         renewal = await self.holder.renew(PRINCIPAL, CONVERSATION, self.segment_id)
@@ -274,8 +241,6 @@ class World:
             self.holder = None
 
     async def cancelled(self) -> None:
-        """The holder closes the turn `cancelled` on the Stop its renewal
-        reported, or that its claim acts on."""
         cursor = await self._open_cursor()
         if self.holder is None or self.to_open or not (self.acting or self.reported):
             return
@@ -292,10 +257,9 @@ class World:
         assert await self._computing_runs() == 0, "a cancelled turn left a run computing"
 
     async def close(self) -> None:
-        """The holder's closing write, as the stream's owner makes it: the
-        record of a turn its cursor closed is closed on the live state
-        first, as the stream's last frames close it, then `close_segment`
-        saves it and clears the lease, closing the turn on a live Stop."""
+        """The holder's closing write. As in the stream, the record of a turn its cursor closed is
+        closed on the live state before `close_segment`.
+        """
         if self.holder is None or self.to_open or self.segment_id is None:
             return
         row = await self._row()
@@ -345,15 +309,12 @@ class World:
                 )
 
     async def claim(self) -> None:
-        """A `/turn` claim, which begins the next turn."""
         await self._working_claim(begin=True)
 
     async def resume(self) -> None:
-        """An `/interrupt` claim, which answers the open pause."""
         await self._working_claim(begin=False)
 
     async def act(self) -> None:
-        """A claim that acts on a live Stop, as a route does before it starts work."""
         if not await self.stop_live():
             return
         store = self.instance()
@@ -361,10 +322,9 @@ class World:
         await self._claim(store, begin=False, stopping=True)
 
     async def open(self) -> None:
-        """The save that begins the turn the holder claimed, as `/turn`
-        makes it: in one transaction it abandons the turn left open, opens
-        the claimed one and moves the row to it. The opened turn then admits
-        a run."""
+        """The save that begins the turn the holder claimed: one transaction abandons the open turn,
+        opens the claimed one and moves the row to it.
+        """
         if self.holder is None or not self.to_open or self.segment_id is None:
             return
         store, segment_id = self.holder, self.segment_id
@@ -413,11 +373,7 @@ class World:
     async def lapse(self) -> None:
         await self.clock.advance(segment.SEGMENT_TTL_S + 1)
 
-    # --- the state ------------------------------------------------------
-
     async def state(self) -> tuple[Any, ...]:
-        """Everything the operations read, with Stop ids renamed in order of
-        appearance and turn indices made relative to the row's."""
         row = await self._row()
         async with self.engine.connect() as conn:
             cursors = (
@@ -504,9 +460,7 @@ async def _run(world: World, sequence: tuple[str, ...]) -> tuple[Any, ...]:
 async def test_every_sequence_of_stop_writes_keeps_the_invariants(
     pg_engine: AsyncEngine, operations: tuple[str, ...], depth: int
 ) -> None:
-    """Breadth first over every sequence of up to `depth` of `operations`,
-    each state extended once (module docstring).
-    Slow: each sequence replays from an empty table, thousands of short transactions."""
+    """Slow: each sequence replays from an empty table, thousands of short transactions."""
     world = World(pg_engine, await StoreClock.start(pg_engine, at=_START))
     frontier = {await _run(world, ()): ()}
     seen = set(frontier)

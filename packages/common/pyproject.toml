@@ -4,41 +4,20 @@ version = "0.1.0"
 description = "Shared internals for dfo-ai services: settings base, logging, telemetry init."
 requires-python = ">=3.13"
 dependencies = [
-    # The frame grammar `common.materialisation` stores and names frames by
-    # (`Frame`, `frame_sha256`, `mint_content_version`).
     "dfo-spec-kit-frame-grammar",
-    # dfo-apis' analysis engine: `common` imports its `rolling` and
-    # `place_type`.
-    # The engine and the services pin the same apis revision for all contract packages.
+    # The services pin the same apis revision for every package from apis.
     "dfo-analysis-engine",
     "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",
-    # The durable materialisation store's on-disk `Frame` shape
-    # (`common.materialisation.frame_codec`): a `Frame` is written to and
-    # read from whole Parquet-file bytes, the same library data-mcp already
-    # depends on for its own artifact parsing.
     "pyarrow>=18.0",
-    # `common.materialisation.stores.gcs`'s durable, bucket-backed
-    # `MaterialisationStore`.
     "google-cloud-storage>=2.18",
-    # Imported lazily by common.telemetry.tracing, and only when the LANGFUSE_* trio is
-    # set. It is a hard dependency anyway because `just env` fills those keys
-    # from Secret Manager by default, so the import path is the normal one.
-    # Capped at the major actually verified here: langfuse has broken its public
-    # API at every major so far (v3 renamed the client entry point, v4 replaced
-    # start_span/start_generation with start_observation, v5 JSON-encodes span
-    # metadata values and reports experiments through OTel). Since telemetry only
-    # runs when credentials are present, a silent major bump would surface as
-    # broken tracing in deployment rather than a failing test. 5.2 is the
-    # version verified here.
+    # Each major version has broken its API, and only a service with keys would show it, so the
+    # cap is the major that was checked.
     "langfuse>=5.2,<6.0",
-    # `common.apis.client`'s client on apis, the same floor data-mcp uses.
     "httpx2>=2.13.0",
-    # The ID token of the service account a local run calls dfo-apis as (`common.apis.auth`).
+    # Signs local calls to the API (`common.apis.auth`).
     "google-auth[requests]>=2.56.0",
     "requests>=2.33",
-    # Canonical JSON for `common.apis.recipe` and `common.materialisation.records.mint_record`,
-    # the same floor data-mcp and the harness use.
     "rfc8785>=0.1.4",
 ]
 
@@ -74,5 +53,5 @@ dev = [
 
 [tool.uv.sources]
 testkit = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "3c7462794744d391e65facc204b3e7628fb39ced", subdirectory = "packages/frame-grammar" }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "3c7462794744d391e65facc204b3e7628fb39ced", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "30c303c090999f5473d476f6f96a24d81041bc33", subdirectory = "packages/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "30c303c090999f5473d476f6f96a24d81041bc33", subdirectory = "packages/dfo-analysis-engine" }

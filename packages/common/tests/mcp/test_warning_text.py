@@ -1,5 +1,3 @@
-"""How a `/v2` warning reads to a model when it repeats an id that nobody labelled."""
-
 from __future__ import annotations
 
 import pytest

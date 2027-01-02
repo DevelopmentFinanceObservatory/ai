@@ -1,43 +1,12 @@
-"""Rolling periods in a compiled workflow: what a step carries and what is filled at run time.
+"""Rolling periods in a compiled workflow: what a step states and what is filled at run time.
 
-A `growth`, `rank` or `filter` step whose plan states a period against the
-newest data carries the tool's `rolling` argument beside its literal years.
-`rolling.window_start` and `rolling.window_end` (a filter: `rolling` on each
-period predicate) hold a reference `{anchor, offset, rule}`, and
-`rolling.population` the series the newest period is taken over. The literal
-years are the ones the plan read from Search.
+Two rolling steps stand on one newest period when some step reads both, directly or through others,
+since a frame computed from both states one period. A retrieval no rolling step of the group reads
+does not move that period.
 
-`is_rolling` tells such a step from a fixed one: its arguments hold `rolling`.
-A call states no such reference: it states each governed year relative to the
-latest one (`relative_arguments`), and its answer names the year it counted from.
-
-A newest period belongs to a group of rolling steps (`anchor_groups`). Two
-rolling steps are in one group when some step reads both, directly or through
-other steps, and the relation is transitive (`harness.plan.model.requirements.rolling_groups`
-holds a plan's rolling years to one newest year per group). A frame computed
-from two rolling steps states one period. A group's `roots` are the retrievals
-its rolling steps rest on, and its `population` the series of those
-retrievals that count. A retrieval no rolling step of the group reads is in
-neither, so a dataset of fixed years joined above a rolling step, and a
-dataset only another card reads, do not move the group's period
-(`harness.plan.model.text.anchored_over` backs the plan's refusal to pair an open dataset
-with a rolling step's period that is not resolved over it).
-
-A rolling step, and a step that pairs rows resting on one, is computed with every
-step under it that rests on a rolling step, as one calculation (`calculations`). dfo-apis
-counts one latest year for a calculation, so two sides that would count from different
-years alone count from one together, and its years stay relative. `rolling_bounds` lists
-the literals a call states relative to that year.
-
-`group_populations` builds each group's population from the arguments the
-compiler wrote (`dfo_analysis_engine.spec.rolling.anchor_populations`): one entry for each chain
-from a terminal step down to a retrieval that passes through a rolling step,
-narrowed by the filters and entity bindings on the way and by the entities the
-retrieval's requirement names. Every rolling step of one group carries the same
-value. Its columns are spelled the way the approved source spells its roles,
-like every other column the compiler writes.
-`harness.pipeline.surface.frame_columns.bound_populations` spells them the way the retrieved
-frames do.
+dfo-apis counts one latest year for a calculation, so a rolling step, or one that pairs rows resting
+on one, is computed with every rolling step under it in one call, and two sides that would alone
+count from different years count from one together.
 """
 
 from __future__ import annotations
@@ -75,22 +44,14 @@ _PAIRED = frozenset({"compare", "sum_of", "share_of", "quotient_of", "join"})
 
 
 class PopulationsDifferError(RuntimeError):
-    """The rolling steps of one group carry different populations.
-
-    A group stands on one newest period, taken over one population, so
-    steps that disagree cannot all be checked against it. The compiler writes
-    one value on every step of a group, so a difference is a fault in the
-    workflow.
+    """The rolling steps of one group have different populations. The compiler writes one value on
+    every step of a group, so this is a fault in the workflow.
     """
 
 
 class OpSpecUnbuiltError(ValueError):
-    """A step's arguments form no op-spec, so the populations walk cannot read it:
-    a parameter the op-spec refuses, an `on` that pairs no columns member by member,
-    or arguments the tool's signature cannot bind.
-
-    `step_id` names the step once the walk meets it on a rolling chain
-    (`group_populations`), and is `None` when `_op_spec` is called alone.
+    """A step's arguments form no op-spec, so the populations walk cannot read it. `step_id` is
+    `None` when `_op_spec` is called alone.
     """
 
     def __init__(self, reason: str, *, step_id: str | None = None) -> None:
@@ -100,11 +61,8 @@ class OpSpecUnbuiltError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class AnchorGroup:
-    """The rolling steps of a workflow that stand on one newest period.
-
-    `steps` are the group's rolling steps and `roots` the retrieval steps they
-    rest on, both in the workflow's step order. `population` is the value every step
-    of the group carries.
+    """The rolling steps of a workflow that stand on one newest period, with the retrieval steps
+    they rest on (`roots`).
     """
 
     steps: tuple[str, ...]
@@ -114,11 +72,8 @@ class AnchorGroup:
 
 @dataclass(frozen=True, slots=True)
 class Root:
-    """One retrieval as a population sees it.
-
-    `columns` are the columns a binding may name on its frame, in the approved
-    source's spelling. `named` is each role column to the refs of the entities
-    the retrieval's requirement names on it, which stand for a card's selection
+    """One retrieval as a population sees it. `columns` are in the approved source's spelling.
+    `named` is the refs its requirement names per role column, which stand for a card's selection
     until a card states one.
     """
 
@@ -128,7 +83,6 @@ class Root:
 
 
 def rolling_ref(period: RelativePeriod) -> dict[str, JsonValue]:
-    """`period` as the tools take it, under the rule that chooses the newest period."""
     return {"anchor": period.anchor, "offset": period.offset, "rule": ANCHOR_RULE}
 
 
@@ -144,24 +98,18 @@ def window_overlay(rolling: RollingWindow) -> dict[str, JsonValue]:
 def with_population(
     arguments: Mapping[str, JsonValue], population: Sequence[JsonValue]
 ) -> dict[str, JsonValue]:
-    """`arguments` with `population` written on the `rolling` they hold."""
     rolling = arguments[ROLLING_PARAMETER]
     assert isinstance(rolling, dict)
     return {**arguments, ROLLING_PARAMETER: {**rolling, "population": list(population)}}
 
 
 def is_rolling(step: WorkflowStep) -> bool:
-    """Whether `step` states a period against the newest data, as its `rolling` says."""
     return step.args.get(ROLLING_PARAMETER) is not None
 
 
 def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
-    """The groups `workflow`'s rolling steps form, in the order of each group's
-    first step, or an empty tuple when no step rolls. See the module docstring.
-
-    Raises:
-        PopulationsDifferError: Two rolling steps of one group carry different
-            populations, or one carries none.
+    """The groups `workflow`'s rolling steps form, in the order of each group's first step. Raises
+    `PopulationsDifferError` when steps of one group have different populations, or one has none.
     """
     reads = _steps_read(workflow)
     retrievals = {binding.step_id for binding in workflow.evidence_bindings}
@@ -188,17 +136,13 @@ def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
 
 
 def is_paired(step: WorkflowStep) -> bool:
-    """Whether each row of `step` pairs a row of one side with a row of the other."""
     return step.tool.name in _PAIRED
 
 
 def calculations(workflow: Workflow) -> dict[str, tuple[str, ...]]:
-    """The steps a run calls, in step order, each with the steps computed inside its call.
-
-    A rolling step, or a paired one resting on a rolling step, holds every step under it
-    that rests on a rolling step, each after the steps it reads. Any other step holds none
-    and reads the frames of the steps it names. A step held by others is called by itself
-    only where it is terminal or a step reads its frame.
+    """The steps a run calls, in step order, each with the steps computed inside its call. A step
+    computed inside others is called by itself only where it is terminal or a step reads its
+    frame.
     """
     reads = _steps_read(workflow)
     under = {step_id: reached(step_id, reads) for step_id in reads}
@@ -224,7 +168,7 @@ def calculations(workflow: Workflow) -> dict[str, tuple[str, ...]]:
 
 
 def called_for(workflow: Workflow, step_id: str) -> frozenset[str]:
-    """`step_id` and the steps whose calls give the frames its own call rests on."""
+    """`step_id` and the steps whose calls give the frames its call rests on."""
     reads = _steps_read(workflow)
     held = calculations(workflow)
     outside = {each: _read_outside(each, held[each], reads) for each in held}
@@ -248,25 +192,12 @@ def _steps_read(workflow: Workflow) -> dict[str, list[str]]:
 def _op_spec(
     tool: str, parameters: Mapping[str, Any], *, frame_slots: Collection[str] = ()
 ) -> dict[str, Any]:
-    """The op-spec a `tool` call with `parameters` sends, as a stored recipe's tree
-    states it: the verb and `on` of the op-spec the tool itself builds
-    (`analysis_mcp.runner.verbs.op_spec_of`), which picks the verb from the call's
-    `operation` and turns a difference's `on`, and every other parameter as
-    written. `operation` is no op-spec parameter, so it is left out.
+    """The op-spec a `tool` call with `parameters` sends, as a stored recipe's tree states it.
+    Unbound frame slots and populations take placeholders, since the populations are what the
+    walk computes.
 
-    The op-spec is built with `harness.pipeline.surface.arguments.BOUND_FRAME` in each slot of
-    `frame_slots` that `parameters` leaves `None`, and with
-    `harness.pipeline.surface.arguments.BOUND_POPULATION` on a `rolling` that states none yet, since
-    the populations are what the walk computes.
-
-    Raises:
-        analysis_mcp.opspec.models.PairingInvalidError: `on` is all the op-spec refuses:
-            it lists a column twice or something other than a column name, maps
-            something other than column names, or pairs two columns with one, as
-            the tool refuses it.
-        OpSpecUnbuiltError: `parameters` form no op-spec in any other way: a
-            parameter the op-spec refuses, `on` beside it included, a required one
-            left out, or one the tool does not take.
+    Raises `PairingInvalidError` when `on` is all the op-spec refuses, and `OpSpecUnbuiltError` when
+    `parameters` form no op-spec in any other way.
     """
     try:
         built = op_spec_of(tool, _buildable(parameters, frame_slots))
@@ -284,8 +215,6 @@ def _op_spec(
 
 
 def _buildable(parameters: Mapping[str, Any], frame_slots: Collection[str]) -> dict[str, Any]:
-    """`parameters` with each `None` frame slot of `frame_slots` bound to
-    `BOUND_FRAME`, and `BOUND_POPULATION` on a `rolling` that states no population."""
     return with_bound_population(
         {
             name: BOUND_FRAME if name in frame_slots and value is None else value
@@ -299,11 +228,8 @@ type Written = Mapping[str, tuple[Mapping[str, JsonValue], Mapping[str, Binding]
 
 @dataclass(frozen=True, slots=True)
 class GroupPopulation:
-    """The population a group's walk states (`group_populations`).
-
-    `skipped` is the first refused step whose arguments form no op-spec, and `None`
-    when every chain through the group was walked. When it is set, `population`
-    holds the chains walked beside it alone, a part of the group's population.
+    """The population a group's walk states. With `skipped`, the first refused step whose arguments
+    form no op-spec, it is only a part of the group's.
     """
 
     population: list[dict[str, Any]]
@@ -311,8 +237,6 @@ class GroupPopulation:
 
 
 def step_groups(written: Written) -> list[list[str]]:
-    """The rolling steps of `written` in the groups that stand on one newest period
-    each (`harness.plan.model.requirements.rolling_groups`), in step order."""
     rolling = [
         step_id for step_id, (arguments, _) in written.items() if ROLLING_PARAMETER in arguments
     ]
@@ -329,40 +253,16 @@ def group_populations(
     frame_slots: Mapping[str, Collection[str]],
     refused: Collection[str] = (),
 ) -> GroupPopulation:
-    """The population the rolling steps `members` of one group carry, from the
-    arguments written for the workflow's steps.
+    """The population the rolling steps `members` of one group take, walked over the trees of the
+    terminals that read a member. `verbs` names each step's verb, since a two-sided one takes its
+    output's columns from one side: `compare` from `right_frame_ref`.
 
-    It is walked over the trees of the terminals that read a member, so a step
-    on no chain through the group is never read. A terminal's rolling steps are
-    all of one group, since it reads each of them. A step of `refused` whose
-    arguments form no op-spec ends the walk of its terminal's tree alone, so the
-    other terminals' trees are still walked and their faults raised. The result
-    then names that step as `skipped`, and holds the population of the trees
-    walked.
+    A step of `refused` whose arguments form no op-spec ends the walk of its terminal's tree alone,
+    and the result names it as `skipped`.
 
-    Args:
-        written: Each step's literal arguments and bindings, by step id. A
-            rolling step's arguments hold `rolling`, with no population yet.
-        members: The group's rolling steps (`step_groups`).
-        terminal: The workflow's terminal steps. Every step feeds one.
-        roots: Each retrieval step, by step id.
-        verbs: Each other step's tool. A two-sided verb's output takes its
-            columns from one side (`right_frame_ref` for a `compare`), and the
-            populations read that side by its verb, as they read a stored
-            recipe's tree. Each step's arguments are read as the op-spec its
-            tool sends (`_op_spec`).
-        frame_slots: Each other step's frame parameters, bound or not. A
-            two-sided verb reads `frame_ref` on both sides when its second
-            frame parameter is left out.
-        refused: The steps whose arguments an issue already refuses.
-
-    Raises:
-        dfo_analysis_engine.spec.rolling.PopulationEmptyError: The bindings on one chain keep no
-            series of a retrieval.
-        dfo_analysis_engine.spec.rolling.PopulationLevelColumnMissingError: A place-level filter
-            reads a retrieval that carries no place types.
-        OpSpecUnbuiltError: The arguments of a step outside `refused` on a chain form
-            no op-spec, its `on` included, naming that step.
+    Raises `PopulationEmptyError` when a chain keeps no series of a retrieval,
+    `PopulationLevelColumnMissingError` when a place-level filter reads one without place types, and
+    `OpSpecUnbuiltError` for a step outside `refused`.
     """
     index = {step_id: position for position, step_id in enumerate(roots)}
 
@@ -387,9 +287,8 @@ def group_populations(
         named = roots[step_id].named
         if not named:
             return root
-        # `anchor_populations` takes one selection for every root. Each
-        # retrieval names its own entities, so they are stated as a filter
-        # over that root alone.
+        # `anchor_populations` takes one selection for every root, but each retrieval names its
+        # entities, so they are stated as a filter over that root alone.
         predicates = [
             {"kind": "category_match", "column": column, "values": list(refs)}
             for column, refs in named.items()
@@ -419,7 +318,6 @@ def group_populations(
 
 
 def _reads(written: Written) -> dict[str, list[str]]:
-    """The steps each step of `written` reads, by step id."""
     return {
         step_id: [binding.from_step for binding in bindings.values()]
         for step_id, (_, bindings) in written.items()
@@ -428,12 +326,9 @@ def _reads(written: Written) -> dict[str, list[str]]:
 
 @dataclass(frozen=True, slots=True)
 class RollingBound:
-    """One literal of a rolling step's arguments that a reference governs.
-
-    `bound` is `window_start`, `window_end`, or `predicates/<index>` for the
-    predicate at that index of `predicates`. `offset` is the reference's.
-    `period` is the literal the arguments hold for it. `op` is the
-    predicate's comparison, and `None` for a window bound.
+    """One literal of a rolling step's arguments that a reference governs. `bound` is
+    `window_start`, `window_end` or `predicates/<index>`, and `op` the predicate's comparison,
+    `None` for a window bound.
     """
 
     bound: str
@@ -443,10 +338,8 @@ class RollingBound:
 
 
 def rolling_bounds(arguments: Mapping[str, JsonValue]) -> tuple[RollingBound, ...]:
-    """Every literal of `arguments` a reference governs.
-
-    The window bounds come first, start then end, then the predicates in
-    order. Empty for arguments that hold no `rolling`.
+    """Every literal of `arguments` a reference governs: the window's start, its end, then the
+    predicates in order.
     """
     rolling = arguments.get(ROLLING_PARAMETER)
     if not isinstance(rolling, dict):
@@ -474,11 +367,8 @@ def rolling_bounds(arguments: Mapping[str, JsonValue]) -> tuple[RollingBound, ..
 
 
 def relative_arguments(arguments: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-    """A rolling step's arguments as its call states them, each governed literal
-    (`rolling_bounds`) as a year relative to the latest one, and no `rolling`.
-
-    The call counts the latest year over the data it reads
-    (`analysis_mcp.opspec.types.RelativeYear`).
+    """A rolling step's arguments as its call states them, each governed literal a year relative to
+    the latest one, which the call counts over the data it reads, and no `rolling`.
     """
     written = {name: value for name, value in arguments.items() if name != ROLLING_PARAMETER}
     predicates = arguments.get(_PREDICATES)

@@ -1,21 +1,8 @@
 """The shapes of `ask_user` and `get_skill`, for every harness agent that offers them.
 
-The minimal-surface texts (`harness.plan.texts`) and the parameter
-shapes are stated once here, and each agent supplies only the body: Studio's
-orchestrator serves the texts through `harness.agents.orchestrator.minimal_surface`, and a
-second agent builds its declaration from `ask_user_fields` and
-`get_skill_fields` with `harness.agents.orchestrator.declarations.described_declaration`. The
-orchestrator's full-surface texts stay in `harness.tools`.
-
-`ask_user`'s parameters are `AskQuestion` and `AskOption`
-(`harness.turn.slots.asks`), the models a pause stores as `PendingAsk`.
-`get_skill`'s parameters are read from data-mcp's tool
-(`data_mcp.skills.tool.get_skill`), the call every body ends in, so a
-parameter added, renamed, retyped or re-defaulted there reaches every
-declaration (`get_skill_fields`). Its length and offset bounds stay on
-data-mcp's side, which checks every call: a declaration carries types,
-defaults and texts, and Gemini does not hold a call to the declared bounds.
-The public `/mcp` `get_skill` keeps data-mcp's own description.
+`get_skill`'s parameters are read from data-mcp's tool, so a change there reaches every declaration.
+Its bounds are left to data-mcp, which checks every call, since Gemini does not hold a call to the
+declared bounds.
 """
 
 from __future__ import annotations
@@ -34,14 +21,12 @@ from harness.turn.slots.asks import AskQuestion
 
 
 def ask_user_fields() -> dict[str, tuple[Any, FieldInfo]]:
-    """`ask_user`'s parameter as `pydantic.create_model` takes it."""
     return {"questions": (list[AskQuestion], FieldInfo(annotation=list[AskQuestion]))}
 
 
 def get_skill_fields() -> dict[str, tuple[Any, FieldInfo]]:
-    """`get_skill`'s parameters as `pydantic.create_model` takes them, in
-    data-mcp's order: each one's type and default from data-mcp's tool, and
-    its text from `GET_SKILL_PARAM_DESCRIPTIONS`, with no bounds.
+    """`get_skill`'s parameters as data-mcp types and defaults them, with the harness's texts and no
+    bounds.
 
     Raises:
         KeyError: data-mcp's tool has a parameter this module states no text for.

@@ -1,15 +1,9 @@
 """Say whether the pushed commit's tree already passed ci.yml on its merged pull request.
 
-    GITHUB_REPOSITORY=... GITHUB_SHA=... GITHUB_OUTPUT=... python3 passed_on_pull_request.py
-
-deploy-v2.yml runs it on a push to v2 and skips ci.yml when it writes `passed=true` to
-GITHUB_OUTPUT. It reads the GitHub API through `gh`, which takes GH_TOKEN. Any error, and any
-answer short of proof, writes `passed=false`, so ci.yml runs.
-
-A `pull_request` run tests the head merged into the base of that moment. That merge has the
-head's own tree when the head contains the base, so the script asks for a head that contains
-the commit v2 was at before the merge, as well as for equal trees. A run does not name its
-pull request, so a head that two pull requests share proves nothing.
+Any error, and any answer short of proof, writes `passed=false`, so ci.yml runs. A `pull_request`
+run tests the head merged into the base of that moment, which has the head's tree when the head
+contains the base, so the script asks for that as well as for equal trees. A run does not name its
+pull request, so a head two pull requests share proves nothing.
 """
 
 from __future__ import annotations
@@ -26,7 +20,6 @@ MAX_AGE = timedelta(days=7)
 
 
 def gh(path: str) -> Any:
-    """The JSON the GitHub API answers for a path under this repository."""
     done = subprocess.run(
         ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"],
         capture_output=True,

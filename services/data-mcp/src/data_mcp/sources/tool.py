@@ -1,28 +1,6 @@
 """The `sources` tool: what DFO holds, and how one dataset is made.
 
-`search` answers a question that names data. A question about the data
-itself -- what DFO holds, who publishes it, how a dataset is built -- names
-no indicator to resolve, so it has no spec_id and `search` cannot answer it.
-This tool reads the Graph API's two source doors instead and renders each
-as a digest a model can quote from without inventing a dataset's name:
-
-- with no `ref`, the source catalogue (`GET /api/graph/sources`): every
-  publisher, each with the datasets DFO holds from it, one line per dataset
-  with its years, cadence, licence and the first sentence of its
-  description, opened by the counts of what DFO holds from the search
-  catalogue (`data_mcp.upstream.catalogue_counts`), or a line saying they are
-  unavailable;
-- with a `ref`, one dataset's documentation (`GET /api/graph/documentation/{dcid}`):
-  what it is, who publishes it, its licence and cadence, its
-  coverage, its methodology and data notes when the publisher wrote any,
-  how DFO transforms it, and, in plain words, what the door holds but
-  could not read and what is not published for it.
-
-Upstream access goes through the shared `UpstreamClient`; this module reads
-the two doors' wire shapes and nothing else of the Graph API. A licence's
-dates are labelled for what they are: `last_update` is the day DFO
-downloaded the data, and `next_expected_update` the month the publisher's
-next release is expected, marked overdue once that month has passed.
+A question about the data itself names no indicator to resolve, so `search` cannot answer it.
 """
 
 from __future__ import annotations
@@ -60,19 +38,16 @@ from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
-# The wall-clock budget for one `sources` call, every read and retry included. It
-# sits below the harness's 60 s `mcp_call_timeout_s`, as `search`'s does, so a
-# slow upstream ends in a typed refusal here before the harness gives up.
+# Below the harness's 60 s `mcp_call_timeout_s`, so a slow upstream ends here in a typed refusal.
 SOURCES_CALL_BUDGET_S = 55.0
 
 
 def _call_deadline(budget_s: float) -> CallDeadline:
-    """The deadline for one `sources` call: a retry starts only while time remains."""
+    """A retry starts only while time remains."""
     return CallDeadline.after(budget_s)
 
 
-# The Graph API's own ceiling on a dcid in a path (`graph_api.routing.DCID_MAX_LENGTH`);
-# a longer ref answers 400 before any read.
+# Must match `DCID_MAX_LENGTH` in dfo-apis' `graph_api.routing`. A longer ref answers 400.
 _REF_MAX_CHARS = 512
 
 
@@ -83,11 +58,9 @@ class _Catalogue(BaseModel):
 
 
 def _render_catalogue(catalogue: _Catalogue, *, counts: str) -> tuple[str, dict[str, Any]]:
-    """The catalogue as a digest grouped by publisher, opened by `counts`, and
-    its small answer, under `RESULT_CAP_CHARS`: without description sentences
-    when the full digest is over it, and cut at a line break when that is
-    still over. A cut catalogue ends with `CUT_CATALOGUE_NOTE` and its answer
-    carries `cut: True`."""
+    """Over `RESULT_CAP_CHARS` it drops the description sentences, then is cut at a line break. A
+    cut catalogue ends with `CUT_CATALOGUE_NOTE` and its answer has `cut: True`.
+    """
     content, answer = _catalogue_digest(catalogue, counts=counts, with_descriptions=True)
     if len(content) > RESULT_CAP_CHARS:
         content, answer = _catalogue_digest(catalogue, counts=counts, with_descriptions=False)
@@ -102,8 +75,6 @@ def _render_catalogue(catalogue: _Catalogue, *, counts: str) -> tuple[str, dict[
 def _catalogue_digest(
     catalogue: _Catalogue, *, counts: str, with_descriptions: bool
 ) -> tuple[str, dict[str, Any]]:
-    """The catalogue digest under its `counts` line, with or without each
-    dataset's first description sentence."""
     lines = [
         counts,
         "Datasets by publisher, one line per dataset: label [ref] (years; cadence; licence)"
@@ -176,8 +147,7 @@ async def sources(
 async def _counts_line(
     *, deadline: CallDeadline | None = None
 ) -> tuple[str, dict[str, Any] | None]:
-    """The counts sentence and counts of the live search catalogue, or
-    `COUNTS_UNAVAILABLE` and `None` when it could not be read."""
+    """`COUNTS_UNAVAILABLE` and `None` when the catalogue could not be read."""
     try:
         _version, counts = await read_catalogue_counts(deadline=deadline)
     except (UpstreamError, ValueError) as exc:
@@ -187,8 +157,6 @@ async def _counts_line(
 
 
 async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalogue | ToolResult:
-    """The Graph API's source catalogue, or the refusal for a read that failed;
-    `deadline` bounds the read, retries included."""
     client = get_client()
     try:
         sources = []
@@ -213,8 +181,7 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
 
 
 async def _catalogue_result(*, deadline: CallDeadline | None = None) -> ToolResult:
-    """The catalogue digest under the counts line, or the refusal for a
-    source catalogue read that failed. The two reads run together."""
+    """The two reads run together. A failed counts read does not refuse."""
     (counts, counted), catalogue = await asyncio.gather(
         _counts_line(deadline=deadline), _source_catalogue(deadline=deadline)
     )
@@ -228,9 +195,6 @@ async def _catalogue_result(*, deadline: CallDeadline | None = None) -> ToolResu
 async def _documentation(
     ref: str, *, today: date, deadline: CallDeadline | None = None
 ) -> tuple[str, dict[str, Any]] | ToolResult:
-    """One dataset's documentation digest, under `RESULT_CAP_CHARS`, and small
-    answer, or the refusal for a read that failed; `deadline` bounds the read,
-    retries included."""
     doc = await read_documentation(ref, deadline=deadline)
     if isinstance(doc, ToolResult):
         return doc
@@ -241,7 +205,6 @@ async def _documentation(
 async def _documentation_result(
     ref: str, *, today: date, deadline: CallDeadline | None = None
 ) -> ToolResult:
-    """One dataset's documentation digest, or the refusal for a read that failed."""
     read = await _documentation(ref, today=today, deadline=deadline)
     if isinstance(read, ToolResult):
         return read

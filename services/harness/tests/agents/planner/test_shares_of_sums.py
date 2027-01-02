@@ -1,11 +1,8 @@
-"""Shares of a sum of two datasets, from the planner's draft through lowering and
-admission to a compiled workflow, over the `/v2` parts and definitions dfo-apis answered
-for aid to Nepal by sector (`tests/fixtures/agents/aid_to_nepal_by_sector_parts.json`,
-without the question, guides, options, and sentence tokens of each part).
+"""Shares of a sum of two datasets, over the parts dfo-apis answered for aid to Nepal by sector.
 
-Health aid binds its purpose to the set of the health and the population code. Each part
-lists that purpose as an axis its definition binds. Germany's nine health series differ on
-it alone, where the other three parts state the cooperation modality too."""
+Germany's nine health series differ only in the purpose they bind. The other three parts state the
+cooperation modality too.
+"""
 
 from __future__ import annotations
 
@@ -73,8 +70,6 @@ def _pin(held: Mapping[str, Any]) -> PinSource:
 
 
 def _readings(parts: Parts) -> Readings:
-    """Each of `parts` as a reading the brief lists: the parties its definition binds, and
-    the side it holds open."""
     readings = {}
     for held in parts.values():
         part, roles = held["part"], held["definition"]["roles"]
@@ -99,15 +94,12 @@ def _id(held: Mapping[str, Any]) -> str:
 
 
 async def _compile(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> CompileResult:
-    """What `_compiled_plan` compiles `steps` to."""
     return (await _compiled_plan(steps, parts))[1]
 
 
 async def _compiled_plan(
     steps: Sequence[Mapping[str, Any]], parts: Parts
 ) -> tuple[Plan, CompileResult]:
-    """The draft `steps`, after a read of each of `parts` they use, lowered, admitted, each read discovered from its pin and compiled
-    against data-mcp's and analysis-mcp's schemas."""
     ctx = _FakeToolContext()
     PIN_SOURCES_SLOT.write(ctx.state, {_id(held): _pin(held) for held in parts.values()})
     readings = _readings(parts)
@@ -173,7 +165,6 @@ def _share(of: str, per: str, over: str = "donor") -> dict[str, Any]:
 
 
 def _water(sector: Mapping[str, Any]) -> dict[str, Any]:
-    """`sector`, an education part, as one for water supply (purpose 140)."""
     held = copy.deepcopy(dict(sector))
     held["part"]["dataset"]["id"] = f"spec_{'0' * 24}{_id(sector)[-8:]}"
     held["part"]["sentence"] = held["part"]["sentence"].replace("education", "water supply")
@@ -186,7 +177,6 @@ def _water(sector: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _to_every_recipient(sector: Mapping[str, Any]) -> dict[str, Any]:
-    """`sector`, a part for every donor's aid to Nepal, as Germany's to every recipient."""
     held = copy.deepcopy(dict(sector))
     part, definition = held["part"], held["definition"]
     germany = next(n for n in _PARTS["germany_health"]["part"]["names"] if n["kind"] == "provider")
@@ -277,10 +267,9 @@ async def test_a_share_of_two_sums_compiles_with_every_family_read_summed(
 async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Germany's health aid bound to both netting bases: its series count one flow
-    twice, so no sum of them is a side. The log names the step and the check, and no
-    word of the question. The question names both bases, so the refusal sends the user
-    no question about them."""
+    """The series count one flow twice, so no sum of them is a side. The log has no word of the
+    question, and the question names both bases, so the user is asked nothing.
+    """
     parts = copy.deepcopy(_PARTS)
     slots = parts["germany_health"]["definition"]["shape"]["slots"]
     slots["nettingBasis"] = {"set": ["Gross", "Net"]}
@@ -300,8 +289,7 @@ async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
 
 
 async def test_a_sum_whose_sides_may_overlap_compiles_with_a_caution_on_its_card_row() -> None:
-    """Education aid bound to population aid too, which the health part holds, in a set
-    whose descendants the part does not state."""
+    """The health part has population aid too, and education's set does not state its descendants."""
     parts = copy.deepcopy(_PARTS)
     slots = parts["germany_education"]["definition"]["shape"]["slots"]
     slots["crsPurpose"] = {"set": ["CRSPurposeCode110", "CRSPurposeCode130"]}
@@ -317,8 +305,6 @@ async def test_a_sum_whose_sides_may_overlap_compiles_with_a_caution_on_its_card
 
 
 def _problems(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> tuple[Problem, ...]:
-    """The problems of the draft `steps` after a read of each of `parts`; none when it
-    lowers."""
     reads = [{"id": name, "op": "read", "spec": _id(held)} for name, held in parts.items()]
     try:
         lower(Draft.model_validate({"steps": [*reads, *steps]}), _readings(parts))
@@ -361,8 +347,9 @@ _OF_TOTALS = [*_ALL_DONORS[:2], _sum("both", "all_health", "all_education")]
 def test_a_sum_a_later_step_takes_by_donor_asks_for_one_read_of_both(
     steps: Sequence[Mapping[str, Any]], parts: Parts, counted: int
 ) -> None:
-    """A sum holds no donor, so the problem names what the reads count, for one measure
-    to name together, and offers no total, which holds no donor either."""
+    """A sum has no donor, so the problem asks for one measure of both and offers no total, which
+    has no donor either.
+    """
     (problem,) = _problems(steps, parts)
 
     assert (problem.code, problem.fix) == ("sum_drops_members", ())
@@ -376,7 +363,7 @@ def test_a_sum_a_later_step_takes_by_donor_asks_for_one_read_of_both(
 @pytest.mark.parametrize(
     ("steps", "codes"),
     [
-        # Two reads compared or ranked apart hold every figure the question puts side by side.
+        # Two reads compared or ranked apart have every figure the question asks for.
         (
             [
                 *_ALL_DONORS[:2],
@@ -391,9 +378,9 @@ def test_a_sum_a_later_step_takes_by_donor_asks_for_one_read_of_both(
             ],
             [],
         ),
-        # A total of both for a share over every donor needs no donor of it.
+        # A share over every donor of a total of both does not need its donors.
         ([_GERMANY, *_ALL_DONORS, _share("part", "whole")], []),
-        # A sum no step takes by donor keeps the fix that totals each read.
+        # No step takes this sum by donor, so the fix that totals each read stays.
         ([{**_OPEN_SUM, "ask": [0]}], ["side_read_whole"]),
     ],
     ids=["compared", "ranked-apart", "share-over-every-donor", "sum-alone"],

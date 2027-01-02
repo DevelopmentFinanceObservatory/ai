@@ -6,14 +6,15 @@ Please follow the [Code of Conduct](https://github.com/DevelopmentFinanceObserva
 
 ## Setup
 
-You need [`just`](https://github.com/casey/just) and [`uv`](https://docs.astral.sh/uv/). The checks below run without ONE's cloud access.
+You need [`just`](https://github.com/casey/just), [`uv`](https://docs.astral.sh/uv/) and Docker. The checks below run without ONE's cloud access.
 
 ```bash
 uv sync --all-packages        # or: just sync
+uv run playwright install --only-shell chromium   # for the browser tests
 uv run pre-commit install
 ```
 
-Plain `uv sync` only syncs the virtual workspace root, so pass `--all-packages` to install every member into the shared `.venv`. Starting the harness locally with `just dev` needs API keys and a running `apis` service. The [README](README.md#getting-started) and [maintainer notes](docs/development.md) cover both.
+Plain `uv sync` installs only the workspace root. Starting the harness locally with `just dev` needs API keys and a running `apis` service. The [README](README.md#getting-started) and [maintainer notes](docs/development.md) cover both.
 
 ## Before you open a pull request
 
@@ -24,11 +25,9 @@ just test           # the whole suite from the workspace root
 just docker-build   # the Cloud Run image, as CI's docker job builds it
 ```
 
-CI runs `lint`, `pytest` (four shards), `browser`, `docker`, and `workflow-lint` on every ready pull request, and an aggregate `test` job that passes only when all of them do. `just check` covers every job but `docker`. Run `just docker-build` when you change `deploy/Dockerfile.ai` or a dependency that lands in the image. Each workspace member has a shortcut, such as `just test-harness` and `just test-data-mcp`. CI skips draft pull requests.
+CI skips draft pull requests. `just check` covers every CI job but the image build, so run `just docker-build` when you change `deploy/Dockerfile.ai` or a dependency that the image has. Each workspace member has a shortcut, such as `just test-harness`.
 
-Dependencies resolve with a release-age gate. `exclude-newer` in `pyproject.toml` holds back releases less than 3 days old. A fresh security fix needs a per-package entry, and the comment above `exclude-newer` in `pyproject.toml` gives the steps.
-
-Pre-commit runs ruff, `ty`, codespell, actionlint, and mdformat. Ruff and `ty` settings are in the root `pyproject.toml`.
+`uv` holds back releases less than 3 days old. For a fresh security fix, follow the comment above `exclude-newer` in `pyproject.toml`.
 
 ## Branches and commits
 
@@ -38,10 +37,26 @@ Pre-commit runs ruff, `ty`, codespell, actionlint, and mdformat. Ruff and `ty` s
 
 - `just check` passes, and CI is green.
 - New behaviour has tests, and a bug fix has a test that fails without it.
-- Docs change with the code, including the README of the component you touched and `.env.example` for a new setting.
+- A new setting is in `.env.example`, and a README that the change makes wrong is corrected ([Comments and documentation](#comments-and-documentation)).
 - Settings are `pydantic-settings` classes that subclass `common.service.settings.BaseServiceSettings`. Read configuration through them, not `os.getenv`, except for variables a third-party library reads itself, such as `GOOGLE_API_KEY` for google-genai.
 - A change to the digest or planner-context text can move a committed baseline. [docs/development.md](docs/development.md) says which command regenerates it.
 
-Tests run from an empty working directory, so the suite reads no local `.env`. `test_scripts/` is ignored by git; use it for one-off local probes. Only `services/*/tests` and `packages/*/tests` run under `just check` and in CI.
+Tests run from an empty working directory, so the suite reads no local `.env`. `test_scripts/` is ignored by git; use it for one-off local probes. `just check` and CI run the directories that `testpaths` in the root `pyproject.toml` lists.
 
-[docs/development.md](docs/development.md) holds maintainer notes: secrets, adding a config key, baselines, and deploys.
+## Comments and documentation
+
+The default is to write none. Names, types and tests say what the code does, and prose that repeats them goes out of date.
+
+**Write** what a reader cannot get from the code: why it is done this way when another way looks better, an invariant a change could break, a limit and its reason, a trap in an upstream service, or what a caller must handle.
+
+**Leave out** the steps the code takes, who calls it, how another module works, measurements, build ids, dates and history. A figure stays only when it is the reason for a limit.
+
+- A docstring is one line where possible and ten at most. A function whose name and signature are clear has none.
+- A decision is written once: beside the code when it concerns one module, and under "Decisions" in the package's README when it concerns more. Give the reason in a sentence or two, and do not repeat it elsewhere.
+- A new document needs a reader and a moment they would open it: a package README, a guide for users, or a runbook for an operation that will happen again. Delete the runbook of a one-off operation once it has run everywhere.
+
+**Some text is behaviour, so change it as you would code**: prompts and the instructions of agents, tool descriptions, the docstrings of functions served as tools, `Field` descriptions, the docstrings of pydantic models and enums that reach a schema, and the module docstrings a script prints as its help. A model reads the first five, so a change to them can need an eval. Never edit a migration that has been applied, a comment included, since startup compares its checksum.
+
+## Maintainer notes
+
+[docs/development.md](docs/development.md) covers secrets, adding a setting, baselines and the API pin, and [deploy/README.md](deploy/README.md) covers deployment.

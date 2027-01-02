@@ -1,5 +1,3 @@
-"""Tests for the `get_skill` tool: SKILL.md, the file list, the SEP-2640 entry, and refusals."""
-
 from __future__ import annotations
 
 import logging
@@ -28,11 +26,7 @@ from ..support.upstream_client import text_of
 
 pytestmark = pytest.mark.usefixtures("native_readers")
 
-# `SKILL.md` past its front matter, which `search` gives as the skill's description.
 _BODY = "# ODA concepts\n\nRead references/core-oda.md first.\n"
-
-
-# A served skill
 
 
 async def test_skill_md_renders_verbatim_past_its_front_matter_then_the_file_list(
@@ -134,7 +128,6 @@ async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call(
 ) -> None:
     line = "x" * 99 + "\n"
     head = "---\nname: oda-concepts\ndescription: x\n"
-    # A YAML comment pads the front matter to whole 100-character lines.
     comment = "#" + "x" * (-(len(head) + 6) % 100) + "\n"
     content_text = head + comment + "---\n" + line * (PAGE_CHARS // len(line) + 50)
 
@@ -142,7 +135,6 @@ async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call(
 
     result = await get_skill()
 
-    # The page leaves the front matter out, and its offsets count it in.
     page_end = PAGE_CHARS
     body_start = content_text.index("---\n", 4) + 4
     assert text_of(result) == (
@@ -153,8 +145,6 @@ async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call(
     )
 
 
-# The public description says what a call returns and what `path`, `offset` and
-# `digest` do, in a few sentences.
 DESCRIPTION_CEILING = 330
 
 
@@ -172,13 +162,10 @@ async def test_the_path_parameter_says_a_refused_file_is_not_retried_under_a_gue
     assert "not retried under a guessed path" in path["description"]
 
 
-# A file, by path
-
 _CORE = "references/core-oda.md"
 
 
 def _long_text() -> str:
-    """Three pages of 100-character lines, the last one short."""
     line = "y" * 99 + "\n"
     return line * (2 * PAGE_CHARS // len(line) + 7)
 
@@ -357,7 +344,7 @@ async def test_a_malformed_path_refuses_request_invalid(
 async def test_a_continuation_without_a_digest_refuses_request_invalid(
     serve_skills: ServeSkills,
 ) -> None:
-    """Without the digest a continuation could join pages of two revisions of the file."""
+    """A continuation could otherwise join pages of two revisions of the file."""
     serve_skills()
 
     result = await get_skill(path=_CORE, offset=PAGE_CHARS)
@@ -390,9 +377,6 @@ async def test_an_offset_without_a_path_refuses_request_invalid(
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("path: ")
-
-
-# Refusals
 
 
 async def test_an_unknown_id_refuses_skill_not_found_pointing_at_search(
@@ -432,9 +416,6 @@ async def test_the_healthz_route_name_refuses_skill_not_found(
     assert refusal_of(result)["code"] == "skill_not_found"
 
 
-# The skill.read log line
-
-
 async def test_a_load_logs_one_skill_read_line_from_an_outside_client(
     serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
@@ -468,8 +449,7 @@ async def test_a_harness_read_logs_studio_and_its_turn(
     read_lines: Callable[[], list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A read the harness makes in process, with no HTTP request
-    (`common.service.supplied_call`), is Studio's, and names the harness's client."""
+    """An in-process read has no HTTP request."""
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "turn-1")
 
     serve_skills()

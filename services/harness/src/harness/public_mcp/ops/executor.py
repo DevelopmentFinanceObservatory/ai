@@ -1,32 +1,8 @@
 """The operations a `run_steps` plan runs, and the executor each one runs through.
 
-A step names an op of the catalogue (`harness.public_mcp.catalogue.OPS`) and its
-arguments, with every frame argument already resolved to the `{spec_id, content_version}`
-pair a result returned. An `OpHandler` runs one op. An analysis
-verb's handler sends one call to the child tool of the same name; a macro's sends
-several, and a chart's sends presentation-mcp's. Every handler reaches a child only
-through the `OpExecutor` it is handed, which runs one child tool in process and
-answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
-and arguments the child rejects, come back as an `OpResult` whose `child` is the
-refusal narrowed to a `harness.public_mcp.ops.refusals.ChildRefusal`, which holds no text
-a caller is shown. `harness.public_mcp.ops.answers` turns it into the public tool's or
-op's own refusal.
-
-`OpResult.expansion` names the child tools an op ran, in order, so a macro's result
-says which verbs it split into: `("rank",)` for `rank`, and for a macro the verb of
-each call it sent.
-
-`ChildExecutor` is the executor `run_steps` hands its handlers. It calls the child
-server that serves a tool directly, through that child's own middleware, as `mount()`
-does, so the public parent's admission, call limit and `Next:` line do not run again
-for an op. It applies the public call helpers of
-`harness.public_mcp.server.middleware` as a public call does: `public_arguments` writes each forced
-argument over what the step sent. The op runs under the `run_steps` call's own deadline
-(`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
-
-Studio calls the same children in process through its own executor
-(`harness.pipeline.surface.vouched.VouchedExecutor`), which sends its arguments as the
-child takes them and answers with the child's whole result.
+`ChildExecutor` calls a child server directly, through the child's middleware, so the public
+parent's admission, call limit and `Next:` line do not run again for an op. The op still runs under
+the `run_steps` call's deadline.
 """
 
 from __future__ import annotations
@@ -52,23 +28,22 @@ from harness.public_mcp.server.middleware import public_arguments
 
 logger = logging.getLogger(__name__)
 
-# The child tool that writes a component; every write `/mcp` sends is a create.
+# Every write `/mcp` sends is a create.
 _WRITE_TOOL = "write_component"
 type WriteSink = Callable[[], None]
 _WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=None)
 
 
 def note_write() -> None:
-    """Tell the step running this op that it is sending a write, as the write goes to
-    the child (`ChildExecutor.call`), so a step cut or refused after it knows its write
-    may have landed (`recording_writes`)."""
+    """Record that this op is sending a write, so a step cut after it knows the write may have
+    landed.
+    """
     if (sink := _WRITE_SINK.get()) is not None:
         sink()
 
 
 @contextmanager
 def recording_writes(sink: WriteSink) -> Generator[None]:
-    """Pass each write an op notes (`note_write`) within the block to `sink`."""
     token = _WRITE_SINK.set(sink)
     try:
         yield
@@ -78,8 +53,7 @@ def recording_writes(sink: WriteSink) -> Generator[None]:
 
 @dataclass(frozen=True)
 class OpWarning:
-    """A caveat an op's result states: its `code`, and the sentence saying what it
-    covers, `None` where the result states the code alone."""
+    """A caveat an op's result states. `detail` is `None` where the result states the code alone."""
 
     code: str
     detail: str | None = None
@@ -90,30 +64,12 @@ class OpResult:
     """What one op answered.
 
     Attributes:
-        op: The op the step named.
-        content: The content blocks a success answered with, the first text block its
-            digest. A refusal has none: its text is rendered at the boundary.
-        refusal: The public refusal envelope, `{code, retry_mode, message, fix, ...}`,
-            when the op refused and the refusal is the public tool's own or converted
-            (`public_refusal`), else `None`.
-        child: A child's refusal not yet converted, else `None`.
-        child_code: The code the child refused with, kept once its refusal is converted,
-            else `None`. The public refusal can state another
-            (`harness.public_mcp.ops.refusals.Row.sends`).
-        upstream_code: The code behind a converted child refusal, which the boundary
-            states in `_meta` alone: the child's own where the public refusal states
-            another, else the upstream service's the child names.
-        frame_ref: The `{spec_id, content_version}` pair of the frame the op produced,
-            `None` for an op that produced none or refused.
-        meta: The `_meta` a success carried, such as its frame's moves.
-        structured_content: The `structuredContent` a success carried, such as an MCP
-            App view's layout.
-        expansion: The child tools the op ran, in the order it ran them.
-        warnings: The caveats on the card a chart wrote
-            (`harness.public_mcp.tools.chart.run.card_warnings`). An analysis verb's
-            caveats reach a step line through `RESULT_CAVEATS_META_KEY` in `meta`.
-        component: The `{component_id}` handle of the component a chart wrote,
-            `None` for any other op.
+        content: Empty on a refusal, whose text is rendered at the boundary.
+        refusal: The public refusal envelope, when the refusal is the public tool's or converted.
+        child: A child's refusal not yet converted.
+        child_code: The code the child refused with, kept once its refusal is converted.
+        upstream_code: The code behind a converted refusal, stated in `_meta` alone.
+        expansion: The child tools the op ran, in order.
     """
 
     op: str
@@ -135,46 +91,35 @@ class OpResult:
 
     @property
     def code(self) -> str | None:
-        """The refusal's code, `None` when the op ran."""
         if self.child is not None:
             return self.child.code
         return None if self.refusal is None else self.refusal.get("code")
 
     @property
     def text(self) -> str:
-        """Every text block of `content`, joined by newlines."""
         return "\n".join(block.text for block in self.content if isinstance(block, TextContent))
 
 
 class OpExecutor(Protocol):
-    """Runs one child tool in process, inside the `run_steps` call that admitted the
-    plan, so nothing it runs is charged against the public limits a second time."""
+    """Runs one child tool in process, without charging the public limits a second time."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        """Run the child tool `tool` with `arguments` as a public caller would send
-        them. The result's `op` is `tool` and its `expansion` is `(tool,)`.
+        """Run `tool` with `arguments` as a public caller would send them.
 
-        A refusal, and arguments the tool rejects, answer as an `OpResult` with
-        `child` set; nothing a child refuses is raised.
+        A refusal, or arguments the tool rejects, is returned with `child` set and never raised.
         """
         ...
 
 
-# Runs one op of a step: its arguments, frame arguments resolved to pairs, and the
-# executor its child calls go through.
+# Runs one op on its arguments, with frame arguments already resolved to pairs.
 type OpHandler = Callable[[Mapping[str, Any], OpExecutor], Awaitable[OpResult]]
 
 
 class ChildExecutor:
     """Runs a child tool in process on the first of `servers` that serves it.
 
-    `call` answers as an `OpExecutor`: a tool no server serves refuses
-    `capability_unavailable`, since presentation-mcp mounts no tools when it starts
-    degraded; arguments the tool's schema refuses `request_invalid`, naming the
-    first argument refused; and any other failure `internal_error`.
-
-    Args:
-        servers: The child servers a public parent mounts, such as analysis-mcp's.
+    A tool no server serves refuses `capability_unavailable`, since presentation-mcp mounts no tools
+    when it starts degraded.
     """
 
     def __init__(self, *, servers: Sequence[FastMCP]) -> None:
@@ -197,12 +142,9 @@ class ChildExecutor:
         return op_result(tool, result)
 
     async def _send(self, server: FastMCP, tool: str, arguments: Mapping[str, Any]) -> ToolResult:
-        """Call `tool` on `server` with `arguments` as a public call sends them, raising
-        what the call raises."""
         sent = public_arguments(tool, arguments)
         if tool == _WRITE_TOOL:
-            # Noted as the write goes to the child, after every check of the
-            # executor's own, so a step cut before this point sent nothing.
+            # Noted after every check of the executor, so a step cut before this point sent nothing.
             note_write()
         return await server.call_tool(tool, sent)
 
@@ -218,7 +160,6 @@ class ChildExecutor:
 def _refused_child(
     tool: str, code: str, retry_mode: RetryMode, *, argument: str | None = None
 ) -> OpResult:
-    """The executor's own refusal of a call to `tool`, as a child's."""
     child = ChildRefusal(
         tool=tool,
         code=code,
@@ -232,8 +173,7 @@ def _refused_child(
 
 
 def _argument_of(exc: ValidationError) -> str | None:
-    """The argument the first error the schema raised names, from the pydantic errors
-    `exc` was raised from."""
+    """The argument the first schema error names."""
     cause = exc.__cause__
     if not isinstance(cause, SchemaValidationError):
         return None
@@ -244,11 +184,10 @@ def _argument_of(exc: ValidationError) -> str | None:
 
 
 def op_result(op: str, result: ToolResult) -> OpResult:
-    """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
-    `expansion` is `(op,)`. A success's frame is the pair an analysis verb's
-    `structuredContent` names (`_frame_of`). A refusal is narrowed to a `ChildRefusal`
-    from the envelope its `_meta` states (`_child_envelope`); the rest of it, text,
-    blocks and `_meta`, is dropped here."""
+    """A child tool's answer as an `OpResult`.
+
+    A refusal keeps only its narrowed envelope: its text, blocks and other `_meta` are dropped here.
+    """
     if result.is_error:
         stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
         envelope = _child_envelope(result)
@@ -270,10 +209,7 @@ def op_result(op: str, result: ToolResult) -> OpResult:
 
 
 def _child_envelope(result: ToolResult) -> dict[str, Any]:
-    """The refusal envelope of `result`, a child's refusal, as every child's refusal
-    states it in `_meta` under `REFUSAL_META_KEY`
-    (`common.mcp.refusal_result.refusal_result`), whatever its `structuredContent`
-    holds."""
+    """The refusal envelope every child states in `_meta`, whatever its `structuredContent` is."""
     stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
     envelope = {
         key: stated[key]
@@ -286,10 +222,6 @@ def _child_envelope(result: ToolResult) -> dict[str, Any]:
 
 
 def verb_handler(verb: str) -> OpHandler:
-    """The handler of an analysis verb: one call to the child tool of its name. A
-    refusal is converted when the step ends
-    (`harness.public_mcp.tools.steps.run.run_plan`)."""
-
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await executor.call(verb, arguments)
 
@@ -297,10 +229,10 @@ def verb_handler(verb: str) -> OpHandler:
 
 
 def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
-    """The frame an analysis verb produced: the `{spec_id, content_version}` pair its
-    `structuredContent` (`analysis_mcp.summary.result.VerbResult`) names. `None` for every other
-    tool, whose result produces no frame. The moves `_meta` only feeds the `Next:` line,
-    so a result without it still names its frame."""
+    """The frame an analysis verb produced, `None` for every other tool.
+
+    It is read from `structuredContent`, so a result with no moves in `_meta` still names it.
+    """
     if op not in IMPLEMENTATION_VERSIONS:
         return None
     structured = result.structured_content or {}

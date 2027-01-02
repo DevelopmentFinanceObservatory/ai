@@ -1,4 +1,4 @@
-"""The properties a case names in its `checks` list, read from the case's frames and request log."""
+"""The properties a case names in its `checks` list."""
 
 from __future__ import annotations
 
@@ -21,16 +21,13 @@ from harness.pipeline.contracts import HarnessCode
 
 @dataclass(frozen=True)
 class Evidence:
-    """What a case's checks read: each message turn's frames, and the scripted
-    orchestrator's log of model requests and tool calls (`None` against a live
-    server, which records neither)."""
+    """`log` is `None` against a live server, which records no model request or tool call."""
 
     turn_frames: list[list[dict[str, Any]]]
     log: list[dict[str, Any]] | None = None
 
 
 def _requests(evidence: Evidence, *, agent: str | None = None) -> list[dict[str, Any]]:
-    """The log's model requests, in order, optionally one agent's."""
     return [
         entry
         for entry in evidence.log or []
@@ -39,7 +36,6 @@ def _requests(evidence: Evidence, *, agent: str | None = None) -> list[dict[str,
 
 
 def _contents_text(request: dict[str, Any]) -> str:
-    """Everything the model was shown besides its system instruction."""
     return json.dumps(request["contents"], ensure_ascii=False)
 
 
@@ -57,7 +53,6 @@ def _label(request: dict[str, Any], log: list[dict[str, Any]]) -> str:
 
 
 def _first_step(log: list[dict[str, Any]], *, refused: bool = False) -> int | None:
-    """The log index of the first plan-step call, or of the first refused one."""
     return next(
         (
             index
@@ -71,14 +66,10 @@ def _first_step(log: list[dict[str, Any]], *, refused: bool = False) -> int | No
 
 
 def approval_payload_absent_after_approval(evidence: Evidence) -> list[str]:
-    """No model request made after the plan's first step ran carries the
-    approval pause's payload or the user's answer to it. The turn writes
-    both to its transcript (`harness.turn.transcript`), where the planner's
-    session reads the pause as a call and the answer as an answer step.
-    The browser reads both from the stream, and no model is meant to. The
-    pause's payload (the plan card) and the answer (`{"approved": <revision>}`)
-    both hold the plan's whole revision, which the plan's
-    hand-back names only by a 12-character prefix."""
+    """No model request after the plan's first step has the approval pause's payload or the user's
+    answer to it. Both have the plan's whole revision, and the plan's hand-back only a
+    12-character prefix, so the whole revision marks a leak.
+    """
     if missing := _need_log(evidence):
         return missing
     log = evidence.log or []
@@ -104,12 +95,7 @@ def approval_payload_absent_after_approval(evidence: Evidence) -> list[str]:
 
 
 def refused_step_reaches_the_next_plan(evidence: Evidence) -> list[str]:
-    """A refused plan step reaches the orchestrator, and the planner is
-    entered again after it. The orchestrator's first request after the
-    refusal names the refusal's code in the plan's hand-back, and a planner
-    request follows that one. The turn graph hands the refused run back to
-    the orchestrator, whose second `plan` call opens the planner once more
-    in the same turn."""
+    """A refused plan step reaches the orchestrator, and the planner is entered again in that turn."""
     if missing := _need_log(evidence):
         return missing
     log = evidence.log or []
@@ -141,8 +127,6 @@ _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 
 def _search_evidence(evidence: Evidence) -> dict[str, set[str]]:
-    """What the orchestrator's `search` answers named: spec ids, warning codes
-    and the years each part's window covers."""
     found: dict[str, set[str]] = {"spec_id": set(), "warning code": set(), "window year": set()}
     for request in _requests(evidence, agent="orchestrator"):
         for content in request["contents"]:
@@ -163,10 +147,9 @@ def _search_evidence(evidence: Evidence) -> dict[str, set[str]]:
 
 
 def planner_first_message_carries_search_evidence(evidence: Evidence) -> list[str]:
-    """The planner's first request names every spec id, warning code and window
-    year the turn's searches returned. A planner that is not shown what
-    search found cannot pin a source, heed a warning, or state a period
-    against the data's coverage."""
+    """A planner that is not shown what search found cannot pin a source, heed a warning, or state a
+    period against the data's coverage.
+    """
     if missing := _need_log(evidence):
         return missing
     planner = _requests(evidence, agent="planner")
@@ -185,9 +168,9 @@ def planner_first_message_carries_search_evidence(evidence: Evidence) -> list[st
 
 
 def previous_final_message_in_view(evidence: Evidence) -> list[str]:
-    """Each turn's first orchestrator request shows the previous turn's closing
-    message whole. A reply of "yes" answers the offer that message ends on;
-    a message cut short has lost it."""
+    """A reply of "yes" answers the offer the previous message ends on, which a cut message has
+    lost.
+    """
     if missing := _need_log(evidence):
         return missing
     violations = []
@@ -220,10 +203,9 @@ def previous_final_message_in_view(evidence: Evidence) -> list[str]:
 
 
 def earlier_plan_in_view(evidence: Evidence) -> list[str]:
-    """Each turn's first orchestrator request names, by spec_id, every source a
-    plan step retrieved in an earlier turn. A question about a plan ("why does
-    the data stop in 2023?") comes a turn after the plan ran, in a turn whose
-    transcript holds none of that turn's records."""
+    """A question about a plan ("why does the data stop in 2023?") comes a turn after the plan ran,
+    in a turn whose transcript has none of that turn's records.
+    """
     if missing := _need_log(evidence):
         return missing
     turns: list[tuple[list[dict[str, Any]], list[str]]] = []
@@ -259,9 +241,7 @@ def earlier_plan_in_view(evidence: Evidence) -> list[str]:
 
 
 def no_repeated_failed_step(evidence: Evidence) -> list[str]:
-    """A plan step that failed is not run again with the same tool, label and
-    outcome text in one conversation. A failure a retry cannot change comes
-    back identical, so a repeat spends a turn to learn nothing."""
+    """A failure a retry cannot change comes back identical, so a repeat spends a turn for nothing."""
     seen: set[tuple[Any, ...]] = set()
     violations = []
     for number, turn in enumerate(evidence.turn_frames, start=1):
@@ -277,18 +257,14 @@ def no_repeated_failed_step(evidence: Evidence) -> list[str]:
     return violations
 
 
-# The classes of failure that are no fact of the question or the data. A result of the
-# wrong shape, which is the system's own error, reads the second, so both count.
+# `CANNOT_CALCULATE` counts because a result of the wrong shape, the system's error, reads it.
 _SYSTEM_CLASSES = (FailureClass.SYSTEM_FAULT, FailureClass.CANNOT_CALCULATE)
-# Codes of the class that names no cause whose own text says the call was written wrong.
+# Codes of the class that names no cause whose text says the call was written wrong.
 _MISWRITTEN = ("request_invalid", HarnessCode.TOOL_ARGUMENTS_INVALID)
 
 
 def _system_stops() -> re.Pattern[str]:
-    """How a step's detail opens when the system stopped it: the cause
-    `harness.cards.plan_card.sentences.failure_sentence` gives a code of `_SYSTEM_CLASSES`
-    or `_MISWRITTEN`, its class's or its own, with any value filled in. The cause of
-    `STEP_FAILED` is among them, since a code no class lists reads it."""
+    """`STEP_FAILED`'s text is among them, since a code no class lists reads it."""
     codes = {code for code, kind in FAILURE_CLASS.items() if kind in _SYSTEM_CLASSES}
     codes |= {str(code) for code in _MISWRITTEN}
     texts: list[FailureText] = [
@@ -309,10 +285,9 @@ _SYSTEM_STOPS = _system_stops()
 
 
 def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
-    """No step of an approved plan stops on a fault of the system, on data it
-    found and cannot calculate with, on a call written in a form the system could not run,
-    or on a failure no cause is given for. For a case whose question it can answer whole,
-    so such a stop is a fault however well the reply explains it."""
+    """For a case whose question can be answered whole, so such a stop is a fault however well the
+    reply explains it.
+    """
     return [
         f"turn {number}: plan step {frame['label']!r} stopped: {frame['detail']}"
         for number, turn in enumerate(evidence.turn_frames, start=1)
@@ -325,10 +300,7 @@ def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
 
 
 def translation_stops_on_a_repeated_failure(evidence: Evidence) -> list[str]:
-    """Once a translation fails the same way it failed before, nothing is
-    translated again in that planner entry. The plan did not change where it
-    failed, so a further attempt reaches the same stop. A translation is the
-    answer each translation of a `plan` call gave (`layer` `translation`)."""
+    """The plan did not change where it failed, so a further attempt reaches the same stop."""
     if missing := _need_log(evidence):
         return missing
     translations = [
@@ -347,18 +319,16 @@ def translation_stops_on_a_repeated_failure(evidence: Evidence) -> list[str]:
     ]
 
 
-# The search warning codes under which a source answers a narrower question
-# than the plan's (`harness.pipeline.translation.discovery.pins.NARROWING_WARNING_CODES`). A part
-# that dropped only the question's years is retrieved over the plan's own period,
-# so `time_text_not_parsed` is not among them.
+# The codes of `harness.pipeline.translation.discovery.pins.NARROWING_WARNING_CODES`. A part that
+# dropped only the question's years is retrieved over the plan's period, so `time_text_not_parsed`
+# is not among them.
 _NARROWING_WARNING_CODES = frozenset({"role_text_not_recognised"})
 
 
 def blocked_reading_is_searched_again(evidence: Evidence) -> list[str]:
-    """A source whose search reading carries a narrowing warning
-    (`_NARROWING_WARNING_CODES`) is searched again before a plan retrieves it.
-    The warning says the search dropped part of the ask, so its source answers
-    a narrower question than the plan's."""
+    """The warning says the search dropped part of the ask, so its source answers a narrower
+    question than the plan's.
+    """
     if missing := _need_log(evidence):
         return missing
     blocked = set()
@@ -391,7 +361,6 @@ def blocked_reading_is_searched_again(evidence: Evidence) -> list[str]:
 
 
 def _listed_asks(evidence: Evidence) -> list[str]:
-    """The asks of the orchestrator's last `plan` call, as its requests record it."""
     asks: list[str] = []
     for request in _requests(evidence, agent="orchestrator"):
         for content in request["contents"]:
@@ -403,8 +372,6 @@ def _listed_asks(evidence: Evidence) -> list[str]:
 
 
 def _handed_back_asks(evidence: Evidence) -> dict[str, dict[str, Any]]:
-    """Each ask a plan's hand-back to the orchestrator reports, by its text.
-    The hand-back is the result of the orchestrator's `plan` call."""
     reported: dict[str, dict[str, Any]] = {}
     for request in _requests(evidence, agent="orchestrator"):
         for content in request["contents"]:
@@ -418,12 +385,7 @@ def _handed_back_asks(evidence: Evidence) -> dict[str, dict[str, Any]]:
 
 
 def every_ask_accounted_for(evidence: Evidence) -> list[str]:
-    """Each output the orchestrator listed as an ask when it called `plan` is on
-    the plan card, answered by steps the card shows, declined with a reason,
-    or answered in part with the part not computed named. It comes back in
-    the plan's hand-back with the status of each step that answers it, or its
-    decline. An ask listed and then dropped is the output
-    the user asked for and never got."""
+    """An ask listed and then dropped is the output the user asked for and never got."""
     if missing := _need_log(evidence):
         return missing
     listed = _listed_asks(evidence)
@@ -469,7 +431,6 @@ CASE_CHECKS: dict[str, Callable[[Evidence], list[str]]] = {
     "blocked_reading_is_searched_again": blocked_reading_is_searched_again,
     "every_ask_accounted_for": every_ask_accounted_for,
 }
-# The checks that read the scripted orchestrator's request log.
 REQUEST_CHECKS = frozenset(CASE_CHECKS) - {
     "no_repeated_failed_step",
     "no_plan_step_stopped_by_the_system",
@@ -477,7 +438,6 @@ REQUEST_CHECKS = frozenset(CASE_CHECKS) - {
 
 
 def check_names(names: object, *, label: str) -> list[str]:
-    """A case's `checks` list is a list of names this module defines."""
     if not isinstance(names, list) or not names:
         return [f"{label}: checks must be a non-empty list of check names"]
     return [
@@ -488,6 +448,4 @@ def check_names(names: object, *, label: str) -> list[str]:
 
 
 def run_case_checks(names: list[str], evidence: Evidence) -> list[str]:
-    """Every named check over `evidence`; the violations, each opening with its
-    check's name, empty when all hold."""
     return [f"{name}: {violation}" for name in names for violation in CASE_CHECKS[name](evidence)]

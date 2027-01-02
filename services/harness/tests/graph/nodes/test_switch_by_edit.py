@@ -1,6 +1,6 @@
-"""A switch of a source holding a `/v2` part posts the ready edit its alternative
-carries to route 5 and describes the dataset stored on route 4, over route 4 answers
-dfo-apis' client scenarios record (`tests/fixtures/answers_v2`)."""
+"""A switch of a source with a `/v2` part posts the ready edit its alternative has, over answers
+dfo-apis' client scenarios record.
+"""
 
 from __future__ import annotations
 
@@ -34,21 +34,18 @@ def _answer(name: str) -> dict[str, Any]:
     return json.loads((_ANSWERS / f"{name}_response_json.json").read_text())
 
 
-# A gross disbursements part offering the inclusive provider option, and the answer
-# describing a dataset counted on it.
 _BEFORE = _answer("answer-definite-fetch.exchanges_0")
 _AFTER = _answer("choose-part-by-mention.exchanges_1")
 _PART = _BEFORE["parts"][0]
 
-# The detail of the `upstream_unavailable` problem a read the scenarios hold no answer for is refused with.
 _UNRECORDED = "the scenarios hold no answer for this read"
 
 
 @pytest.fixture
 async def requests() -> AsyncIterator[list[httpx2.Request]]:
-    """dfo-apis storing every edit as `_AFTER`'s dataset and describing it as `_AFTER`.
-    The scenarios record no route 6 definition or route 7 currencies for it, so those
-    reads are answered as an apis that did not answer."""
+    """Every edit is stored as `_AFTER`'s dataset. The scenarios record no definition or currencies
+    for it, so those reads fail.
+    """
     seen: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -80,11 +77,11 @@ def _target() -> _EditTarget:
 async def test_a_switch_posts_the_alternatives_edit_and_holds_the_described_part(
     requests: list[httpx2.Request],
 ) -> None:
-    option = part_alternatives(_PART).option("provider:inclusive")
+    option = part_alternatives(_PART).option("flow_scope:inclusive")
     assert option is not None
 
     edited = await _edited(
-        _target(), state={}, axis="provider", option_id=option.id, label=option.label
+        _target(), state={}, axis="flow_scope", option_id=option.id, label=option.label
     )
 
     post, describe = [r for r in requests if r.method == "POST"]
@@ -96,7 +93,7 @@ async def test_a_switch_posts_the_alternatives_edit_and_holds_the_described_part
     assert json.loads(describe.content) == {"base": edited.spec_id}
     assert edited.spec_id == _AFTER["parts"][0]["dataset"]["id"]
     block = edited.digest["spec_block"]
-    assert block[SETTLED_AXES_BLOCK_KEY]["provider"] == SWITCHED
+    assert block[SETTLED_AXES_BLOCK_KEY]["flow_scope"] == SWITCHED
     assert block[SETTLED_AXES_BLOCK_KEY]["sector"] == "asked"
     assert edited.digest["part_digests"][0]["variable"] == "ODA"
 
@@ -106,7 +103,7 @@ async def test_a_switch_to_an_option_with_no_edit_posts_nothing(
 ) -> None:
     with pytest.raises(SwitchFailedError) as raised:
         await _edited(
-            _target(), state={}, axis="provider", option_id="provider:contributions", label="x"
+            _target(), state={}, axis="flow_scope", option_id="flow_scope:contributions", label="x"
         )
 
     assert raised.value.code == "requested_option_unavailable"
@@ -118,7 +115,7 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
 ) -> None:
     realignment = Realignment(
         spec_id=_PART["dataset"]["id"],
-        option_ids=("provider:inclusive",),
+        option_ids=("flow_scope:inclusive",),
         requirement_id="r",
         step_id="s",
     )
@@ -126,7 +123,7 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
     compiled = await _edited_on(_PART, realignment.option_ids, realignment)
 
     assert isinstance(compiled, _Compiled)
-    option = part_alternatives(_PART).option("provider:inclusive")
+    option = part_alternatives(_PART).option("flow_scope:inclusive")
     assert option is not None
     (post, _) = [r for r in requests if r.method == "POST"]
     assert json.loads(post.content) == option.edit
@@ -137,8 +134,7 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
 async def test_an_alignment_onto_options_its_input_already_counts_is_that_input(
     requests: list[httpx2.Request],
 ) -> None:
-    """A compile onto options the part already counts posts nothing and is the part
-    itself, with no resolve time."""
+    """Nothing is posted, and it has no resolve time."""
     active = tuple(
         option.id for axis in part_alternatives(_PART).axes if (option := axis.active) is not None
     )
@@ -156,8 +152,6 @@ async def test_an_alignment_onto_options_its_input_already_counts_is_that_input(
 
 
 class _Describe:
-    """data-mcp's `resolve_definition` describing a dataset as `_PART`, each call recorded."""
-
     def __init__(self) -> None:
         self.posted: list[dict[str, Any]] = []
 
@@ -183,11 +177,11 @@ async def test_a_source_of_the_resolve_route_is_described_before_its_edit_is_pos
         label="all providers",
     )
     edited = await _edited(
-        target, state={}, axis="provider", option_id="provider:inclusive", label="all providers"
+        target, state={}, axis="flow_scope", option_id="flow_scope:inclusive", label="all providers"
     )
 
     assert surface.posted == [{"spec_id": old}]
-    option = part_alternatives(_PART).option("provider:inclusive")
+    option = part_alternatives(_PART).option("flow_scope:inclusive")
     assert option is not None
     (post, _) = [r for r in requests if r.method == "POST"]
     assert json.loads(post.content) == option.edit

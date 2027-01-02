@@ -1,11 +1,5 @@
-"""What a plan's run says about its answer: the retrievals each answer frame's
-evidence comes from (`link_evidence_to_terminal_frames`), the answer frames
-(`answer_frames`), and the notes on how the figures were computed
-(`answer_notes`), and how each step ended (`settled_steps`). The `execute`
-node (`harness.graph.nodes.execute`) calls it,
-and `harness.graph.nodes.resume` links a completed run carried on from an earlier
-turn through `link_accepted_run` and reads its notes from the plan stored
-before the run (`store_run_plan`, `stored_run_plan`).
+"""What a plan's run says about its answer: its answer frames, the retrievals each rests on, and the
+notes on how the figures were computed.
 """
 
 from __future__ import annotations
@@ -75,7 +69,14 @@ from harness.plan.search.groups import (
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.operations import Operation, OperationKind
 from harness.plan.terms.parties import singular
-from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
+from harness.plan.terms.records import (
+    EvidenceIssueCode,
+    Period,
+    Reduction,
+    SeriesEntity,
+    Severity,
+    key_phrases,
+)
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource, WorkflowStep
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
 
@@ -89,16 +90,7 @@ def _upstream_retrievals(
     retrieval_step_ids: frozenset[str],
     memo: dict[str, frozenset[str]],
 ) -> frozenset[str]:
-    """The retrieval step ids that transitively feed `step_id`, via `WorkflowStep.bindings`.
-
-    A retrieval step (one `Workflow.evidence_bindings` names) feeds itself;
-    any other step's set is the union of what feeds each step its own
-    bindings point `from_step` at, so a two-hop chain (retrieve ->
-    aggregate -> filter) resolves to the one retrieval underneath it,
-    and a join resolves to every retrieval either side rests on. Memoized
-    per call: a DAG's shared ancestor is walked once per descendant it
-    feeds, not once per edge on the path to it.
-    """
+    """The retrieval step ids that transitively feed `step_id`. `memo` walks a shared ancestor once."""
     if step_id in memo:
         return memo[step_id]
     if step_id in retrieval_step_ids:
@@ -119,9 +111,9 @@ def _upstream_retrievals(
 
 
 def _carried_frame_parameters(step: WorkflowStep) -> list[str]:
-    """The arguments naming the frames whose StatVars `step`'s frame carries:
-    `FRAME_PARAMETER`, and the second frame's for a verb that carries both
-    sides (`harness.cards.frames.provenance.BOTH_SIDES_VERBS`)."""
+    """The arguments naming the frames whose `StatVar`s `step`'s frame has. Some verbs keep both
+    sides.
+    """
     names = [FRAME_PARAMETER]
     if (verb := BOTH_SIDES_VERBS.get(step.tool.name)) is not None:
         names.append(verb.second_frame)
@@ -129,7 +121,6 @@ def _carried_frame_parameters(step: WorkflowStep) -> list[str]:
 
 
 def _writes_own_stat_var(step: WorkflowStep) -> bool:
-    """Whether `step`'s verb writes its result under a StatVar of its own."""
     verb = BOTH_SIDES_VERBS.get(step.tool.name)
     return verb is not None and verb.writes_own_stat_var
 
@@ -140,13 +131,11 @@ def _carried_retrievals(
     steps_by_id: dict[str, WorkflowStep],
     retrieval_step_ids: frozenset[str],
 ) -> frozenset[str]:
-    """The retrieval step ids whose StatVars `step_id`'s frame carries.
+    """The retrieval step ids whose `StatVar`s `step_id`'s frame has, a subset of
+    `_upstream_retrievals`.
 
-    A verb writes the StatVars of the frame bound to `FRAME_PARAMETER`, and
-    `join` also those of its right side. `compare`, `sum_of`, `quotient_of`
-    and `share_of` each write a StatVar of their own that stands for both
-    sides' StatVars, so they carry both too (`_carried_frame_parameters`).
-    A subset of `_upstream_retrievals`.
+    `compare`, `sum_of`, `quotient_of` and `share_of` write one `StatVar` that stands for both
+    sides' `StatVar`s, so they carry both.
     """
     if step_id in retrieval_step_ids:
         return frozenset({step_id})
@@ -170,16 +159,12 @@ def _carried_parts(
     records: Mapping[str, StepRecord],
     memo: dict[str, frozenset[str]],
 ) -> dict[str, int | None]:
-    """The retrieval steps whose StatVars `step_id`'s frame carries.
+    """The retrieval steps whose `StatVar`s `step_id`'s frame has, stopping at a step that writes
+    its result under a new `StatVar`.
 
-    The walk `_carried_retrievals` takes, stopping at each `compare`,
-    `sum_of`, `quotient_of` or `share_of` (`_writes_own_stat_var`). The frame
-    carries that step's one StatVar in place of the retrievals beneath it.
-
-    Each retrieval comes with how many StatVars an analysis call on the way
-    to it added up into one (`_summed_input`), or `None` where some path
-    reaches it with no such call, since the frame then carries its StatVars
-    as retrieved.
+    Each comes with how many `StatVar`s an analysis call on the way added up into one, or `None`
+    where some path reaches it with no such call, since the frame then carries its `StatVar`s as
+    retrieved.
     """
     if step_id in retrieval_step_ids:
         return {step_id: None}
@@ -224,19 +209,12 @@ def _summed_input(
     records: Mapping[str, StepRecord],
     memo: dict[str, frozenset[str]],
 ) -> int | None:
-    """How many StatVars `step`'s call added up into one where it read the
-    retrieval `retrieval` bound to it, or `None` where it added up none.
+    """How many `StatVar`s `step`'s call added up into one where it read `retrieval`, or `None`.
 
-    dfo-apis states each root it read summed (`StepRecord.stat_vars_summed`)
-    under the pair of the rendering it made for the sum, which no retrieval
-    holds, so a read is matched to the retrieval by its dataset's `spec_id`
-    alone. That match is certain only when `retrieval` is the one input of
-    that dataset the call read: no other retrieval of the dataset is bound
-    to `step`, and none sits under a derived input, which dfo-apis computes
-    again and so reads again. The reads of the dataset must also state one
-    count, since a rolling call's anchor roots are read beside its inputs and
-    may read the dataset under another selection. Where any of this fails, the
-    read is left unmatched.
+    dfo-apis states a summed read under a rendering no retrieval has, so a read is matched by
+    `spec_id` alone. That is certain only when `retrieval` is the one input of that dataset the call
+    read, and the dataset's reads state one count, since a rolling call's anchor roots may read it
+    under another selection. Otherwise the read is left unmatched.
     """
     record = records.get(step.id)
     retrieved = records.get(retrieval)
@@ -269,22 +247,17 @@ def _summed_input(
 
 
 def _ran(outcome: RunOutcome) -> tuple[StepRecord, ...]:
-    """Every step of `outcome`'s run that finished, in the plan's own step order."""
     return outcome.steps if isinstance(outcome, Accepted) else outcome.completed
 
 
 def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[StepRecord, ...]:
-    """Every finished step of `outcome`'s run whose frame and digest may reach
-    the agent, in the plan's own step order. A retrieved (`spec_`) frame is
-    always presentable. A computed frame, which any other tool's step makes, is
-    presentable only once it is published (`harness.pipeline.execution.completion`),
-    since an unpublished figure is never quoted or charted: an accepted run's are
-    when `published` says its run completed, and a stopped run's are when they
-    are among its `answers`, whatever `published` says. A run that a stop about
-    the run itself ended (`ends_the_run`) shows its `answers` alone, since it can
-    end before its retrievals were checked against the approval. The answer frames
-    (`answer_frames`) and the step summaries `execute` hands back both read
-    this one selection."""
+    """Every finished step whose frame and digest may reach the agent, in the plan's step order.
+
+    A retrieved frame always may. A computed one may only once it is published, since an unpublished
+    figure is never quoted or charted: on an accepted run when `published`, on a stopped run when it
+    is among its `answers`. A run ended by a stop about the run itself shows its `answers` alone,
+    since it can end before its retrievals were checked against the approval.
+    """
     if isinstance(outcome, Accepted) and published:
         return outcome.steps
     shown = frozenset() if isinstance(outcome, Accepted) else outcome.answers.keys()
@@ -299,27 +272,20 @@ def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[S
 
 
 class AnswerFrame(NamedTuple):
-    """One answer frame's two pairs: `presented`, which it is described and
-    drawn by (`StepRecord.presented_ref`), and `store`, which the
-    materialisation store holds it under (`StepRecord.frame_ref`). They are
-    the same pair unless the frame is a retrieval minted with extra columns."""
+    """`presented` is what an answer frame is described and drawn by, `store` what the
+    materialisation store has it under. They differ only for a retrieval minted with extra
+    columns.
+    """
 
     presented: FrameRef
     store: FrameRef
 
 
 def answer_frames(outcome: RunOutcome, *, published: bool = True) -> dict[str, AnswerFrame]:
-    """Each terminal frame that stands as an answer, by step id, in the
-    workflow's terminal order: each terminal step's on an accepted run
-    (`Accepted.results`), and on a stopped run each finished terminal step's
-    that passed the same answer check and is published (`answers`,
-    `harness.pipeline.execution.run.Run._answer_refusal`), when it is presentable
-    (`presentable_steps`, given `published`).
-
-    Each frame comes with both its pairs (`AnswerFrame`): a final retrieval
-    minted with extra columns is described and drawn by its manifest's own
-    pair, which apis serves, while the store holds it under its
-    `frame_ref`, the pair the steps reading it were bound to."""
+    """Each presentable terminal frame that stands as an answer, by step id, in the workflow's
+    terminal order. A stopped run's are its finished terminal steps that passed the same answer
+    check.
+    """
     records = {record.step_id: record for record in presentable_steps(outcome, published=published)}
     answers = outcome.results if isinstance(outcome, Accepted) else outcome.answers
     return {
@@ -339,48 +305,15 @@ def link_evidence_to_terminal_frames(
     plan: PlannerPlan | None = None,
     published: bool = True,
 ) -> None:
-    """Link each terminal frame's provenance to every retrieval that feeds it.
+    """Link each answer frame's provenance to every retrieval that feeds it, and to no other, so its
+    card names exactly the sources it rests on. A transform mints a new frame identity, under
+    which the surface recorded no provenance.
 
-    A terminal step is either a bare `get_data` (a plan answering a
-    question that asks to see a series names the retrieved frame as its own
-    terminal) or an analysis-mcp transform (`aggregate`, `filter`, `join`,
-    ...) chained onto one or more `get_data` steps. A transform mints its own
-    `ops_` frame identity, distinct from the retrieval's `spec_` one that a recording surface writes
-    `harness.cards.frames.provenance.ProvenanceStore` under at manifest time
-    (`harness.studio.translate.recording.RecordingSurface._remember_manifest`).
-    Without this, `McpExecutor._component_from_lineage` would never find a
-    terminal frame's provenance on the approved-plan path.
+    All or nothing: a frame with no retrieval under it, or one whose retrieval has no
+    `EvidenceRecord`, is not linked and a warning names it. Its card is then withheld, which is
+    better than a provenance narrower than the frame has.
 
-    A stopped run, or an accepted run whose derived frames are not yet
-    `published`, links the terminal frames it hands back (`answer_frames`)
-    the same way, from the evidence its finished retrievals recorded, so a
-    partial answer's cards keep their sources.
-
-    Attribution is per frame: `_upstream_retrievals` walks each terminal
-    step's own `bindings` back to the retrieval(s) under it, so two
-    independent branches in the same run (a debt-service step and a
-    population step, each aggregated on its own) each link to their own
-    source, and a frame fed by several retrievals (a join, a compare, a
-    share of two datasets) links to all of them, in `workflow.steps` order.
-    The frame's lineage names exactly the sources its card rests on. The
-    link also carries the distinct StatVars the terminal step declared its
-    frame carries (`StepRecord.stat_var_count`), which the card counts its
-    indicators from, and the retrievals whose StatVars the frame carries
-    (`_carried_parts`), each with how many StatVars an analysis call on the way
-    added up, so such a retrieval's ref counts as those StatVars.
-    It carries the warnings the terminal step's answer raised
-    (`StepRecord.warnings`), which hold for the whole frame, so its card
-    states them even when the frame's derived manifest does not read back, and for a
-    frame of totals the one-year members of the change taken of them (`_frame_warnings`),
-    named as `plan` names each change. The source each retrieval's search answer named
-    (`SelectedSource.provenance_ref` and `provenance_label`) goes with it, which the card
-    names its source by (`harness.cards.frames.provenance.merged_manifest`).
-
-    All-or-nothing: a frame with no retrieval under it (a workflow defect), or one whose retrieval
-    has no `EvidenceRecord`, is not linked and a warning names it.
-    `McpExecutor._component_from_lineage` withholds the card for a frame with no lineage rather than
-    state a provenance narrower than the frame has. `link_evidence` is looked up via
-    `getattr`, since a bare `ToolSurface` has none.
+    `link_evidence` is looked up via `getattr`, since a bare `ToolSurface` has none.
     """
     link = getattr(tool_surface, "link_evidence", None)
     if link is None:
@@ -460,17 +393,12 @@ async def link_accepted_run(
     plan: PlannerPlan | None = None,
     published: bool = True,
 ) -> None:
-    """Link accepted run `outcome`'s terminal frames to their retrievals
-    (`link_evidence_to_terminal_frames`, given `published`: false for a run
-    whose publication is unfinished, which links only its retrieved
-    terminals), once the surface holds the lineage of every `get_data`
-    result the run sealed its inputs from (`RunLedger.retrievals`). A run
-    computed in another turn or another process left none in this process's
-    provenance store, so its frames would otherwise link to nothing. `restore_retrievals` is looked up via
-    `getattr`, as `link_evidence` is.
+    """Link accepted run `outcome`'s terminal frames once the surface has the lineage of every
+    retrieval in the ledger. A run computed in another turn or process left none in this
+    process's provenance store.
 
-    Raises:
-        LedgerUnavailableError: the ledger's store could not be read.
+    With `published` false only the retrieved terminals are linked. Raises `LedgerUnavailableError`
+    when the store cannot be read.
     """
     restore = getattr(tool_surface, "restore_retrievals", None)
     if restore is not None and outcome.run_id is not None:
@@ -483,11 +411,9 @@ async def link_accepted_run(
 
 
 async def store_run_plan(ledger: RunLedger, *, revision: str, plan: PlannerPlan) -> None:
-    """Store `plan`, which compiled the work `revision` names, in `ledger`
-    before that work's run is admitted, so the turn that completes the run,
-    in whichever session it runs, reads its notes (`answer_notes`) from it
-    (`stored_run_plan`). A store that cannot take it is logged, and such a
-    run completed by a later turn lists no notes."""
+    """Store `plan` before its run is admitted, so a later turn that completes the run can read its
+    notes. A store that cannot take it is logged, and that turn then lists no notes.
+    """
     try:
         await ledger.store_plan(revision, plan.model_dump_json())
     except Exception:
@@ -500,11 +426,8 @@ async def store_run_plan(ledger: RunLedger, *, revision: str, plan: PlannerPlan)
 
 
 async def stored_run_plan(ledger: RunLedger, *, run_id: str, revision: str) -> PlannerPlan | None:
-    """The plan `store_run_plan` stored for `revision`, the work of run
-    `run_id`, or `None` when none was stored or this release cannot read it.
-
-    Raises:
-        LedgerUnavailableError: the ledger's store could not be read.
+    """The plan stored for `revision`, or `None` when none was stored or this release cannot read
+    it. Raises `LedgerUnavailableError` when the store cannot be read.
     """
     async with store_faults(run_id):
         raw = await ledger.plan(revision)
@@ -518,18 +441,9 @@ def answer_notes(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The notes on how an answer's figures were computed, over every
-    answer frame (`answer_frames`) or only those of `terminals`: first one per
-    change that rests on members with a figure in one of its two years alone
-    (`_headline_lines`), one per retrieval of the latest year counting the members of the
-    years around it (`_years_beside_lines`), then one per named set a retrieval reads
-    (`_group_reading_sentences`), one per entity a
-    retrieval left out (`_left_out_entity_sentences`), one per window of the
-    user's that a series misses part of and one per window a series misses
-    years inside (`_short_series_sentences`), one per step that left keys out
-    (`_dropped_key_sentences`), and one per side of a calculation that is an answer of its
-    own over other years (`_side_year_sentences`). `tool_surface` is the run's surface, which no
-    note reads."""
+    """The notes on how an answer's figures were computed, over every answer frame or only those of
+    `terminals`. No note reads `tool_surface`.
+    """
     return [
         *_headline_lines(outcome, plan=plan, terminals=terminals),
         *_years_beside_lines(outcome, plan=plan, terminals=terminals),
@@ -542,9 +456,6 @@ def answer_notes(
 
 
 class _StatedChange(NamedTuple):
-    """One change an answer states with its one-year members, and `step`, the step whose
-    totals it compares, or the step that states it where no step of the run wrote them."""
-
     step: str
     change: OneYearChange
 
@@ -552,9 +463,6 @@ class _StatedChange(NamedTuple):
 def _stated_changes(
     outcome: RunOutcome, terminals: Collection[str] | None = None
 ) -> list[_StatedChange]:
-    """Each change an answer frame's own step says rests on members with a figure in one
-    year alone (`AnalysisWarning.changes`), over every answer frame or only those of
-    `terminals`, each once."""
     answers = answer_frames(outcome)
     writers = {_pair(record.frame_ref): record.step_id for record in _ran(outcome)}
     stated: list[_StatedChange] = []
@@ -580,10 +488,9 @@ def _pair(ref: FrameRef) -> tuple[str, str]:
 
 
 def _change_names(outcome: RunOutcome, plan: PlannerPlan | None) -> dict[str, str]:
-    """What the plan calls the total behind each change of the run's answer, by the
-    `spec_id` of its frame: its name on the plan card (`plan_words`), or its step's label,
-    which no other step has, where two totals share a name. Empty for an answer that states
-    one change."""
+    """What the plan calls the total behind each change, by the `spec_id` of its frame. Empty for an
+    answer that states one change.
+    """
     stated = _stated_changes(outcome)
     if plan is None or plan.translation is None or len(stated) < 2:
         return {}
@@ -610,9 +517,7 @@ def _change_names(outcome: RunOutcome, plan: PlannerPlan | None) -> dict[str, st
 def _headline_lines(
     outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None = None
 ) -> list[str]:
-    """One `headline:` line per change an answer frame says rests on members with a figure
-    in one year alone (`one_year_lines`), under the plan's name for it (`_change_names`).
-    The reply states it beside the change (`harness.agents.orchestrator.instructions`)."""
+    """One `headline:` line per change that rests on members with a figure in one year alone."""
     changes = [one.change for one in _stated_changes(outcome, terminals)]
     lines = one_year_lines(changes, names=_change_names(outcome, plan))
     return [f"headline: {line}" for line in lines]
@@ -621,10 +526,12 @@ def _headline_lines(
 def _frame_warnings(
     record: StepRecord, outcome: RunOutcome, *, names: Mapping[str, str]
 ) -> list[dict[str, str]]:
-    """The warnings a card over `record`'s frame states: those its own answer raised, the
-    one on one-year members worded under the plan's `names`. A frame of totals whose own
-    answer states none takes it from the presentable steps that take the change of those
-    totals (`presentable_steps`), since its card draws the two years side by side."""
+    """The warnings a card over `record`'s frame states, the one on one-year members worded under
+    the plan's `names`.
+
+    A frame of totals that states none takes it from the presentable steps that take the change of
+    those totals, since its card draws the two years side by side.
+    """
     changes = _changes_of(record) or list(
         {
             (change.window_start, change.window_end): change
@@ -651,9 +558,9 @@ def _frame_warnings(
 def _years_beside(
     workflow: PlanWorkflow, step_id: str, evidence: Mapping[str, EvidenceRecord]
 ) -> str | None:
-    """The line retrieval `step_id`'s source states on the years around the one it serves
-    (`SelectedSource.years_beside`), `None` where the run's `evidence`, by step, does not show
-    that it still serves that year: a dataset of the latest year moves on after planning."""
+    """The line on the years around the one a retrieval serves, or `None` where `evidence` does not
+    show that it still serves that year: a dataset of the latest year moves on after planning.
+    """
     source, record = workflow.source_of(step_id), evidence.get(step_id)
     if source is None or source.coverage_window is None or record is None or record.window is None:
         return None
@@ -661,18 +568,16 @@ def _years_beside(
 
 
 def _narrows(operation: Operation) -> bool:
-    """Whether `operation` leaves out members its input holds."""
     return operation.kind == OperationKind.FILTER or bool(getattr(operation, "without", ()))
 
 
 def _years_beside_lines(
     outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None = None
 ) -> list[str]:
-    """The `years:` line (`_years_beside`) of each retrieval that an answer frame reads whole,
-    over every answer frame (`answer_frames`) or only those of `terminals`, in the plan's
-    step order. A step that leaves members out (`_narrows`) hides those beneath it, since the
-    counts are the dataset's. Where several retrievals state one, each names its step on the
-    plan card."""
+    """The `years:` line of each retrieval that an answer frame reads whole. A step that leaves
+    members out hides those beneath it, since the counts are the dataset's. Where several
+    retrievals state one, each names its step on the plan card.
+    """
     workflow = plan.workflow
     if workflow is None or plan.translation is None:
         return []
@@ -711,16 +616,8 @@ def _group_reading_sentences(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """How each named set a retrieval under an answer frame binds is read,
-    over every answer frame (`answer_frames`) or only those of `terminals`.
-
-    One sentence per set, giving the group's published total
-    (`harness.plan.search.groups.total_reading`) or its members
-    (`harness.plan.search.groups.members_reading`), each on its own when the answer
-    frame keeps the column the group sits on (`_group_column`), added up
-    when every step that leaves that column out sums across it
-    (`_members_answer`), and computed from them otherwise. Retrievals are
-    taken in the plan's step order, and identical sentences are stated once.
+    """One sentence per named set a retrieval under an answer frame binds, saying whether it is read
+    as the group's published total or as its members, each apart, added up, or computed from.
     """
     workflow = plan.workflow
     if workflow is None:
@@ -774,8 +671,8 @@ def _group_reading_sentences(
                                 retrieval_step_ids=retrieval_step_ids,
                                 memo=memo,
                             )
-                            # A list of the members lacks only those a sum that keeps
-                            # them apart leaves out.
+                            # A list of the members lacks only those left out by a sum that keeps
+                            # them apart.
                             and (
                                 answer is not MembersAnswer.EACH
                                 or column in (role_keys_by_step.get(step_id) or ())
@@ -794,8 +691,9 @@ def _group_reading_sentences(
 def _names_left_out(
     columns: Collection[str], source: SelectedSource, steps: Iterable[WorkflowStep]
 ) -> tuple[str, ...]:
-    """Who the sums among `steps`, all over the retrieval of `source`, leave out of the
-    side `columns` name, by the names the plan gives them."""
+    """The names the plan gives those whom the sums among `steps` leave out of the side `columns`
+    name.
+    """
     names = {node.ref: node.name for node in source.left_out_nodes}
     names |= {entity.ref: entity.label for entity in source.entities if entity.ref not in names}
     entries = [
@@ -820,16 +718,11 @@ def _members_answer(
     role_keys_by_step: Mapping[str, tuple[str, ...] | None],
     memo: dict[str, frozenset[str]],
 ) -> MembersAnswer:
-    """How the answer frame of `terminal_id` reads the members `column` of
-    retrieval `retrieval_id` holds: a named group's members
-    (`_group_reading_sentences`).
+    """How the answer frame reads the members in `column` of a retrieval.
 
-    `EACH` when the answer frame keeps `column`. `SUMMED` when every step
-    between the two whose input frame carries `column` and whose own frame
-    does not is an `aggregate` with `aggregation='sum'`, and there is one.
-    `COMBINED` when such a step does anything else (a mean, an extreme, a
-    ratio, a rank), when none is found, or when a step's role keys on the
-    way are unknown.
+    `SUMMED` only when every step on the way that leaves `column` out is an `aggregate` with
+    `aggregation='sum'`, and there is one. `COMBINED` when such a step does anything else, when none
+    is found, or when a step's role keys on the way are unknown.
     """
     if column in (role_keys_by_step.get(terminal_id) or ()):
         return MembersAnswer.EACH
@@ -864,14 +757,11 @@ def _members_answer(
 
 
 def _group_column(group: ResolvedGroup, role_keys: Sequence[str] | None) -> str | None:
-    """The column of a retrieval frame carrying `role_keys` that `group` sits on.
+    """The column of a retrieval frame that `group` sits on, or `None` when the role keys are
+    unknown or no column or several fit.
 
-    On a flow side (`dfo_analysis_engine.vocabulary.place_type.FLOW_ROLE_COLUMNS`), the frame's one
-    party role column on that axis (`PARTY_ROLES`): `financingProvider` on
-    the CRS's origin side, `financingExtender` on IATI's. On any other role,
-    the frame's one role column besides its type and kind columns. `None`
-    when the frame's role keys are unknown, or it carries no such column or
-    several.
+    On a flow side it is the frame's one party role column on that axis, which differs by source:
+    `financingProvider` on the CRS's origin side, `financingExtender` on IATI's.
     """
     if role_keys is None:
         return None
@@ -892,9 +782,6 @@ def _answer_evidence(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[EvidenceRecord]:
-    """The evidence of each retrieval under an answer frame (`answer_frames`),
-    or only under those of `terminals`, listed per answer frame in the plan's
-    step order, so a retrieval under two frames comes twice."""
     return [record for _, record in _terminal_evidence(outcome, plan=plan, terminals=terminals)]
 
 
@@ -904,8 +791,6 @@ def _terminal_evidence(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[tuple[str, EvidenceRecord]]:
-    """`_answer_evidence`, each record beside the answer frame's step id it
-    is listed under."""
     workflow = plan.workflow
     if workflow is None:
         return []
@@ -935,16 +820,10 @@ def _left_out_entity_sentences(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """One sentence per entity a retrieval under an answer frame held no
-    series for and left out (an `ENTITY_NO_SERIES` among its
-    `EvidenceRecord.gaps`, or an `ENTITY_MISSING` warning, which is how a
-    run recorded before `ENTITY_NO_SERIES` stored it), over every answer
-    frame (`answer_frames`) or only those of `terminals`.
+    """One sentence per entity a retrieval under an answer frame had no series for.
 
-    The sentence names the entity and the years the retrieval holds
-    (`EvidenceRecord.window`), in which it has no data. Retrievals are taken
-    in the plan's step order (`_answer_evidence`), and identical sentences
-    are stated once.
+    A run recorded before the `ENTITY_NO_SERIES` gap existed stored it as an `ENTITY_MISSING`
+    warning, so both are read.
     """
     sentences: list[str] = []
     for record in _answer_evidence(outcome, plan=plan, terminals=terminals):
@@ -966,20 +845,15 @@ def _left_out_entity_sentences(
     return sentences
 
 
-# The most short series one note names; it counts the rest.
 _SHORT_SERIES_NAMED = 3
 
-# A series by the source the requirement the model wrote that reads it is
-# approved to retrieve, its StatVar, and its entities' roles and refs.
 type _SeriesKey = tuple[str, str | None, tuple[tuple[str, str], ...]]
 
 
 class _ShortSeries(NamedTuple):
-    """One series a note states: whose it is ("Kenya"), `None` where one
-    of its entities has no label; the measure its requirement reads; how it
-    falls short ("ends in 2021"); the verb phrase, plural and singular, a
-    count of series short the same way takes; and where it sorts among the
-    note's series, largest first (`harness.pipeline.evidence.series.series_rank`)."""
+    """One series a note states. `owner` is `None` where one of its entities has no label, and the
+    verb phrase is for a count of series short the same way.
+    """
 
     owner: str | None
     measure: str
@@ -994,29 +868,14 @@ def _short_series_sentences(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """One note per window of the user's that series of retrievals under an
-    answer frame (`answer_frames`), or only those of `terminals`, miss part
-    of, and one per such window whose series miss years inside it.
+    """One note per window of the user's that series under an answer frame miss part of, and one per
+    window whose series miss years inside it.
 
-    A series is read from the `WINDOW_SHORT` and `COVERAGE_GAPS` findings
-    among its retrieval's `EvidenceRecord.gaps` and held to the user's
-    window (`_users_window`) as the answer frame it is under reads it
-    (`_answer_anchors`). Under rolling steps of the frame's, only a series
-    their newest period was taken over is stated, so a sibling answer over
-    the same retrieval changes neither the window nor the series stated. A
-    series reaching across that window is not stated, even where its
-    retrieval reads from the first year on record and the series starts
-    after it. Missing years are stated only where the retrieval's window
-    (`EvidenceRecord.window`) lies inside the user's, since a finding counts
-    them without saying which. A series is one StatVar's for one set
-    of entities in the source a requirement the model wrote is approved to
-    retrieve (`EvidenceBinding.spec_id`), so a series two retrievals of a
-    requirement read, or two requirements over one source, is stated once
-    (`_short_series_note` words the notes).
-
-    A series that lacks one year of its window alone is not stated where a `headline:`
-    line of these answer frames names or counts its member as having no figure for that year
-    in the same retrieval (`_stated_years`), so a reader is told of it once.
+    Under rolling steps only a series their newest period was taken over is stated, so a sibling
+    answer over the same retrieval changes nothing. Missing years are stated only where the
+    retrieval's window lies inside the user's, since a finding counts them without saying which. A
+    series two requirements read from one source is stated once, and one whose lone missing year a
+    `headline:` line already states is left out.
     """
     written = {
         requirement.id: requirement
@@ -1027,7 +886,7 @@ def _short_series_sentences(
     sources: dict[str, str] = {}
     for binding in plan.workflow.evidence_bindings if plan.workflow else ():
         sources.setdefault(binding.requirement_id, binding.spec_id)
-    # A summed retrieval's record names the sum's own dataset, and a population the one approved.
+    # A summed retrieval's record names the sum's dataset, and a population the one approved.
     approved = {
         binding.step_id: binding.spec_id
         for binding in (plan.workflow.evidence_bindings if plan.workflow else ())
@@ -1095,9 +954,9 @@ def _short_series_sentences(
 
 
 class _StatedYear(NamedTuple):
-    """The members a `headline:` line says have no figure for `year`, on the role column
-    `role`: those in `names`, None for every one. Where `of` is given, the line speaks of
-    their figures with one of those entities alone."""
+    """The members a `headline:` line says have no figure for `year`. `names` is `None` for every
+    member. With `of`, the line speaks of their figures with one of those entities alone.
+    """
 
     role: str
     year: int | None
@@ -1105,8 +964,9 @@ class _StatedYear(NamedTuple):
     of: frozenset[str] | None
 
     def covers(self, entities: Sequence[SeriesEntity], *, lacked: int) -> bool:
-        """Whether the line names or counts the member of `entities`, whose series lacks
-        the year `lacked` alone."""
+        """Whether the line names or counts the member of `entities`, whose series lacks the year
+        `lacked` alone.
+        """
         if lacked != self.year:
             return False
         return any(
@@ -1126,8 +986,6 @@ def _is_stated(
     entities: Sequence[SeriesEntity],
     stated: Iterable[_StatedYear],
 ) -> bool:
-    """Whether a series of `entities` that reaches `reach` lacks one year of `window` alone,
-    and a `headline:` line says so of a member it is of (`_StatedYear.covers`)."""
     lacked = [
         year for year in range(window.start, window.end + 1) if not reach.start <= year <= reach.end
     ]
@@ -1137,8 +995,6 @@ def _is_stated(
 def _stated_years(
     outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None
 ) -> dict[str, set[_StatedYear]]:
-    """The members the `headline:` lines say lack a year, by the step id of every retrieval
-    the change's totals read."""
     workflow = plan.workflow
     if workflow is None:
         return {}
@@ -1156,9 +1012,9 @@ def _stated_years(
 
 
 def _years_said(change: OneYearChange) -> list[_StatedYear]:
-    """The members the words for `change` name or count (`one_year_lines`). A role stated
-    over several entities names its chief members and counts none. One stated for one change
-    covers every member that has a figure in one year alone where it counts others."""
+    """The members the words for `change` name or count, which must match `one_year_lines`. A role
+    stated over several entities names its chief members and counts none.
+    """
     said: list[_StatedYear] = []
     for role in change.roles:
         if role.entities is not None:
@@ -1177,21 +1033,19 @@ def _bare(stat_var: str) -> str:
 
 
 class _Anchoring(NamedTuple):
-    """How an answer frame's rolling steps read one retrieval: the year of
-    the newest period they stand on, and the flat populations it was taken
-    over (`AnchorResult.populations`)."""
+    """How an answer frame's rolling steps read one retrieval: the year of their newest period and
+    the populations it was taken over.
+    """
 
     year: int
     populations: tuple[Mapping[str, Any], ...]
 
     def counts(self, entities: Sequence[SeriesEntity], *, spec_id: str) -> bool:
-        """Whether the series of `entities` in the retrieval approved for
-        `spec_id` is one the newest period was taken over.
+        """Whether the newest period was taken over the series of `entities`.
 
-        A population keeps the series of its dataset whose entity on each
-        column it binds is one of the values bound. A column the series
-        holds no entity on, such as a StatVar's own dimension, keeps it,
-        since its entities cannot say otherwise."""
+        A bound column the series has no entity on, such as a `StatVar`'s dimension, keeps the
+        series, since its entities cannot say otherwise.
+        """
         refs = {entity.role: entity.ref for entity in entities}
         for population in self.populations:
             bindings = population.get("bindings")
@@ -1205,14 +1059,10 @@ class _Anchoring(NamedTuple):
 def _answer_anchors(
     outcome: RunOutcome, *, terminal_id: str, workflow: PlanWorkflow | None
 ) -> dict[str, _Anchoring]:
-    """How the calls the answer frame `terminal_id` rests on (`called_for`,
-    `AnchorResult.steps`) read each retrieval they root
-    (`AnchorResult.roots`), by its step id: at the earliest of their years
-    where several of them root it, over every population of those calls.
-
-    A retrieval no rolling step of the frame's roots is absent, whatever a
-    sibling answer's rolling steps read of it, a side of the frame's
-    calculation drawn as its own answer included."""
+    """How the answer frame's calls read each retrieval they root, by step id: at the earliest of
+    their years, over all their populations. A retrieval that only a sibling answer's rolling
+    steps root is absent.
+    """
     under = frozenset[str]() if workflow is None else called_for(workflow, terminal_id)
     anchorings: dict[str, _Anchoring] = {}
     for anchor in outcome.anchors:
@@ -1237,12 +1087,10 @@ def _answer_anchors(
 def _users_window(
     requirement: DatasetRequirement, record: EvidenceRecord, *, anchor: int | None
 ) -> Period:
-    """The years `requirement` asks of `record`'s retrieval: its period as
-    the model wrote it, ending, where that end is open (`period_end_open`),
-    at the newest year the run read. That is the `anchor` year of the
-    answer's rolling steps the retrieval roots, where it roots any, and
-    otherwise the newest year the retrieval holds (`EvidenceRecord.window`).
-    A dataset of the latest year (`period_latest`) is asked for the one year it holds."""
+    """The years `requirement` asks of the retrieval. An open end is the `anchor` year where the
+    answer's rolling steps root it, else the newest year it has. A dataset of the latest year is
+    asked for the one year it has.
+    """
     period = requirement.period
     if requirement.period_latest and record.window is not None:
         return Period(start=record.window.end, end=record.window.end)
@@ -1258,9 +1106,9 @@ def _users_window(
 
 
 def _short_reach(reach: Period, window: Period) -> tuple[str, tuple[str, str]] | None:
-    """How a series reaching over `reach` falls short of `window`, with the
-    verb phrase a count of series short that way takes, or `None` where it
-    reaches across `window`."""
+    """How a series over `reach` falls short of `window`, with the verb phrase for a count of such
+    series, or `None` where it reaches across.
+    """
     if reach.covers(window):
         return None
     if reach.start <= window.start:
@@ -1278,8 +1126,7 @@ def _short_reach(reach: Period, window: Period) -> tuple[str, tuple[str, str]] |
 
 
 def _owner_of(entities: Sequence[SeriesEntity]) -> str | None:
-    """Whose series `entities` hold, as a sentence names them ("Uganda and Germany"),
-    or `None` where one of them has no label."""
+    """Whose series these are ("Uganda and Germany"), or `None` where an entity has no label."""
     labels = [entity.label for entity in entities]
     if None in labels:
         return None
@@ -1287,28 +1134,21 @@ def _owner_of(entities: Sequence[SeriesEntity]) -> str | None:
 
 
 def _of_owner(owner: str, noun: str) -> str:
-    """`noun` as `owner`'s: "Kenya's series", or "the series for education, no further
-    detail given," where the owner's label holds a comma, which takes no possessive."""
+    """A label with a comma takes no possessive: "the series for education, no further detail
+    given,".
+    """
     if "," in owner:
         return f"the {noun} for {owner},"
     return f"{owner}' {noun}" if owner.endswith("s") else f"{owner}'s {noun}"
 
 
 def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
-    """The note naming up to `_SHORT_SERIES_NAMED` of the series `short`
-    holds, the largest first (`_ShortSeries.rank`), and counting the rest by
-    how they fall short, the most common way first ("30 other series start
-    after 2015, and 20 other series end before 2023"). A lone series past
-    the cap that can be named is named, so a count is only ever of two or
-    more series that could be named.
+    """The note naming up to `_SHORT_SERIES_NAMED` series, the largest first, and counting the rest
+    by how they fall short.
 
-    A series is named by its owner, and by its measure as well where
-    `short` holds series of several sources. One with no owner, or one whose
-    name another series shares, as each StatVar's series of one entity in
-    one source does, is counted. Where every series counted is one owner's
-    in one source, they differ by StatVar alone, so they are counted as
-    that owner's indicators ("2 of Kenya's indicators end before 2024"),
-    the noun the plan counts a family's StatVars in.
+    A series with no owner, or with a name another series shares, is counted. Where every counted
+    series is one owner's in one source they differ by `StatVar` alone, so they are counted as that
+    owner's indicators.
     """
     several = len({source for source, _, _ in short}) > 1
     ranked = sorted(short.items(), key=lambda item: item[1].rank)
@@ -1328,8 +1168,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
             rest[key] = one
     name_of = dict(zip((key for key, _ in ranked), names, strict=True))
     if len(rest) == 1 and (last := name_of[next(iter(rest))]) is not None and shared[last] == 1:
-        # One series past the cap is named too: "1 other series" would hide a
-        # name the note holds.
+        # "1 other series" would hide a name the note has.
         named.append(f"{last} {rest.popitem()[1].shortfall}")
     owners = {one.owner for one in rest.values()}
     sources = {source for source, _, _ in rest}
@@ -1350,19 +1189,10 @@ def _dropped_key_sentences(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The sentences for each step under an answer frame that left keys out
-    of its result (`StepRecord.dropped_key_count`,
-    `StepRecord.right_dropped_key_count`), over every answer frame
-    (`answer_frames`) or only those of `terminals`.
+    """The sentences for each step an answer frame rests on that left keys out.
 
-    A keyed `quotient_of` or `share_of` drops each numerator key it has
-    nothing to divide by, a `join` each entity of either side that matches
-    in no period, a paired `compare` or `sum_of` each member of either side
-    with no partner or no shared period, and every step reading such a
-    frame, a `rank` among them, works over the keys that remain. So the
-    walk covers every step an answer frame rests on (`_upstream_steps`), in
-    the plan's step order.
-    Identical sentences are stated once.
+    Every upstream step counts, since a step reading such a frame, a `rank` among them, works over
+    the keys that remain.
     """
     workflow = plan.workflow
     if workflow is None:
@@ -1395,9 +1225,9 @@ def _side_year_sentences(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The sentence for each answer frame that is also a side of another answer's calculation
-    and counted from another latest year than it (`AnchorResult.steps`), over every answer
-    frame (`answer_frames`) or only the calculations and sides of `terminals`."""
+    """The sentence for each answer frame that is also a side of another answer's calculation and
+    counted from another latest year than it.
+    """
     if plan.workflow is None:
         return []
     steps_by_id = {step.id: step for step in plan.workflow.steps}
@@ -1424,7 +1254,6 @@ def _side_year_sentences(
 
 
 def _upstream_steps(step_id: str, *, steps_by_id: dict[str, WorkflowStep]) -> frozenset[str]:
-    """`step_id` and every step that transitively feeds it, via `WorkflowStep.bindings`."""
     found: set[str] = set()
     pending = [step_id]
     while pending:
@@ -1438,21 +1267,11 @@ def _upstream_steps(step_id: str, *, steps_by_id: dict[str, WorkflowStep]) -> fr
 
 
 def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[str]:
-    """The sentences for the keys step `record` left out, in the plan's own
-    words where the step's requirement gives them.
+    """The sentences for the keys step `record` left out, in the plan's words where its requirement
+    gives them.
 
-    A step carries out the operation it is named for (`WorkflowStep.id`),
-    and that operation names its requirement. A join's sentences name its
-    keys by their roles (`_join_key_noun`) and each side by its measure,
-    with one sentence for the left side's entities and one for the right's.
-    A `compare` or `sum_of` that pairs its sides member by member (`on`)
-    drops the members of each side with no partner or no shared period, so
-    it too gets one sentence per side, its keys counted as entries and each
-    side named by what tells the two apart (`_paired_side_names`): a
-    comparison's left side is its `subtrahend`, as `harness.pipeline.translation.mechanical`
-    sends it. A quotient or share
-    names its keys by its `axis` and what it divides by by its denominator's
-    measure.
+    A join and a paired `compare` or `sum_of` get one sentence per side. A comparison's left side is
+    its `subtrahend`, as `harness.pipeline.translation.mechanical` sends it.
     """
     operations = plan.translation.operations if plan.translation is not None else ()
     requirement_id = next(
@@ -1493,7 +1312,7 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     if not record.dropped_key_count:
         return []
     if isinstance(requirement, QuotientRequirement | ShareOfRequirement):
-        axis = requirement.axis
+        axis = joined(key_phrases(requirement.axis))
         divisor = _measure_under(requirement.denominator.input_id, requirements)
     else:
         axis = divisor = None
@@ -1506,13 +1325,10 @@ def _paired_side_names(
     *,
     requirements: Mapping[str, EvidenceRequirement],
 ) -> tuple[str | None, str | None]:
-    """What tells the two sides of a paired step apart, for
-    `_unmatched_key_sentence`: each side's measure when the measures differ,
-    else each side's entity before the measure they share when the entities
-    differ ("United States grants"), or each side's entity alone when neither
-    states a measure, else `None` for both, so the sentence names the other
-    side by position. A measure only one side states names no pair of sides
-    alike, so it falls to position too."""
+    """What tells the two sides of a paired step apart: their measures, or their entities where the
+    measures do not differ. `None` for both where neither does, so the sentence names the other
+    side by position.
+    """
     measures = [_measure_under(side.input_id, requirements) for side in (left, right)]
     if measures[0] and measures[1] and measures[0] != measures[1]:
         return measures[0], measures[1]
@@ -1528,9 +1344,9 @@ def _paired_side_names(
 def _measure_under(
     requirement_id: str, requirements: Mapping[str, EvidenceRequirement]
 ) -> str | None:
-    """The measure of the dataset requirement `requirement_id` reads, through
-    any filter or aggregate, which keep their dataset's measure. `None` when
-    the walk reaches no dataset requirement."""
+    """The measure of the dataset requirement `requirement_id` reads, through any filter or
+    aggregate, which keep it.
+    """
     requirement = requirements.get(requirement_id)
     while requirement is not None and not isinstance(requirement, DatasetRequirement):
         requirement = requirements.get(getattr(requirement, "input_id", None) or "")
@@ -1538,17 +1354,11 @@ def _measure_under(
 
 
 def _dropped_key_sentence(count: int, axis: str | None, divisor: str | None) -> str:
-    """The sentence for `count` keys a quotient or share left out: how many,
-    of which role when the plan names one (`axis`), and that each had
-    nothing to divide by, named by its measure when the plan states one
-    (`divisor`).
+    """The sentence for `count` keys a quotient or share left out.
 
-    A key is left out when the denominator holds no entry for it, none in a
-    period the key reports, or, for a quotient, only zeros where it does,
-    and the one wording is true of all three.
-
-    The role phrase is the planner's own word and is not inflected: it
-    qualifies "entry" or "entries", which carries the number.
+    A key is left out when the denominator has no entry for it, none in a period the key reports,
+    or, for a quotient, only zeros there, and the wording must be true of all three. `axis` is the
+    planner's word and is not inflected.
     """
     noun = "entry" if count == 1 else "entries"
     subject = f"{count:,} {axis} {noun}" if axis else f"{count:,} {noun}"
@@ -1558,14 +1368,8 @@ def _dropped_key_sentence(count: int, axis: str | None, divisor: str | None) -> 
 
 
 def _join_key_noun(requirement: JoinRequirement, plan: PlannerPlan) -> str:
-    """What one key of the join `requirement` is, in the plan's role words.
-    It is the role of each key pair the planner joins the two sides on
-    (`harness.plan.shapes.rules.join_key_pairs`, over `harness.plan.model.plan.frame_shapes`),
-    as the left side names it, or "country" for a place stating none.
-
-    One pair gives its role ("country", "donor"), two or more give the
-    roles joined as a pair or a combination ("donor and recipient pair").
-    The planner refuses a join with no pair.
+    """What one key of the join is, in the role words of the left side, or "country" for a place
+    stating none. The planner refuses a join with no pair.
     """
     shapes = frame_shapes(plan)
     pairs = join_key_pairs(shapes[requirement.left_id].roles, shapes[requirement.right_id].roles)
@@ -1584,16 +1388,11 @@ def _unmatched_key_sentence(
     lacking: str | None,
     other: str = "the other side of the join",
 ) -> str:
-    """The sentence for `count` keys of one side of a join or a paired
-    calculation that matched in no period: how many, named by `noun`
-    (`_join_key_noun` for a join), and that the other side holds no figure
-    for any year their side holds one, named by each side's measure
-    (`lacking`, `held`) when the plan states both, else by `other`.
+    """The sentence for `count` keys of one side that matched in no period.
 
-    A key is left out when the other side holds no row for it, holds it
-    only in other years, or a filter on the other side removed it, and the
-    one wording is true of all three. A key both sides hold in years that
-    never overlap counts on each side, and each side's sentence is true.
+    A key is left out when the other side has no row for it, has it only in other years, or a filter
+    removed it, and the wording must be true of all three. A key both sides have in years that never
+    overlap counts on each side.
     """
     subject = f"{count:,} {noun if count == 1 else pluralize(noun)}"
     own, covers = ("its", "it covers") if count == 1 else ("their", "they cover")
@@ -1612,12 +1411,7 @@ def settled_steps(
     run_id: str | None,
     evidence: Iterable[EvidenceRecord] = (),
 ) -> list[StepSettled]:
-    """A `StepSettled` for each of `endings` of run `run_id`, in `workflow`'s
-    step order, each naming its step's tool and the verb it computes
-    (`step_verbs`), as the step's progress reports do, and a retrieval the counts of the years
-    around the one the run's `evidence` shows it serves (`_years_beside`). The `execute` node
-    emits them once its run is over, and `harness.graph.nodes.resume` once it has
-    carried a run on."""
+    """A `StepSettled` for each of `endings`, in `workflow`'s step order."""
     tools = {step.id: step.tool.name for step in workflow.steps}
     verbs = step_verbs(workflow)
     order = {step_id: index for index, step_id in enumerate(tools)}

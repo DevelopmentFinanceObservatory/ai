@@ -1,24 +1,8 @@
-"""The revision format: what `plan_revision` and `requirement_revision` hash.
+"""What `plan_revision` and `requirement_revision` hash.
 
-`fixtures/graph/revision_base_plans.json` holds two plans as the code at commit
-2563638 serialised them, each beside the revisions that code computed: the
-scripted plan with a decision that fixes its reduction (`aggregate`), and a
-population rank compiled against the tool schemas the servers declared at
-that commit (`rank`). It also holds the scripted plan with a decline
-(`declined`), as the code at d8fd80b serialised it before `Decline` gained
-`ask_ref`, and a growth over a period filter (`growth`), as the code at
-aa8d7e1 serialised it before a growth, a rank and a period threshold gained
-`rolling` and a dataset requirement `period_end_open`, and the aggregate plan
-with its source binding a named set (`grouped`), as the code at 382d621
-serialised it before a named set gained `total`, and the aggregate plan
-holding one ask it answers (`asked`), as the code at fed6c635 serialised it
-before a plan gained the parties its asks break down by. Each plan's source is converted to the `SelectedSource` that
-keeps no member list (`stat_vars` and `stat_var_truncated` dropped, the one
-StatVar it bound stated as `served_count`), with the revisions recomputed.
-`fixtures/plan/revision_base_fields.json` lists every field of every model a plan
-holds at that commit, less the two dropped, the base revision format. A field
-outside that list carries `dfo_analysis_engine.spec.hashed_fields.HASHED_WHEN_SET`, which keeps it
-out of the hash while it holds its default.
+`revision_base_plans.json` has plans and revisions as released code wrote them, and
+`revision_base_fields.json` every field a plan had then. A field outside it must be annotated
+`HASHED_WHEN_SET`, which keeps it out of the hash at its default.
 """
 
 from __future__ import annotations
@@ -45,6 +29,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
+from harness.plan.terms.operations import ShareOfOperation, Side
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
@@ -70,7 +55,6 @@ def _is_hashed_when_set(model: type[BaseModel], name: str) -> bool:
 
 
 def _collect(annotation: object, found: dict[str, type[BaseModel]]) -> None:
-    """Add to `found` every model `annotation` can hold, at any depth."""
     if isinstance(annotation, typing.TypeAliasType):
         annotation = annotation.__value__
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -119,8 +103,8 @@ def test_a_requirement_serialised_at_the_base_format_keeps_its_revision(name: st
 
 
 def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> None:
-    # Each added field has to sit, at its default, in a recorded plan: a
-    # recorded plan holding no instance of a model proves nothing about it.
+    # A recorded plan with no instance of a model proves nothing about it, so each added field has
+    # to sit in one at its default.
     held: set[tuple[str, str]] = set()
 
     def walk(value: object) -> None:
@@ -138,9 +122,7 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
 
     for recorded in _RECORDED.values():
         walk(Plan.model_validate(recorded["plan"]))
-    # The measure-family model was introduced after these base plans.
-    # Exercise its unset identity in the same audit; the dedicated measure
-    # revision test below covers its serialization and hash stability.
+    # No recorded plan has a measure family, so its unset identity is walked here.
     with_election = Plan.model_validate(_RECORDED["aggregate"]["plan"]).model_dump(mode="json")
     with_election["workflow"]["sources"][0]["elected_measure"] = {
         "label": "gross disbursements",
@@ -149,27 +131,21 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
         ],
     }
     walk(Plan.model_validate(with_election))
-    # PlaceLevel pre-dates the base format but no recorded plan happens to
-    # use one. Exercise its newly added defaults explicitly.
+    # No recorded plan has any of the models below, so each is walked at its defaults.
     walk(PlaceLevel(level=PlaceType.COUNTRY))
-    # Nor does any hold an ask breakdown: exercise one listing a party.
     walk(AskBreakdown(ask=0, by=("donor",)))
-    # Nor any calculation subtracting, dividing or adding two sides: exercise each.
     part, whole = RequirementSide(input_id="part"), RequirementSide(input_id="whole")
     walk(ComparisonRequirement(id="comparison", minuend=part, subtrahend=whole))
     walk(ShareOfRequirement(id="share", numerator=part, denominator=whole))
     walk(QuotientRequirement(id="quotient", numerator=part, denominator=whole))
+    sides = {"numerator": Side(input="part"), "denominator": Side(input="whole")}
+    walk(ShareOfOperation(id="share", requirement_id="share", **sides))
     walk(SumOfRequirement(id="sum", left=part, right=whole))
-    # Nor any sum leaving a member out: exercise one.
     walk(LeftOut(name="France", role="donor"))
     walk(LeftOutNode(name="France", role="donor"))
-    # Nor any scope decision: exercise one.
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
-    # Nor any plan card's scope words: exercise them.
     walk(ScopeWords())
-    # Nor any source with an axis: exercise one its definition leaves open.
     walk(OpenAxis(property="crsPurpose", summable=True))
-    # Nor does any hold a compile warning: exercise an `EvidenceIssue`'s.
     walk(
         EvidenceIssue(
             code=EvidenceIssueCode.WINDOW_SHORT,
@@ -341,11 +317,10 @@ def test_a_sources_elected_measure_enters_the_revision_once_set() -> None:
 
 
 def test_every_hashed_field_is_in_the_base_format_or_declared_hashed_when_set() -> None:
-    """A field a hashed model gains moves every saved plan's revision unless it is declared.
+    """An undeclared field moves every saved plan's revision.
 
-    A field added to a model here carries `HASHED_WHEN_SET` in its
-    annotation. A model that is new as a whole lists its fields in
-    `fixtures/plan/revision_base_fields.json`, since no saved plan holds one.
+    Annotate a field added to a model with `HASHED_WHEN_SET`, and list a new model's fields in
+    `revision_base_fields.json`.
     """
     models = _hashed_models()
     undeclared = {

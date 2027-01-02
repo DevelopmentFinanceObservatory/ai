@@ -1,6 +1,6 @@
-"""`deploy/release_pair_check.py`'s figure matcher over digest texts recorded from the
-analysis tools: each verb's result lines in either wording the matcher accepts (raw
-numbers or scaled money), and the series line and count a long frame must carry."""
+"""`deploy/release_pair_check.py`'s figure matcher over digest texts recorded from the analysis
+tools.
+"""
 
 from __future__ import annotations
 
@@ -87,8 +87,8 @@ def test_dev_control_checks_the_build_the_probe_answers(
     assert requests == [f"{apis_url}/v2"]
 
 
-# (verb, digest text, figure lines the digest states). The text is the digest as the
-# 7-tool surface returned it, trimmed to the lines the matcher reads and their neighbours.
+# (verb, digest text, figure lines the digest states), each text trimmed to the lines the matcher
+# reads and their neighbours.
 _DIGESTS = {
     "filter-old": (
         "filter",

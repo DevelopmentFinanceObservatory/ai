@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
-# Holds Studio's /v2 reads off dev and main while .github/v2-hold exists. ci.yml's
-# v2-hold job runs it from the checkout's root, with EVENT the run's event name and
-# TARGET the pull request's base branch, or the branch the run is on.
+# While .github/v2-hold exists, fails pull requests into dev or main and every deploy
+# except a push to v2. The turn-on release deletes the file.
 #
-# ci.yml runs on a pull request or on a deploy workflow's call (deploy-dev.yml,
-# deploy-prod.yml, deploy-v2.yml), whose event is the caller's push or dispatch.
-# With the file present:
-# - a pull request into dev or main fails, and one into any other branch passes,
-#   so CI on the held branches runs as before;
-# - a push to v2 passes, since deploy-v2.yml's call deploys to the v2 environment,
-#   which Studio's /v2 reads are meant to reach;
-# - every other run fails, since each is a deploy call, whether a push to dev or
-#   main or a dispatch from any branch, the held one included.
-# Without the file every run passes. The turn-on release deletes it.
+# In a deploy, EVENT is the calling workflow's push or dispatch, and TARGET its branch.
 set -euo pipefail
 
 : "${EVENT:?EVENT names the event of the run}"

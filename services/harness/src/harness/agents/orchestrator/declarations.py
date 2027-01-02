@@ -1,28 +1,9 @@
 """The function declaration Gemini is sent for each orchestrator tool.
 
-A tool is a Python function: its name, its docstring and its parameters other
-than `call` (`harness.tools.call.OrchestratorCall`) make the declaration. The
-parameters become one pydantic model, `<name>Params`, whose JSON schema is the
-declaration's `parameters_json_schema`, so an `Annotated[..., Field(...)]`
-parameter's description and constraints reach the model, and a tool with no
-other parameter declares none. The docstring is cleaned as `inspect.getdoc`
-cleans it. The declarations are pinned byte for byte by the requests
-recorded in `tests/fixtures/agents/orchestrator_requests`
-(`tests/agents/orchestrator/test_declarations.py`).
-
-The parameter descriptions `harness.tools.texts` states for
-`gemini-4-hydrogen` (`HYDROGEN_PARAM_DESCRIPTIONS`) replace the tool's own.
-Then the tool's description and each parameter description come from
-`harness.agents.orchestrator.minimal_surface`, and the name, types, enums,
-required fields and structure stay as built. A text the minimal surface lacks
-keeps the one built from the tool, logged once per process, unless
-`MINIMAL_FULL_PATHS` keeps it on purpose.
-
-Last, `tool_declaration` states the chart limits of the admitted release
-where the texts hold `harness.cards.charts.limits`' tokens
-(`model_facing_limits.state`). `unstated_declaration` leaves the tokens in
-place, for a declaration built before presentation-mcp admits a release and
-stated per model request (`harness.agents.orchestrator.agent`).
+A tool's name, docstring and parameters other than `call` make the declaration. The texts of
+`HYDROGEN_PARAM_DESCRIPTIONS`, then of `minimal_surface`, replace its descriptions; names, types,
+enums, required fields and structure stay as built. The declarations are pinned byte for byte by the
+requests in `tests/fixtures/agents/orchestrator_requests`.
 """
 
 from __future__ import annotations
@@ -51,46 +32,35 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The parameter a tool reads its call record from, which the model never sees.
 CALL_PARAMETER = "call"
 
-# The `tool` or `tool:path` of each full text kept for want of a minimal one,
-# logged once per process.
 _KEPT_FULL: set[str] = set()
 
-# The same for a tool built by `described_declaration`.
 _KEPT_BUILT: set[str] = set()
 
 
 def tool_declaration(tool: FunctionType) -> types.FunctionDeclaration:
-    """The declaration of `tool`, from its name, docstring and parameters,
-    with the texts the module docstring names and the admitted release's chart
-    limits stated.
+    """The declaration of `tool`, with the admitted release's chart limits stated.
 
     A wrapper made with `functools.wraps` declares the function it wraps.
 
     Raises:
-        TypeError: A parameter is positional-only, `*args` or `**kwargs`, which
-            no model call can fill by name.
-        RuntimeError: No release is admitted (`model_facing_limits.limits`).
+        TypeError: A parameter is positional-only, `*args` or `**kwargs`, which no model call
+            can fill by name.
+        RuntimeError: No release is admitted.
     """
     declaration = unstated_declaration(tool)
     return model_facing_limits.state(declaration, model_facing_limits.limits())
 
 
 def unstated_declaration(tool: FunctionType) -> types.FunctionDeclaration:
-    """`tool_declaration` with `harness.cards.charts.limits`' tokens left in
-    place, so it needs no admitted release.
-
-    Raises:
-        TypeError: As `tool_declaration`.
+    """`tool_declaration` with the chart limit tokens left in place, which takes no admitted
+    release.
     """
     return _minimal(_hydrogen(_built(tool)))
 
 
 def _built(tool: FunctionType) -> types.FunctionDeclaration:
-    """The declaration of `tool` as its docstring and parameters state it,
-    before any text is replaced."""
     name = tool.__name__
     declaration = types.FunctionDeclaration(name=name, description=inspect.getdoc(tool) or None)
     fields = _fields(tool)
@@ -102,9 +72,6 @@ def _built(tool: FunctionType) -> types.FunctionDeclaration:
 
 
 def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
-    """`declaration` with `harness.tools.texts`' Hydrogen texts in
-    place of the parameter descriptions they name; everything else stays as
-    built."""
     name = declaration.name or ""
     schema = declaration.parameters_json_schema
     texts = HYDROGEN_PARAM_DESCRIPTIONS.get(name)
@@ -115,8 +82,6 @@ def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclarati
 
 
 def _minimal(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
-    """`declaration` with `harness.agents.orchestrator.minimal_surface`'s texts in place of
-    its description and of each parameter description it has."""
     name = declaration.name or ""
     description = MINIMAL_TOOL_DESCRIPTIONS.get(name)
     if description is None:
@@ -141,14 +106,11 @@ def described_declaration(
     texts: Mapping[str, str],
     kept: Collection[str] = (),
 ) -> types.FunctionDeclaration:
-    """The declaration of a tool named `name` whose parameters are `fields`, as
-    `pydantic.create_model` takes them, with `description` and each parameter
-    text from `texts`, keyed by dotted path. The texts are placed by the walk
-    `_minimal` makes, so a tool another agent offers under the same parameters
-    and texts declares the same schema the orchestrator serves.
-    A path `texts` lacks keeps its built text, logged once per process unless
-    `kept` names it; a tool with no `fields` declares no parameters, as
-    `tool_declaration` does."""
+    """The declaration of a tool whose parameters are `fields`, as `pydantic.create_model` takes
+    them, with `texts` keyed by dotted path. A tool another agent offers under the same
+    parameters and texts declares the schema the orchestrator serves. A path `texts` lacks keeps
+    its built text, logged unless `kept` names it.
+    """
     declaration = types.FunctionDeclaration(name=name, description=description)
     if fields:
         schema = create_model(f"{name}Params", **fields).model_json_schema()
@@ -168,9 +130,6 @@ def described_declaration(
 
 
 def described_paths(declaration: types.FunctionDeclaration) -> set[str]:
-    """The dotted path of every parameter description `declaration` carries,
-    as `harness.agents.orchestrator.minimal_surface.MINIMAL_PARAM_DESCRIPTIONS`
-    keys them."""
     schema = copy.deepcopy(declaration.parameters_json_schema)
     found: set[str] = set()
     if isinstance(schema, dict):
@@ -191,13 +150,13 @@ def _describe(
     kept: Collection[str] = (),
     on_missing: Callable[[str], None] | None = None,
 ) -> None:
-    """Replace each description under `node`, a schema at the dotted `path`,
-    with `texts[path]`, and add each such path to `found`; with `texts` None,
-    only collect. A property extends the path, and `items`, `anyOf`, `oneOf`,
-    `allOf` and a `$ref`'s definition keep it, so a model's docstring takes the
-    text of the property that holds it. No description is added where none is,
-    as one beside a bare `$ref` never reaches Gemini. With `partial`, or for a
-    path in `kept`, a path `texts` lacks keeps its text without a log."""
+    """Replace each description under `node` with `texts[path]` and collect the paths in `found`;
+    with `texts` None, only collect.
+
+    `items`, `anyOf`, `oneOf`, `allOf` and a `$ref`'s definition keep the path, so a model's
+    docstring takes the text of the property that has it. No description is added where none is, as
+    one beside a bare `$ref` never reaches Gemini.
+    """
     if not isinstance(node, dict):
         return
     if "description" in node and path:

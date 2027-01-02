@@ -1,5 +1,3 @@
-"""The run entry points: `execute_authorised`, `execute_approved_plan`, `resume_run` and `read_anchors`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -87,8 +85,7 @@ from harness.plan.terms.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
-# How long a user's approval of a plan revision authorises the run it starts
-# to dispatch work. A run admitted under it may finish publication later.
+# How long an approval authorises the run it starts to dispatch work. Publication may finish later.
 PLAN_APPROVAL_TTL = timedelta(hours=24)
 
 
@@ -110,48 +107,16 @@ async def execute_authorised(
     on_step_ended: StepEndedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
-    """Run `submission` under `authorisation`, a plan's approval, as one run of `ledger`.
+    """Run `submission` under `authorisation` as one run of `ledger`, admitted before anything is
+    dispatched.
 
-    The run is admitted before anything is dispatched, under `idempotency_key`
-    and the digest of `submission` and the approval's source policy
-    (`harness.pipeline.execution.ledger`). A key that already names a run of the same submission
-    carries that run on: one whose computation finished returns the outcome it
-    recorded and only resumes publication, and one that was still computing
-    runs its workflow again, the tools answering what the store already
-    holds. A run the key names that is still `admitted`, as the studio
-    admits one with the plan's approval, starts here and counts no resume
-    (`RunRecord.resumes`). A key whose run failed admits a new run of the work. Every tool call
-    is recorded as an attempt before it goes out, and the retrieved inputs are
-    sealed, and checked against the authorisation's sources, before the first
-    derived step. An accepted run then publishes each derived terminal frame
-    with its replay recipe through `publisher`
-    (`harness.pipeline.execution.completion.publish_results`). A stopped one
-    publishes the derived answers that stand and is recorded failed, so its key
-    admits a new run.
-
-    `sleep`, `jitter`, `max_concurrent_steps`, `fetch_series_stats`,
-    `label_refs`, `on_progress`, `on_step_ended` and `cancel_ends_run` are
-    `execute_approved_plan`'s own. With no `publisher`, a run with a derived
-    result stays `publishing`.
-
-    `authorisation` must approve the work `submission` is: its approved
-    revision is the `revision` of `submission`. One that names other work admits no run.
-
-    Returns:
-        The run's outcome, carrying its `run_id`, or a `Refused` with none:
-        `AUTHORISATION_MISMATCH` when `authorisation` names other work, and
-        `AUTHORISATION_EXPIRED` when a new run's authorisation has expired.
-        The run's standing (`completed`, `pending`, `failed`) is the ledger's:
-        `ledger.get(outcome.run_id)`.
+    A key that already names a run of the same work carries that run on, and one whose run failed
+    admits a new run. A stopped run still publishes the derived answers that stand.
 
     Raises:
         IdempotencyConflictError: `idempotency_key` names a run of other work.
-        LedgerUnavailableError: the ledger's store could not admit the run, and
-            nothing was run (`run_id` `None`), or could not record its progress,
-            and the run is left unfinished for a later turn to carry on
-            (`harness.graph.nodes.resume`).
-        RunAbandonedError: a defect stopped the run's computation; the run is
-            recorded failed.
+        LedgerUnavailableError: nothing was run (`run_id` is `None`), or it is unfinished.
+        RunAbandonedError: a defect stopped the run, which is recorded failed.
     """
     runtime = Runtime(
         surface=surface,
@@ -185,8 +150,7 @@ async def execute_authorised(
         return Refused(
             revision=submission.revision, refusal=RefusalKind.AUTHORISATION_EXPIRED, detail=str(exc)
         )
-    # A run its key names that is still `admitted` was never computed, so
-    # computing it here starts it and counts no resume.
+    # A run that is still `admitted` was never computed, so computing it counts no resume.
     resumed = admission.resumed and admission.run.status is not RunStatus.ADMITTED
     return await _carry_out(
         admission.run, submission, ledger=ledger, runtime=runtime, resumed=resumed
@@ -196,11 +160,9 @@ async def execute_authorised(
 def run_candidate(
     submission: Submission, *, authorisation: PlanApproval, idempotency_key: str, now: datetime
 ) -> RunRecord:
-    """The `admitted` run `execute_authorised` asks its ledger to admit for
-    `submission` under `authorisation` and `idempotency_key`, minted at
-    `now`: its digest covers the submission and the approval's source
-    policy (`submission_digest`), so any caller admitting the same work
-    under the same key binds the same run."""
+    """The run a ledger is asked to admit. Any caller admitting the same work under the same key
+    binds the same run.
+    """
     return new_run(
         idempotency_key=idempotency_key,
         submission_digest=submission_digest(
@@ -216,8 +178,7 @@ class UnreadableRunError(Exception):
 
 
 class RunAbandonedError(Exception):
-    """A defect stopped the computation of admitted run `run_id`, which is
-    recorded failed (`internal_error`). The defect is the `__cause__`."""
+    """A defect, the `__cause__`, stopped the computation of run `run_id`, which is recorded failed."""
 
     def __init__(self, run_id: str) -> None:
         super().__init__(f"run {run_id} was recorded failed when a defect stopped it")
@@ -225,12 +186,9 @@ class RunAbandonedError(Exception):
 
 
 async def load_submission(ledger: RunLedger, run_id: str) -> Submission:
-    """The submission stored with run `run_id` of `ledger`.
-
-    Raises:
-        UnreadableRunError: `ledger` holds none for the run, or one this
-            release cannot read.
-        LedgerUnavailableError: the ledger's store could not be read.
+    """Raises:
+    UnreadableRunError: `ledger` has none for the run, or one this release cannot read.
+    LedgerUnavailableError: the ledger's store could not be read.
     """
     async with store_faults(run_id):
         raw = await ledger.submission(run_id)
@@ -261,13 +219,10 @@ async def resume_run(
     on_step_ended: StepEndedCallback | None = None,
     cancel_ends_run: CancelEndsRun = every_cancel_ends_run,
 ) -> RunOutcome:
-    """Carry an unfinished `run` of `ledger` on from `submission`, the one
-    stored with it (`load_submission`), as `execute_authorised` carries on a
-    run its key already names. A later turn's carry-on: it counts a resume
-    for any unfinished run, an `admitted` one included, so a run whose start
-    keeps failing meets `MAX_PUBLICATION_RESUMES`. `on_step_ended` is
-    `execute_approved_plan`'s; no progress is reported. Raises as
-    `execute_authorised` does."""
+    """Carry an unfinished `run` on from its stored `submission`. It counts a resume even for an
+    `admitted` run, so a run whose start keeps failing meets `MAX_PUBLICATION_RESUMES`. Raises as
+    `execute_authorised` does.
+    """
     runtime = Runtime(
         surface=surface,
         capabilities=capabilities,
@@ -284,8 +239,7 @@ async def resume_run(
     return await _carry_out(run, submission, ledger=ledger, runtime=runtime, resumed=True)
 
 
-# The runs this process is carrying out, by run id, each to the outcome it
-# will come to. A second submission of a run's work in flight here, as two
+# The runs in flight in this process, by run id. A second submission of the same work, as two
 # identical tool calls of one model response are, awaits that outcome.
 _IN_FLIGHT: dict[str, asyncio.Future[RunOutcome]] = {}
 
@@ -298,23 +252,12 @@ async def _carry_out(
     runtime: Runtime,
     resumed: bool,
 ) -> RunOutcome:
-    """Take `run` to its outcome, or, when this process is already carrying
-    it out, wait for that outcome without driving the run a second time. The
-    driver starts from the ledger's current record, since `run` may be a
-    snapshot taken before an earlier driver finished. `resumed` says driving
-    `run` carries on a started run and counts a resume (`_compute`): a later
-    turn's `resume_run`, which counts an `admitted` run as started, or a
-    submission whose key names a run past `admitted`. A run still
-    `admitted` that its own submission finds is started, not resumed.
+    """Take `run` to its outcome, or wait for it when this process is already carrying the run out.
 
-    A waiter cancelled leaves the run going on for the caller driving it. A
-    driver cancelled before its computation finished fails the run
-    (`_abandoned`) when its `cancel_ends_run` says the cancellation ends the
-    run, whether or not another caller waits on it, and each waiter then
-    takes the run from the ledger as a driver would: a run failed with no
-    outcome answers `RUN_ABANDONED`, and one the driver left unfinished, by a
-    cancellation that does not end the run or one after its computation
-    finished, is carried on by the waiter."""
+    The driver starts from the ledger's current record, since `run` may be a snapshot taken before
+    an earlier driver finished. A cancelled waiter leaves the run going on. When the driver is
+    cancelled, each waiter takes the run from the ledger as a driver would.
+    """
     while (in_flight := _IN_FLIGHT.get(run.run_id)) is not None:
         await asyncio.wait((in_flight,))
         if not in_flight.cancelled():
@@ -347,22 +290,15 @@ async def _drive(
     runtime: Runtime,
     resumed: bool,
 ) -> RunOutcome:
-    """Take run `run_id` from where the ledger holds it to its outcome:
-    compute it (`_compute`), then publish its results.
+    """Compute run `run_id` from where the ledger has it, then publish its results.
+
+    A cancellation before the computation finished fails the run when `runtime.cancel_ends_run` says
+    so, and otherwise leaves it unfinished for a later turn. A `CancelledError` that reaches this
+    task while nobody cancelled it, as a tool client's cancel scope can leak one, is a defect.
 
     Raises:
-        LedgerUnavailableError: the ledger's store could not record the run's
-            progress; the run is left unfinished.
-        RunAbandonedError: a defect stopped the computation, among them a
-            `CancelledError` that reached this task while nobody cancelled
-            it, as a tool client's cancel scope can leak one from a step;
-            the run is recorded failed (`internal_error`).
-
-    A cancellation of this task before the run's computation finished, at
-    any point from the ledger read to the record of its outcome, records the
-    run failed (`cancelled`) when `runtime.cancel_ends_run` says it ends the
-    run, and otherwise leaves it unfinished for a later turn to carry on
-    (`harness.graph.nodes.resume`).
+        LedgerUnavailableError: the run is left unfinished.
+        RunAbandonedError: a defect stopped the computation; the run is recorded failed.
     """
     try:
         to_publish, outcome = await _compute(
@@ -400,21 +336,10 @@ async def _compute(
     runtime: Runtime,
     resumed: bool,
 ) -> tuple[RunRecord | None, RunOutcome]:
-    """Run `run_id`'s computation from where the ledger holds it, returning
-    the run when it still has results to publish, and its outcome.
+    """Run `run_id`'s computation, returning the run when it still has results to publish, and its
+    outcome.
 
-    An unfinished run is first recorded carried on (`Resume`), which fails
-    one resumed too often or too old, when it was admitted before
-    (`resumed`) or is already `running`: a caller that finds it running
-    took it over from a driver whose cancellation left it unfinished. A run
-    that already came to an outcome returns it, and one failed before it
-    came to any answers `RUN_ABANDONED`.
-
-    Raises:
-        RunNotFoundError: the ledger holds no run `run_id`.
-        LedgerUnavailableError: as `_drive`.
-        RunAbandonedError: a defect raised by the computation, recorded
-            failed (`internal_error`).
+    A run found `running` counts as resumed too: its driver's cancellation left it unfinished.
     """
     async with store_faults(run_id):
         run = await ledger.get(run_id)
@@ -476,12 +401,9 @@ async def _compute(
 
 
 def _recorded_outcome(run: RunRecord, *, workflow: Workflow) -> RunOutcome:
-    """The outcome `run` holds, with the roots its steps read summed
-    (`RunRecord.stat_vars_summed`), the warnings they raised
-    (`RunRecord.warnings`) and the list lines their digests declared
-    (`RunRecord.list_lines`), its frames by terminal step in
-    `workflow`'s terminal order, the order the run produced them in. A store
-    may hand a JSON object back in another key order (Postgres `jsonb` does)."""
+    """The outcome `run` has, its frames in `workflow`'s terminal order, since Postgres `jsonb` may
+    hand an object back in another key order.
+    """
 
     def ordered(frames: Mapping[str, FrameRef]) -> dict[str, FrameRef]:
         return {step: frames[step] for step in workflow.terminal_steps if step in frames}
@@ -504,16 +426,10 @@ def _recorded_outcome(run: RunRecord, *, workflow: Workflow) -> RunOutcome:
 
 
 async def _abandoned(run_id: str, code: str, reason: str, *, ledger: RunLedger) -> None:
-    """Record run `run_id` failed under `code` for `reason` when its
-    computation is unfinished (`admitted` or `running`): a cancellation that
-    ends the run (`CancelEndsRun`), or a defect raised. A run whose
-    computation already finished keeps its outcome for the next turn to
-    publish. A process that died mid-run, a cancellation that does not end
-    the run, or a ledger that could not record the run's progress
-    (`LedgerUnavailableError`, which `_drive` never passes here) leaves a run
-    unfinished for the next turn to carry on; a failed run is never carried
-    on, and submitting its work again admits a new run. A read or write that
-    fails here is logged, so the caller's exception still propagates."""
+    """Record run `run_id` failed when its computation is unfinished. One whose computation finished
+    keeps its outcome for the next turn to publish. A read or write that fails here is logged, so
+    the caller's exception still propagates.
+    """
     try:
         run = await ledger.get(run_id)
         if run is not None and run.status in UNFINISHED_STATUSES:
@@ -523,13 +439,10 @@ async def _abandoned(run_id: str, code: str, reason: str, *, ledger: RunLedger) 
 
 
 def _defect(exc: BaseException) -> str:
-    """The failure reason a run records for defect `exc`."""
     return f"{type(exc).__name__}: {exc}"
 
 
 async def _with_shown_answers(outcome: Stop, runtime: Runtime) -> Stop:
-    """`outcome` and each of its `also_stopped`, their `answers` the ones that
-    may be shown (`harness.pipeline.execution.completion.published_answers`)."""
     shown = await published_answers(
         outcome.answers, publisher=runtime.publisher, sleep=runtime.sleep, jitter=runtime.jitter
     )
@@ -544,7 +457,6 @@ async def _with_shown_answers(outcome: Stop, runtime: Runtime) -> Stop:
 
 
 async def _failed(outcome: Stop, *, ledger: RunLedger) -> RunOutcome:
-    """Record `outcome`'s run failed under the outcome's own code, and return it."""
     assert outcome.run_id is not None
     if isinstance(outcome, Refused):
         code, reason = outcome.refusal.value, outcome.detail
@@ -567,9 +479,6 @@ async def _failed(outcome: Stop, *, ledger: RunLedger) -> RunOutcome:
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovedWork:
-    """What an approved plan runs as: the plan `running`, its `submission`,
-    the `authorisation` its approval grants and the run's `idempotency_key`."""
-
     running: Plan
     submission: Submission
     authorisation: PlanApproval
@@ -578,8 +487,7 @@ class ApprovedWork:
 
 @dataclass(frozen=True, kw_only=True)
 class UnrunnablePlan:
-    """An approved plan `approved_work` finds nothing to run for: the `plan`
-    as its rules leave it and the `refused` outcome it answers with."""
+    """An approved plan that finds nothing to run, and the `refused` outcome it answers with."""
 
     plan: Plan
     refused: Refused
@@ -588,19 +496,12 @@ class UnrunnablePlan:
 def approved_work(
     plan: Plan, *, approver: str, conversation_id: str
 ) -> ApprovedWork | UnrunnablePlan:
-    """The work approved `plan` runs as under `execute_approved_plan`'s rules,
-    or the `UnrunnablePlan` it cannot run as: `NOT_APPROVED` for a plan that
-    is not `APPROVED`, carries no workflow, or whose approval cannot be
-    stated (a workflow that retrieves no source), `STALE_REVISION` for one whose
-    content no longer hashes to its approved revision, and
-    `AUTHORISATION_EXPIRED`, the plan failed, for one with no approval time.
-    Its authorisation is a `PlanApproval` of the approved revision by
-    `approver` over every source the workflow retrieves, in force for
-    `PLAN_APPROVAL_TTL` from `approved_at`; its key names the approved
-    revision for `approver` in `conversation_id`. Pure: it reads and writes
-    no ledger, so the studio's interrupt route admits the same run in the
-    save that records the approval, and `execute_approved_plan` then
-    carries that run on. It raises nothing."""
+    """The work an approved `plan` runs as, or why it cannot run.
+
+    Pure: the studio's interrupt route admits the same run in the save that records the approval,
+    and `execute_approved_plan` then carries that run on. The authorisation runs for
+    `PLAN_APPROVAL_TTL` from `approved_at`, so a plan without one is refused.
+    """
     if plan.status is not PlanStatus.APPROVED:
         return UnrunnablePlan(
             plan=plan,
@@ -622,7 +523,6 @@ def approved_work(
     try:
         running = plan.start_execution()
     except ValueError as exc:
-        # Approved as different content: nothing runs.
         return UnrunnablePlan(
             plan=plan,
             refused=Refused(
@@ -630,7 +530,6 @@ def approved_work(
             ),
         )
     assert running.workflow is not None  # checked on `plan` above
-    # `start_execution` refuses a plan whose content does not hash to it.
     assert running.approved_revision is not None
     if running.approved_at is None:
         return UnrunnablePlan(
@@ -641,7 +540,6 @@ def approved_work(
                 detail="this plan carries no approval time, so it needs approving again",
             ),
         )
-    # The plan validated its own workflow and requirements.
     submission = Submission.model_construct(
         revision=plan_revision(running),
         workflow=running.workflow,
@@ -659,8 +557,7 @@ def approved_work(
             at=running.approved_at,
         )
     except ValidationError as exc:
-        # A workflow that retrieves no source has no source policy to
-        # authorise, and an approval that cannot be stated runs nothing.
+        # A workflow that retrieves no source has no source policy to authorise.
         return UnrunnablePlan(
             plan=plan,
             refused=Refused(
@@ -702,57 +599,12 @@ async def execute_approved_plan(
 ) -> tuple[Plan, RunOutcome]:
     """Run an approved plan through `execute_authorised` and record the run in its status.
 
-    The only public way to run a plan: a plan that is not `APPROVED` is
-    refused (`NOT_APPROVED`) without being touched, and one whose content no
-    longer hashes to `approved_revision` is refused (`STALE_REVISION`) by
-    `Plan.start_execution`. Its authorisation is
-    a `PlanApproval` of the approved revision by `approver`, over every source
-    the workflow retrieves, in force for `PLAN_APPROVAL_TTL` from the plan's
-    `approved_at`, so admitting a new run of it, a retry included, needs an
-    approval still in force. A plan with no `approved_at` has no approval time
-    to measure from and is refused (`AUTHORISATION_EXPIRED`) with nothing
-    run, as is one whose approval has expired when a new run is admitted. The run's
-    idempotency key names the approved revision (which covers the plan's
-    version) for `approver` in `conversation_id`, so executing one revision
-    again, in any turn of the conversation, carries on its run, the one the
-    studio admitted with the approval among them. The submission,
-    authorisation and key are `approved_work`'s. `ledger` keeps the run, a
-    fresh `InMemoryRunLedger` by default.
-
-    The plan's status follows its run's: `COMPLETED` once the run completed,
-    `EXECUTING` while an accepted run's publication is unfinished (publishing
-    or pending), and `FAILED` when the run stopped or failed.
-
-    `sleep` waits between retries and `jitter` draws each wait
-    (`harness.pipeline.execution.classify.jittered_retry_delay`); both injectable so tests
-    neither wait nor draw at random. `max_concurrent_steps` bounds how many
-    of a wave's steps may have their tool call in flight at once (`Run`'s
-    semaphore). `fetch_series_stats`
-    resolves a dataset step's manifest into the rows `evidence_from_manifest`
-    checks coverage against; the real fetch by default, injectable for a
-    caller whose `surface` is itself fully virtualised, which raises
-    `StatisticsUnreachableError` or `StatisticsUnusableError` the way the real
-    one does. `label_refs` names the entities of the series a retrieval holds
-    short of its period that the approved source names none for, so an
-    answer can name the largest (`default_label_refs` by default).
-    `on_progress` hears a report with no message as each step starts, every
-    progress report a step's tool call sends, and a report naming the next
-    attempt each time a step is retried, tagged with the step's id.
-    `on_step_ended` hears how each step ended, as it ends
-    (`StepEndedCallback`); a terminal step finishes only once its frame
-    stands as an answer.
-    `cancel_ends_run` is read when the run's computation is cancelled: a
-    cancellation it says ends the run records the run failed (`cancelled`),
-    and any other leaves the run unfinished, for executing the revision again
-    or `resume_run` to carry on. Every cancellation ends the run by default.
-
-    Returns:
-        The plan as the run left it, or unchanged when it could not start,
-        and the outcome.
+    Executing one revision again in the same conversation carries its run on. A new run, a retry
+    included, needs an approval still in force. When the computation is cancelled, a
+    `cancel_ends_run` answering `False` leaves the run unfinished, to be carried on.
 
     Raises:
-        LedgerUnavailableError: the ledger's store could not record or read
-            the run (`execute_authorised`).
+        LedgerUnavailableError: the ledger's store could not record or read the run.
     """
     work = approved_work(plan, approver=approver, conversation_id=conversation_id)
     if isinstance(work, UnrunnablePlan):
@@ -790,17 +642,8 @@ async def execute_approved_plan(
 async def _run_workflow(
     submission: Submission, *, run_id: str, ledger: RunLedger, runtime: Runtime
 ) -> RunOutcome:
-    """Run `submission`'s workflow as run `run_id` and return what came of it.
-
-    Private: reachable only through `_carry_out`, once the run is admitted
-    and `running`.
-
-    Returns:
-        `Accepted` when every step ran and every requirement is met,
-        `MethodChoiceNeeded` when a tool refused with a choice for the user,
-        `RediscoveryNeeded` when a tool said only a refresh could fix its
-        refusal, `Refused` otherwise. A stop's own `also_stopped` names the
-        run's other stops, in the order met. Each carries `run_id`.
+    """Run `submission`'s workflow as run `run_id`, which must be admitted and `running`. A stop's
+    `also_stopped` names the run's other stops, in the order met.
     """
     run = Run(submission, run_id=run_id, ledger=ledger, runtime=runtime)
     try:
@@ -811,7 +654,6 @@ async def _run_workflow(
 
 
 def _stop_outcome(stopped: Stopped) -> Stop:
-    """The outcome `stopped` carries, its own `also_stopped` naming its siblings."""
     if not stopped.siblings:
         return stopped.outcome
     return stopped.outcome.model_copy(update={"also_stopped": stopped.siblings})
@@ -832,26 +674,12 @@ async def read_anchors(
 ) -> tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded:
     """Resolve the newest period of each group of `workflow`'s rolling steps, as its run would.
 
-    Takes a run's own path (`Run.read_anchors`): the surface check, the
-    retrievals the groups rest on, checked against `requirements` as
-    evidence, and the calls that count each group's year
-    (`harness.pipeline.compilation.rolling.calculations`), whose answers state it.
-    dfo-apis keeps what they compute, so the run is answered from it. Nothing is
-    admitted to a ledger and nothing is recorded. `revision` names the work in a stop's
-    outcome. The other arguments but the last are
-    `execute_approved_plan`'s. No answer is written from the read, so it asks
-    no names for its series (`no_label_refs`).
+    dfo-apis keeps what the calls compute, so the run is answered from it. Nothing is admitted to a
+    ledger. A group that `held` names reads as that one, and its retrievals run only when another
+    group rests on them too. A group whose calls found no rows is left out.
 
-    A group whose key (`HeldAnchor.key`) one of `held` carries reads as that
-    one, and its retrievals run only when another group rests on them too.
-
-    Returns:
-        Each group's `AnchorRead`, in the order its run resolves them, empty
-        for a workflow with no rolling step and without a group whose calls found
-        no rows, each holding the stop a run would meet on a step the group's year
-        rests on, with no `run_id`; or the outcome a run of `workflow` stops on before any
-        retrieval, on a retrieval whose stop names no step, or on a step
-        reading only entities the retrievals left out.
+    Returns the outcome a run would stop on instead, when it stops before any retrieval, on a
+    retrieval whose stop names no step, or on a step reading only entities the retrievals left out.
     """
     runtime = Runtime(
         surface=surface,

@@ -1,20 +1,3 @@
-"""Compiled plans of shares of ODA, each source the caller's.
-
-`us_share_of_kenya_oda` is the United States' share of ODA to Kenya, each
-year: `us` reads the United States' ODA to Kenya and `all_oda` every
-donor's, which `all_by_year` totals by year; `share` divides the first by
-that total, and any steps `then` names read the share. The source
-`all_oda` reads is one binding the total for official donors (DAC)
-(`DAC_DONORS`), one leaving every donor open (`ALL_DONORS`), or one of
-named donors only (`NAMED_DONORS`), to Kenya or to more recipients
-(`UGANDA`).
-
-`us_share_per_recipient` is the United States' share of ODA to each
-recipient, keyed by recipient, over sources leaving the recipients open:
-pooled, of every donor's ODA to all of them; per recipient, of official
-donors' (DAC) ODA to each.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
@@ -66,15 +49,11 @@ _KENYA = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
 _USA = ResolvedEntity(role="origin", ref="country/USA", label="United States")
 _GBR = ResolvedEntity(role="origin", ref="country/GBR", label="United Kingdom")
 UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
-# The United States as a recipient, which a source resolving it on both
-# sides of the flow holds beside the donor.
+# A source resolving the United States on both sides of the flow lists it beside the donor.
 USA_RECEIVING = ResolvedEntity(role="destination", ref="country/USA", label="United States")
 _PERIOD = Period(start=2015, end=2024)
 
-# The DAC2a source of the United States' ODA to Kenya.
 US_DONOR: dict[str, Any] = {"entities": (_KENYA, _USA)}
-# The DAC2a source of ODA to Kenya from official donors (DAC), the total the
-# source publishes for every official donor, as Search binds it when no donor is named.
 DAC_DONORS: dict[str, Any] = {
     "entities": (
         _KENYA,
@@ -90,16 +69,13 @@ DAC_DONORS: dict[str, Any] = {
         ),
     ),
 }
-# The DAC2a source of ODA to Kenya from each of its 140 providers, private ones included.
 ALL_DONORS: dict[str, Any] = {
     "entities": (_KENYA,),
     "open_entity_axes": (OpenEntityAxis(column="origin", member_count=140),),
 }
 
-# The DAC2a source of ODA to Kenya from the United Kingdom and the United States.
 NAMED_DONORS: dict[str, Any] = {"entities": (_KENYA, _GBR, _USA)}
 
-# A step reading the share: its requirement and its operation, each reading `share`.
 type Then = tuple[EvidenceRequirement, Operation]
 
 
@@ -121,19 +97,17 @@ def us_share_of_kenya_oda(
     whole_of: bool = False,
     group_by: tuple[GroupBy, ...] | None = (GroupBy.PERIOD,),
 ) -> Plan:
-    """The first plan of the module docstring, `all_oda` read from a source
-    stating `whole`'s fields for the donors named `whole_donors` and the
-    recipients named `whole_recipients`, and over those `whole_across`
-    covers, and narrowed by `narrowing` before its total, which reduces by
-    `whole_reduction`, and `us` from one stating `numerator`'s for the
-    donors named `us_donors`, by default `donor` alone. With `every_donor`,
-    `us` reads every donor's ODA and totals it by year, as a share of one
-    sector's ODA does. With `narrowed_from`, the share's numerator is
-    `donor` narrowed out of that retrieval, `us` or `all_oda`. With `whole_of`,
-    `all_oda` is `us`'s whole over every donor, stating no coverage of its own,
-    which `propose_plan` sums (`all_oda_sum`, `Plan.whole_sums`) where `whole`
-    leaves the donors open. `group_by` is the total's, none reading the whole
-    itself."""
+    """The United States' share of ODA to Kenya, each year: `us` divided by `all_oda` totalled by
+    year.
+
+    - `whole` and `numerator` are the fields of the two sources.
+    - `every_donor` makes `us` read every donor and total by year, as a share of one sector's ODA
+      does.
+    - `narrowed_from` takes the numerator by narrowing `donor` out of that retrieval.
+    - `whole_of` makes `all_oda` the whole of `us` over every donor, summed where `whole` leaves the
+      donors open.
+    - With no `group_by` the share reads the whole itself.
+    """
     kenya = Entity(name="Kenya", role="recipient")
     named = (donor,) if us_donors is None else us_donors
     donors = (
@@ -183,10 +157,6 @@ def bilateral_share_of_its_provider_whole(
     donor: str,
     whole_measure: str = "total ODA",
 ) -> Plan:
-    """`donor`'s bilateral ODA as a share of its whole over every provider, compiled:
-    the part read from a source stating what Search's spec block `part` states, and the
-    whole, which states no coverage and the planner's measure `whole_measure`, from
-    one stating what Search's answer for its whole, `whole`, states."""
     period = Period(start=2015, end=2023)
     sources = {
         requirement_id: source_from_spec_block(block).model_dump(
@@ -209,7 +179,7 @@ def bilateral_share_of_its_provider_whole(
             decision_ids=["measure"],
             measure=whole_measure,
             period=period,
-            whole_of=WholeOf(part="us", axis="provider"),
+            whole_of=WholeOf(part="us", axis="flow_scope"),
         ),
         group_by=None,
         sources=sources,
@@ -224,9 +194,9 @@ def us_share_per_recipient(
     whole_recipients: int,
     then: Sequence[Then] = (),
 ) -> Plan:
-    """The second plan of the module docstring, dividing per recipient by
-    `scope`, its numerator source holding `numerator_recipients` recipients
-    and its denominator's `whole_recipients`, then read by each of `then`."""
+    """The United States' share of ODA to each recipient, over sources leaving the recipients open,
+    divided by `scope`: pooled over every donor's ODA to all of them, or per recipient.
+    """
 
     pooled = scope is DenominatorScope.POOLED
 
@@ -292,16 +262,15 @@ def _compiled(
     then: Sequence[Then] = (),
     summed: bool = False,
 ) -> Plan:
-    """`numerator`'s share of `whole`, narrowed by each of `narrowing` in turn
-    and totalled by `group_by` (`all_by_year`), or of `whole` itself when
-    `group_by` is None, reducing by `reduction`. The numerator is totalled
-    by year first (`us_by_year`) when `numerator_by_year`, or with
-    `narrowed_to`, an input id and an entity, is that entity narrowed out of
-    that input. The share is keyed by `axis` and divided by `scope` when
-    given, then read by each of `then`, and the plan compiled with each
-    dataset read from a source stating `sources`' fields. With `summed`, the
-    whole is read through the sum `propose_plan` adds over its open side
-    (`harness.plan.model.requirements.with_whole_sums`)."""
+    """`numerator`'s share of `whole`, compiled.
+
+    - `whole` is narrowed by each of `narrowing`, then totalled by `group_by`, or read as it is when
+      that is None.
+    - The numerator is totalled by year first when `numerator_by_year`.
+    - `narrowed_to`, an input id and an entity, takes the numerator by narrowing that entity out of
+      the input.
+    - `summed` reads the whole through the sum `propose_plan` adds over its open side.
+    """
     steps: list[Then] = []
     sums: tuple[WholeSum, ...] = ()
     if summed:
@@ -397,8 +366,6 @@ def _compiled(
 def _total(
     step_id: str, input_id: str, group_by: tuple[GroupBy, ...], reduction: Reduction
 ) -> Then:
-    """`input_id` reduced by `reduction` grouped by `group_by`, as a requirement
-    and its operation."""
     return (
         AggregateRequirement(
             id=step_id,
@@ -418,7 +385,6 @@ def _total(
 
 
 def _step(operation: Operation, specs: Mapping[str, str]) -> WorkflowStep:
-    """The workflow step carrying out `operation`, bound to the frames it reads."""
     if isinstance(operation, RetrieveOperation):
         return WorkflowStep(
             id=operation.id,

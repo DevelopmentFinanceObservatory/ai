@@ -1,10 +1,5 @@
-"""What a run produces: accepted evidence, a choice for the planner, or a refusal.
-
-Every outcome carries the plan revision it ran, so a reader can tie it to
-exactly what was approved, and the id of the run the ledger recorded it under
-(`harness.pipeline.execution.ledger`), `None` only for a refusal made before admission. Every
-refusal says which step or requirement it is about and what the tool or the
-check said.
+"""What a run produces: accepted evidence, a choice for the planner, or a refusal. An outcome's run
+id is `None` only for a refusal made before admission.
 """
 
 from __future__ import annotations
@@ -129,17 +124,15 @@ class AnalysisWarning(StrictModel):
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
-    """`warnings` with each code and message kept once, at its first place. One code can
-    state several things, as `members_left_out` does for each reason a member is left out, and `leave_out_notes`
-    for each sum."""
+    """`warnings` with each code and message kept once, at its first place. One code can state
+    several things, as `members_left_out` does for each reason.
+    """
     kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
         kept.setdefault((warning.code, warning.message), warning)
     return tuple(kept.values())
 
 
-# A run of list lines in a step's digest, `[start, end)` indexes into its
-# `splitlines()` (`harness.pipeline.execution.artifacts.declared_list_lines`).
 type ListLines = tuple[int, int]
 
 
@@ -206,7 +199,6 @@ class StepRecord(StrictModel):
 
     @property
     def presented_ref(self) -> FrameRef:
-        """The pair the frame is described and drawn by: the one apis serves."""
         return self.manifest_ref or self.frame_ref
 
 
@@ -371,17 +363,15 @@ _OUTCOME_ADAPTER: TypeAdapter[Any] = TypeAdapter(RunOutcome)
 def outcome_from_json(
     raw: JsonValue,
 ) -> Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded:
-    """The outcome a run record holds (`harness.pipeline.execution.ledger.RunRecord.outcome`)."""
     return _OUTCOME_ADAPTER.validate_python(raw)
 
 
 def summed_reads(
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
 ) -> dict[str, tuple[SummedRead, ...]]:
-    """The roots each finished step of `outcome`'s run read summed
-    (`StepRecord.stat_vars_summed`), by step id, for every step that read one.
-    A stored outcome leaves them out, so the ledger keeps them beside it
-    (`harness.pipeline.execution.ledger.RunRecord.stat_vars_summed`)."""
+    """The roots each finished step read summed, by step id. A stored outcome leaves them out, so
+    the ledger keeps them beside it.
+    """
     steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
     return {step.step_id: step.stat_vars_summed for step in steps if step.stat_vars_summed}
 
@@ -389,8 +379,6 @@ def summed_reads(
 def with_summed_reads[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
     outcome: Outcome, reads: Mapping[str, tuple[SummedRead, ...]]
 ) -> Outcome:
-    """`outcome` with each finished step's summed reads put back from `reads`
-    (`summed_reads`)."""
     if not reads:
         return outcome
     name = "steps" if isinstance(outcome, Accepted) else "completed"
@@ -408,10 +396,9 @@ def with_summed_reads[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisco
 def step_warnings(
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
 ) -> dict[str, tuple[AnalysisWarning, ...]]:
-    """The warnings each finished step of `outcome`'s run raised
-    (`StepRecord.warnings`), by step id, for every step that raised one. A
-    stored outcome leaves them out, so the ledger keeps them beside it
-    (`harness.pipeline.execution.ledger.RunRecord.warnings`)."""
+    """The warnings each finished step raised, by step id. A stored outcome leaves them out, so the
+    ledger keeps them beside it.
+    """
     steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
     return {step.step_id: step.warnings for step in steps if step.warnings}
 
@@ -419,8 +406,6 @@ def step_warnings(
 def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
     outcome: Outcome, warnings: Mapping[str, tuple[AnalysisWarning, ...]]
 ) -> Outcome:
-    """`outcome` with each finished step's warnings put back from `warnings`
-    (`step_warnings`)."""
     if not warnings:
         return outcome
     name = "steps" if isinstance(outcome, Accepted) else "completed"
@@ -438,10 +423,9 @@ def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisc
 def step_list_lines(
     outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
 ) -> dict[str, tuple[ListLines, ...]]:
-    """The runs of list lines each finished step of `outcome`'s run declared
-    (`StepRecord.list_lines`), by step id, for every step that declared them, an
-    empty declaration included. A stored outcome leaves them out, so the ledger keeps
-    them beside it (`harness.pipeline.execution.ledger.RunRecord.list_lines`)."""
+    """The runs of list lines each finished step declared, by step id, an empty declaration
+    included. A stored outcome leaves them out, so the ledger keeps them beside it.
+    """
     steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
     return {step.step_id: step.list_lines for step in steps if step.list_lines is not None}
 
@@ -449,8 +433,6 @@ def step_list_lines(
 def with_step_list_lines[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
     outcome: Outcome, list_lines: Mapping[str, tuple[ListLines, ...]]
 ) -> Outcome:
-    """`outcome` with each finished step's list lines put back from `list_lines`
-    (`step_list_lines`)."""
     if not list_lines:
         return outcome
     name = "steps" if isinstance(outcome, Accepted) else "completed"
@@ -465,10 +447,9 @@ def with_step_list_lines[Outcome: Accepted | MethodChoiceNeeded | Refused | Redi
     )
 
 
-# What the orchestrator is told of a stop no tool refused and no evidence check
-# explains, by its kind. `Refused.detail` stays out of the hand-back, since it
-# can quote an exception, the ledger's failure reason or literal spec ids, and
-# is logged instead.
+# What the orchestrator is told of a stop no tool refused and no evidence check explains.
+# `Refused.detail` stays out, since it can quote an exception, the ledger's failure reason or
+# literal spec ids.
 STOP_MESSAGES: dict[RefusalKind, str] = {
     RefusalKind.NOT_APPROVED: "the calculation was not approved",
     RefusalKind.STALE_REVISION: "the calculation changed after it was approved",
@@ -494,26 +475,19 @@ STOP_MESSAGES: dict[RefusalKind, str] = {
 }
 
 
-# What the orchestrator is told of a transport stop no later attempt can get
-# past (`Refused.retryable`), which it reads as the system fault it is.
 PERMANENT_TRANSPORT_MESSAGE = "a data service this step needs is not available"
 
 
 class StopCause(StrEnum):
     """The cause of a refused run's stop, which decides where a caller outside the run routes it."""
 
-    # A later try can get past it.
     TRANSIENT = "transient"
-    # The compiler or the run wrote something wrong, or a server failed of
-    # itself, so nothing the user asked for is wrong.
     HARNESS = "harness"
-    # A fact of the data or of the plan, which the user decides on.
     DATA = "data"
 
 
-# The cause of a stop no tool refused, by its kind. The approval, revision and
-# ledger kinds are the run's own state, so a stop on one is no fact of the data.
-# A stop a tool refused is told by its refusal (`stop_cause`).
+# The cause of a stop no tool refused. The approval, revision and ledger kinds are the run's state,
+# so a stop on one is no fact of the data.
 STOP_CAUSES: dict[RefusalKind, StopCause] = {
     RefusalKind.NOT_APPROVED: StopCause.HARNESS,
     RefusalKind.STALE_REVISION: StopCause.HARNESS,
@@ -535,8 +509,6 @@ STOP_CAUSES: dict[RefusalKind, StopCause] = {
 }
 
 
-# The refusals about the run itself: the approval no longer covers its calls or
-# its data, or the tools are not the ones it was compiled against.
 WHOLE_RUN_REFUSALS = frozenset(
     {
         RefusalKind.AUTHORISATION_EXPIRED,
@@ -547,30 +519,18 @@ WHOLE_RUN_REFUSALS = frozenset(
 
 
 def ends_the_run(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> bool:
-    """Whether `stop` ends the run once its wave is over: it names no step, or it is about the
-    run itself (`WHOLE_RUN_REFUSALS`)."""
     return stop.step_id is None or (
         isinstance(stop, Refused) and stop.refusal in WHOLE_RUN_REFUSALS
     )
 
 
 def permanent_transport_stop(outcome: Refused) -> bool:
-    """Whether `outcome` is a transport stop no later attempt can get past."""
     return outcome.refusal is RefusalKind.TRANSPORT_FAILED and not outcome.retryable
 
 
 def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> StopCause:
-    """Whose `outcome`'s stop is.
-
-    A method choice and a source to discover again are the data's, which a
-    plan settles with the user. A stop carrying a tool's refusal is transient
-    when the tool says waiting helps (`classify_refusal`) or when only an
-    operator's step clears it (`OPERATOR_GATED_CODES`), the harness's when
-    the code says the harness wrote the call wrong or a server failed of
-    itself (`is_harness_fault`), and the data's otherwise. A transport stop
-    is transient when a later attempt can get past it (`Refused.retryable`)
-    and the harness's when none can. Any other stop is told by its kind
-    (`STOP_CAUSES`).
+    """Whose `outcome`'s stop is. A method choice and a source to discover again are the data's,
+    which a plan settles with the user. A refusal only an operator's step clears is transient.
     """
     if not isinstance(outcome, Refused):
         return StopCause.DATA
@@ -586,38 +546,23 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
     return StopCause.DATA
 
 
-# What the user can do about a run the evidence check stopped, one sentence
-# written for the end user, by the code of its first error (`failed_step`). A
-# run's `entity_missing` names a party the approved source does not resolve
-# on a side it binds, so the name is the user's to correct. A name on a side
-# it leaves open is refused before approval
-# (`harness.pipeline.evidence.entities.named_on_open_axes`), so asking without the names would
-# answer another question. `entity_no_series` has no remedy, since the
-# source resolves the name and the retrieval holds no series for it.
+# What the user can do about a run the evidence check stopped, by the code of its first error.
+#
+# `entity_missing` names a party the approved source does not resolve on a side it binds, so the
+# name is the user's to correct; asking without it would answer another question. `entity_no_series`
+# has no remedy, since the source resolves the name and the retrieval has no series for it.
 ISSUE_REMEDIES: dict[EvidenceIssueCode, str] = {
     EvidenceIssueCode.ENTITY_MISSING: "Ask again with each name as the data lists it",
 }
 
 
 def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """The step a stopped run failed at, as its caller is told it: `step_id`, `tool`, `code` and `message`.
+    """The step a stopped run failed at, as its caller is told it.
 
-    `code` is the run's own: a tool's code when one refused, the specific
-    `EvidenceIssueCode` when the evidence check did, `rediscovery_needed` for
-    a source to discover again, and the stop's kind otherwise. A `remedy`
-    says what the user can do: a tool's own (`_refused_step`), or the one
-    `ISSUE_REMEDIES` gives the evidence check's first error. A stop on a
-    tool's refusal also carries that refusal's `retry_mode` and `fix`, which
-    word the user's sentence for it (`harness.cards.plan_card.sentences.failure_sentence`),
-    and the `disposition` `classify_refusal` gave it. Every stop carries its
-    `cause` (`stop_cause`).
-
-    `wave_remedy` is the most severe remedy (`stop_remedy`) of the stop and
-    of each stop in `outcome.also_stopped`, so it is a new plan only when a new
-    plan gets past every stop, and `remedy` reads it. The step
-    named is the stop that decides it, the first of the most severe, so the
-    step, the code, the user's words and the remedy all name one stop, the
-    stop itself whenever it is among them.
+    `code` is a tool's when one refused, the specific `EvidenceIssueCode` when the evidence check
+    did, and the stop's kind otherwise. `wave_remedy` is the most severe remedy of every stop of the
+    run, so it is a new plan only when a new plan gets past them all. The step named is the first
+    stop with that remedy, so the step, the code, the user's words and the remedy all name one stop.
     """
     stops = [stop_step(stop) for stop in (outcome, *outcome.also_stopped)]
     remedies = [stop_remedy(stop) for stop in stops]
@@ -627,13 +572,10 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
 
 
 def stop_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """The step `outcome` itself stopped at, without the run's other stops or
-    remedy."""
     return {**_stopped_at(outcome), "cause": stop_cause(outcome).value}
 
 
 def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """`failed_step` without its `cause` and its `wave_remedy`."""
     if isinstance(outcome, MethodChoiceNeeded):
         return {
             "step_id": outcome.step_id,
@@ -651,18 +593,9 @@ def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
             or f"the source for requirement {outcome.requirement_id!r} needs discovering again",
             **_refusal_terms(outcome.refusal),
         }
-    # `payload`, set on every `STEP_REFUSED` stop, carries the tool's own
-    # `code` and `message` from its `ToolFailure`. `outcome.detail` wraps the
-    # tool's text ("'aggregate' refused: ...") only when the call left one,
-    # since `_refused` falls back to `failure.code` with no `result.text`
-    # (`harness.pipeline.execution.run.Run._stopped_by_refusal`). A `Refused` raised for any
-    # other reason (`EMPTY_ANSWER`, `SHAPE_MISMATCH`, ...) has no tool call
-    # to report and is told by its kind (`STOP_MESSAGES`), unless it carries
-    # `issues` (the `REQUIREMENT_UNMET` stops of `harness.pipeline.execution.run.Run`'s
-    # `_check_evidence` and `_left_out_narrowing_stop` are their only
-    # source). `outcome.detail` there is generic, naming no sub-check of
-    # `check_evidence` and no expected or actual value, so the specific
-    # `EvidenceIssueCode` and its own expected/actual detail lead instead.
+    # The tool's code and message come from `payload`, since `outcome.detail` wraps the tool's text.
+    # For an evidence stop `outcome.detail` is generic, so the specific issue code and its detail
+    # lead instead.
     if outcome.payload is not None:
         return _refused_step(step_id=outcome.step_id, failure=outcome.payload)
     if outcome.issues:
@@ -692,8 +625,6 @@ def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
 
 
 def _refusal_terms(failure: ToolFailure) -> dict[str, Any]:
-    """`failure`'s `retry_mode`, its `fix` and its disposition (`classify_refusal`),
-    as `failed_step` carries them."""
     return {
         "retry_mode": failure.retry_mode,
         "fix": dict(failure.fix),
@@ -702,12 +633,8 @@ def _refusal_terms(failure: ToolFailure) -> dict[str, Any]:
 
 
 def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any]:
-    """`failed_step` for a step the tool itself refused.
-
-    A tool's `fix` can carry its own `remedy`, one sentence written for the
-    end user, where the rest of `fix` holds code/detail prose for a retrying
-    caller. `data_mcp.refusals.refusal` sets one for a
-    `rollup_not_summable` and a `member_not_resolvable`. `plan_done` hands it to the orchestrator under `failed_step`.
+    """`failed_step` for a step the tool itself refused. A `remedy` in the tool's `fix` is written
+    for the end user, where the rest of `fix` is for a retrying caller.
     """
     failed: dict[str, Any] = {
         "step_id": step_id,
@@ -723,23 +650,15 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
 
 
 class StepEnding(NamedTuple):
-    """How one step of a run ended, as `harness.pipeline.execution.run.Run` saw it end, or as
-    its outcome states it (`step_endings`).
+    """How one step of a run ended.
 
-    `status` is `finished` for a step whose call answered and whose result
-    every check passed, a terminal step only once its frame stands as an
-    answer; `cut_off` for a step whose call its budget cut before it
-    returned; `refused` for any other step that stopped. `duration_ms` is the
-    step's last call's, from its start to its answer or its cut, and `None`
-    for a step that made no call of its own and for an ending only the
-    outcome states.
+    `status` is `finished` only when every check passed the result, and for a terminal step once its
+    frame stands as an answer; `cut_off` when the step's budget cut its call; `refused` for any
+    other stop. `duration_ms` is the step's last call's, `None` for a step that made no call and for
+    an ending only the outcome states.
 
-    A finished step carries its last call's answer as `result`, the answer of
-    the tool `called`. A step that did not finish carries the terms its
-    user's sentence reads (`harness.cards.plan_card.sentences.failure_sentence`): its own
-    last call's refusal as `result`, when that refusal is what stopped it,
-    else `terms`, the `code`, `retry_mode` and `fix` of its stop
-    (`stop_terms`) or of a call the transport failed.
+    An unfinished step has its last call's refusal as `result` when that refusal stopped it, else
+    `terms`, the `code`, `retry_mode` and `fix` of its stop.
     """
 
     step_id: str
@@ -751,11 +670,10 @@ class StepEnding(NamedTuple):
 
 
 class AnswerCheck(NamedTuple):
-    """What decides whether a terminal step's frame stands as an answer
-    (`answer_refusal`): whether its tool declares an output schema, which
-    promises a row count, and whether its capability counts an empty result
-    as an answer (`ToolCapability.empty_is_an_answer`, `True` on `filter`
-    alone)."""
+    """What decides whether a terminal step's frame stands as an answer: whether its tool declares
+    an output schema, which promises a row count, and whether an empty result is an answer, which
+    it is for `filter` alone.
+    """
 
     output_schema_declared: bool
     empty_is_an_answer: bool
@@ -764,9 +682,6 @@ class AnswerCheck(NamedTuple):
 def answer_checks(
     workflow: Workflow, capabilities: Sequence[ToolCapability]
 ) -> dict[str, AnswerCheck]:
-    """Each terminal step of `workflow`'s `AnswerCheck`, by step id, under
-    `capabilities`, the run's capability table. A tool with no row there has
-    no empty result that is an answer."""
     empty_answers = {
         capability.tool for capability in capabilities if capability.empty_is_an_answer
     }
@@ -781,14 +696,13 @@ def answer_checks(
 
 
 def answer_refusal(record: StepRecord, check: AnswerCheck) -> RefusalKind | None:
-    """Why finished terminal step `record`'s frame does not stand as an
-    answer under `check`: `STEP_RESULT_UNUSABLE` when its call declared no
-    row count where its tool's output schema promises one, `EMPTY_ANSWER`
-    when it declared zero rows from a tool whose empty result is not an
-    answer. `None` when the frame stands. The run refuses by it as each
-    terminal step finishes (`harness.pipeline.execution.run.Run._answer_refusal`), and
-    `step_endings` reads it back from the outcome, so both end the step
-    alike."""
+    """Why a finished terminal step's frame does not stand as an answer, `None` when it does: a
+    missing row count its tool's output schema promises, or zero rows where an empty result is no
+    answer.
+
+    The run refuses by it and `step_endings` reads it back from the outcome, so both end the step
+    alike.
+    """
     if check.output_schema_declared and record.row_count is None:
         return RefusalKind.STEP_RESULT_UNUSABLE
     if record.row_count == 0 and not check.empty_is_an_answer:
@@ -797,7 +711,6 @@ def answer_refusal(record: StepRecord, check: AnswerCheck) -> RefusalKind | None
 
 
 def _code_terms(code: str) -> dict[str, Any]:
-    """The terms of a stop told by its `code` alone, read as `do_not_retry`."""
     return {"code": code, "retry_mode": "do_not_retry", "fix": None}
 
 
@@ -825,20 +738,12 @@ def step_endings(
     *,
     checks: Mapping[str, AnswerCheck] | None = None,
 ) -> tuple[StepEnding, ...]:
-    """Each step's ending: the one the run recorded (`recorded`, by step id),
-    else the one `outcome` states.
+    """Each step's ending: the one the run recorded, else the one `outcome` states.
 
-    A run read back from the ledger, or one another caller drove, records
-    none here, so its outcome states them: each stop of the run, the outcome
-    itself and each of `also_stopped`, refuses the step it names with its
-    own terms (`stop_terms`), the first stop naming a step deciding. Each
-    terminal step the stopped run finished whose frame does not stand
-    (`answer_refusal` under its `checks` entry, `answer_checks` of the
-    plan's workflow) is refused with the code of its own answer check,
-    whatever stop ended the run. Each other step the run finished
-    (`Accepted.steps`, or a stop's `completed`) is finished. A step none of
-    these names has no ending. With no `outcome`, as when the run raised,
-    only the recorded endings stand, and `checks` is required otherwise.
+    A run read back from the ledger, or one another caller drove, records none here. Each step takes
+    the first stop that names it. A terminal step whose frame does not stand is refused with the
+    code of its answer check, whatever stop ended the run. A step nothing names has no ending.
+    `checks` is required unless `outcome` is `None`, as when the run raised.
     """
     endings = dict(recorded)
     if outcome is None:
@@ -866,12 +771,9 @@ def step_endings(
 
 
 def stop_terms(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """The `code`, `retry_mode` and `fix` the stop `stop` states of its step.
-
-    A stop carrying a tool's refusal, or a payload the executor wrote for the
-    user, is told by that `ToolFailure`'s terms. Any other stop is told by its
-    `stop_step` code, read as `do_not_retry`; a transport stop no attempt
-    gets past reads `internal_error` there.
+    """The `code`, `retry_mode` and `fix` a stop states of its step. A stop without a refusal's
+    payload reads as `do_not_retry`, and a transport stop no attempt gets past as
+    `internal_error`.
     """
     failure = stop.payload if isinstance(stop, Refused) else stop.refusal
     if failure is not None:
@@ -884,19 +786,15 @@ class Remedy(StrEnum):
     least to most severe, and a run's remedy is its most severe stop's
     (`failed_step`)."""
 
-    # A plan drafted afresh, from another brief or approved again.
     REPLAN = "replan"
-    # The same plan can run once a service recovers.
     WAIT = "wait"
-    # The user accepts a fact of the data or changes the question.
     USER = "user"
     # The fault is the system's, and nothing the user or a plan does gets past it.
     SYSTEM = "system"
 
 
-# The stops of the harness's own that are approvals a changed plan or tool
-# surface made stale, or that expired. A plan drafted and approved afresh gets
-# past each, so they are the harness's stops that a new plan remedies.
+# The harness's stops that a new plan remedies: approvals a changed plan or tool surface made stale,
+# or that expired.
 LAPSED_APPROVAL_KINDS = frozenset(
     {
         RefusalKind.NOT_APPROVED,
@@ -906,51 +804,40 @@ LAPSED_APPROVAL_KINDS = frozenset(
     }
 )
 
-# What gets past a stop of the data's that no disposition settles, by its
-# `failed_step` code: a tool's code, the executor's own, a stop's kind or an
-# evidence finding. `remedy` reads it after the cause and the disposition, and
-# `tests/pipeline/execution/test_outcomes.py` keeps its keys equal to the codes that
-# reach it, so a new code is placed on purpose.
+# What gets past a stop of the data's that no disposition settles, by its `failed_step` code. A test
+# keeps its keys equal to the codes that reach it, so a new code is placed on purpose.
 #
-# `REPLAN` is a failure a plan drafted from another brief avoids, reading
-# another source, spec, scope, frame or method. `USER` is a fact of the data
-# the user accepts or changes the question for, a tool no workflow step calls,
-# or a stop no other brief changes this turn.
+# `REPLAN` is a failure a plan drafted from another brief avoids. `USER` is a fact of the data, a
+# tool no workflow step calls, or a stop no other brief changes this turn.
 _DATA_STOP_REMEDY: dict[str, Remedy] = {
-    # data-mcp: a facet, node, spec or family a different spec avoids.
     "facet_not_available": Remedy.REPLAN,
     "default_facet_undefined": Remedy.REPLAN,
     "node_not_held": Remedy.REPLAN,
     "member_not_resolvable": Remedy.REPLAN,
     "rollup_not_summable": Remedy.REPLAN,
-    # A ceiling that names no kind a narrower scope avoids is the user's to narrow. A
-    # ceiling a narrower request avoids is a method choice.
+    # This ceiling names no kind; one a narrower request avoids is a method choice.
     "over_ceiling": Remedy.USER,
     "capability_unavailable": Remedy.USER,
     # Every plan needs the same allowance, which a guest widens by signing in.
     "allowance_exhausted": Remedy.USER,
     "entity_not_found": Remedy.USER,
-    # A definition the platform refused to register, or a refusal of the
-    # request under a code the server does not map, which another spec or
-    # request may avoid. A service's own failure is the harness's
-    # (`is_upstream_fault`).
+    # A definition or request the platform refused, which another may avoid. A service's failure is
+    # the harness's.
     "upstream_error": Remedy.REPLAN,
-    # Tools no workflow step calls (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
     "skill_not_found": Remedy.USER,
     "skill_resource_not_found": Remedy.USER,
-    # analysis-mcp: a frame, unit, join or method a different plan avoids.
     "stat_var_unresolved": Remedy.REPLAN,
     "several_members": Remedy.REPLAN,
     "frame_too_large": Remedy.REPLAN,
     "calculation_too_long": Remedy.REPLAN,
-    # A narrower scope gets past a frame data-mcp minted that failed its
-    # integrity check, since it mints another content version. Any other
-    # stored frame that fails is the store's fault (`is_store_fault`).
+    # A frame data-mcp minted, which a narrower scope mints as another content version. Any other
+    # stored frame that fails is the store's fault.
     "frame_integrity_failed": Remedy.REPLAN,
     "non_finite_result": Remedy.REPLAN,
     "frame_not_held": Remedy.REPLAN,
     "version_expired": Remedy.REPLAN,
     "version_replaced": Remedy.REPLAN,
+    "snapshot_revoked": Remedy.REPLAN,
     "version_withdrawn": Remedy.REPLAN,
     "mixed_time_grain": Remedy.REPLAN,
     "filter_unit_conversion_unsupported": Remedy.REPLAN,
@@ -958,37 +845,28 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "derived_input_unusable": Remedy.REPLAN,
     "derived_input_ordinal": Remedy.REPLAN,
     "quotient_of_side_unit_unsupported": Remedy.REPLAN,
-    # What to leave out is the user's to change: the data holds it in no row of its own.
     "left_out_member_absent": Remedy.USER,
     "left_out_group_without_members": Remedy.USER,
     "left_out_member_held": Remedy.USER,
     "rendering_not_recorded": Remedy.REPLAN,
     "rolling_grain_unsupported": Remedy.REPLAN,
-    # No year half of the series hold, or a pairing whose sides share no key.
     "rolling_anchor_unresolved": Remedy.USER,
-    # A period that starts after the latest year of the data, for the user to move.
     "period_ends_before_it_starts": Remedy.USER,
-    # Amounts counted twice. The total or its parts, and one year or the change between
-    # years, are different figures, so the user says which.
     "series_counted_twice": Remedy.USER,
     "stock_added_over_years": Remedy.USER,
-    # The question stands, and a plan with a whole that includes the part answers it, as one
-    # does for the compiler's `share_part_outside_whole`. dfo-apis checks that plan too.
+    # The question stands, and a plan with a whole that includes the part answers it.
+    "share_of_itself": Remedy.REPLAN,
     "share_part_outside": Remedy.REPLAN,
-    # The average of the rates, or the ratio of the two totals, is another plan.
     "composed_unit_sum_unsupported": Remedy.REPLAN,
-    # The executor's own stops on the data a plan read. Each holds for any plan
-    # over the same data, and its refusal tells the user what to ask instead:
-    # the latest year the series reach, a later start, or the family read apart.
+    # Each is true of any plan over the same data, and its refusal tells the user what to ask
+    # instead.
     "rolling_anchor_behind_plan": Remedy.USER,
     "rolling_window_outside_dataset": Remedy.USER,
     "rolling_pair_unmatched": Remedy.USER,
     "family_not_summed": Remedy.USER,
-    # The run's own stops on what it retrieved.
     "requirement_unmet": Remedy.REPLAN,
     "empty_answer": Remedy.REPLAN,
-    # The evidence check's findings on what a retrieval holds, which another
-    # source, scope or reading avoids.
+    # Another source, scope or reading avoids these findings on what a retrieval has.
     "no_data_at_source": Remedy.REPLAN,
     "data_unverified": Remedy.REPLAN,
     "identity_unverified": Remedy.REPLAN,
@@ -1011,11 +889,6 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "rows_empty": Remedy.REPLAN,
     "coverage_gaps": Remedy.REPLAN,
     "grain_ambiguous": Remedy.REPLAN,
-    # The findings no other brief changes this turn: the user's name as the
-    # data lists it, a named party with no series, a period the data does not
-    # reach or confirm, a family the turn approves again as it was, a rebound
-    # binding every search meets, and a manifest that read another pin or
-    # states no statistics.
     "entity_missing": Remedy.USER,
     "entity_no_series": Remedy.USER,
     "window_short": Remedy.USER,
@@ -1033,28 +906,16 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
 
 
 def remedy(failed: Mapping[str, object]) -> Remedy:
-    """What gets past the stopped run `failed`, its `failed_step`, names: the
-    `wave_remedy` it carries. A failed step that carries none is the system's.
-
-    `REPLAN`: a plan drafted afresh, so the turn's plan call is given back once.
-    `WAIT`: a service did not answer, so no plan is given back and the user is
-    told to try again shortly. `USER`: the user accepts a fact of the data or
-    changes the question. `SYSTEM`: the fault is the system's, and the user is
-    not asked to change the question.
+    """What gets past the stopped run `failed` names. `REPLAN` gives the turn's plan call back once,
+    and `WAIT` gives none back. A failed step with no `wave_remedy` is the system's.
     """
     stated = failed.get("wave_remedy")
     return Remedy(stated) if isinstance(stated, str) and stated in set(Remedy) else Remedy.SYSTEM
 
 
 def stop_remedy(failed: Mapping[str, object]) -> Remedy:
-    """What gets past one stop, `failed` as `failed_step` states it alone.
-
-    Read in order: a transient stop waits, and a stop of the harness's own is
-    the system's, except an approval a fresh plan gets past
-    (`LAPSED_APPROVAL_KINDS`). A data stop a method choice or a rediscovery
-    settles (`Disposition`) is re-planned. Any other is decided by its code
-    (`_DATA_STOP_REMEDY`), and an unplaced code is the user's, which asks for
-    no second approval. A stop with no cause is the system's.
+    """What gets past one stop alone. An unplaced code is the user's, which asks for no second
+    approval, and a stop with no cause the system's.
     """
     cause = failed.get("cause")
     code = failed.get("code")

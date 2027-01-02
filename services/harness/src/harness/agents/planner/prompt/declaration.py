@@ -1,19 +1,8 @@
 """The minimal planner's three tool declarations: `plan`, `ask_user` and `get_skill`.
 
-`plan` takes the draft program (`harness.agents.planner.draft.model.Draft`) as two flat lists, with
-no `$ref` and no `anyOf`: `reads`, each read of a reading or of a measure, and `steps`,
-each computing from a read or an earlier step, which states the `op` and the `of`
-every op takes. Its description carries the read forms and the op signatures, and a
-property whose name does not say what it holds a text of ten words or fewer; the
-instruction says how a step marks its asks. The server checks which fields each op
-takes (`harness.agents.planner.draft.lower.lower`). `removed_asks` numbers the asks a change of a
-plan removes, and `new_question` marks a change that asks a different question, sent
-with nothing else.
-
-`ask_user` and `get_skill` are built from `harness.tools.shared` through the walk the
-orchestrator's served declarations take
-(`harness.agents.orchestrator.declarations.described_declaration`), so this module states no text
-for them and the two agents declare the same schema.
+`plan` takes the draft program as two flat lists, with no `$ref` and no `anyOf`. The server checks
+which fields each op takes. `ask_user` and `get_skill` are built from `harness.tools.shared` as the
+orchestrator's are, so the two agents declare the same schema.
 """
 
 from __future__ import annotations
@@ -35,24 +24,23 @@ from harness.plan.texts import (
 from harness.tools.shared import ask_user_fields, get_skill_fields
 
 PLAN_NAME = "plan"
-# The outcome of a call answered after an earlier call of its response ended the run,
-# which runs nothing and which the model never reads (`harness.agents.planner.run`).
+# The call ran nothing, and the model never reads this answer.
 NOT_RUN = "not_run"
 
 PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
 read(spec, last?, from?, to?): a reading, by its id
 read(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits
-aggregate(of, by?, how=sum, without?): total or average per period, by at most one side; for one share \
-of named parties "together" or "combined", total them first with by=none
+aggregate(of, by?, how=sum|mean|max|min, without?): per period, by at most one side; for one share of \
+named parties "together" or "combined", total them first with by=none
   without: names a sum leaves out, a group by its own name, of a side read member by member; with by of
   that side, it lists the others; use it, not a total minus another
 top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
-share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
+share_of(of, per, how, over: side|none): how=share for a percentage of per; ratio for of per unit of per
 change_over(of, from?, to?, change=relative)
 compare(of, with, how=difference): difference or sum of two results
-join(of, with)
+join(of, with): two measures
 filter(of, keep): named members, a place level, or a threshold
 last=5, alone, is the latest five years. A period is "2019" or "latest"; in change_over \
 also "5 years before latest"."""
@@ -190,14 +178,12 @@ PLAN_PARAMETERS: dict[str, Any] = {
 
 
 def plan_declaration() -> types.FunctionDeclaration:
-    """The `plan` tool's declaration."""
     return types.FunctionDeclaration(
         name=PLAN_NAME, description=PLAN_DESCRIPTION, parameters_json_schema=PLAN_PARAMETERS
     )
 
 
 def ask_user_declaration() -> types.FunctionDeclaration:
-    """`ask_user` as `harness.tools.shared` states it, the orchestrator's own parameters."""
     return described_declaration(
         ASK_USER_NAME,
         description=ASK_USER_DESCRIPTION,
@@ -207,7 +193,6 @@ def ask_user_declaration() -> types.FunctionDeclaration:
 
 
 def get_skill_declaration() -> types.FunctionDeclaration:
-    """`get_skill` as `harness.tools.shared` states it, data-mcp's parameters."""
     return described_declaration(
         GET_SKILL_NAME,
         description=GET_SKILL_DESCRIPTION,
@@ -217,7 +202,6 @@ def get_skill_declaration() -> types.FunctionDeclaration:
 
 
 def declarations() -> list[types.FunctionDeclaration]:
-    """The three declarations the minimal planner sends, in a fixed order."""
     return [plan_declaration(), ask_user_declaration(), get_skill_declaration()]
 
 

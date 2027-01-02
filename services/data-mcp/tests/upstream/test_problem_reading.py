@@ -1,5 +1,3 @@
-"""How `UpstreamClient` reads a refused `/v2` call: which it repeats, and what it keeps."""
-
 from collections.abc import Mapping
 
 import httpx2
@@ -36,10 +34,8 @@ async def test_the_base_url_comes_from_settings() -> None:
     [
         ("GET", _DATASET, "service_unavailable", 3),
         ("POST", f"{_DATASET}/versions", "upstream_error", 3),
-        # Its action is `retry`, and the caller decides when.
         ("GET", _DATASET, "rate_limited", 1),
         ("GET", _DATASET, "internal_error", 1),
-        # Its action is `fix`: the same request gets the same answer.
         ("POST", "/v2/datasets", "request_invalid", 1),
         ("POST", f"{_DATASET}/versions", "too_many_rows", 1),
     ],
@@ -47,7 +43,6 @@ async def test_the_base_url_comes_from_settings() -> None:
 async def test_only_a_502_503_or_504_problem_whose_action_is_retry_is_repeated(
     method: str, path: str, code: str, attempts: int
 ) -> None:
-    # The versions route states a wait on its 502 too.
     headers = {"Retry-After": "1"} if code == "upstream_error" else None
     calls, handler = _counting_handler(problem_response(code, headers=headers))
     _delays, sleep = _recording_sleep()
@@ -63,8 +58,7 @@ async def test_only_a_502_503_or_504_problem_whose_action_is_retry_is_repeated(
 
 
 async def test_json_that_is_no_problem_document_is_read_by_its_status() -> None:
-    """A proxy can answer well-formed JSON on a 503. Read as a problem it would state no
-    `retry`, and a passing failure would not be repeated."""
+    """Read as a problem, a proxy's JSON on a 503 would state no `retry`."""
     calls, handler = _counting_handler(
         off_contract(httpx2.Response(503, json={"error": "unavailable"}), reason="a proxy's reply")
     )
@@ -91,7 +85,7 @@ async def test_the_members_a_problem_adds_reach_the_error() -> None:
 
 
 async def test_an_oversized_problem_keeps_its_code_and_drops_its_added_members() -> None:
-    """The cap bounds what is retained: the code is read before the body is cut."""
+    """The code is read before the body is cut."""
     document = problem("request_invalid", detail="x" * (80 * 1024), pointer="/filters/place")
     _calls, handler = _counting_handler(
         httpx2.Response(400, json=document, headers={"content-type": "application/problem+json"})

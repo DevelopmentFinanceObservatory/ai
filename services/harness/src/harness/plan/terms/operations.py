@@ -1,17 +1,8 @@
 """The closed set of operations a plan's requirements resolve into.
 
-The translator proposes a `Translation`: operations that retrieve each
-requirement's evidence and work on it, and which of them answer the question.
-`harness.pipeline.compilation.compile` turns those into tool calls. The set is closed on purpose,
-and an operation carries only what the compiler needs to build a call --
-which requirement it retrieves, which earlier operation it reads, a reduction,
-a window, an entity by name. Tool names, column names and frame references are
-the compiler's to write, from the requirement and the source discovery found,
-so none of them can be proposed.
-
-Every operation carries out exactly one requirement (`requirement_id`) and
-repeats that requirement's calculation fields, so the compiler can compare
-one against the other and prove they agree -- see `harness.plan.model.proof.mismatches`.
+Tool names, column names and frame references are left out, so a model cannot propose them: the
+compiler writes them. Each operation carries out exactly one requirement and repeats its calculation
+fields, so the two can be proved to agree.
 """
 
 from __future__ import annotations
@@ -27,6 +18,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     LeftOut,
     Predicate,
     RankAmong,
@@ -38,6 +30,7 @@ from harness.plan.terms.records import (
     StrictModel,
     TaggedModel,
     Year,
+    check_denominator_axis,
     check_rolling_window,
 )
 
@@ -309,10 +302,11 @@ class ShareOfOperation(TaggedModel):
     requirement_id: Identifier = Field(description="The requirement this operation carries out.")
     numerator: Side = Field(description="The side this share is a share of.")
     denominator: Side = Field(description="The side `numerator` is divided by.")
-    axis: str | None = Field(
+    axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
-        description="The role dimension to compute one share per entity on, rather than one figure overall.",
+        description=(
+            "The role dimensions to compute one share per entity on, rather than one figure overall."
+        ),
     )
     denominator_scope: DenominatorScope | None = Field(
         default=None,
@@ -321,11 +315,17 @@ class ShareOfOperation(TaggedModel):
             "total, 'pooled' divides every entity by one total summed across the population."
         ),
     )
+    denominator_axis: Annotated[KeyPhrases | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        description=(
+            "The role the denominator's frame carries the entities of each `axis` under, in "
+            "order, where it is not `axis`."
+        ),
+    )
 
     @model_validator(mode="after")
     def _sides_differ(self) -> ShareOfOperation:
-        # As `harness.plan.model.requirements.ShareOfRequirement._sides_differ`: one side keyed by
-        # `axis` and pooled across it is each member's share of their total.
+        # One side keyed by `axis` and pooled across it is each member's share of their total.
         if (
             self.numerator == self.denominator
             and self.denominator_scope is not DenominatorScope.POOLED
@@ -344,6 +344,11 @@ class ShareOfOperation(TaggedModel):
                 "denominator_scope is stated exactly when axis is: an un-keyed share has one "
                 "denominator value and the question does not arise, a keyed share must state it"
             )
+        check_denominator_axis(
+            self.axis,
+            self.denominator_axis,
+            matched=self.denominator_scope is DenominatorScope.PER_AXIS,
+        )
         return self
 
 
@@ -359,21 +364,19 @@ class QuotientOfOperation(TaggedModel):
     requirement_id: Identifier = Field(description="The requirement this operation carries out.")
     numerator: Side = Field(description="The side that is divided.")
     denominator: Side = Field(description="The side `numerator` is divided by.")
-    axis: str | None = Field(
+    axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
         description=(
-            "The numerator's role dimension to compute one quotient per entity on, rather "
+            "The numerator's role dimensions to compute one quotient per entity on, rather "
             "than one figure overall. Alone, every entity divides by the denominator's one "
             "total."
         ),
     )
-    denominator_axis: str | None = Field(
+    denominator_axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
         description=(
-            "The role the denominator's frame carries the same entities under, so each "
-            "divides by its own counterpart."
+            "The role the denominator's frame carries the entities of each `axis` under, in "
+            "order, so each divides by its own counterpart."
         ),
     )
 
@@ -388,11 +391,7 @@ class QuotientOfOperation(TaggedModel):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientOfOperation:
-        if self.denominator_axis is not None and self.axis is None:
-            raise ValueError(
-                "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis"
-            )
+        check_denominator_axis(self.axis, self.denominator_axis)
         return self
 
 

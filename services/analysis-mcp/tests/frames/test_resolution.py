@@ -1,12 +1,3 @@
-"""`analysis_mcp.frames.resolution`: the derived-ness marker reader
-(`read_derived_marker`, `DerivedMarker`).
-
-Also covers this module's own import-time side effect: registering
-`derive_frame_content_version` into `common.materialisation.content_version`'s
-shared registry, mirroring `analysis_mcp.frames.trace`'s own `register_trace_codec`
-call and its own `test_trace_round_trips_through_the_common_trace_codec`.
-"""
-
 from __future__ import annotations
 
 from analysis_mcp.frames.resolution import (
@@ -68,8 +59,7 @@ def test_read_derived_marker_defaults_absent_fields_to_false() -> None:
 
 
 def test_read_derived_marker_reads_a_stored_trace_carrying_retired_keys() -> None:
-    """A trace stored before `spans_periods`/`rank_relabelled` retired still
-    reads, keeping the flags this toolkit still knows."""
+    """A stored trace may have `spans_periods` and `rank_relabelled`, which no field names."""
     trace = _trace_with_detail(
         {
             "derived": {
@@ -86,11 +76,6 @@ def test_read_derived_marker_reads_a_stored_trace_carrying_retired_keys() -> Non
 
 
 def test_derive_frame_content_version_is_registered_as_the_stores_deriver() -> None:
-    """Importing this module (transitively, as every verb tool already does) registers
-    `derive_frame_content_version` into `common.materialisation.content_version`'s
-    registry -- `common.materialisation.stores.factory.build_store` resolves this same registered
-    deriver when a service asks for `verify_content_version_on_read`, regardless of
-    which service's own lifespan builds the store."""
     registered = get_content_version_deriver()
     assert registered is not None
 

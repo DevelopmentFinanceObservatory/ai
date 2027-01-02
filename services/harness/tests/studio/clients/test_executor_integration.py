@@ -1,10 +1,6 @@
-"""The executor against the real services: a plan is compiled, approved and run.
+"""The executor against the in-process services: a plan is compiled, approved and run.
 
-`get_data`, called on data-mcp in process, registers a frame in the shared
-store; `aggregate`, on analysis-mcp in process, resolves that frame; the executor binds the one to the other, checks the retrieval against
-its requirement, and accepts the run. The upstream mint is a canned response
-and the artifact fetch is patched at the one function nothing threads a transport
-into, so no socket opens (see `test_materialisation_across_services.py`).
+The upstream mint is canned and the artifact fetch patched, so no socket opens.
 """
 
 from __future__ import annotations
@@ -131,31 +127,25 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture
 def derives(monkeypatch: pytest.MonkeyPatch) -> Iterator[ComputedDerives]:
-    """dfo-apis' `/v2` datasets, its stored versions and the ones a verb derives."""
     with computed_derives(monkeypatch) as served:
         yield served
 
 
 @pytest.fixture
 def publisher() -> ResultPublisher:
-    """The completion gate's publisher as the deployed app has it,
-    `McpExecutor.publish_result`, which finds each derived frame the runner
-    computed stored with its recipe, and publishes nothing."""
+    """`McpExecutor.publish_result`, as the deployed app has it. It publishes nothing."""
     return McpExecutor(settings=Settings()).publish_result
 
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """`data_mcp.server`'s lifespan leaves `data_mcp.upstream.holder` alone, so a client set
-    here would leak into later tests across the whole workspace suite."""
+    """The lifespan leaves `upstream.holder` alone, so a client set here would leak."""
     yield
     client_holder.set_client(None)
 
 
 def _with_statistics_artifact(response: dict[str, Any]) -> dict[str, Any]:
-    """`response`, a mint response, with a `series_count` for its own `statistics` rows and
-    a statistics-artifact reference, as a mint states them. Mutates and returns `response`.
-    """
+    """As a mint states them. Mutates `response`."""
     statistics = response["statistics"]
     response["series_count"] = len(statistics)
     response["artifacts"] = [
@@ -174,7 +164,6 @@ def _with_statistics_artifact(response: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parquet_bytes() -> bytes:
-    """Ten annual rows for Kenya, one per year of the requirement's period."""
     table = pa.table(
         {
             "stat_var": pa.array(["dcid:DebtServicePaid"] * len(YEARS), type=pa.string()),
@@ -189,12 +178,10 @@ def _parquet_bytes() -> bytes:
     return buf.getvalue()
 
 
-# The version whose frame file is `_parquet_bytes()`.
 CONTENT_VERSION = version_of(_parquet_bytes())
 
 
 def _mint_response() -> dict[str, Any]:
-    """A mint response whose manifest carries the statistics the evidence check reads."""
     return {
         "schema_version": 1,
         "definition": {"schema_version": 1, "spec_id": SPEC_ID, "identity": IDENTITY},
@@ -309,7 +296,6 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     assert isinstance(outcome, Accepted), outcome
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == ["debt", "totals"]
-    # The retrieval's frame is what the aggregate was called with.
     assert outcome.steps[0].frame_ref.spec_id == SPEC_ID
     assert outcome.steps[0].frame_ref.content_version == CONTENT_VERSION
     assert outcome.results["totals"].spec_id not in ("", SPEC_ID)
@@ -320,8 +306,7 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     assert evidence.requirement_id == "annual_debt_service"
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.window == Period(start=2015, end=2024)
-    # The version's dataset is the approved one, which proves its membership, and the
-    # source's unit states a currency and no price basis.
+    # The source's unit states a currency and no price basis.
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
     assert evidence.citation.startswith("World Bank")
 
@@ -334,9 +319,7 @@ async def test_an_approved_retrieval_reads_its_stored_version_through_the_in_pro
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """A plan that only retrieves: data-mcp reads the dataset's latest version through
-    the `/v2` version routes and registers its frame, and the executor reads the version
-    result as the step's frame, its evidence and its citation."""
+    """The version result is the step's frame, its evidence and its citation."""
     _with_statistics_artifact(_mint_response())
     versions = derives.stored
     versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
@@ -398,7 +381,6 @@ async def test_an_approved_retrieval_reads_its_stored_version_through_the_in_pro
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.window == Period(start=2015, end=2024)
     assert evidence.citation == "World Bank"
-    # Only the version routes were called, and the Parquet file read once.
     assert versions.read == ["parquet"]
 
 
@@ -413,7 +395,6 @@ TANZANIA_RECIPIENT = ResolvedEntity(role="recipient", ref="country/TZA", label="
 
 
 def _donor_parquet_bytes(*, spec_id: str, values: dict[str, float]) -> bytes:
-    """One row per donor for 2023, under `spec_id`'s own stat_var."""
     stat_var = (
         "dcid:OfficialDevelopmentAssistanceToHealth"
         if spec_id == HEALTH_SPEC
@@ -473,9 +454,8 @@ def _donor_mint_response(*, spec_id: str, values: dict[str, float]) -> dict[str,
                 "url": "/links/should-not-be-fetched",
             }
         ],
-        # One series per entity, matching a real manifest's own shape: a
-        # combined entry naming all three donors reads as one series with
-        # more observations than its own one-year span (`grain_ambiguous`).
+        # One combined entry naming all three donors would read as one series with more observations
+        # than its one-year span (`grain_ambiguous`).
         "statistics": [
             {
                 "stat_var": f"dcid:{stat_var}",
@@ -505,16 +485,9 @@ TOTAL_VALUES = {
 
 
 def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """`retrieve(health) + retrieve(total) -> share_of(axis=donor, per_axis) -> rank`,
-    run through the real compiler and the real in-process services rather than
-    the bare tool functions."""
-    # The compiler's own width check (`_check_side`) reasons about
-    # `SelectedSource.entities`, which is what discovery resolved for the
-    # requirement's own named focus -- one donor -- not the wider
-    # population the real retrieved frame will carry once `get_data` runs.
-    # Naming all three here would trip `ENTITY_REQUIRED` the same way the
-    # compiler's own keyed-share precedent avoids it
-    # (`test_compile.py::test_rank_donors_by_their_share_of_oda_to_health_compiles_end_to_end`).
+    """`retrieve(health) + retrieve(total) -> share_of(axis=donor, per_axis) -> rank`."""
+    # `SelectedSource.entities` is what discovery resolved for the requirement's one named donor.
+    # Naming all three the frame has would trip `ENTITY_REQUIRED`.
     focus = (ResolvedEntity(role="donor", ref="country/USA", label="United States"),)
     health_source = SelectedSource(
         spec_id=HEALTH_SPEC,
@@ -544,12 +517,8 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
             "identity"
         ],
     )
-    # `among='population'` means the *source* holds every donor; the
-    # requirement itself names one focus entity, exactly like the compiler's
-    # own keyed-share precedent (`test_compile.py::
-    # test_rank_donors_by_their_share_of_oda_to_health_compiles_end_to_end`)
-    # -- naming all three here would trip `ENTITY_REQUIRED`, since a whole
-    # side over several named entities has no defined single series.
+    # `among='population'` means the source has every donor, while the requirement names one. Naming
+    # all three would trip `ENTITY_REQUIRED`.
     health_req = DatasetRequirement(
         id="health_oda",
         decision_ids=["measure"],
@@ -637,11 +606,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """`retrieve(health) + retrieve(total) -> share_of(axis=donor) -> rank`, run
-    through the real compiler and the real in-process services. France spends
-    less on health than Germany would (not modelled here) but has the
-    largest *share* of its own total, so a rank that read the raw values
-    instead of the shares would put France last, not first."""
+    """France has the largest share of its total but not the largest health figure."""
 
     versions = derives.stored
     for spec_id, values in ((HEALTH_SPEC, HEALTH_VALUES), (TOTAL_SPEC, TOTAL_VALUES)):
@@ -665,7 +630,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == ["health", "total", "health_share", "ranked"]
     rank_digest = outcome.steps[-1].digest
-    # France's share of its own total, 0.75, in per cent.
+    # France's share of its total is 0.75.
     assert "\n  - country/FRA: 75.0%\n" in rank_digest
 
 
@@ -680,10 +645,7 @@ RANK_IDENTITY: dict[str, Any] = {
 
 
 def _rank_parquet_bytes() -> bytes:
-    """Kenya and Tanzania across all three years; Uganda has no row in 2011
-    -- a genuine hole in the population's own series, the fixture the
-    plan-level narrowing rule (a filter between the rank and the growth)
-    exists to keep a growth from tripping over at run time."""
+    """Uganda has no row in 2011, the hole the filter before the growth exists for."""
     rows = [
         ("country/KEN", "2010", 50.0),
         ("country/UGA", "2010", 30.0),
@@ -709,9 +671,7 @@ def _rank_parquet_bytes() -> bytes:
 
 
 def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """`retrieve -> rank(per_period=True) -> filter(EntityIn=[Kenya]) -> growth(absolute)`:
-    the motivating per-period-rank chain, run through the real compiler and
-    the real in-process services."""
+    """`retrieve -> rank(per_period=True) -> filter(EntityIn=[Kenya]) -> growth(absolute)`."""
     source = SelectedSource(
         spec_id=RANK_SPEC,
         sentence="aid received by Kenya, Uganda and Tanzania, 2010 to 2012",
@@ -821,12 +781,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """The motivating per-period-rank chain, over a fixture with a genuine
-    hole (Uganda has no row in 2011), so each year's rank positions depend
-    on which entities reported that year. A population-wide change in rank
-    would mix movement with reporting, which is why the plan narrows to
-    Kenya between the rank and the growth. A fixture with every entity in
-    every period would hide that hole."""
+    """Uganda has no row in 2011, so rank positions depend on who reported that year."""
 
     versions = derives.stored
     versions.add(spec_id=RANK_SPEC, frame_file=_rank_parquet_bytes())
@@ -857,7 +812,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
 
 TOP_DONOR_SPEC = "spec_" + "c" * 32
 
-# ODA disbursed in 2023, in billions of US dollars, keyed by donor ref.
+# In billions of US dollars, by donor ref.
 TOP_DONOR_VALUES = {
     "country/USA": 64.7,
     "country/DEU": 37.9,
@@ -885,7 +840,6 @@ TOP_DONOR_IDENTITY: dict[str, Any] = {
 
 
 def _top_donor_parquet_bytes() -> bytes:
-    """One 2023 row per donor in `TOP_DONOR_VALUES`."""
     donors = sorted(TOP_DONOR_VALUES)
     table = pa.table(
         {
@@ -902,8 +856,7 @@ def _top_donor_parquet_bytes() -> bytes:
 
 
 def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """`retrieve -> rank(limit=3)` over every donor the source holds, run
-    through the translator, the real compiler and the real in-process services."""
+    """`retrieve -> rank(limit=3)` over every donor the source has."""
     source = SelectedSource(
         spec_id=TOP_DONOR_SPEC,
         sentence="ODA disbursed by six DAC donors, 2023",
@@ -967,9 +920,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """A planned `limit=3` reaches `rank` as an argument, so the stored frame
-    holds the three highest donors at their measured amounts, and the three
-    cut donors reach the digest and the trace as a `beyond_limit` exclusion."""
+    """The three cut donors reach the digest and the trace as a `beyond_limit` exclusion."""
 
     derives.sentence = "Ranked donors by ODA, keeping the top 3."
     versions = derives.stored
@@ -1001,7 +952,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     rank_step = outcome.steps[-1]
     assert rank_step.row_count == 3
     assert {row["time_period"] for row in stored} == {"2023"}
-    # The digest names the three highest first, under the sentence the version states.
+    # Under the sentence the version states.
     assert rank_step.digest.startswith(derives.sentence)
     listed = re.findall(r"country/[A-Z]{3}", rank_step.digest)
     assert listed == ["country/USA", "country/DEU", "country/JPN"]
@@ -1012,8 +963,7 @@ APART_YEARS = range(2019, 2024)
 
 
 def _apart_parquet_bytes() -> bytes:
-    """One row a year from 2019 to 2023 for each donor of `TOP_DONORS`, the first
-    donor's the largest and each year one higher than the last."""
+    """From 2019 to 2023, the first donor's the largest and each year one higher than the last."""
     rows = [
         (donor.ref, str(year), 10.0 * (len(TOP_DONORS) - position) + (year - 2019))
         for position, donor in enumerate(TOP_DONORS)
@@ -1034,10 +984,7 @@ def _apart_parquet_bytes() -> bytes:
 
 
 def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """The top three donors in 2019 and in 2023, as
-    `harness.plan.model.requirements.FilterRequirement`'s
-    `predicates` describe years asked for apart. The dataset reads 2019 to 2023 and
-    a `period_in` filter keeps the two years. Translated, compiled and approved."""
+    """The dataset reads 2019 to 2023 and a `period_in` filter keeps the two years."""
     source = SelectedSource(
         spec_id=APART_SPEC,
         sentence="ODA disbursed by six DAC donors, 2019 to 2023",
@@ -1109,10 +1056,7 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     runner: Any,
     pg_database_url: str,
 ) -> None:
-    """2019 and 2023 compile against the in-process services' own tool schemas to a
-    retrieval of 2019 to 2023, a filter keeping 2019 and 2023 by the runner's
-    `category_match` on `time_period`, and a per-year rank. The run keeps the top three donors in each of the two years and
-    no other year, and one chart draws them on the run's own frame."""
+    """The filter compiles to the runner's `category_match` on `time_period`."""
 
     versions = derives.stored
     versions.add(spec_id=APART_SPEC, frame_file=_apart_parquet_bytes())
@@ -1155,7 +1099,6 @@ ROLLING_YEARS = range(2015, 2025)
 
 
 def _rolling_last_years(*, reporting_2024: int) -> dict[str, int]:
-    """Each donor's last reported year: 2024 for the first `reporting_2024`, 2023 for the rest."""
     return {
         donor.ref: 2024 if position < reporting_2024 else 2023
         for position, donor in enumerate(TOP_DONORS)
@@ -1163,7 +1106,6 @@ def _rolling_last_years(*, reporting_2024: int) -> dict[str, int]:
 
 
 def _rolling_parquet_bytes(last_years: Mapping[str, int]) -> bytes:
-    """One row a year for each donor, from 2015 through its last reported year."""
     rows = [
         (ref, str(year), 10.0 * (position + 1) + (year - 2015))
         for position, (ref, last) in enumerate(last_years.items())
@@ -1185,11 +1127,7 @@ def _rolling_parquet_bytes(last_years: Mapping[str, int]) -> bytes:
 
 
 def _rolling_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """`retrieve -> filter(the last five years) -> growth(over them)`, both planned against 2023.
-
-    The dataset runs 2015 to 2024 and two of its six donors report 2024, so the
-    newest year at least half of them hold, and the plan's, is 2023.
-    """
+    """Two of six donors report 2024, so the newest year at least half have is 2023."""
     source = SelectedSource(
         spec_id=ROLLING_SPEC,
         sentence="ODA disbursed by six DAC donors, 2015 to 2024",
@@ -1258,8 +1196,6 @@ def _rolling_approved_plan(decision: Callable[..., Decision], schemas: dict[str,
 
 
 class _CountingSurface:
-    """A surface that passes every call through and keeps each call's tool and arguments."""
-
     def __init__(self, surface: ParentSurface) -> None:
         self._surface = surface
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -1285,11 +1221,7 @@ def run_rolling_plan(
     derives: ComputedDerives,
     pg_database_url: str,
 ) -> Callable[..., Any]:
-    """Return a coroutine function running the rolling plan twice over one version of its data.
-
-    `reporting_2024` donors of six report 2024 in the version. Returns the first run's
-    outcome, the second's, and every call both runs made.
-    """
+    """Runs it twice over one version. Returns both outcomes and every call made."""
 
     async def _run(
         *, reporting_2024: int
@@ -1333,10 +1265,6 @@ async def test_a_rolling_plan_runs_from_the_newest_year_half_of_the_series_hold(
     period: str,
     first: str,
 ) -> None:
-    """The plan states 2018 to 2023. The filter and the growth are one calculation of years
-    relative to the latest one, dfo-apis counts it over the series they read, and the outcome
-    names it.
-    A second run over the same version reads what the first one built."""
     outcome, again, calls = await run_rolling_plan(reporting_2024=reporting_2024)
 
     assert [name for name, _ in calls] == ["get_data", "calculate"] * 2
@@ -1360,8 +1288,7 @@ async def test_a_run_stopped_in_a_build_and_started_again_ends_on_the_same_figur
     derives: ComputedDerives,
     pg_database_url: str,
 ) -> None:
-    """A run cancelled while dfo-apis builds, as a worker that goes away leaves it, sends the
-    same calculation when it runs again and takes its result."""
+    """As when a worker goes away. The calculation is sent again and takes the build's result."""
     last_years = _rolling_last_years(reporting_2024=2)
     derives.stored.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
     client_holder.set_client(data_mcp_client(derives.stored.around(_unexpected)))
@@ -1387,26 +1314,21 @@ async def test_a_run_stopped_in_a_build_and_started_again_ends_on_the_same_figur
     assert derives.builds == ["calculate"]
 
 
-# --- the cards of a rolling plan, drawn by the orchestrator's make_charts --------
-
 _GROWTH_TITLE = "ODA growth over the last five years"
-# The run's frame covers 2018 to 2023.
 _RUN_YEARS_TITLE = "ODA growth, 2018-2023"
 
 
 class _Platform:
-    """Every MCP client `McpExecutor` holds, as one stand-in. `get_data` goes to
-    data-mcp in process. The presentation tools answer from the store and keep
-    what was written: `describe_frame` gives the view of the frame the store
-    holds, `write_component` stores the intent and answers with a resolved
-    revision on the frame the intent names, and `describe_component` reads the
-    stored intent back."""
+    """Every MCP client `McpExecutor` has, as one stand-in.
+
+    `get_data` goes to data-mcp in process, and the presentation tools keep what was written.
+    """
 
     def __init__(self, surface: ParentSurface, *, states_coverage: bool = False) -> None:
         self._surface = surface
         self.writes: list[dict[str, Any]] = []
         self.stored: dict[str, dict[str, Any]] = {}
-        # Whether a described frame states the periods it holds, as presentation-mcp does.
+        # Whether a described frame states its periods, as presentation-mcp does.
         self.states_coverage = states_coverage
 
     async def __aenter__(self) -> _Platform:
@@ -1448,7 +1370,6 @@ class _Platform:
     def _component(
         body: Mapping[str, Any], *, meta: dict[str, Any] | None = None
     ) -> SimpleNamespace:
-        """A component reply as presentation-mcp answers one: `body` in `_meta` alone."""
         return SimpleNamespace(
             is_error=False,
             structured_content=None,
@@ -1483,15 +1404,12 @@ class _Platform:
         }
 
     def created(self) -> list[dict[str, Any]]:
-        """The intent of every create the platform received."""
         return [write["intent"] for write in self.writes if "component_id" not in write]
 
 
 @dataclass
 class _Studio:
-    """The orchestrator's tools over a real `McpExecutor`, after one run of the
-    rolling plan: the run's final frame under its chart id, the platform
-    stand-in."""
+    """After one run of the rolling plan, with the run's final frame under its chart id."""
 
     tools: dict[str, Any]
     context: OrchestratorCall
@@ -1522,8 +1440,7 @@ async def studio(
     derives: ComputedDerives,
     pg_database_url: str,
 ) -> AsyncIterator[_Studio]:
-    """The orchestrator's tools after the rolling plan ran on the in-process services.
-    Two of six donors report 2024, so the run's newest year is 2023."""
+    """Two of six donors report 2024, so the run's newest year is 2023."""
     last_years = _rolling_last_years(reporting_2024=2)
     derives.stored.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
     async with _studio_session(
@@ -1548,9 +1465,6 @@ async def _studio_session(
     result_id: str,
     states_coverage: bool = False,
 ) -> AsyncIterator[_Studio]:
-    """The orchestrator's tools once `plan_of`'s plan ran on the in-process services,
-    the frame of its step `result_id` registered for charts. The rolling cards read a
-    frame's calculation from the dfo-apis `derives` serves."""
     certified: dict[tuple[str, str], list[str]] = {}
 
     def timing(request: httpx2.Request) -> httpx2.Response:
@@ -1590,8 +1504,7 @@ async def _studio_session(
         executor = McpExecutor(
             settings=Settings(), provenance=provenance, rolling_cards=RollingCards()
         )
-        # The plan's steps run as the Studio runs them, so the final frame has
-        # the provenance a card on it must cite.
+        # Run as the Studio runs them, so the final frame has the provenance a card must cite.
         recording = RecordingSurface(surface, provenance=provenance)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         plan = plan_of(schemas)
@@ -1633,9 +1546,7 @@ async def _no_search(**_kwargs: Any) -> dict[str, Any]:
 async def test_charts_of_a_rolling_plan_stand_on_the_runs_frame_and_name_no_year_of_it(
     studio: _Studio,
 ) -> None:
-    """The latest year is counted over every series the plan reads, so a chart of two of
-    its donors, which report a later one, shows the run's own years. A title naming one of
-    those years is refused and the agent is told which."""
+    """The two charted donors report a later year than the one counted over every series."""
     usa, germany = (donor.ref for donor in TOP_DONORS[:2])
     frame_view = studio.context.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(studio.run_frame)]
 
@@ -1655,7 +1566,7 @@ async def test_charts_of_a_rolling_plan_stand_on_the_runs_frame_and_name_no_year
     assert str(titled["fix"]["period"]) in ("2018", "2023")
     created = studio.platform.created()
     assert [intent["frame_ref"] for intent in created] == [studio.run_frame] * 3
-    # No chart states a period, so each shows whatever its frame holds.
+    # No chart states a period, so each shows whatever its frame has.
     assert {tuple(sorted(intent)) for intent in created} == {
         ("frame_ref", "select", "title", "type")
     }
@@ -1668,10 +1579,7 @@ async def test_a_card_finished_after_its_data_moved_on_states_the_new_year_every
     derives: ComputedDerives,
     pg_database_url: str,
 ) -> None:
-    """The plan is approved against 2018 to 2023, and a third donor then reports 2024, so the
-    run counts from 2024. The rows the card draws and the text of its calculation are of 2019
-    to 2024, and its title may name neither those years nor the ones the plan was approved
-    with."""
+    """A third donor reports 2024 after approval. The title may name neither run's years."""
 
     def reported(reporting_2024: int) -> None:
         derives.stored.add(
@@ -1722,7 +1630,6 @@ async def test_a_card_finished_after_its_data_moved_on_states_the_new_year_every
 async def test_a_revise_of_a_rolling_card_names_no_year_and_may_draw_other_donors(
     studio: _Studio,
 ) -> None:
-    """The Edit Card route's writes, at the executor every route shares."""
     usa, germany = (donor.ref for donor in TOP_DONORS[:2])
     await studio.charts(studio.chart([donor.ref for donor in TOP_DONORS]))
 
@@ -1737,7 +1644,6 @@ async def test_a_revise_of_a_rolling_card_names_no_year_and_may_draw_other_donor
 
     assert retitled["outcome"] == narrowed["outcome"] == "ok"
     assert year["refusal"]["code"] == "title_quotes_rolling_period"
-    # The refused revise did not reach the platform.
     assert [write.get("component_id") for write in studio.platform.writes] == [
         None,
         "cmp_1",
@@ -1749,9 +1655,7 @@ async def test_a_revise_of_a_rolling_card_names_no_year_and_may_draw_other_donor
 async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_data(
     studio: _Studio,
 ) -> None:
-    """No plan: the agent fetches a dataset and charts it. `latest_periods`
-    writes a relative window, whose card may name no year, and a chart of every
-    period the frame covers may."""
+    """A card with a relative window may name no year."""
     fetched = await studio.tools["fetch"](ROLLING_SPEC, studio.context)
     (frame,) = fetched["frames"]
     usa = TOP_DONORS[0].ref
@@ -1778,8 +1682,8 @@ async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_da
     assert "names 2024" in titled["error"]
     assert titled["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
     assert str(titled["fix"]["period"]) == "2024"
-    # The platform resolves a relative window as it stores the card, so the
-    # titled chart was stored before its title could be judged, and not drawn.
+    # The platform resolves a relative window as it stores the card, so the titled chart was stored
+    # before its title could be judged.
     relative, _, whole = studio.platform.created()
     assert relative["window"] == {
         "start": {"anchor": "latest", "offset": -4},
@@ -1792,9 +1696,7 @@ async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_da
 async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_refused(
     studio: _Studio, derives: ComputedDerives
 ) -> None:
-    """A definition that ends at 2024 is rebuilt over the same years for good, so
-    a chart counting back from the latest data on it could never move. The agent
-    is told to fetch with an open end; a chart of the whole frame is drawn."""
+    """A definition that ends at 2024 is rebuilt over the same years, so it could never move."""
     derives.windows[ROLLING_SPEC] = {"kind": "range", "from": 2015, "to": 2024}
     fetched = await studio.tools["fetch"](ROLLING_SPEC, studio.context)
     (frame,) = fetched["frames"]
@@ -1814,8 +1716,7 @@ async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_ref
     assert [("window" in intent) for intent in studio.platform.created()] == [False]
 
 
-# "Top 2 by GDP" with no place named: the mint covers every place with data, at every
-# level, and carries each place's types when asked (apis `materialise.enrichment`).
+# "Top 2 by GDP" with no place named: the mint covers every place at every level.
 GDP_IDENTITY: dict[str, Any] = {
     "identity_version": "spec1",
     "shape": {"id": "Amount_EconomicActivity_GrossDomesticProduction_Nominal", "kind": "stat_var"},
@@ -1823,7 +1724,6 @@ GDP_IDENTITY: dict[str, Any] = {
     "requested_window": {"kind": "all"},
     "slots": [],
 }
-# The id apis' registry holds the identity under.
 GDP_SPEC = spec_id_for(canonicalize(GDP_IDENTITY))
 GDP_BY_PLACE: dict[str, tuple[str, float]] = {
     "Earth": ("Place", 105.0),
@@ -1838,8 +1738,7 @@ GDP_BY_PLACE: dict[str, tuple[str, float]] = {
 
 
 def _gdp_parquet_bytes(*, place_types: bool = True) -> bytes:
-    """GDP in 2023 at every place, in the column order apis renders `options.columns`,
-    with each place's types when `place_types`."""
+    """In the column order apis renders, with each place's types when `place_types`."""
     places = list(GDP_BY_PLACE)
     table = pa.table(
         {
@@ -1862,17 +1761,14 @@ def _gdp_parquet_bytes(*, place_types: bool = True) -> bytes:
     return buf.getvalue()
 
 
-# When apis stored each GDP rendering, by whether it carries place types.
 _GDP_CREATED_AT = {False: "2026-10-01T00:00:00+00:00", True: "2026-10-02T00:00:00+00:00"}
 
 
-# Both GDP renderings come back under the version whose canonical frame is the
-# plain one.
+# Both GDP renderings come back under the version whose canonical frame is the plain one.
 GDP_CONTENT_VERSION = version_of(_gdp_parquet_bytes(place_types=False))
 
 
 def _top_countries_by_gdp_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """ "Top 2 by GDP": no place named, a level decision keeping the countries, then the rank."""
     source = SelectedSource(
         spec_id=GDP_SPEC,
         sentence="Nominal GDP",
@@ -1944,9 +1840,7 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """The retrieval reads each place's types from the version's CSV file, the filter
-    keeps the places typed Country, and the top two are the two largest countries:
-    Earth and the World Bank's high-income group, both larger, are left out."""
+    """Earth and the World Bank's high-income group, both larger, are left out."""
 
     versions = _stored_gdp(derives)
 
@@ -1974,7 +1868,6 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
 
 
 def _stored_gdp(derives: ComputedDerives) -> StoredVersions:
-    """GDP's stored version, its CSV file holding each place's types."""
     versions = derives.stored
     versions.add(
         spec_id=GDP_SPEC,
@@ -1985,7 +1878,7 @@ def _stored_gdp(derives: ComputedDerives) -> StoredVersions:
 
 
 def _serve_gdp(derives: ComputedDerives) -> StoredVersions:
-    """Serve GDP's stored version alone: every other dfo-apis call fails the test."""
+    """Every other dfo-apis call fails the test."""
     versions = _stored_gdp(derives)
 
     def unexpected(request: httpx2.Request) -> httpx2.Response:
@@ -2002,9 +1895,7 @@ _TYPE_COLUMN = "observationAbout_type"
 async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_type_column(
     derives: ComputedDerives, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """A plain read of GDP is stored first. A read asking for place types reads the same
-    version's CSV file too, and its frame is a frame of its own holding the type
-    column a level filter reads."""
+    """The typed frame is a separate frame, which a level filter needs."""
     versions = _serve_gdp(derives)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
@@ -2019,8 +1910,7 @@ async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_typ
         typed_ref = (typed.structured_content or {})["frame_ref"]
         held = await get_frame_store().get(FrameRef.model_validate(typed_ref))
 
-    # The typed read reads the canonical frame the plain read stored, and fetches only
-    # the CSV file.
+    # The typed read takes the stored canonical frame and fetches only the CSV file.
     assert versions.read == ["parquet", "csv"]
     assert typed_ref != (plain.structured_content or {})["frame_ref"]
     assert held is not None
@@ -2038,10 +1928,7 @@ async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_typ
 async def test_a_plain_total_after_a_typed_read_of_the_same_version_reads_no_type_column(
     derives: ComputedDerives, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """A read asking for place types stores GDP's typed frame first. A later plain read
-    of the same version gets the plain frame, so a period total over it runs: over the
-    typed frame, whose places span several levels, the total refuses
-    `place_levels_mixed`."""
+    """Over the typed frame the total would refuse `place_levels_mixed`."""
     _serve_gdp(derives)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
@@ -2070,10 +1957,8 @@ def _gdp_surface() -> ParentSurface:
     return ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
-# --- an outside client's path to the OECD's all-donors figures ---
-
-# Official Donors, Total ("DACOfficialDonors") and Private Donors, Total ("DACPrivateDonors") are
-# DAC2a rows that each hold a whole population of donors: Ethiopia, 2021.
+# "DACOfficialDonors" and "DACPrivateDonors" are DAC2a rows that each total a whole population of
+# donors: Ethiopia, 2021.
 OFFICIAL_DONORS_2021 = 4_267_588_068.0
 PRIVATE_DONORS_2021 = 310_811_932.0
 WHOLE_TOTALS: dict[str, float] = {
@@ -2105,7 +1990,6 @@ _WHOLE_TOTAL_IDENTITIES = {
 
 
 def _whole_totals_parquet_bytes(donors: Sequence[str]) -> bytes:
-    """Each of `donors`' 2021 aid to Ethiopia as apis stores it."""
     count = len(donors)
     columns: dict[str, Any] = {
         "stat_var": pa.array(["dcid:Oda"] * count, type=pa.string()),
@@ -2120,8 +2004,8 @@ def _whole_totals_parquet_bytes(donors: Sequence[str]) -> bytes:
     return buf.getvalue()
 
 
-# The enrichment cells apis writes in each whole-total version's CSV file: each donor a
-# total marked whole, of its own class, and Ethiopia a country and an official party.
+# As apis writes them in the CSV: each donor a total marked whole, and Ethiopia a country and an
+# official party.
 _WHOLE_TOTALS_ENRICHMENT: dict[str, dict[str, str]] = {
     "type": {"country/ETH": "Country"},
     "party_kind": {"country/ETH": "party"} | dict.fromkeys(WHOLE_TOTALS, "total"),
@@ -2131,8 +2015,7 @@ _WHOLE_TOTALS_ENRICHMENT: dict[str, dict[str, str]] = {
 
 
 def _serve_whole_totals(derives: ComputedDerives) -> None:
-    """Serve the whole-total specs' stored versions alone: every other dfo-apis call
-    fails the test."""
+    """Every other dfo-apis call fails the test."""
     versions = derives.stored
     for spec_id, (_identity, donors) in _WHOLE_TOTAL_IDENTITIES.items():
         versions.add(
@@ -2159,8 +2042,7 @@ def _flow_surface() -> ParentSurface:
 async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_returns_one_row(
     derives: ComputedDerives, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """The OECD's figure for every official donor, read by an outside model that sets no
-    flag, is the one row it sums."""
+    """An outside model sets no flag."""
     _serve_whole_totals(derives)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
@@ -2182,10 +2064,7 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
 async def test_an_outside_client_sums_a_pair_of_whole_totals_whatever_its_read_asked_for(
     derives: ComputedDerives, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """`search` for "all donors including private" returns one spec binding both totals.
-    `get_data` with default flags gives two rows, and no kind column says they are
-    whole totals. dfo-apis reads the kinds of the dataset itself, so `aggregate` sums
-    both populations over that frame as over one read with `place_types`."""
+    """No kind column says the two rows are whole totals. dfo-apis reads the dataset's kinds."""
     _serve_whole_totals(derives)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
@@ -2221,17 +2100,13 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_whatever_its_read_a
     assert plain_held is not None
     assert plain_held[0].table.column("value").to_pylist() == list(WHOLE_TOTALS.values())
     assert sum(plain_held[0].table.column("value").to_pylist()) == pytest.approx(4_578_400_000.0)
-    # The frame holding the kinds is named apart from the plain one.
     assert typed_content["frame_ref"] != plain_content["frame_ref"]
     assert _pair(plain_sum) == _pair(summed)
     assert [row["value"] for row in derives.rows(sum_pair)] == pytest.approx([4_578_400_000.0])
 
 
-# Kenya's aid received (DAC2a and CRS) and debt service paid (IDS), each bound by
-# request to constant 2024 US dollars, and the unit cell dfo-apis' `materialise.
-# convert._apply_conversion` writes for each: the DAC2a and CRS recipes deflate by
-# donor prices and the IDS recipe by recipient prices. The texts are `materialise.
-# formats._cell_text` of those cells, as a frame-layout Parquet artifact carries them.
+# Each spec is bound by request to constant 2024 US dollars. The unit cells are as dfo-apis writes
+# them: the DAC2a and CRS recipes deflate by donor prices and the IDS recipe by recipient prices.
 DAC2A_SPEC = "spec_" + "d" * 32
 CRS_SPEC = "spec_" + "c" * 32
 IDS_SPEC = "spec_" + "1" * 32
@@ -2252,8 +2127,7 @@ _CONVERTED: dict[str, tuple[str, dict[str, Any], str]] = {
 
 
 def _converted_definition(spec_id: str) -> dict[str, Any]:
-    """The `/v2` definition of `spec_id`, bound by request to constant 2024 US dollars
-    with no deflation basis."""
+    """No deflation basis is stated."""
     return identity_v2.made(
         shape={"measure": f"dcid:{_CONVERTED[spec_id][0]}"},
         roles={"recipient": ["country/KEN"]},
@@ -2281,8 +2155,6 @@ def _converted_parquet_bytes(spec_id: str) -> bytes:
 def _converted_sum_plan(
     decision: Callable[..., Decision], schemas: dict[str, Any], *, right_spec: str
 ) -> Plan:
-    """Kenya's aid received (DAC2a) plus the series `right_spec` serves, each in
-    constant 2024 US dollars."""
     unit = Unit(currency="USD", prices="constant", base_year=2024)
     sources = {
         requirement_id: SelectedSource(
@@ -2355,11 +2227,10 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
     right_spec: str,
     pg_database_url: str,
 ) -> None:
-    """Two series converted to constant 2024 US dollars compile as one unit: the
-    requests are equal and the compiler pins neither side. DAC2a and CRS, both
-    deflated by donor prices, are summed. DAC2a against IDS, deflated by recipient
-    prices, is refused (`cross_frame_unit_mismatch`), naming each unit with its
-    basis. The runner's replies are recorded from dfo-apis' own runner."""
+    """DAC2a and CRS are deflated by donor prices and IDS by recipient prices.
+
+    The requests are equal, so both pairs compile as one unit. The runner's replies are recorded.
+    """
 
     versions = derives.stored
     for spec_id in (DAC2A_SPEC, right_spec):
@@ -2382,8 +2253,7 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
         assert isinstance(outcome, Accepted), outcome
         assert [step.step_id for step in outcome.steps] == ["aid_frame", "other_frame", "total"]
         return
-    # The refusal names the units the planner can choose between, so it goes
-    # back to the planner with the user.
+    # The refusal names the units to choose between, so it goes back to the planner.
     assert isinstance(outcome, MethodChoiceNeeded), outcome
     assert outcome.step_id == "total"
     assert [step.step_id for step in outcome.completed] == ["aid_frame", "other_frame"]

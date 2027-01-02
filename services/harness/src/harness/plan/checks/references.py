@@ -1,5 +1,3 @@
-"""The plan validation errors for unaccounted asks, uncited decisions and dropped roles, with `AnswerMode` and `WholeSum`."""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -32,12 +30,7 @@ class WholeSum(StrictModel):
 
 
 class AsksUnaccountedError(ValueError):
-    """A plan leaves an ask the brief lists unaccounted for, or answers or declines one twice.
-
-    `propose_plan` (`harness.agents.planner.tools.propose`) answers it with a typed problem naming
-    the asks, so the model adds the missing `answered` or `declined` entry
-    rather than reshaping requirements.
-    """
+    """A plan leaves an ask the brief lists unaccounted for, or answers or declines one twice."""
 
     def __init__(
         self, *, asks: Sequence[str], uncovered: Sequence[int], repeated: Sequence[int]
@@ -61,10 +54,7 @@ def _named_asks(asks: Sequence[str], numbers: Iterable[int]) -> str:
 
 
 class DecisionsUncitedError(ValueError):
-    """A plan stating requirements makes decisions none of them cites.
-
-    `slots` are those decisions' slots, sorted (`check_references`).
-    """
+    """A plan stating requirements makes decisions, `slots`, that none of them cites."""
 
     def __init__(self, slots: Iterable[str]) -> None:
         self.slots = tuple(sorted(slots))
@@ -72,16 +62,9 @@ class DecisionsUncitedError(ValueError):
 
 
 class WholeIsItsMemberError(ValueError):
-    """A share or quotient answering an ask that totals across a party divides by its own members of that party.
-
-    `requirement_id` is the share or quotient, `ask` the ask it answers,
-    `party` the party the ask, the share's `over` or its pooled `axis` totals
-    across, `denominator_id` the dataset
-    requirement its denominator reads, and `named` the entities that
-    requirement names alone on that side, each of which the numerator names
-    too (`check_wholes_span_their_totals`). `propose_plan`
-    (`harness.agents.planner.tools.propose`) answers it with a typed problem naming the ways
-    out.
+    """A share or quotient answering an ask that totals across `party` divides by its own members of
+    that party: `named`, the only entities its denominator names there, which the numerator names
+    too.
     """
 
     def __init__(
@@ -108,12 +91,8 @@ class WholeIsItsMemberError(ValueError):
 
 
 class ShareWholeUnstatedError(ValueError):
-    """A share or quotient answering an ask that totals across no party leaves unstated what its whole totals across.
-
-    `requirement_id` is the share or quotient and `ask` the ask it answers
-    (`harness.plan.model.plan.check_shares_state_their_whole`, which
-    admission runs). `propose_plan` (`harness.agents.planner.tools.propose`)
-    answers it with a typed problem naming the field to state.
+    """A share or quotient answering an ask that totals across no party leaves unstated what its
+    whole totals across.
     """
 
     def __init__(self, *, requirement_id: str, ask: int, ask_text: str) -> None:
@@ -126,8 +105,6 @@ class ShareWholeUnstatedError(ValueError):
 
 
 class LostSide(NamedTuple):
-    """The requirement under an answer that loses parties its inputs keep, and those parties."""
-
     requirement_id: str
     by: tuple[str, ...]
 
@@ -135,15 +112,8 @@ class LostSide(NamedTuple):
 class AskRoleDroppedError(ValueError):
     """A plan answers an ask without keeping a party the ask breaks its answer down by.
 
-    `dropped` holds each such ask's dropped parties (`roles_not_kept`) and
-    `together` every party of each of those asks that breaks down by both
-    parties of a flow, which one output keeps at once, each in the word its
-    `AskBreakdown.by` holds. `lost_at` names, for each ask whose answer rests on
-    a step that keeps such a party, the requirement that loses it and
-    which it loses; an ask it
-    leaves out rests on none that does. `propose_plan` (`harness.agents.planner.tools.propose`) answers
-    it with a typed problem naming each ask and party, so the model keeps
-    the party or declines that part.
+    `together` has every party of an ask that breaks down by both parties of a flow, which one
+    output must keep at once. `lost_at` names the requirement that loses a party its inputs keep.
     """
 
     def __init__(
@@ -190,6 +160,5 @@ class AnswerMode(TitlelessEnum):
 
 
 def sum_origins(sums: Iterable[WholeSum]) -> dict[str, str]:
-    """Each aggregate's id in `sums` mapped to its whole's, the requirement outward text
-    names in its place (`authored_text`)."""
+    """Each aggregate's id mapped to its whole's, the requirement outward text names in its place."""
     return {entry.sum_id: entry.whole_id for entry in sums}

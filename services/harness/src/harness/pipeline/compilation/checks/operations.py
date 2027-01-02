@@ -123,9 +123,9 @@ class OperationChecks(BuildBase):
             self._check_rolling_reads_open_periods(operation)
 
     def _check_sides_read(self, operation: Operation) -> None:
-        """Report `MEMBERS_NOT_READ` for each side of a flow `operation` reads a row per
-        member of (`roles_apart`), or lists as an answer (`answering_results`), that the sum read
-        for it drops (`_drops`): the frame has no such column."""
+        """Report `MEMBERS_NOT_READ` for each side of a flow that `operation` reads or lists member
+        by member and the sum read for it drops, since the frame then has no such column.
+        """
         output = self.shapes.get(operation.id)
         inputs = [self.shapes.get(input_id) for input_id in operation_inputs(operation)]
         if output is None or None in inputs:
@@ -152,15 +152,12 @@ class OperationChecks(BuildBase):
                 )
 
     def _check_rolling_reads_open_periods(self, operation: Operation) -> None:
-        """Report `ROLLING_NEEDS_OPEN_PERIOD` for a rolling operation over a dataset with a fixed end.
+        """Report `ROLLING_NEEDS_OPEN_PERIOD` for a rolling operation over a dataset with a fixed
+        end, which never has a later year.
 
-        A dataset retrieved over fixed years never holds a later one, so a
-        period that follows the newest data would stop at the plan's own end
-        year. `harness.plan.model.plan` refuses such a plan. This check covers a translation
-        whose operation rolls where its requirement does not, and an
-        approved source whose identity's `requested_window` states an end
-        year, as Search may answer "since 2015" with one. A window of kind
-        `all`, or a range with no end year, reaches every later year.
+        The plan refuses this too. This check covers a translation that rolls where its requirement
+        does not, and an approved source whose `requested_window` states an end year, as Search may
+        answer "since 2015" with one.
         """
         if not rolls(operation):
             return
@@ -179,11 +176,8 @@ class OperationChecks(BuildBase):
             )
 
     def _check_growth(self, operation: GrowthOperation) -> None:
-        """Report `WINDOW_OUTSIDE_PERIOD` for a window reaching past the years its input holds.
-
-        The input's shape holds them. A retrieval's years start at its
-        dataset's first year on record for a whole-history read, as the plan's
-        shape rule reads it (`harness.plan.shapes.roles.window_outside`).
+        """Report `WINDOW_OUTSIDE_PERIOD` for a window reaching past the years its input has. For a
+        whole-history read those start at the dataset's first year on record.
         """
         requirement = self._requirement_upstream(operation.input)
         upstream = self.shapes.get(operation.input)
@@ -213,26 +207,16 @@ class OperationChecks(BuildBase):
             )
 
     def _check_sum_of(self, operation: SumOfOperation) -> None:
-        """Report a sum whose sides could count one flow twice, or add different units.
+        """Report a sum whose sides could count one flow twice, or add different units. A side that
+        is itself a sum is checked through to its sources.
 
-        Each side is read as the full set of retrievals its shape rests on,
-        so a side that is itself a sum is checked through to its sources.
-        `SUM_SIDES_OVERLAP` when a source behind one side reads the same
-        definition as a source behind the other, they elected a StatVar
-        in common, or one's StatVar family holds the other's, and the
-        parties they bind do not keep their figures apart: the sum would add
-        some values to themselves. Two parties of which one holds the other, Africa
-        and Kenya, are two figures, and dfo-apis warns on the sum
-        (`places_or_donors_overlap`). Where the two identities cannot show the
-        families apart (`harness.plan.search.families.family_overlap`), the sum
-        compiles with a warning, which the plan card states, and dfo-apis decides
-        when it builds it. Whether two
-        distinct sources are additive is a methodological fact the plan's
-        decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
-        dataset requirements behind the sum are not all in the unit one of them
-        states, one stating none being in its source's (`denoted_unit`): the
-        currency and price basis sit in the StatVar's identity, where analysis-mcp's
-        own unit check does not see them.
+        `SUM_SIDES_OVERLAP` when the sides read a common definition or `StatVar` family and the
+        parties they bind do not keep their figures apart. Africa and Kenya are two figures, and
+        dfo-apis warns on that sum. Where the identities cannot show the families apart, the sum
+        compiles with a warning.
+
+        `SUM_UNITS_DIFFER` is checked here because currency and price basis are in the `StatVar`'s
+        identity, where analysis-mcp's unit check does not see them.
         """
         left_roots = self._root_requirement_ids(operation.left.input)
         right_roots = self._root_requirement_ids(operation.right.input)
@@ -280,19 +264,14 @@ class OperationChecks(BuildBase):
             )
 
     def _served_unit(self, requirement_id: str) -> Unit | None:
-        """The unit the source selected for `requirement_id` denotes."""
         source = self._source_of(requirement_id)
         return denoted_unit(source) if source is not None else None
 
     def _sources_overlap(self, left_id: str, right_id: str) -> tuple[FamilyOverlap, str] | None:
-        """How the sources two requirements' retrievals selected overlap, and what they read.
+        """How the sources two requirements selected overlap, or `None` when the parties they bind
+        keep their figures apart, whatever `StatVar`s they share.
 
-        Nothing when the parties they bind keep their figures apart
-        (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
-
-        `NESTED` when they share a definition or one family holds the other, and
-        `UNDECIDED` when their identities cannot show the families apart
-        (`harness.plan.search.families.family_overlap`).
+        `UNDECIDED` when their identities cannot show the families apart.
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
@@ -355,18 +334,12 @@ class OperationChecks(BuildBase):
             )
 
     def _check_ratio_sides(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
-        """Report `FRAME_UNIT_UNBOUND` for the first side of a `share_of` or `quotient_of`
-        that holds a ratio already (`_ratio_held`): a share, or a relative growth in
-        `RELATIVE_CHANGE_UNIT` or a change of one. Neither is an amount to
-        divide, so analysis-mcp refuses it as a `quotient_of` side
-        (`quotient_of_side_unit_unsupported`), the harness refuses it as a `share_of`
-        side, and no operation computes the share or quotient from it. A source that
-        publishes its values in per cent is an amount here, as analysis-mcp reads it.
+        """Report `FRAME_UNIT_UNBOUND` for the first side of a division that is a ratio already,
+        such as a share or a relative growth, since no operation computes the result from it.
 
-        A side whose value kind is `ValueKind.RATIO`, a share or a relative growth,
-        is refused by its shape already (`harness.plan.shapes.rules.rejects`), so this reports
-        the sides the shape does not show to hold a ratio: an absolute change of a
-        share or of a growth rate, or a sum with such a side (`_ratio_held`).
+        A source that publishes its values in per cent is an amount here, as analysis-mcp reads it.
+        A side whose value kind is `ValueKind.RATIO` is refused by its shape already, so this finds
+        the others: an absolute change of a ratio, or a sum with such a side.
         """
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
         for name, side in sides:
@@ -377,7 +350,7 @@ class OperationChecks(BuildBase):
             if ratio not in (Ratio.SHARE, Ratio.CHANGE):
                 continue
             unit = self._side_unit(side.input)
-            # A ratio is read from its unit (`_ratio_held`), so it has one.
+            # A ratio is read from its unit, so it has one.
             assert not isinstance(unit, ComposedUnit | _PerRowUnit)
             tool = operation.kind.value
             self._issue(
@@ -393,19 +366,9 @@ class OperationChecks(BuildBase):
     def _check_quotient_parts(self, operation: QuotientOfOperation) -> None:
         """Report `FRAME_UNIT_UNBOUND` for a side that has no part in a composed unit.
 
-        A quotient's unit names each side by its unit or, for a side that
-        declares none, by its StatVar. A `sum_of` result carries a StatVar of
-        its own that no graph node or stored definition names, so a sum of
-        two unit-less sources has neither, and analysis-mcp refuses it
-        (`quotient_of_side_unit_unsupported`). The sum is found through any
-        single-input chain the side reads it by, and is unit-less when every
-        source behind it declares no unit (`frame_unit`). A sum whose
-        sources declare a unit, or whose unit cannot be known ahead, is left
-        to analysis-mcp.
-
-        The other sides with no part, a share, a relative growth, a quotient
-        and a rank position, are refused by their value kind
-        (`harness.plan.shapes.rules.rejects`).
+        A quotient's unit names a side by its unit or, without one, by its `StatVar`. A `sum_of`
+        result has a `StatVar` no graph node names, so a sum of two unit-less sources has neither,
+        and analysis-mcp refuses it. A sum whose unit cannot be known ahead is left to analysis-mcp.
         """
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
         for name, side in sides:
@@ -427,11 +390,10 @@ class OperationChecks(BuildBase):
             )
 
     def _sum_behind(self, op_id: str) -> str | None:
-        """The `sum_of` whose result `op_id` reads, itself or through single-input operations."""
         return self._behind(op_id, SumOfOperation)
 
     def _behind(self, op_id: str, kind: type[Operation]) -> str | None:
-        """The operation of `kind` whose result `op_id` reads, itself or through single-input operations."""
+        """The operation of `kind` whose result `op_id` is or reads through single-input operations."""
         seen: set[str] = set()
         while op_id not in seen:
             seen.add(op_id)
@@ -444,25 +406,17 @@ class OperationChecks(BuildBase):
         return None
 
     def _states_across(self, op_id: str) -> bool:
-        """Whether the dataset requirement `op_id`'s chain rests on states `across`."""
         requirement = self._requirement_upstream(op_id)
         return requirement is not None and bool(requirement.across)
 
     def _named_behind(self, op_id: str) -> list[Upstream] | None:
-        """The source and dataset requirement behind the entities the frame at `op_id` holds, each once.
+        """The source and dataset requirement behind the entities the frame at `op_id` has, each
+        once.
 
-        A frame holds entities under the role columns of its own resolved
-        shape, and each column carries the requirement it came from
-        (`ResolvedRole.requirement_id`). So a keyed `share_of` or
-        `quotient_of` result, which rests on two retrievals, answers with its
-        numerator's, the side its key column came from. A frame with no role
-        column that rests on one retrieval answers with that retrieval's, so
-        a name its source does not resolve is still reported against it.
-        Empty for a frame with no role column resting on several retrievals:
-        it is one series and holds no entity to name.
-
-        `None` when `op_id` has no shape, or a source or dataset requirement
-        behind it is missing, each of which an issue already reports.
+        A keyed `share_of` or `quotient_of` answers with its numerator's. A frame with no role
+        column answers with its one retrieval's, so a name its source does not resolve is still
+        reported, and with nothing when it rests on several. `None` when a shape, source or
+        requirement is missing, which another issue reports.
         """
         resolved = self.shapes.get(op_id)
         if resolved is None:
@@ -482,13 +436,10 @@ class OperationChecks(BuildBase):
     def _check_names_known(
         self, op_id: str, input_id: str, names: Sequence[str], *, role: str | None = None
     ) -> bool:
-        """Report `UNKNOWN_ENTITY` for each of `names` no requirement behind `input_id`'s frame states.
+        """Report `UNKNOWN_ENTITY` for each of `names` no requirement behind `input_id`'s frame
+        states. A name stated under another role than `role` is as unknown.
 
-        `role` is the role phrase the names are stated under, when the
-        operation gives one: a name the requirement states under another
-        role is as unknown as one it does not state. Returns whether every
-        name is known, `False` too when the frame's requirements cannot be
-        read (`_named_behind`).
+        Returns whether every name is known, `False` too when the requirements cannot be read.
         """
         behind = self._named_behind(input_id)
         if behind is None:
@@ -529,34 +480,26 @@ class OperationChecks(BuildBase):
         left: Side,
         right: Side,
         *,
-        keyed: tuple[str | None, str | None] = (None, None),
+        keyed: tuple[tuple[str, ...], tuple[str, ...]] = ((), ()),
         any_units: bool = False,
     ) -> None:
-        """Check the two sides of `op_id` against each other.
+        """Check the two sides of `op_id` against each other. `any_units` is for a verb that pairs
+        sides in any two units.
 
-        `keyed` is the role phrase each side is keyed by (`keyed_axes`),
-        `None` for a side read whole. `any_units` is for a verb that pairs
-        sides in any two units, which skips `_check_frame_units`.
-
-        Two sides over the same rows set a series against itself, as do two
-        retrievals of one series (`_side_series`) keeping the same names, unless
-        exactly one is keyed and its key holds other than one member
-        (`_key_members`, empty for an open column): the keyed side then
-        keeps each member apart and the other pools them. One side read both
-        ways is each member's share of their total
-        (`harness.plan.model.requirements.ShareOfRequirement.pools_its_own_axis`), whose pooled
-        reading sums exactly the members the keyed reading keeps, so that
-        side is checked once, as the keyed side.
+        Two sides over the same rows, or the same series and names, set a series against itself,
+        unless exactly one is keyed and a key of it has other than one member: the keyed side then
+        keeps each member apart and the other pools them. One side read both ways is checked once,
+        as the keyed side.
         """
         left_req = self._check_side(op_id, left, keyed=keyed[0])
         right_req = left_req if left == right else self._check_side(op_id, right, keyed=keyed[1])
         left_identity, right_identity = (self._side_identity(side) for side in (left, right))
         keyed_sides = [
-            (side, axis)
-            for side, axis in zip((left, right), keyed, strict=True)
-            if axis is not None
+            [self._key_members(side, axis) for axis in axes]
+            for side, axes in zip((left, right), keyed, strict=True)
+            if axes
         ]
-        pools_apart = len(keyed_sides) == 1 and len(self._key_members(*keyed_sides[0])) != 1
+        pools_apart = len(keyed_sides) == 1 and any(len(held) != 1 for held in keyed_sides[0])
         series = self._side_series(left)
         one_series = (
             left_identity[0] != right_identity[0]
@@ -570,8 +513,8 @@ class OperationChecks(BuildBase):
         ):
             frame, by_role = left_identity
             read = (
-                f"{frame!r} and {right_identity[0]!r}, which read one series ({series[0]})"
-                if one_series and series is not None
+                f"{frame!r} and {right_identity[0]!r}, which read one series"
+                if one_series
                 else repr(frame)
             )
             names = sorted({name for _, kept in by_role for name in kept})
@@ -601,10 +544,8 @@ class OperationChecks(BuildBase):
 
 
 def _roles_several(operation: RankOperation, read: ResolvedShape) -> list[str]:
-    """The columns of `read` other than the one `operation` ranks by that hold several parties.
-
-    Empty for a frame of one role. A rank naming no axis over several roles
-    is `RANK_AXIS_REQUIRED`'s, so it gives none here.
+    """The columns of `read`, other than the one `operation` ranks by, that have several parties.
+    Empty for a rank naming no axis over several roles, which `RANK_AXIS_REQUIRED` reports.
     """
     if len(read.shape.roles) < 2 or operation.axis is None:
         return []

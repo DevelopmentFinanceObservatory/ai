@@ -1,5 +1,3 @@
-"""The plan-rewrite fixtures: seeded plans, the clock fixture and the rewrite runner."""
-
 from __future__ import annotations
 
 import copy
@@ -18,6 +16,7 @@ from harness.agents.orchestrator.run import StoredHistory
 from harness.cards.records.plan import PlanRecord
 from harness.db import plan_rewrite
 from harness.db.plan_rewrite import TABLES, Mode, Targets
+from harness.db.version_1 import scope_names
 from harness.graph.nodes.orchestrate import AgentHandBack, carried_record
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
@@ -71,7 +70,6 @@ _ADMITTED_AT = datetime(2026, 11, 30, 1, tzinfo=UTC)
 SPEC = "spec_" + "0" * 32
 
 
-# `harness.graph.nodes.plan_done._PLAN_RECORD_CHARS`.
 _PLAN_RECORD_CHARS = 2_000
 
 
@@ -93,9 +91,6 @@ def first_spec(value: Mapping[str, Any]) -> str:
 
 
 def reading_rewrite(spec_from: str | None, spec_to: str) -> Callable[[Json], Json]:
-    """A target setting the first `get_data` step of a plan or submission to read
-    `spec_to`, when it reads `spec_from` (any spec when `None`)."""
-
     def rewrite(value: Json) -> Json:
         if spec_from is not None and first_spec(value) != spec_from:
             return value
@@ -124,11 +119,12 @@ class Seeded:
 
 
 def run_of(plan: Plan, approved: Plan, *, ledger_id: str, request: bool) -> tuple[Any, Json, str]:
-    """The run of `approved` and its submission, and the revision its plan is
-    stored under. `request` admits it as the removed direct-recipe route did:
-    its submission's revision and authorisation's `graph_digest` are its
-    workflow's digest (`harness.db.legacy_request_runs.legacy_graph_digest`), its plan is stored
-    under that digest, and its key names the recipe and the submission digest."""
+    """The run of `approved`, its submission, and the revision its plan is stored under.
+
+    `request` admits it as the removed direct-recipe route did: its submission's revision and
+    `graph_digest` are its workflow's digest (`legacy_graph_digest`), and its key names the recipe
+    and the submission digest.
+    """
     work = approved_work(approved, approver=PRINCIPAL, conversation_id=ledger_id)
     assert isinstance(work, ApprovedWork)
     if not request:
@@ -174,7 +170,6 @@ def run_of(plan: Plan, approved: Plan, *, ledger_id: str, request: bool) -> tupl
 
 
 def _carried_history(plan_record: str) -> StoredHistory:
-    """An orchestrator conversation that called `plan` and read `plan_record`."""
     return StoredHistory(
         conversation=Conversation(
             messages=[
@@ -190,14 +185,13 @@ def _carried_history(plan_record: str) -> StoredHistory:
     )
 
 
-# A search result block as the turn's state holds it under `SPECS_KEY`.
 SPEC_BLOCK: Final = {"spec_id": "spec_1", "label": "ODA, total", "unit": "USD"}
 
 
 async def _import_run(conn: AsyncConnection, pk: int, run: Any, approved: Plan) -> None:
-    """Store `run` and `approved` as the removed ADK importer stored a ledger's
-    runs: the record and the plan as JSON objects, and no submission when the
-    ledger held none."""
+    """Store `run` and `approved` as the removed ADK importer did: as JSON objects, with no
+    submission when the ledger had none.
+    """
     await conn.execute(
         text(
             "INSERT INTO runs (conversation, run_id, record, submission, retrievals) "
@@ -243,12 +237,13 @@ async def seed(
     carried: bool = False,
     user_text: str = "Total aid to Ethiopia?",
 ) -> Seeded:
-    """A conversation holding one approved corpus plan, its run and its turn, with
-    its lease lapsed. `imported` stores the run as the removed ADK importer did,
-    with no submission. `carried` keeps the orchestrator's conversation, which
-    read the plan's record, as the previous turn's carried conversation, and opens
-    the turn on it. `user_text` is the turn's opening message."""
-    plan = Plan.model_validate(entry_naming(tool)["plan"])
+    """A conversation with one approved corpus plan, its run and its turn, its lease lapsed.
+
+    `imported` stores the run as the removed ADK importer did. `carried` opens the turn on the
+    previous turn's orchestrator conversation, which read the plan's record. `user_text` is the
+    opening message.
+    """
+    plan = Plan.model_validate(scope_names(entry_naming(tool)["plan"]))
     approved = plan.approve(at=APPROVED_AT)
     revision = plan_revision(approved)
     ledger_id = ledger_conversation_id(PRINCIPAL, conversation_id)
@@ -289,8 +284,8 @@ async def seed(
     )
     inputs: Json = {}
     if carried:
-        # As `close_turn` keeps the `orchestrate` node's `carried_record`, and
-        # the next turn's `TurnInput` names it (studio.py).
+        # As `close_turn` keeps the `orchestrate` node's `carried_record`, and the next turn's
+        # `TurnInput` names it.
         history = _carried_history(record_of_plan.render(budget=_PLAN_RECORD_CHARS))
         state.carried_history = {
             "turn": len(state.turns),
@@ -310,7 +305,6 @@ async def seed(
         if imported:
             await _import_run(conn, pk, run, approved)
         else:
-            # The direct-recipe route stored the plan it compiled, before approval.
             stored = plan if request else approved
             await store_plan_on(conn, pk, stored_under, stored.model_dump_json())
             await admit_on(conn, pk, run, submission=submission, now=_ADMITTED_AT)
@@ -357,7 +351,6 @@ async def seed(
 
 
 async def plan_snapshot(engine: AsyncEngine) -> dict[str, list[str]]:
-    """Every row of every table the tool reads, as JSON text, versions left out."""
     snapshot: dict[str, list[str]] = {}
     async with engine.connect() as conn:
         for table in TABLES:
@@ -378,7 +371,6 @@ async def plan_snapshot(engine: AsyncEngine) -> dict[str, list[str]]:
 async def run_rewrite(
     engine: AsyncEngine, mode: Mode, *, targets: Targets = plan_rewrite.CURRENT_TARGETS, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
-    """Run `mode`; returns its status, its summary line and its conversation lines."""
     out, ids = io.StringIO(), io.StringIO() if mode is Mode.COUNT else None
     status = await plan_rewrite.run(
         engine, mode=mode, targets=targets, time_sql=StoreClock.SQL, out=out, ids=ids, **kw
@@ -392,9 +384,9 @@ async def run_rewrite(
 def job_lines(
     out: io.StringIO, ids: io.StringIO | None
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """A job's start line, its summary and its conversation lines, which a count
-    writes to `ids` alone. What it printed names no public id: each seeded one
-    starts `conversation-`."""
+    """A job's start line, summary and conversation lines, which a count writes to `ids` alone. What
+    it printed must name no public id.
+    """
     assert "conversation_id" not in out.getvalue()
     assert "conversation-" not in out.getvalue()
     start, *lines, summary = map(json.loads, out.getvalue().splitlines())

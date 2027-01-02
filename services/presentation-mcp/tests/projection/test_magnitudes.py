@@ -1,5 +1,3 @@
-"""The magnitudes `common.reading.figures` scales match the component schemas'."""
-
 from __future__ import annotations
 
 import json
@@ -9,7 +7,7 @@ from common.reading.figures import _MAGNITUDE_WORD_SCALES
 
 
 def test_figures_reads_every_magnitude_the_component_schemas_accept() -> None:
-    """A magnitude the schemas accept and figures cannot scale would print unscaled."""
+    """A magnitude the schemas accept and `figures` cannot scale would print unscaled."""
     release = json.loads(
         (Path(__file__).parents[1] / "fixtures" / "release.json").read_text(encoding="utf-8")
     )

@@ -1,5 +1,5 @@
 {
-  "comment": "dev Search's answer (engine build c4ab79990, recorded through the dev apis proxy) to the part `translator.discovery.search_part` sends for a requirement measured as \"net ODA including imputed multilateral aid\", G7 donor, Africa recipient, 1975 to 2024, in constant 2024 USD, posted with no conversation context as `discover_source` posts it. Search reads \"including imputed multilateral\" as a stated provider:inclusive entry, holds provider:inclusive unavailable (`provider_not_offered`, why `constant_prices`), drops the entry as `stated_choice_not_applied` and answers the bilateral DAC2a series in constant prices, definite and with no warning. The part's `timing_ms` and the block's `trace`, `sentence_plan`, `rendered_sentence`, `headline`, `download` and `skills`, and the envelope's `sentence_plan`, `rendered_sentence` and `skills`, are left out.",
+  "comment": "dev Search's answer (engine build c4ab79990, recorded through the dev apis proxy) to the part `translator.discovery.search_part` sends for a requirement measured as \"net ODA including imputed multilateral aid\", G7 donor, Africa recipient, 1975 to 2024, in constant 2024 USD, posted with no conversation context as `discover_source` posts it. Search reads \"including imputed multilateral\" as a stated flow_scope:inclusive entry, holds flow_scope:inclusive unavailable (`provider_not_offered`, why `constant_prices`), drops the entry as `stated_choice_not_applied` and answers the bilateral DAC2a series in constant prices, definite and with no warning. The part's `timing_ms` and the block's `trace`, `sentence_plan`, `rendered_sentence`, `headline`, `download` and `skills`, and the envelope's `sentence_plan`, `rendered_sentence` and `skills`, are left out.",
   "part": {
     "variable": "net ODA including imputed multilateral aid",
     "entities": [
@@ -2948,8 +2948,8 @@
               "dropped_entries": [
                 {
                   "entry": {
-                    "axis": "provider",
-                    "option_id": "provider:inclusive",
+                    "axis": "flow_scope",
+                    "option_id": "flow_scope:inclusive",
                     "provenance": "explicit",
                     "origin": {
                       "kind": "text",
@@ -3031,14 +3031,14 @@
                   ]
                 },
                 {
-                  "id": "spec_76b8287a4d5135f606200faa13ac2a7c:provider",
-                  "axis": "provider",
+                  "id": "spec_76b8287a4d5135f606200faa13ac2a7c:flow_scope",
+                  "axis": "flow_scope",
                   "rule": "bilateral_destinations",
                   "provenance": "default",
-                  "active": "provider:bilateral",
+                  "active": "flow_scope:bilateral",
                   "options": [
                     {
-                      "option_id": "provider:bilateral",
+                      "option_id": "flow_scope:bilateral",
                       "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                       "binding": {
                         "kind": "provider",
@@ -3051,7 +3051,7 @@
                       }
                     },
                     {
-                      "option_id": "provider:inclusive",
+                      "option_id": "flow_scope:inclusive",
                       "label": "bilateral plus imputed multilateral",
                       "binding": {
                         "kind": "provider",
@@ -3066,7 +3066,7 @@
                       }
                     },
                     {
-                      "option_id": "provider:contributions",
+                      "option_id": "flow_scope:contributions",
                       "label": "total ODA, including core contributions to multilateral agencies",
                       "binding": {
                         "kind": "provider",

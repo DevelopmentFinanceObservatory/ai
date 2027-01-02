@@ -1,5 +1,4 @@
-"""`harness.public_mcp.server.middleware.shape_result`: the `_meta` keys a public parent
-keeps on a child's result."""
+"""The `_meta` keys a public parent keeps on a child's result."""
 
 from __future__ import annotations
 
@@ -12,6 +11,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.frame_line import frame_line
@@ -26,6 +26,7 @@ from common.mcp.meta_keys import (
 )
 from data_mcp.export.tool import download_data
 from data_mcp.get_data.question import unread_answer
+from data_mcp.get_data.version_path import RegisteredFrame, version_result
 from data_mcp.search.answer_route import answer_result
 from data_mcp.search.digest import SOURCES_POINTER, render
 from data_mcp.search.digest_v2 import collect_v2
@@ -55,8 +56,7 @@ def _child_result(meta: dict[str, object], *, is_error: bool = False) -> ToolRes
 def test_a_result_keeps_its_host_keys_and_drops_request_only_and_unknown_ones(
     is_error: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Every key whose audience is the host survives, and a request-only key and an
-    undeclared key a child returned are dropped, the undeclared one logged once."""
+    """The undeclared key is logged once."""
     unknown = f"org.example/{uuid.uuid4().hex}"
     host = {key: {"from": key} for key in HOST_KEYS}
     child = _child_result(
@@ -96,15 +96,13 @@ async def test_only_a_chart_stopped_at_the_call_limit_may_already_be_stored(
 
 
 def test_the_moves_pass_to_the_next_line() -> None:
-    """The moves, a harness key, pass `shape_result`, since `NextLine`, outside it, reads
-    them for the `Next:` line and drops them."""
+    """`NextLine`, outside `shape_result`, reads the moves and drops them."""
     shaped = shape_result(_child_result({MOVES_META_KEY: {"moves": []}}), tool=None)
 
     assert shaped.meta == {MOVES_META_KEY: {"moves": []}}
 
 
-# A `/v2` answer whose one part found no data and offers nothing nearby, so its block
-# ends with the sources pointer, and which names a guide.
+# No data and nothing nearby, so the block ends with the sources pointer.
 _NO_DATA_ANSWER = {
     "status": "no_data",
     "parts": [
@@ -115,9 +113,7 @@ _NO_DATA_ANSWER = {
 
 
 async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
-    """`search` read through the `/v2` answer route renders its digest again from the
-    answer, its guides by id, with the pointer at `describe` in place of data-mcp's
-    pointer at `sources`."""
+    """data-mcp's pointer names `sources`, which `/mcp` does not list."""
     descriptions = {"oda-concepts": "Core ODA concepts.", "unnamed": "Not in the answer."}
     child = answer_result(_NO_DATA_ANSWER, descriptions=descriptions)
 
@@ -134,8 +130,7 @@ async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
 
 
 async def test_an_unread_question_points_at_describe_on_mcp() -> None:
-    """The answer `get_data` returns for a question it read no data for renders again as
-    `search`'s does, and keeps the line naming the call that follows."""
+    """The answer keeps the line naming the call that follows."""
     child = unread_answer(_NO_DATA_ANSWER)
 
     shaped = shape_result(child, tool=await data_mcp.get_tool("get_data"))
@@ -187,8 +182,7 @@ _EXPORT_PATH = f"{_VERSION_PATH}/data?format=csv"
 
 @pytest.fixture
 def _exports_door() -> Iterator[None]:
-    """dfo-apis serving the version `_RESOLVED` on its version facts (route 10); any other
-    request fails the test."""
+    """dfo-apis serves the version facts (route 10) alone."""
     csv = {"href": _EXPORT_PATH, "bytes": 100, "sha256": "f" * 64, "state": "stored"}
     facts = version_facts(
         _RESOLVED["spec_id"],
@@ -214,10 +208,32 @@ def _exports_door() -> Iterator[None]:
     set_store(None)
 
 
+async def test_a_reading_names_its_frame_beside_the_link_to_its_stored_version() -> None:
+    """The frame is a rendering only this server has, so its id opens nothing at dfo-apis."""
+    facts = version_facts(_RESOLVED["spec_id"], "cv_" + "9" * 32)
+    child = version_result(
+        facts,
+        RegisteredFrame(
+            ref=FrameRef(**_RESOLVED),
+            columns=(),
+            role_keys=(),
+            stat_var_count=1,
+            units=(),
+            alone={},
+        ),
+    )
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("get_data"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert facts["cite_as"] in block.text
+    assert block.text.endswith(frame_line(**_RESOLVED))
+
+
 @pytest.mark.usefixtures("_exports_door")
 async def test_a_download_names_its_version_and_keeps_its_link_on_mcp() -> None:
-    """A download of a full pair, as `/mcp` answers it, names the version in its text,
-    with the link once, and keeps the link and the pair in `_meta`."""
+    """The text has the link once."""
     child = await download_data(frame_ref=dict(_RESOLVED))
 
     shaped = shape_result(child, tool=await data_mcp.get_tool("download_data"))

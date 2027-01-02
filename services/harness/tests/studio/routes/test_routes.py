@@ -1,19 +1,7 @@
-"""The studio routes end-to-end over real HTTP, with scripted fakes.
+"""The studio routes over ASGI, with real routing, streaming and turn engine and scripted models.
 
-Everything runs against a FastAPI app through httpx2's ASGI transport, with
-real routing, real SSE streaming and the real turn engine's run and resume,
-on the turn graph `testkit.harness.studio_routes.orchestrator_app` wires as
-`harness.server` does. The agent's model answers from a script, and search,
-the executor, the planner and the plan's tool surface are scripted (no
-model, no MCP server). Every frame read off the wire is also validated
-against `harness.wire.frames.STUDIO_FRAME_ADAPTER`, so a test that passes here has
-also proven its stream contract-valid.
-
-The scenarios pin the protocol claims `docs/studio-contract-v1.md` makes:
-the pausing frames end their stream and `/api/studio/interrupt` answers with
-a new stream; `seq` stays monotonic across those segments; bearer auth is
-required; interrupt wire ids are opaque and single-use; the composition
-manifest is server-owned with `edit_conflict` on stale revisions.
+Every frame read is validated against `STUDIO_FRAME_ADAPTER`. The scenarios pin the protocol claims
+of `docs/studio-contract-v1.md`.
 """
 
 from __future__ import annotations
@@ -283,14 +271,11 @@ from ...support.studio.studio_app import (
 from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET
 from ..clients.test_executor import _timing_for_writes
 
-# The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` version result. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
-    beside it, which `extract_frame_ref` reads) matters."""
+    """The hand-built workflows have no `evidence_bindings`, so only its shape matters."""
     facts = version_facts(
         dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
     )
@@ -298,8 +283,7 @@ def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
-    """A minimal analysis-mcp result: one row of one StatVar, matching a
-    `WorkflowStep`'s default `expected_role_keys=()`."""
+    """One `StatVar`'s row, as a `WorkflowStep`'s default `expected_role_keys=()` expects."""
     return {
         "spec_id": spec_id,
         "content_version": "ocv_" + "3" * 32,
@@ -311,20 +295,13 @@ def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
-    """The real servers' tool schemas. A `WorkflowStep` hashed against one of
-    these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
 class _TimedSurface:
-    """Wraps a `ToolSurface`, adding a small delay before each call.
-
-    A `FixtureSurface`'s canned answer does no real work, so its elapsed time
-    can round to 0ms; `RecordingSurface`'s `duration_ms` needs to be
-    reliably non-zero for a test to assert on it meaningfully.
-    """
+    """A canned answer can round to 0 ms, and the tests need a non-zero `duration_ms`."""
 
     def __init__(self, surface: ToolSurface) -> None:
         self._surface = surface
@@ -344,8 +321,6 @@ class _TimedSurface:
 
 
 def _fixture_surface(schemas: list[ToolSchema], *, analysis_tool: str) -> ToolSurface:
-    """A `ToolSurface` over the real schemas, answering `get_data` and one
-    analysis tool with a canned success."""
     named = {schema.name: schema for schema in schemas}
     return _TimedSurface(
         FixtureSurface(
@@ -363,14 +338,10 @@ def _fixture_surface(schemas: list[ToolSchema], *, analysis_tool: str) -> ToolSu
 
 
 def _plan(brief: str = "q with forks", *after: types.Part) -> tuple[types.Part, ...]:
-    """A turn that hands `brief` to the planner and pauses on its plan;
-    `after` is what the agent does once an approved plan is handed back."""
     return (plan_call(brief), *after)
 
 
 def _charts_the_plan() -> tuple[types.Part, ...]:
-    """What the agent does with an approved plan handed back: one card on
-    its frame, then its answer."""
     return (
         make_charts_call(chart(PLAN_FRAME, type_="stat_card", title="Aid to Kenya")),
         plain_text_part("Charted."),
@@ -378,12 +349,10 @@ def _charts_the_plan() -> tuple[types.Part, ...]:
 
 
 def _ask(*options: str) -> tuple[types.Part, ...]:
-    """A turn that asks the user which reading they meant."""
     return _ask_questions(("Which reading?", options or ("A", "B")))
 
 
 def _ask_questions(*questions: tuple[str, tuple[str, ...]]) -> tuple[types.Part, ...]:
-    """A turn that asks the user each question, offering its options."""
     return (
         call_part(
             "ask_user",
@@ -402,9 +371,7 @@ def _pick(option_id: str) -> dict[str, Any]:
 
 
 class _HangingResolver:
-    """Never answers, so a `/turn` stream that searches stays open
-    indefinitely. The cancel and cross-instance tests hold A's stream open
-    with it, so no request races A's own completion."""
+    """Keeps A's stream open, so no request races A's completion."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -417,8 +384,7 @@ class _HangingResolver:
 
 @pytest.fixture(autouse=True)
 def database(monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine) -> AsyncEngine:
-    """Every studio-door test in this file stores its conversations and
-    turns on the test's own Postgres database."""
+    """Every test in this file stores its turns on its test's Postgres database."""
     monkeypatch.setattr(Database, "engine", pg_engine)
     return pg_engine
 
@@ -428,14 +394,12 @@ def _model(app: FastAPI) -> ScriptLlm:
 
 
 def _bare(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`turns` without the `trace_id` and `usage` each record names its
-    turn's line by (`ConversationState.close_turn`)."""
+    """`turns` without `trace_id` and `usage`, which each record adds at its close."""
     return [{k: v for k, v in turn.items() if k not in {"trace_id", "usage"}} for turn in turns]
 
 
 def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any]]:
-    """The JSON fields of every `studio.turn` line logged with `status`, a
-    close's by default and every line with `None`."""
+    """The closes by default, and every line with `None`."""
     return [
         fields
         for record in caplog.records
@@ -446,12 +410,8 @@ def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any
 
 
 async def _conversation_with_component(client: httpx2.AsyncClient) -> dict[str, Any]:
-    """Run one `_card` turn; return the final manifest."""
     frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
     return frame_of(frames, "done")["composition"]
-
-
-# --- auth ---------------------------------------------------------------------
 
 
 async def test_a_request_without_a_bearer_token_is_401() -> None:
@@ -472,9 +432,6 @@ async def test_a_wrong_shared_secret_is_401() -> None:
     assert response.status_code == 401
 
 
-# --- a search, fetch and chart turn ----------------------------------------------
-
-
 async def test_a_definite_turn_streams_steps_text_and_done() -> None:
     executor = ScriptedExecutor(card_results()[:2], strict=True)
     app = build_app(
@@ -487,7 +444,6 @@ async def test_a_definite_turn_streams_steps_text_and_done() -> None:
     async with app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
-    # One fetch, which describes its frame, and nothing else asked of the executor.
     assert [call["tool"] for call in executor.calls] == ["get_data", "describe_frame"]
     events = frame_events(frames)
     assert events[-1] == "done"
@@ -505,9 +461,7 @@ async def test_a_definite_turn_streams_steps_text_and_done() -> None:
 async def test_a_turn_past_its_call_cap_ends_on_the_cap_sentence_with_no_further_model_call() -> (
     None
 ):
-    """The route makes the request's budget current, and a model call past
-    its cap answers the cap's sentence (`harness.turn.budget.bounded_by`)
-    without asking the model: the sentence is the turn's final message."""
+    """The cap's sentence is the turn's final message."""
     app = build_app(
         fetch_call(SPEC_A),
         plain_text_part("never sent"),
@@ -525,11 +479,7 @@ async def test_a_turn_past_its_call_cap_ends_on_the_cap_sentence_with_no_further
 
 
 async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line() -> None:
-    """Each chart of one `make_charts` call is its own write and its own
-    Activity line: a refused write fails its line while the turn completes,
-    and the card that landed names the line it came from. The call's running
-    line announces both cards; the card that landed names its own, and the
-    refused one is named by no card as the call's line closes failed."""
+    """Each chart of one `make_charts` call is a separate write with an Activity line."""
     executor = ScriptedExecutor(
         [
             *card_results(),
@@ -557,7 +507,7 @@ async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line
     assert lines[0]["produced"] == {"component_id": "cmp_01test0001", "revision": 1}
     assert lines[1]["detail"] == classed_sentence("schema_invalid")
     assert is_user_sentence(lines[1]["detail"])
-    # The call's own line names the card it could not draw, after the reason.
+    # The call's line names the card it could not draw, after the reason.
     (call,) = [
         f
         for f in frames
@@ -594,15 +544,20 @@ async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line
 
 
 async def test_two_charts_of_one_title_and_type_each_name_their_own_placeholder() -> None:
-    """Two charts asked under one title and type, apart only in their
-    select, are two cards, and each names the entry it was asked as."""
     second = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test0002"))
+    fetched, view, first = card_results()
+    recipients = {
+        "name": "observationAbout",
+        "values": ["country/NGA", "country/KEN"],
+        "plural": True,
+    }
+    view = {**view, "view": {"dimensions": [*view["view"]["dimensions"], recipients]}}
     executor = ScriptedExecutor(
-        [*card_results(), {"outcome": "ok", "frame_refs": [], "component": second}]
+        [fetched, view, first, {"outcome": "ok", "frame_refs": [], "component": second}]
     )
     charts = [
         chart(FRAME_A, type_="stat_card", title="Aid to Kenya", select=select)
-        for select in ({"stat_var": "dcid:LifeExpectancy_Person"}, {"stat_var": "dcid:Aid"})
+        for select in ({"observationAbout": "country/NGA"}, {"observationAbout": "country/KEN"})
     ]
     script = (search_call("aid to Kenya"), fetch_call(SPEC_A), make_charts_call(*charts))
     app = build_app(
@@ -635,10 +590,7 @@ async def test_two_charts_of_one_title_and_type_each_name_their_own_placeholder(
 async def test_a_planner_run_shows_working_on_a_plan_and_not_the_planners_late_reports(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A plan call opens "Working on a plan" as the draft starts and
-    completes it before the plan card. The planner's `on_progress` reports,
-    relayed only once the draft is done, never reach the wire (see
-    `harness.studio.translate.translator`'s module docstring)."""
+    """The planner's `on_progress` reports are relayed only once the draft is done."""
 
     class ProgressPlanner(ScriptedPlanner):
         async def __call__(self, *, on_progress: Any = None, **kwargs: Any) -> dict[str, Any]:
@@ -666,10 +618,7 @@ async def test_a_planner_run_shows_working_on_a_plan_and_not_the_planners_late_r
 async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_turn(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The step that completed before the crash streams its own
-    `activity.step` frame before the stream-fatal error frame, and the next
-    turn starts clean. The plan's own steps run through `tool_surface`, so
-    the surface -- not `executor` -- is what dies on its second call."""
+    """The plan's steps run through `tool_surface`, so that dies on its second call."""
 
     class DiesOnTheSecondCall:
         def __init__(self) -> None:
@@ -705,9 +654,8 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
         )
         second = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya oda 2023"))
 
-    # The plan's own steps; "Starting the plan" is a status line with no tool.
-    # Each step's line opens as it starts, and the step the crash cut off
-    # closes as failed.
+    # "Starting the plan" is a status line with no tool. The step the crash cut off closes as
+    # failed.
     lines: dict[str, list[str]] = {}
     for frame in failed:
         if frame["event"] == "activity.step" and frame.get("tool"):
@@ -721,9 +669,7 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
 async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A step that finished while a later one hung was recorded and never
-    translated, because no workflow event follows a cancel. It dies with its
-    turn: the next turn's stream carries only its own steps and cards."""
+    """No workflow event follows a cancel, so the finished step was never translated."""
 
     class HangsOnTheSecondCall:
         def __init__(self) -> None:
@@ -780,11 +726,7 @@ async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
 
 
 async def test_a_malformed_drafted_plan_ends_the_turn_as_an_error_not_a_silent_success() -> None:
-    """A draft the planner could not itself validate must not reach the approve
-    gate or the executor. `harness.graph.nodes.planning`'s `planner` node validates the planner's
-    record as a `harness.plan.model.plan.Plan` before writing it to state, outside
-    `handing_back_planner_failures`, which hands back only a planner's own
-    `PlannerAdapterError`."""
+    """The `planner` node validates outside `handing_back_planner_failures`."""
 
     async def drafts_badly(**kwargs: Any) -> dict[str, Any]:
         return {"plan": {"decisions": "not-a-list"}, "summary": {}}
@@ -799,12 +741,7 @@ async def test_a_malformed_drafted_plan_ends_the_turn_as_an_error_not_a_silent_s
     assert executor.calls == []
 
 
-# --- the plan flow: pause, approve, execute --------------------------------------
-
-
 class _HeldSends:
-    """`EarlyMints`' send: records each call, then waits for `release`."""
-
     def __init__(self) -> None:
         self.release = asyncio.Event()
         self.sent: list[dict[str, Any]] = []
@@ -822,9 +759,7 @@ class _HeldSends:
 async def test_a_model_response_with_no_answer_ends_on_whether_the_turn_answered(
     shown: str,
 ) -> None:
-    """A run ending on a response with no answer closes the turn answered when the
-    turn drew a card, the card being the reply. Narration streamed beside a call
-    answers nothing, so such a turn fails, and the user is told to retry."""
+    """Narration beside a call answers nothing, so such a turn fails."""
     script = {
         "narration-beside-a-call": (
             reply(text_part("Looking it up."), search_call("aid to Kenya")),
@@ -856,10 +791,7 @@ async def test_a_model_response_with_no_answer_ends_on_whether_the_turn_answered
 async def test_an_approved_plans_empty_closing_response_ends_answered_only_on_its_own_card(
     drawn: str,
 ) -> None:
-    """The run that takes a plan's approval answers it. Where its closing response
-    holds no answer, a card it drew ends the turn answered; a card the turn drew
-    before handing the plan off answered nothing the approval asked, so the turn
-    fails and the user is told to retry."""
+    """A card drawn before the plan was handed off answers nothing the approval asked."""
     if drawn == "after-the-approval":
         script = (
             plan_call("q with forks"),
@@ -896,8 +828,6 @@ async def test_an_approved_plans_empty_closing_response_ends_answered_only_on_it
 
 
 async def test_the_stream_that_offers_a_card_closes_once_its_early_mints_are_posted() -> None:
-    """The card's frames all reach the stream, which stays open until the
-    card's early call is done and closes right after."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
     app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
@@ -919,8 +849,7 @@ async def test_the_stream_that_offers_a_card_closes_once_its_early_mints_are_pos
 async def test_the_stream_that_waits_on_early_mints_flushes_telemetry_after_they_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The last flush of the card's response comes after its early call ended,
-    so the call's spans are exported while the request still has CPU."""
+    """The call's spans are then exported while the request still has CPU."""
     sends = _HeldSends()
     ended: list[bool] = []
 
@@ -946,8 +875,7 @@ async def test_the_stream_that_waits_on_early_mints_flushes_telemetry_after_they
 
 
 async def test_an_approval_posted_while_the_cards_stream_waits_on_early_mints_is_taken() -> None:
-    """The card's stream releases the conversation before it waits on the early
-    calls, so an approval posted while it still waits runs at once."""
+    """The card's stream lets the conversation go before it waits on the early calls."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
     app = build_app(
@@ -961,8 +889,8 @@ async def test_an_approval_posted_while_the_cards_stream_waits_on_early_mints_is
             first = asyncio.ensure_future(
                 stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
             )
-            # The in-process transport hands the stream over only once it has
-            # ended, so the card's pause is read off the conversation instead.
+            # The in-process transport hands the stream over only once it has ended, so the pause is
+            # read off the conversation.
             for _ in range(500):
                 conversation = store.current(PRINCIPAL, CONVERSATION)
                 if sends.sent and conversation.pending and not conversation.lock.locked():
@@ -989,8 +917,7 @@ async def test_an_approval_posted_while_the_cards_stream_waits_on_early_mints_is
 async def test_the_stream_waits_no_longer_than_the_bound_for_early_mints(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A call still pending at the bound is logged and left running. The
-    stream carries the same frames as a stream with no early mints."""
+    """A call still pending at the bound is logged and left running."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=0.2)
     app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
@@ -1021,11 +948,7 @@ async def test_the_stream_waits_no_longer_than_the_bound_for_early_mints(
 
 
 async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> None:
-    """The scripted planner and surface (`testkit.harness.scripted`'s fakes)
-    draft the plan and run it, and once it is handed back the agent charts
-    its frame. `executor` serves only the hand-back's `describe_frame` and the
-    chart's `write_component`, since the plan's own steps run through
-    `tool_surface`."""
+    """`executor` serves only the hand-back's describe and the chart's write."""
     executor = ScriptedExecutor()
     app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
@@ -1035,7 +958,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
-        # The pausing frame is terminal for its stream: no done, no steps yet.
+        # The pausing frame ends its stream.
         assert frame_events(first)[-1] == "plan.proposed"
         assert executor.calls == []
         plan = frame_of(first, "plan.proposed")
@@ -1053,8 +976,8 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
         second = await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        # A page that missed the stream reads the card and the approved plan
-        # back, linked by the plan's version and step as the stream links them.
+        # A page that missed the stream reads the card and the approved plan back, linked as the
+        # stream links them.
         read = await client.get(
             "/api/studio/state",
             params={"conversation_id": CONVERSATION, "since": 0},
@@ -1067,7 +990,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
 
     events = frame_events(second)
     assert events[-1] == "done"
-    # The approved plan leads the resumed stream, once, as the card showed it.
+    # The approved plan leads the resumed stream, once.
     assert events[0] == "plan.approved"
     assert events.count("plan.approved") == 1
     approved = frame_of(second, "plan.approved")
@@ -1083,14 +1006,12 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     assert [step["id"] for step in approved["steps"]] == step_ids
     ran = [f for f in second if f["event"] == "activity.step" and "plan_step_id" in f]
     assert {f["plan_step_id"] for f in ran} == set(step_ids)
-    # Each step's ending closes its line once, on the one wire id the line
-    # kept, and no call of a step makes a frame of its own.
+    # No call of a step makes a separate frame.
     assert [(f["plan_step_id"], f["status"]) for f in ran if f["status"] != "running"] == [
         (step_id, "complete") for step_id in step_ids
     ]
     assert len({f["step_id"] for f in ran}) == len(step_ids)
-    # The plan's own two steps ran through `tool_surface`, invisibly to this
-    # `executor`: it saw the hand-back describe the plan's frame, then the chart.
+    # The plan's two steps ran through `tool_surface`.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
     created = frame_of(second, "component.created")
     assert created["component_id"] == "cmp_01test0001"
@@ -1113,7 +1034,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     }
     done = frame_of(second, "done")
     assert done["composition"]["blocks"][0]["component_id"] == "cmp_01test0001"
-    # seq is monotonic ACROSS the two segments.
+    # seq is monotonic across the two segments.
     seqs = [f["seq"] for f in first] + [f["seq"] for f in second]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
 
@@ -1121,9 +1042,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
 def _plan_pause_acknowledgement_lost(
     monkeypatch: pytest.MonkeyPatch, *, read_back_fails: bool = False
 ) -> list[bool]:
-    """Make the turn store's first pause commit and then raise, as a write
-    whose acknowledgement was lost does. With `read_back_fails`, every read
-    of the turn after it fails too, until the list returned is emptied."""
+    """The first pause commits and then raises. With `read_back_fails`, so does every later read."""
     real_pause, real_turn = TurnStore.pause, TurnStore.settled_turn
     raised: list[bool] = []
 
@@ -1147,9 +1066,7 @@ def _plan_pause_acknowledgement_lost(
 async def test_a_plan_pause_whose_acknowledgement_was_lost_is_shown_and_approvable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The plan's pause commits and its write raises. The turn read back
-    holds the pause, so the stream shows the plan card as for a pause that
-    returned, and an approval on a new stream runs the plan to `done`."""
+    """The turn read back has the pause, so it is shown as one that returned."""
     _plan_pause_acknowledgement_lost(monkeypatch)
     app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
@@ -1171,11 +1088,7 @@ async def test_a_plan_pause_whose_acknowledgement_was_lost_is_shown_and_approvab
 async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_closes_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The plan's pause commits, its write raises, and the read of the turn
-    after it fails. The stream ends on a retryable `transient_unavailable`
-    error, whose record the closing write commits with the turn's cursor
-    closed `failed` in the same transaction, so the turn the client was told
-    failed is not left paused."""
+    """The closing write closes the cursor `failed` with the record."""
     failing = _plan_pause_acknowledgement_lost(monkeypatch, read_back_fails=True)
     app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
@@ -1195,9 +1108,7 @@ async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_cl
 
 @pytest.fixture
 def otlp_spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
-    """The OTLP backend of `common.telemetry.tracing`, exporting to memory: an
-    in-memory provider installed as the process's tracer provider for the
-    test, and restored after it."""
+    """The in-memory provider is the process's tracer provider for the test."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -1207,9 +1118,7 @@ def otlp_spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
 
 
 def _turn_spans(exporter: InMemorySpanExporter) -> int:
-    """How many `turn.segment` spans `exporter` holds finished; the outcome
-    observations and the model and agent spans a turn also exports are left
-    out."""
+    """Outcome observations and model and agent spans are left out."""
     return sum(span.name == "turn.segment" for span in exporter.get_finished_spans())
 
 
@@ -1217,8 +1126,7 @@ _TURN_OBSERVATIONS = frozenset({"turn", "turn.pause", "turn.segment"})
 
 
 def _turn_observations(exporter: InMemorySpanExporter) -> list[tuple[str, str]]:
-    """`(name, dfo.external_id)` of each segment span and outcome observation
-    `exporter` holds finished, in the order they ended."""
+    """`(name, dfo.external_id)` of each segment span and outcome observation, in order."""
     return [
         (span.name, (span.attributes or {})["dfo.external_id"])
         for span in exporter.get_finished_spans()
@@ -1227,7 +1135,6 @@ def _turn_observations(exporter: InMemorySpanExporter) -> list[tuple[str, str]]:
 
 
 def _recording_span_ends(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str | None, str]]:
-    """The status and level of each `turn.segment` span that ends, in order."""
     ended: list[tuple[str | None, str]] = []
     real_end = studio_state_module.end_turn_segment
 
@@ -1244,11 +1151,7 @@ def _recording_span_ends(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str | No
 async def test_a_turn_paused_for_approval_exports_a_span_per_segment(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """`/turn` and the `/interrupt` that resumes it are separate requests on
-    separate tasks, each a segment with a `turn` span of its own whose
-    `dfo.external_id` is the turn's wire `trace_id`. Spans and events made in
-    the search of the first segment nest under the first, and those made in
-    the executor of the resumed one under the second."""
+    """They are separate requests on separate tasks, each with its segment's span."""
 
     class ProbingSearch(CannedSearch):
         async def __call__(self, **kwargs: Any) -> dict[str, Any]:
@@ -1289,9 +1192,7 @@ async def test_a_turn_paused_for_approval_exports_a_span_per_segment(
     executor_probes = [span for span in spans if span.name == "executor_probe"]
     assert len(executor_probes) == 2  # describe_frame, then write_component
     assert {span.context.trace_id for span in executor_probes} == {resumed.context.trace_id}
-    # Each segment's `turn.segment` and each outcome, the pause's `turn.pause`
-    # and the close's `turn`, sits under the turn's synthetic remote parent,
-    # with that segment's probes below the segment.
+    # Each segment and each outcome sits under the turn's synthetic remote parent.
     roots = [span for span in spans if span.parent is None or span.parent.is_remote]
     assert sorted(span.name for span in roots) == [
         "turn",
@@ -1328,10 +1229,7 @@ async def test_every_stream_flushes_telemetry_before_the_response_ends(
 async def test_stopping_a_paused_turn_ends_its_trace_as_cancelled(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The segment that paused ended and exported its span, with the pause's
-    `turn.pause` outcome, as its stream ended. The `/cancel` that closes the
-    paused turn opens no segment: the save that commits the close writes the
-    turn's one `turn` outcome on its trace, and the route exports it."""
+    """`/cancel` opens no segment, so the save that commits the close writes the outcome."""
     ended = _recording_span_ends(monkeypatch)
     finished_at_flush: list[list[tuple[str, str]]] = []
 
@@ -1383,10 +1281,7 @@ async def test_cancelling_an_idle_conversation_flushes_nothing(
 async def test_a_paused_segment_s_span_ends_paused_and_the_answer_opens_its_own(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The segment that pauses for approval ends its span as `paused`, and
-    exports it, with the pause's `turn.pause` outcome, before its stream
-    ends. The answer's segment opens a span of its own on the same trace id
-    and ends it `done`, and the close's `turn` outcome is exported with it."""
+    """Both segments share one trace id."""
     app = build_app(*_plan())
     ended = _recording_span_ends(monkeypatch)
     exported_at_flush: list[list[tuple[str, str]]] = []
@@ -1418,11 +1313,7 @@ async def test_a_paused_segment_s_span_ends_paused_and_the_answer_opens_its_own(
 async def test_a_rejected_plan_s_stream_ends_its_span_and_reads_a_stop(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch, stopped: bool
 ) -> None:
-    """The stream that answers a plan's rejection runs as every segment's
-    stream does: its span ends `done` and is exported. The rejection closes
-    the turn before its first frame, which ends any Stop for it, so a Stop
-    before the stream's closing write changes nothing, and the stream still
-    ends on `done`, as the span says."""
+    """The rejection closes the turn before its first frame, so a Stop then changes nothing."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     ended = _recording_span_ends(monkeypatch)
@@ -1457,10 +1348,7 @@ async def test_a_rejected_plan_s_stream_ends_its_span_and_reads_a_stop(
 
 
 async def test_a_pause_whose_closing_write_fails_leaves_no_plan_to_answer() -> None:
-    """The closing write after `plan.proposed` was held fails, so the pause
-    frame never goes out and nothing of the pause is stored: the answer to
-    the plan the client never saw is a 404, the lease lapses by its TTL, and
-    the next `/turn` after that streams."""
+    """The pause frame never goes out, so the answer is a 404 and the lease lapses by its TTL."""
     clock = await StoreClock.start(shared_engine())
     store = StudioStore(shared_engine(), **clock.store_kwargs)
     app = build_app(*_plan(), plain_text_part("Next."), tool_surface=ScriptedSurface(), store=store)
@@ -1493,8 +1381,7 @@ async def test_a_pause_whose_closing_write_fails_leaves_no_plan_to_answer() -> N
 async def test_a_refusal_whose_draft_cannot_be_dropped_still_releases_the_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Giving up the working copy raises on a `/turn` refused as busy; the
-    conversation's lock is released all the same."""
+    """Giving up the working copy raises."""
     app = build_app(plain_text_part("Hello."))
     store = app.state.studio.store
     other = StudioStore(shared_engine())
@@ -1527,11 +1414,7 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
     client_leaves: bool,
     span: tuple[str, str],
 ) -> None:
-    """`/turn` claims, and a `CancelledError` ends the request while the
-    turn is being opened. When the client left, which cancels the request's
-    own task, the claimed segment's span ends `cancelled` at warning level:
-    a client gone is no failure. A `CancelledError` an inner task let out,
-    with the request's task never cancelled, is a failure."""
+    """A client that left cancels the request's task. Only an inner task's cancel is a failure."""
     app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     ended = _recording_span_ends(monkeypatch)
@@ -1559,20 +1442,8 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
     assert not studio.store.lock_for(PRINCIPAL, CONVERSATION).locked()
 
 
-# --- the span table: every way a segment ends and a turn closes ------------------------
-#
-# A stream row drives one way a `/turn` segment's stream ends through the
-# route, whose owner ends the segment's span (`harness.studio.stream.stream`), with
-# a store double answering the closing write as named, or a Stop, a lost
-# lease or a client leaving at a named point, and returns the frames that
-# stream sent. A closing row drives the requests that close a turn without
-# a stream of its own, and names every span they end.
-
-
 def _close_as(store: StudioStore, result: SegmentClose) -> None:
-    """Make the segment's closing write answer `result` without writing:
-    `lost` as when another instance took the lease, `failed` as when the
-    write did not commit."""
+    """`lost`: another instance took the lease. `failed`: the write did not commit."""
 
     async def close_segment(*args: Any, **kwargs: Any) -> SegmentClose:
         return result
@@ -1581,8 +1452,7 @@ def _close_as(store: StudioStore, result: SegmentClose) -> None:
 
 
 def _stop_before_the_close(store: StudioStore) -> None:
-    """Record a Stop on the segment's live lease as its closing write starts,
-    after its work ended, as `/cancel` from any instance records one."""
+    """The Stop lands after the segment's work ended, as `/cancel` from any instance does."""
     real = store.close_segment
 
     async def close_segment(principal: str, conversation_id: str, *args: Any) -> SegmentClose:
@@ -1737,8 +1607,7 @@ async def _read_until(
     until: Callable[[list[dict[str, Any]]], bool],
     enough: asyncio.Event | None = None,
 ) -> Any:
-    """Serve `/turn`'s response until `until` holds for the frames read, or
-    `enough` is set, then leave (`_leave`). Returns the frames read."""
+    """Reads `/turn`'s response until `until` is true or `enough` is set, then leaves."""
     studio = app.state.studio
     response = await turn_endpoint(studio)(
         TurnRequest.model_validate(studio_turn_body()), authorization=AUTH["Authorization"]
@@ -1753,7 +1622,6 @@ async def _stream_client_gone_mid_run(monkeypatch: pytest.MonkeyPatch) -> list[d
 
 
 async def _stream_client_gone_at_a_frame(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """The client takes the stream's first frame and leaves."""
     app = build_app(*card_parts(), resolver=_HangingResolver())
     return await _read_until(app, bool)
 
@@ -1781,8 +1649,7 @@ async def _stream_without_its_ending_frame(
 
 
 def _ending_frame(frames: list[dict[str, Any]]) -> str | None:
-    """The last ending frame on the wire: `done`, `pause`, or a stream-fatal
-    error frame's code; `None` when the stream sent none."""
+    """`done`, `pause` or a fatal error's code, and `None` when the stream sent none."""
     ending = None
     for frame in frames:
         if frame["event"] == "done":
@@ -1938,10 +1805,7 @@ async def test_a_segment_s_span_names_how_its_stream_ended(
     saved: bool,
     gone: bool,
 ) -> None:
-    """The row's stream sends `wire` as its last ending frame. Its segment's
-    span ends once with the status and level `harness.studio.stream.stream.ending`
-    gives that row, with `dfo.saved` saying whether the closing write
-    committed and `dfo.client_gone` whether the client had left."""
+    """As `harness.studio.stream.stream.ending` gives the row."""
     ended = _recording_span_ends(monkeypatch)
     frames = await drive(monkeypatch)
     assert _ending_frame(frames) == wire
@@ -1956,17 +1820,11 @@ async def test_a_segment_s_span_names_how_its_stream_ended(
     assert "dfo.stored" not in attributes
 
 
-# --- the ending table against the real store --------------------------------------
+# The ending table against the real store.
 #
-# Each row ends a segment's work one way through a route and its real work
-# adapter: `/turn`'s first segment, `/interrupt`'s resume of the plan it
-# paused on, or `/interrupt`'s rejection of that plan. It makes the closing
-# write on the real store end one way by acting on the database first: a
-# Stop recorded on the lease, the lease handed to another segment, or the
-# conversation's row held locked by another connection past a short
-# timeout. The row asserts what the real store returned, the wire and span
-# `harness.studio.stream.stream.ending` gives, and what a fresh instance reads
-# back.
+# Each row ends a segment's work one way through a real route, and makes the closing write end one
+# way by acting on the database first: a Stop on the lease, the lease handed to another segment, or
+# the conversation's row locked past a short timeout.
 
 
 async def _work_ends_done(
@@ -2030,12 +1888,7 @@ def _interrupt_endpoint(studio: Any) -> Callable[..., Any]:
 
 
 class _HangingSurface(ScriptedSurface):
-    """`ScriptedSurface`, but its first `call_tool` hangs forever -- the
-    resumed segment's crash point every test below abandons A's resume at:
-    after `/interrupt`'s own save (the segment claimed, the entry marked
-    resuming, the answer recorded) has already landed, but before the
-    resumed segment's first plan step -- let alone its closing write --
-    completes."""
+    """The first call hangs, before the resumed segment's first plan step completes."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -2060,7 +1913,6 @@ class _BrokenSurface(ScriptedSurface):
 
 
 async def _paused_plan(client: httpx2.AsyncClient) -> dict[str, Any]:
-    """`/turn`'s first segment, paused on its plan; the plan.proposed frame."""
     return frame_of(
         await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
         "plan.proposed",
@@ -2186,16 +2038,14 @@ async def _edit_left(
 
 
 class _FailingEditModel:
-    """An edit model whose draft breaks the edit's rules."""
+    """Its draft breaks the edit's rules."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         raise ValueError("the edit drafted both a patch and a recreate")
 
 
 def _edit_app(finish: Finish) -> dict[str, Any]:
-    """The search, executor and edit model of an Edit Card driver's app: a
-    card turn draws the card the edit then reads, and an edit that ends
-    `done` writes it."""
+    """A card turn draws the card the edit reads, and an edit that ends `done` writes it."""
     results = [*card_results(write_token=WRITE_TOKEN), described_view(), VIEW]
     edit_model: Any = _HangingEditModel()
     if finish is Finish.DONE:
@@ -2217,10 +2067,8 @@ def _edit_app(finish: Finish) -> dict[str, Any]:
     }
 
 
-# Each way a route's work ends: its driver, the app's script, the resolver
-# its search waits on (`None` for the default), the tool surface its plan
-# steps call, and how many closing writes its driver lets through before
-# the one under test (the `/turn` that pauses before an `/interrupt`).
+# Each way a route's work ends: its driver, script, resolver (`None` for the default), tool surface,
+# and how many closing writes come before the one under test.
 _PLAN_SCRIPT = (*_plan(), plain_text_part("Hello."))
 _WORK_ENDS: dict[tuple[str, Finish], tuple[Any, tuple[types.Part, ...], bool, Any, int]] = {
     ("turn", Finish.DONE): (_work_ends_done, (plain_text_part("Hello."),), False, None, 0),
@@ -2259,9 +2107,7 @@ _WORK_ENDS: dict[tuple[str, Finish], tuple[Any, tuple[types.Part, ...], bool, An
 def _close_on_the_database(
     store: StudioStore, close: SegmentClose, *, after: int = 0
 ) -> list[SegmentClose]:
-    """Make the segment's closing write on the real store end `close` by
-    acting on the database before it runs, once `after` closing writes have
-    gone through untouched; returns the results the write under test gave."""
+    """Acts after `after` closing writes went through. Returns what the write under test gave."""
     real = store.close_segment
     results: list[SegmentClose] = []
     passed = 0
@@ -2338,12 +2184,10 @@ _ENDINGS_BY_FINISH = {
 
 
 def _endings(route: str, finish: Finish) -> list[Any]:
-    """The cells of `finish`'s row of the ending table `route` reaches, as
-    `(route, finish, close, wire, cursor, recorded)`. A resume whose work
-    raises does so before its segment runs, so its turn stays paused where
-    `/turn`'s stays running. An Edit Card stream opens no turn on the loop,
-    so the only cursor is the card turn's before it, `done`, and its closing
-    write never finds a Stop live for a turn with no cursor."""
+    """A resume whose work raises does so before its segment runs, so its turn stays paused.
+
+    An Edit Card stream opens no turn on the loop, so its cursor is the earlier card turn's, `done`.
+    """
     paused = route == "resume" and finish is Finish.UNCLOSED
     if route == "edit":
         return [
@@ -2399,12 +2243,7 @@ async def test_every_ending_this_route_reaches_holds_on_the_real_store(
     cursor: str,
     recorded: str | None,
 ) -> None:
-    """The work `route` streams ends `finish` and the real store's closing
-    write ends `close`. The stream's last ending frame is `wire`, the span
-    ends on the status `ending` gives that cell with `dfo.saved` saying
-    whether the write committed, and a fresh instance reads the turn's
-    cursor as `cursor`, the record closed on `recorded` (open for `None`),
-    and the lease cleared exactly when the write committed."""
+    """The lease is cleared exactly when the write committed."""
     drive, script, hangs, surface, after = _WORK_ENDS[route, finish]
     resolver = _HangingResolver() if hangs else None
     kwargs: dict[str, Any] = {
@@ -2440,11 +2279,7 @@ async def test_every_ending_this_route_reaches_holds_on_the_real_store(
 
 
 async def test_a_declined_plan_whose_client_left_before_the_first_chunk_is_recorded() -> None:
-    """The client of an `/interrupt` that declines the plan is gone before
-    the response's first chunk: the server's send raises at once, so the
-    response sets the client-gone flag before the owner first runs. The
-    owner records the rejection before anything else, so the turn its
-    cursor closed is recorded on its reply and the lease is cleared."""
+    """The first send raises, so the gone flag is set before the owner first runs."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     studio = app.state.studio
     async with app_client(app) as client:
@@ -2475,11 +2310,7 @@ async def test_a_declined_plan_whose_client_left_before_the_first_chunk_is_recor
 async def test_an_edit_card_stopped_and_left_before_its_next_renewal_is_recorded_cancelled() -> (
     None
 ):
-    """A Stop from another instance lands on an Edit Card stream's lease,
-    and the client leaves before the stream's heartbeat next renews. The
-    owner cuts the edit off as left, and its closing write acts on the Stop
-    its own lease carries: the turn, which has no cursor, is recorded
-    `cancelled`, the lease is cleared and no Stop stays live."""
+    """The closing write acts on the Stop its lease has. The turn has no cursor."""
     app = build_app(*card_parts(), **_edit_app(Finish.LEFT))
     studio = app.state.studio
     async with app_client(app) as client:
@@ -2597,9 +2428,7 @@ async def _close_cancel_of_a_turn_its_client_left(monkeypatch: pytest.MonkeyPatc
 
 
 async def _crashed_first_segment(app: FastAPI) -> None:
-    """The first segment's instance claimed the turn and died before it
-    opened: the turn is stored begun, its lease dropped, and its span never
-    reached the trace."""
+    """The turn is stored begun, its lease dropped, and its span never traced."""
     store = app.state.studio.store
     live = await store.create(PRINCIPAL, CONVERSATION)
     live.begin_turn()
@@ -2620,8 +2449,7 @@ async def _close_turn_over_a_stopped_turn_left_open(monkeypatch: pytest.MonkeyPa
     resolver = _HangingResolver()
     app = build_app(search_call("aid to Kenya"), plain_text_part("Hello."), resolver=resolver)
     await _read_until(app, lambda frames: False, resolver.entered)
-    # Another instance claims, takes a Stop on its lease and dies: the Stop
-    # stays live for the turn left open, with no holder to act on it.
+    # The other instance dies, so the Stop stays live with no holder to act on it.
     other = StudioStore(shared_engine())
     await other.load(PRINCIPAL, CONVERSATION)
     segment_id = other.claim_segment(PRINCIPAL, CONVERSATION)
@@ -2644,8 +2472,8 @@ async def _close_turn_over_a_crashed_resume(monkeypatch: pytest.MonkeyPatch) -> 
     store = app.state.studio.store
     async with app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
-        # The answer's segment claimed the pause on an instance that then
-        # died: its entry is resuming, and its span never reached the trace.
+        # The answer's segment claimed the pause on an instance that then died, so its entry is
+        # resuming.
         live = store.current(PRINCIPAL, CONVERSATION)
         assert live is not None
         for pending in live.pending.values():
@@ -2763,11 +2591,7 @@ async def test_a_turn_closed_without_a_stream_of_its_own_ends_its_spans_as_the_t
     spans: list[tuple[str, str]],
     closes: list[str | None],
 ) -> None:
-    """Every segment span a row's requests end has the status and level of
-    that way of ending (`record_unstreamed_span`, or the stream's owner), in
-    the order they end, and each is exported once. A turn closed with no
-    segment of its own running opens no span: the write that commits its
-    close writes its `turn` outcome, with the close's code (`closes`)."""
+    """No segment ran, so no span opens. The write that commits the close writes the outcome."""
     ended = _recording_span_ends(monkeypatch)
     outcomes = _spy_outcomes(monkeypatch)
     await drive(monkeypatch)
@@ -2777,16 +2601,7 @@ async def test_a_turn_closed_without_a_stream_of_its_own_ends_its_spans_as_the_t
 
 
 class ScriptedPlanner:
-    """A `PlannerModel`, standing in for `harness.agents.host.adapter`.
-
-    Builds a real, translated `harness.plan.model.plan.Plan` directly rather than
-    running the planner agent and its translator (covered model-free in
-    `test_planner_adapter.py`). It proves the wire from a `harness.plan.model.plan.Plan`-
-    shaped payload to the plan card: any `PlannerModel`, including the real
-    `harness.agents.host.adapter.PlannerAdapter`, returns that same shape, so a
-    planner that settles a decision with the user reaches the plan card as
-    written here.
-    """
+    """A translated `Plan` in the shape any `PlannerModel` returns, with no planner agent."""
 
     def __init__(self, schemas: list[ToolSchema]) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -2867,9 +2682,7 @@ class ScriptedPlanner:
             sources=[
                 SelectedSource(spec_id=SPEC_A, sentence="health spending in Kenya", has_data=True)
             ],
-            # No evidence bindings: this test is about the wire, not the
-            # evidence check, and a hand-built plan carries no real source
-            # discovery to check a manifest against.
+            # A hand-built plan has no source discovery to check a manifest against.
             evidence_bindings=[],
             terminal_steps=["growth"],
         )
@@ -2883,15 +2696,7 @@ class ScriptedPlanner:
 async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`plan.proposed`'s steps, decisions, requirements and operations are
-    composed by `harness.cards.plan_card.display` from the planner's real
-    `harness.plan.model.plan.Plan`, not the scripted record's bare tool names. Approving still ends
-    the turn
-    cleanly by the revision key, and runs the workflow's steps through
-    `execute_approved_plan` against a real `ToolSurface`: every step produces
-    an `activity.step` frame with a real `duration_ms`, not merely a subset
-    of them.
-    """
+    """It is composed from the planner's `Plan`, not the scripted tool names."""
     planner = ScriptedPlanner(real_schemas)
     app = build_app(
         *_plan(),
@@ -2910,20 +2715,17 @@ async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
         assert len(plan["revision"]) == 64  # a sha256 hex digest
         assert plan["requirements"][0]["kind"] == "dataset"
         assert plan["operations"][0]["kind"] == "retrieve"
-        # `user` was unreachable while the planner hardcoded planner_default.
+        # The planner must not hardcode planner_default here.
         assert plan["decisions"][0]["resolved_by"] == "user"
 
         second = await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    # The revision key matched, so `approve` routed "approved" and the turn
-    # ran to completion with no error -- proof the gate itself works.
     assert frame_events(second)[-1] == "done"
     # The planner drafted for the agent's brief.
     assert planner.calls[0]["question"] == "q with forks"
-    # Every step of the two-step workflow produced its own activity frame,
-    # each timed by `RecordingSurface` -- not merely "some frames exist".
+    # Every step produced an activity frame timed by `RecordingSurface`.
     steps = [
         f
         for f in second
@@ -2938,7 +2740,6 @@ _POLLING = "Preparing the dataset (in progress, 12s)"
 
 
 def _tool_steps(frames: list[dict[str, Any]]) -> list[tuple[str, str, str, str | None]]:
-    """Every tool step's `activity.step` frame, as (step_id, tool, status, detail)."""
     return [
         (frame["step_id"], frame["tool"], frame["status"], frame.get("detail"))
         for frame in frames
@@ -2947,8 +2748,7 @@ def _tool_steps(frames: list[dict[str, Any]]) -> list[tuple[str, str, str, str |
 
 
 class _PollsOnceSurface(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` reports once and waits a moment
-    before it answers, as data-mcp waits between two polls."""
+    """`get_data` reports once and waits, as data-mcp does between two polls."""
 
     async def call_tool(
         self,
@@ -2964,13 +2764,7 @@ class _PollsOnceSurface(ScriptedSurface):
 
 
 async def test_a_polled_get_data_step_updates_one_activity_line_until_it_completes() -> None:
-    """While `get_data` waits on a background operation, its step streams a
-    `running` frame carrying data-mcp's report; once the call answers, the
-    line drops the report and shows the step's description again, then completes
-    on the same `step_id`. Studio keeps one
-    Activity line per step, so the plan's two steps still read as two
-    lines. A plan step's surface call is the only place progress reaches
-    the wire: the agent's `fetch` calls `get_data` with none."""
+    """A plan step's surface call is the only place progress reaches the wire."""
     app = build_app(*_plan(), tool_surface=_PollsOnceSurface())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -2994,8 +2788,6 @@ async def test_a_polled_get_data_step_updates_one_activity_line_until_it_complet
 
 
 class _PollsThenHangsSurface(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` reports once and then never answers."""
-
     async def call_tool(
         self,
         *,
@@ -3011,8 +2803,6 @@ class _PollsThenHangsSurface(ScriptedSurface):
 
 
 class _BusySurface(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` is always busy and names a 30s wait."""
-
     async def call_tool(
         self,
         *,
@@ -3037,11 +2827,7 @@ class _BusySurface(ScriptedSurface):
 async def test_a_step_its_budget_cuts_off_closes_its_activity_line_as_failed(
     monkeypatch: pytest.MonkeyPatch, surface: ToolSurface
 ) -> None:
-    """A step whose budget runs out mid-call, or during a retry's delay,
-    streamed `running` frames and never returned a result. Its line still
-    ends on a `failed` frame before the turn moves on to its reply, so Studio
-    shows no step waiting after the run is over. A data service that did not
-    answer closes the turn with no second plan to approve."""
+    """The turn closes with no second plan to approve."""
     monkeypatch.setattr(
         "harness.pipeline.execution.run.step_budget_s", lambda *_args, **_kwargs: 0.2
     )
@@ -3066,9 +2852,7 @@ async def test_a_step_its_budget_cuts_off_closes_its_activity_line_as_failed(
 
 
 async def test_planner_lines_and_plan_step_lines_never_share_a_step_id_across_an_approval() -> None:
-    """Studio resumes an approved turn into the Activity entry the plan was
-    drafted in and matches lines by `step_id`, so a plan step's id must
-    differ from every planner line's id in the segment before it."""
+    """Studio matches lines by `step_id` and resumes into the entry the plan was drafted in."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -3095,9 +2879,7 @@ async def test_planner_lines_and_plan_step_lines_never_share_a_step_id_across_an
 async def test_an_approval_the_approve_node_refuses_sends_no_approved_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The approve node takes no approval whose time it cannot read, and routes the
-    answer to the planner as an amendment: the stream offers the plan again and
-    names no approved plan."""
+    """The node cannot read the approval's time, so the answer goes on as an amendment."""
     monkeypatch.setattr(approve_module, "_answered_at", lambda answer: None)
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
@@ -3148,8 +2930,7 @@ async def test_amend_yields_plan_versioned_then_a_fresh_proposal() -> None:
     assert frame_events(third)[-1] == "done"
     assert frame_events(third).count("plan.approved") == 1
     assert frame_of(third, "plan.approved")["version"] == 2
-    # The plan's own steps ran through `tool_surface`; `executor` only saw
-    # the hand-back describe the plan's frame, then the chart.
+    # The plan's steps ran through `tool_surface`.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
 
 
@@ -3168,12 +2949,7 @@ async def test_reject_ends_the_turn_without_computing() -> None:
 
 
 class _UnrelatedPlansPlanner:
-    """A `PlannerModel` that ignores `prior_plan`: every call starts a fresh
-    `harness.plan.model.plan.Plan` at version 1, for a different measure each time --
-    standing in for a planner that reads an amendment as a new question rather
-    than a revision. Two calls in one conversation then both draft a
-    version-1 plan with nothing else in common, the exact shape that makes
-    the bare integer ambiguous across them."""
+    """Ignores `prior_plan`, so two unrelated plans share version 1."""
 
     def __init__(self, measures: list[str], schemas: list[ToolSchema]) -> None:
         self._measures = iter(measures)
@@ -3246,7 +3022,6 @@ class _UnrelatedPlansPlanner:
                 ),
             ],
             sources=[SelectedSource(spec_id=SPEC_A, sentence=measure, has_data=True)],
-            # No evidence bindings, per `ScriptedPlanner`'s note above.
             evidence_bindings=[],
             terminal_steps=["growth"],
         )
@@ -3257,13 +3032,7 @@ class _UnrelatedPlansPlanner:
 async def test_a_stale_plan_card_cannot_approve_a_later_plan(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Two unrelated plans can both land at version 1 (`_UnrelatedPlansPlanner`),
-    so approval must key off the plan card's own revision, not its version
-    number, through the served path. Card 1's interrupt id is consumed by
-    the amend that requested card 2, so
-    replaying it 404s rather than reaching for whatever plan is now pending,
-    and only card 2's own id approves card 2. A replay naming card 1's
-    revision is refused 409 with card 2 to show in its place."""
+    """Both plans are at version 1, so approval must key off the card's revision."""
     planner = _UnrelatedPlansPlanner(["first measure", "second measure"], real_schemas)
     app = build_app(
         *_plan(),
@@ -3285,8 +3054,7 @@ async def test_a_stale_plan_card_cannot_approve_a_later_plan(
         assert card2["revision"] != card1["revision"]
         assert card2["interrupt_id"] != card1["interrupt_id"]
 
-        # card 1's id was consumed by the amend request; it cannot be replayed
-        # to approve whatever plan is pending now (card 2).
+        # The amend request consumed card 1's id.
         replay = await client.post(
             "/api/studio/interrupt",
             json=interrupt_body(card1["interrupt_id"], "approve"),
@@ -3317,10 +3085,8 @@ _BUDGET_EXHAUSTED_TEXT = (
     "This request has used its budget of 4 plan drafts, so nothing was "
     "recorded. Your next message starts with a fresh budget."
 )
-# `harness.graph`'s `planner` node appends this when it routes a refusal
-# back to `approve` with a plan still `PENDING_APPROVAL`: the planner's own
-# sentence states facts it can verify from inside one turn; the node adds
-# the approvability claim, since only it holds `ctx.state["plan"]`.
+# The `planner` node appends this, since only it has `ctx.state["plan"]` and can say the plan is
+# still approvable.
 _STILL_APPROVABLE_TEXT = (
     f"{_BUDGET_EXHAUSTED_TEXT} Version 1 is still there to approve; anything "
     "past that needs a new question."
@@ -3328,10 +3094,7 @@ _STILL_APPROVABLE_TEXT = (
 
 
 class _RefusingAmendPlanner:
-    """A `PlannerModel` that drafts once for real, then answers every later
-    call with `PlannerAdapter`'s own `BUDGET_EXHAUSTED` shape -- standing in
-    for a real adapter whose amendment round hits `MAX_PLAN_ROUNDS`, without
-    needing a real model to drive it there."""
+    """Drafts once, then answers `BUDGET_EXHAUSTED`, as after `MAX_PLAN_ROUNDS`."""
 
     def __init__(self, schemas: list[ToolSchema]) -> None:
         self._schemas = {schema.name: schema for schema in schemas}
@@ -3414,15 +3177,7 @@ class _RefusingAmendPlanner:
 async def test_a_refused_amendment_still_offers_the_pending_version_for_approval(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap can refuse an amendment
-    outright (`{"refused": {"text": ...}}`). The plan the user was already
-    looking at is still `PENDING_APPROVAL` and untouched by that refusal,
-    so the served turn re-offers it for approval instead of ending the
-    turn on it: the refusal's own sentence streams as a message and a
-    fresh `plan.proposed` for the very same version follows, answerable
-    with the same revision the first card carried -- not merely a refusal
-    sentence that says so.
-    """
+    """The plan stays `PENDING_APPROVAL`, and is offered again under the same revision."""
     executor = ScriptedExecutor()
     app = build_app(
         *_plan("kenya debt"),
@@ -3440,16 +3195,14 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
             interrupt_body(plan_v1["interrupt_id"], "amend", "use commitments"),
         )
 
-        # No new version: the refused redraft recorded nothing, so there is
-        # nothing to supersede the first card with.
+        # The refused redraft recorded nothing, so nothing supersedes the first card.
         assert "plan.versioned" not in frame_events(second)
         message = frame_of(second, "message.complete")
         assert message["text"] == _STILL_APPROVABLE_TEXT
         plan_again = frame_of(second, "plan.proposed")
         assert plan_again["version"] == plan_v1["version"]
         assert plan_again["revision"] == plan_v1["revision"]
-        # A fresh interrupt, even though the plan under it did not change --
-        # the one the user was first shown was consumed by the amend answer.
+        # The amend answer consumed the first interrupt.
         assert plan_again["interrupt_id"] != plan_v1["interrupt_id"]
 
         third = await stream_frames(
@@ -3470,10 +3223,7 @@ _QUESTION_FIXED_TEXT = (
 
 
 class _RestartRefusingPlanner(_RefusingAmendPlanner):
-    """`_RefusingAmendPlanner`, refusing every later call the way a real
-    `PlannerAdapter` refuses an amendment its model reads as a different
-    question (a `plan` call with `new_question`): `QUESTION_FIXED`. Records every call's own `question`
-    and `amendment`."""
+    """Refuses every later call as `QUESTION_FIXED`, and records each."""
 
     def __init__(self, schemas: list[ToolSchema]) -> None:
         super().__init__(schemas)
@@ -3498,12 +3248,7 @@ class _RestartRefusingPlanner(_RefusingAmendPlanner):
 async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_back(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The user types a different question on an open plan card, which the
-    client sends as `amend`, and the planner reads it as a new question
-    (`QUESTION_FIXED`). The turn ends `done`, its plan set aside unapproved,
-    with the typed words on `done` for the client to send as the next turn,
-    and no card is offered again. The next turn's history says the plan was
-    set aside."""
+    """The client sends the words as `amend`. They come back on `done` for the next turn."""
     executor = ScriptedExecutor()
     planner = _RestartRefusingPlanner(schemas=real_schemas)
     app = build_app(
@@ -3565,10 +3310,7 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
 
 
 class _AskingThenRestartRefusingPlanner(_RestartRefusingPlanner):
-    """`_RestartRefusingPlanner`, whose amendment entry first asks the user a
-    question, then refuses the answer as a different question the way a
-    real `PlannerAdapter` does, carrying the user's message its hand-back
-    named in `new_question_in` (`named`, none when `None`)."""
+    """First asks a question, then refuses the answer, naming `named` in `new_question_in`."""
 
     def __init__(self, schemas: list[ToolSchema], *, named: str | None) -> None:
         super().__init__(schemas)
@@ -3602,13 +3344,7 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     named: str | None,
     handed_back: str,
 ) -> None:
-    """The user amends the plan card, the planner asks which years, and the
-    planner reads the answer as a different question (`QUESTION_FIXED`).
-    `done` hands back the stored text of the user's message the planner's
-    hand-back names, the answer or the amendment, and the
-    amendment when it names none, so the question handed back is the user's
-    words. An answer that is no question, such as "separately", is handed
-    back only when the planner names it."""
+    """The message the planner names, or the amendment when it names none."""
     app = build_app(
         *_plan("kenya debt"),
         planner=_AskingThenRestartRefusingPlanner(schemas=real_schemas, named=named),
@@ -3642,9 +3378,7 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
 async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with_its_record() -> (
     None
 ):
-    """An Edit Card turn has no cursor. Its closing write saves nothing, and
-    once the lease lapses the state read states the turn `abandoned`, as
-    the next turn records it, with its record in `closed_since`."""
+    """An Edit Card turn has no cursor."""
     clock = await StoreClock.start(shared_engine())
     store = StudioStore(shared_engine(), **clock.store_kwargs)
     app = build_app(*card_parts(), store=store, **_edit_app(Finish.DONE))
@@ -3672,12 +3406,7 @@ async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with
 async def test_a_set_aside_turn_whose_closing_write_failed_keeps_its_question(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The turn ends on a new question typed on the plan card, and its
-    closing write saves nothing. Once the lease lapses, the state read and the
-    next load find the cursor closed with no record, and record the turn as
-    the stream told the client, `state_not_saved` with no reply, keeping the
-    typed question for the page to send as the next turn. The read states
-    the turn `failed`, as its record does, over the cursor's `done`."""
+    """The load records what the stream told the client: `state_not_saved`, the question kept."""
     clock = await StoreClock.start(shared_engine())
     store = StudioStore(shared_engine(), **clock.store_kwargs)
     app = build_app(
@@ -3719,12 +3448,7 @@ async def test_a_set_aside_turn_whose_closing_write_failed_keeps_its_question(
 
 
 async def test_an_approval_is_recorded_with_its_approver_and_its_revision() -> None:
-    """`/interrupt` appends a typed `ApprovalRecord` for every plan decision,
-    not only for an approval. `auth_enforced` is `False` because `Settings()`
-    here leaves `studio_api_token` unset (the auth-open case); the field
-    lets a record from this case be told apart from one written with the
-    token gate closed, which `test_an_interrupt_under_a_closed_token_gate_records_auth_enforced`
-    below covers."""
+    """`Settings()` leaves `studio_api_token` unset, so `auth_enforced` is `False`."""
     store = StudioStore(
         shared_engine(),
     )
@@ -3751,12 +3475,7 @@ async def test_an_approval_is_recorded_with_its_approver_and_its_revision() -> N
 
 
 async def test_an_interrupt_under_a_closed_token_gate_records_auth_enforced() -> None:
-    """The companion to the auth-open case above, driven through the real
-    `/api/studio/interrupt` route with `STUDIO_API_TOKEN` set: the `/interrupt`
-    handler writes `auth_enforced=settings.studio_api_token is not None` onto
-    every `ApprovalRecord` it appends, so a closed gate must show up as
-    `True` on the record, not merely as the 401 a wrong token would already
-    draw."""
+    """`STUDIO_API_TOKEN` is set."""
     store = StudioStore(
         shared_engine(),
     )
@@ -3783,13 +3502,10 @@ async def test_an_interrupt_under_a_closed_token_gate_records_auth_enforced() ->
 async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for_a_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`ApprovalRecord` is `extra="forbid"`; a future field added to it that
-    a caller forgets to supply raises where today's fields cannot. If that
-    raise happened after `/interrupt` deleted the pending entry, the user's
-    decision would be lost with no pending interrupt left to retry against.
-    This breaks construction on purpose and checks the entry survives, the
-    conversation lock is released rather than left held, and a second,
-    unpatched attempt still succeeds."""
+    """`ApprovalRecord` forbids extras, so a forgotten field raises.
+
+    If the pending entry were deleted first, the user's decision would be lost.
+    """
     store = StudioStore(
         shared_engine(),
     )
@@ -3825,10 +3541,8 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    # The retry reaches `ApprovalRecord` unpatched: the record is appended
-    # and the pending entry it was keyed on is finally consumed. (This
-    # setup has no `tool_surface`, so the resumed turn's own execution
-    # refuses downstream -- irrelevant to what this test is proving.)
+    # This setup has no `tool_surface`, so the resumed turn's execution refuses downstream, which
+    # does not matter here.
     assert len(conversation.approvals) == 1
     assert plan["interrupt_id"] not in conversation.pending
 
@@ -3836,12 +3550,7 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
 async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claimed_lease(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The turn cannot be opened in the save that begins it, after the
-    lease's claim landed, so `/turn` fails before its stream starts and
-    nothing of the turn is stored. The lock and the segment it claimed are
-    both released, the claimed segment's span ends `failed` and is
-    exported, and the next `/turn` is accepted, with no turn left to close
-    as `abandoned`."""
+    """The next `/turn` must find no turn to close as `abandoned`."""
     ended = _recording_span_ends(monkeypatch)
     store = StudioStore(
         shared_engine(),
@@ -3879,10 +3588,7 @@ async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claim
 
 
 async def test_a_turn_whose_claim_loses_forgets_the_turn_it_began() -> None:
-    """Another instance's `/turn` claimed the conversation since the load, so
-    this request's claim save loses and it answers the retryable 409. The
-    turn it began and the segment it claimed in memory were never saved, so
-    the instance forgets them, and keeps the conversation's lock."""
+    """This request's turn was never saved."""
     store = StudioStore(
         shared_engine(),
     )
@@ -3913,10 +3619,7 @@ async def test_a_turn_whose_claim_loses_forgets_the_turn_it_began() -> None:
 async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_answer_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/interrupt` fails after its claim save, before its stream starts:
-    only the lease is dropped, so the same answer retried at once claims
-    and resumes the turn, and the pause survives. The instance forgets the
-    state it changed and never saved."""
+    """Only the lease is dropped, so the same answer retried at once resumes the turn."""
     store = StudioStore(
         shared_engine(),
     )
@@ -3938,8 +3641,8 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
             def _boom(*args: Any, **kwargs: Any) -> Any:
                 raise RuntimeError("resume answer failed")
 
-            # The answer's turn lines are built before the save; the answer
-            # the graph reads, after it.
+            # The answer's turn lines are built before the save, and the answer the graph reads
+            # after it.
             patch.setattr("harness.studio.routes.interrupt.resume_answer", _boom)
             with pytest.raises(RuntimeError, match="resume answer failed"):
                 await stream_frames(client, "/api/studio/interrupt", body)
@@ -3956,8 +3659,7 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
 
 
 def _ask_answer(frames: list[dict[str, Any]], option: int) -> dict[str, Any]:
-    """The answer to the stream's elicitation picking its first question's
-    `option`."""
+    """Picks the first question's `option`."""
     elicitation = frame_of(frames, "elicitation.request")
     (question,) = elicitation["questions"]
     return interrupt_body(
@@ -3967,23 +3669,21 @@ def _ask_answer(frames: list[dict[str, Any]], option: int) -> dict[str, Any]:
     )
 
 
-# What the amended plan's pause carries beside the plan, by kind: a plan
-# drafted again over one the planner could not read counts from version 1
-# with a note (`restarted`), and a first draft starts a new card lineage.
+# A plan drafted over one the planner could not read counts from version 1 with a note
+# (`restarted`), and a first draft starts a new card lineage.
 _LATER_PAUSE_FLAGS: dict[str, dict[str, Any]] = {
     "plan": {},
     "restarted": {"restarted": True, "refusal_note": "The plan was drafted again.", "version": 1},
     "new_plan": {"new_plan": True},
 }
-# The frames a pause is sent as
-# (`harness.studio.translate.pauses.pause_frames`).
+# As `harness.studio.translate.pauses.pause_frames` sends them.
 _PAUSE_EVENTS = frozenset(
     {"message.delta", "message.complete", "plan.versioned", "plan.proposed", "elicitation.request"}
 )
 
 
 def _pause_frames(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The frames of a stream's pause, without their `seq`."""
+    """Without their `seq`."""
     return [
         {key: value for key, value in frame.items() if key != "seq"}
         for frame in frames
@@ -4019,24 +3719,11 @@ def _pause_frames(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_pause(
     monkeypatch: pytest.MonkeyPatch, kind: str, lost: str
 ) -> None:
-    """An answer resumes the turn, which pauses again on a later question
-    (the amended plan, plain, drafted again from version 1 or drafted as a
-    new plan, or a second ask), and the client never reads that pause. The
-    resumed stream's closing write fails (`close-fails`); it commits
-    keeping the answered entry, as for a client that left (`client-left`);
-    or it commits as for any pause, dropping the answered entry, and the
-    response is lost on the way (`response-cut`). The identical retry is
-    answered 409 while the resumed segment's lease is live, then streams
-    the stored pause under its own interrupt id with no model call, and the
-    pause it streams is answerable.
+    """The closing write fails (`close-fails`), keeps the answered entry (`client-left`), or drops
+    it and the response is lost (`response-cut`).
 
-    The replay shows a client that last saw the first card what the lost
-    stream would have: a plan drafted again supersedes the first card, and
-    a new plan supersedes nothing. A pause the lost stream's closing write
-    stored is sent as that stream sent it, and leaves the stored lineage as
-    it was. The answer's line (the amendment, or the pick) is stored with
-    the answer, so after the replay the turn's record and the words Search
-    reads carry it exactly once, as does the record the turn closes on."""
+    The replay makes no model call. The answer's line is stored with the answer, exactly once.
+    """
     planned = kind != "ask"
     clock = await StoreClock.start(shared_engine())
     store = StudioStore(shared_engine(), **clock.store_kwargs)
@@ -4118,7 +3805,6 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
         notes = [frame["text"] for frame in replayed if frame["event"] == "message.complete"]
         assert notes == ([flags["refusal_note"]] if kind == "restarted" else [])
     if lost != "close-fails":
-        # The lost stream's closing write stored the pause it sent.
         assert before is not None
         assert _pause_frames(replayed) == _pause_frames(sent)
         assert (stored.plan_version_ids, stored.latest_plan_version) == (
@@ -4137,10 +3823,6 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
 async def test_a_raise_after_the_interrupt_save_releases_the_conversation(
     monkeypatch: pytest.MonkeyPatch, decision: str, target: str
 ) -> None:
-    """`/interrupt` raises after its save has claimed the segment and before
-    it hands the segment to a stream's owner. The route lets go of the lock
-    and drops the lease, so the next turn on the same instance streams at
-    once."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
 
@@ -4166,9 +3848,6 @@ async def test_a_raise_after_the_interrupt_save_releases_the_conversation(
     async with app_client(build_app(plain_text_part("Again."), store=store)) as client:
         again = await stream_frames(client, "/api/studio/turn", studio_turn_body("again"))
     assert frame_of(again, "done")
-
-
-# --- asks the agent puts to the user ---------------------------------------------
 
 
 async def test_an_ask_elicits_and_the_answer_resumes_on_a_new_stream() -> None:
@@ -4200,9 +3879,7 @@ async def test_an_ask_elicits_and_the_answer_resumes_on_a_new_stream() -> None:
 
 
 async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() -> None:
-    """The planner's own ask, through the served planner, pauses the turn
-    on its question. Studio's answer runs the planner again with the pick in
-    its brief, the resumed stream asks nothing again, and the turn ends."""
+    """The resumed stream asks nothing again."""
     asked = {
         "message": "Which source did you mean?",
         "candidates": [
@@ -4246,8 +3923,7 @@ async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() ->
 
 
 async def test_a_search_after_the_answer_reads_the_message_the_answer_refined() -> None:
-    """Each segment's searches send the turn's message as it then stands: the
-    question first, and after the resume the question with the answer."""
+    """The question first, and after the resume the question with the answer."""
     search = CannedSearch(definite_envelope(spec_id=SPEC_A), definite_envelope(spec_id=SPEC_A))
     app = build_app(
         search_call("aid"),
@@ -4278,9 +3954,7 @@ async def test_a_search_after_the_answer_reads_the_message_the_answer_refined() 
 
 
 async def test_several_questions_resume_with_every_answer_in_one_reply() -> None:
-    """Two questions share one pause. Each may be left to the agent, the pause
-    as a whole may not be dismissed, and one reply answers both. The turn's
-    record keeps each answer under its question, in words."""
+    """Each may be left to the agent, but the pause as a whole may not be dismissed."""
     app = build_app(
         *_ask_questions(
             ("How should the aid be counted?", ("Net", "Gross")),
@@ -4320,9 +3994,7 @@ async def test_several_questions_resume_with_every_answer_in_one_reply() -> None
 
 
 async def test_a_multi_select_question_takes_several_ticks_and_refuses_a_single_pick() -> None:
-    """A `multi_select` question is a `multi_select` input offering free text. A
-    single pick is refused; several ticks reach the agent as the labels joined by
-    "; ", and the turn's record keeps them."""
+    """The ticks reach the agent as the labels joined by "; "."""
     app = build_app(
         call_part(
             "ask_user",
@@ -4375,8 +4047,7 @@ async def test_a_multi_select_question_takes_several_ticks_and_refuses_a_single_
 
 
 async def test_the_turn_record_keeps_a_picked_count_under_its_spec_id() -> None:
-    """A pick whose option carries a spec_id is recorded as `label (spec_id)`,
-    so a later turn can tell which series the user settled."""
+    """A later turn can then tell which series the user settled."""
     app = build_app(
         search_call("aid to Kenya"),
         call_part(
@@ -4410,19 +4081,14 @@ async def test_the_turn_record_keeps_a_picked_count_under_its_spec_id() -> None:
 
 
 async def test_stop_during_a_pause_invalidates_the_ask_it_left_behind() -> None:
-    """POST /cancel while the turn is paused on an elicitation: by then the
-    stream that emitted the pause has already ended, so no live segment can
-    take the Stop. The route must still refuse a later `/interrupt` on that
-    id, and must not resume the turn. The test proves it by checking the agent's model is not asked again."""
+    """The pause's stream has ended, so no live segment can take the Stop."""
     app = build_app(*_ask("reading A", "reading B"))
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
         elicitation = frame_of(first, "elicitation.request")
         asked = len(_model(app).requests)
 
-        # The pause already ended the stream, same as production: a Stop
-        # press only ever reaches this route after the SSE connection that
-        # showed the ask is long closed.
+        # A Stop reaches this route only after the connection that showed the ask is closed.
         cancel = await client.post(
             "/api/studio/cancel",
             json={"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION},
@@ -4448,14 +4114,7 @@ async def test_stop_during_a_pause_invalidates_the_ask_it_left_behind() -> None:
 async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The elicitation branch of `pause_frames` writes
-    `conversation.pending[wire_id]` only after `ElicitationRequest` has been
-    built. Written any earlier, a raise there would register an interrupt
-    the client was never shown: an orphan, not a loss -- the turn ends on
-    an `error` frame with no `interrupt_id` for the client to ever answer
-    with, so the entry would sit in `pending` unresolvable. This breaks
-    construction on purpose and checks nothing is left behind, and that a
-    later, unpatched turn still reaches a real elicitation clean."""
+    """Written first, the entry would be an interrupt the client was never shown."""
     store = StudioStore(
         shared_engine(),
     )
@@ -4469,9 +4128,7 @@ async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending
             patch.setattr("harness.studio.translate.pauses.ElicitationRequest", _boom)
             first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
 
-        # Caught by `StudioRunner._frames`'s `except Exception` clause and
-        # serialised into the stream rather than raised through the
-        # transport (SSE headers are already on the wire by then).
+        # SSE headers are already on the wire, so the error is serialised into the stream.
         assert frame_events(first)[-1] == "error"
 
         conversation = store.current(PRINCIPAL, CONVERSATION)
@@ -4485,13 +4142,8 @@ async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending
     assert elicitation["interrupt_id"] in conversation.pending
 
 
-# --- interrupt bookkeeping ---------------------------------------------------------
-
-
 async def test_an_unknown_interrupt_id_is_a_404_tool_error() -> None:
-    """A known conversation with no such pending interrupt -- distinct from
-    `test_an_unknown_conversation_is_a_404_on_interrupt` below, which the
-    store never held at all."""
+    """The conversation is known and the interrupt is not."""
     async with app_client(build_app()) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body())
         response = await client.post(
@@ -4516,23 +4168,36 @@ async def test_an_unknown_conversation_is_a_404_on_interrupt() -> None:
     assert body["pointer"] == "/conversation_id"
 
 
-async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -> None:
-    """A `/turn` naming a `component_ref` on a conversation the store never
-    held refers to state the server never had -- refused rather than
-    silently starting a new, empty conversation under it."""
+@pytest.mark.parametrize(
+    ("opening", "pointer"),
+    [
+        ({}, "/conversation_id"),
+        (
+            {"authored": {"message": "What about 2023?", "earlier": ["Aid to Kenya"]}},
+            "/component_ref/component_id",
+        ),
+    ],
+    ids=["lost-conversation", "new-session-with-a-recap"],
+)
+async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref(
+    opening: dict[str, Any], pointer: str
+) -> None:
+    """Running it would silently start an empty conversation.
+
+    A new session that opens with a recap is told of its card, or it would be refused again.
+    """
     async with app_client(build_app()) as client:
-        body = studio_turn_body()
+        body = studio_turn_body() | opening
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
     payload = response.json()
     assert payload["error"] == "not_found"
-    assert payload["pointer"] == "/conversation_id"
+    assert payload["pointer"] == pointer
 
 
 async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> None:
-    """A `follow_up` naming a card this conversation never stored would run as
-    a plain turn with no card in view; refused, so the client sees it."""
+    """It would otherwise run as a plain turn with no card in view."""
     async with app_client(build_app()) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body())
         body = studio_turn_body("tell me more about this")
@@ -4590,24 +4255,17 @@ async def test_answering_a_plan_interrupt_is_a_422_binding_error() -> None:
 
 
 async def _never_closed(*args: Any, **kwargs: Any) -> SegmentClose:
-    """Stands in for `StudioStore.close_segment`: a crashed instance's
-    segment lease and resuming pending entries are never cleared or dropped
-    -- exactly what a real crash leaves behind, since nothing runs a
-    process's `finally` blocks when it dies."""
+    """For `close_segment` on a crashed instance, whose `finally` blocks never run."""
     return SegmentClose.FAILED
 
 
 async def _never_written(*args: Any, **kwargs: Any) -> Any:
-    """Stands in for `TurnStore.finish`: a crashed instance never closes
-    its turn, so the turn stays as its last write left it. Raised as the
-    `SegmentLost` a write under a lost lease is refused with."""
+    """For `TurnStore.finish` on a crashed instance: the `SegmentLost` of a lost lease."""
     raise SegmentLost("the instance died before this write")
 
 
 async def _crash_leaves_no_stop() -> None:
-    """The Stop `_dies_on_a_stop` dies on only triggers the crash. Cleared,
-    it leaves the crash alone for a retry to meet; left live, the next
-    claimant would close the turn on it."""
+    """The Stop only triggers the crash. Left live, the next claimant would close the turn on it."""
     async with shared_engine().begin() as conn:
         await conn.execute(
             text("UPDATE conversations SET stop_id = NULL, stop_turn = NULL, lease_cancel = false")
@@ -4615,9 +4273,7 @@ async def _crash_leaves_no_stop() -> None:
 
 
 def _dies_on_a_stop(app: FastAPI) -> None:
-    """Stand `app`'s instance in for one that dies as a Stop reaches it:
-    neither its segment's closing write nor its turn's close is written
-    (`_never_closed`, `_never_written`)."""
+    """Neither the segment's closing write nor the turn's close is written."""
     app.state.studio.store.close_segment = _never_closed
     app.state.studio.turns.finish = _never_written
 
@@ -4625,12 +4281,7 @@ def _dies_on_a_stop(app: FastAPI) -> None:
 async def _approve_plan_then_hang(
     client: httpx2.AsyncClient, app: FastAPI, plan: dict[str, Any]
 ) -> _HangingSurface:
-    """Start `/interrupt approve`'s resume stream, let it reach its first
-    (scripted) plan step, and abandon it there: `POST /cancel` ends the
-    stream without ever persisting the segment's closing write or the turn's
-    close (`_dies_on_a_stop`), standing in for a crash between
-    `/interrupt`'s save and the resumed segment's closing write. Returns once the abandoned stream's
-    `error` frame has been read off the wire."""
+    """By a `/cancel` whose closing writes never land. Returns once `error` has been read."""
     hanging = _HangingSurface()
     app.state.studio.surface_recorder._surface = hanging
     interrupt_task = asyncio.ensure_future(
@@ -4660,12 +4311,7 @@ async def _approve_plan_then_hang(
     ],
 )
 async def test_an_answer_runs_on_the_cursor_read_after_its_claim(moved: str, streams: bool) -> None:
-    """A write lands on the turn between `/interrupt`'s first read of the
-    cursor and its claim save. When the turn still holds the same open
-    pause, the answer resumes it from the cursor read after the claim;
-    when it does not, the answer is refused with a 409 to reload and answer
-    again, and nothing of it is kept: no claim, no approval, no entry marked
-    resuming."""
+    """A write lands between `/interrupt`'s first read and its claim save."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_save = store.save
@@ -4703,9 +4349,7 @@ async def test_an_answer_runs_on_the_cursor_read_after_its_claim(moved: str, str
 
 
 async def test_an_answer_whose_save_finds_the_conversation_moved_is_refused_to_reload() -> None:
-    """The answer's own save, after the claim's, finds the conversation
-    moved (only a takeover after the claim lapsed can do that): the answer
-    is refused with a 409 to reload, and nothing of it is kept."""
+    """Only a takeover after the claim lapsed can move it there."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_save = store.save
@@ -4742,15 +4386,11 @@ async def test_an_answer_whose_save_finds_the_conversation_moved_is_refused_to_r
 
 
 async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable_answer() -> None:
-    """A's resume of a plan approval crashes (`_approve_plan_then_hang`)
-    strictly after `/interrupt`'s own save landed -- the segment claimed,
-    the entry marked resuming, the one `ApprovalRecord` appended -- but
-    before the resumed segment's first plan step, let alone its closing
-    write, completes. B's same answer is refused while A's segment
-    lease is still live, and resumes the turn once it expires (an injected
-    clock), without a second `ApprovalRecord` and past every `seq` A's dead
-    attempt may already have sent. B's retry sends the approval A's attempt
-    took first, since A's client may never have read it."""
+    """A crashes after `/interrupt`'s save and before its first plan step completes.
+
+    B is refused while A's lease is live. Then it resumes with no second `ApprovalRecord`, past
+    every `seq` A may have sent.
+    """
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -4791,11 +4431,10 @@ async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable
         )
 
     assert frame_events(resumed)[-1] == "done"
-    # The turn's first segment numbered from 0 and A's dead resume from the
-    # block after it, so B's resume starts past both blocks.
+    # The first segment numbered from 0 and A's dead resume from the next block, so B's starts past
+    # both.
     assert resumed[0]["seq"] >= 2 * SEQ_BLOCK
-    # A's dead attempt took the approval, and its client may never have read
-    # the `plan.approved` it sent, so B's retry sends it first, once.
+    # A's client may never have read the `plan.approved` A sent, so B sends it again, once.
     assert frame_events(resumed).count("plan.approved") == 1
     assert frame_events(resumed)[0] == "plan.approved"
     assert resumed[0]["revision"] == plan["revision"]
@@ -4809,9 +4448,7 @@ async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable
 
 
 async def test_a_retry_after_an_attempt_that_died_before_the_approval_sends_it() -> None:
-    """A's resume of a plan approval dies after `/interrupt`'s own save but before
-    the graph takes the approval, so it never sent `plan.approved`. B's retry of the
-    same answer, once A's segment expires, sends the approved plan once."""
+    """A dies before the graph takes the approval, so it never sent `plan.approved`."""
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -4863,9 +4500,7 @@ async def test_a_retry_after_an_attempt_that_died_before_the_approval_sends_it()
 
 
 async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_under_it() -> None:
-    """A's stream outlives its lease without renewing it. A Stop on B finds no
-    live segment, so it closes the conversation itself. A's closing write
-    is refused, so it cannot write over what the Stop saved."""
+    """A's stream outlives its lease, so the Stop on B closes the conversation itself."""
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -4901,7 +4536,6 @@ async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_un
 
 
 def _reading(checkpoint: int) -> dict[str, Any]:
-    """A search reading the turn's checkpoint `checkpoint` holds."""
     return SearchReading(text=f"aid, checkpoint {checkpoint}", status="definite").model_dump(
         mode="json"
     )
@@ -4911,15 +4545,7 @@ def _reading(checkpoint: int) -> dict[str, Any]:
 async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, lapsed: str
 ) -> None:
-    """A's turn is left running under a lease that lapsed, and A goes on
-    writing while B's `/turn` runs. Either A finishes the turn `done` after
-    B's load, its record unwritten, or A writes the turn's cursor and the
-    conversation's record over and over until B's claim fences it out. B
-    streams, and the turn A left is recorded from A's last write: the
-    finished turn with the readings, plans and specs its cursor holds, the
-    turn left running abandoned on A's last cursor and record. Each turn
-    writes one closing `studio.turn` line, A's on B's claim save (the
-    finished turn's through `/turn`'s record of a closed cursor)."""
+    """A writes on under a lapsed lease until B's claim fences it out."""
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     _, record = top_donors_plan()
     plan = record.model_dump(mode="json")
@@ -5021,10 +4647,7 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
 async def test_a_turn_that_fails_after_its_claim_leaves_the_paused_turn_s_frame_numbers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Turn 1 pauses on a question after two segments. A `/turn` claims the
-    lease and fails before it opens its turn. The answer to the question
-    then resumes turn 1 with frame numbers past every number its segments
-    sent, since the failed claim reserved none."""
+    """The failed claim reserved no frame numbers."""
     app = build_app(
         search_call("aid to Kenya"),
         *_plan("q with forks", *_ask()),
@@ -5067,8 +4690,6 @@ async def test_a_turn_that_fails_after_its_claim_leaves_the_paused_turn_s_frame_
 
 
 class _CallingSurface(ScriptedSurface):
-    """`ScriptedSurface`, recording the name of every tool it is called with."""
-
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[str] = []
@@ -5087,10 +4708,7 @@ class _CallingSurface(ScriptedSurface):
 async def test_a_retried_approval_is_dated_by_its_first_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A's resume of a plan approval answered at T dies before its run is
-    admitted. B's retry of the same answer a day and an hour later carries
-    the plan approved as of T on, so its run is refused as expired and
-    nothing is dispatched."""
+    """The plan is approved as of A's answer, so a retry a day and an hour later is expired."""
     answered = datetime.now(UTC) - timedelta(hours=25)
 
     class _AnsweredThen(datetime):
@@ -5166,9 +4784,7 @@ async def test_a_retried_approval_is_dated_by_its_first_answer(
 
 
 async def test_a_different_answer_after_a_crashed_resume_expires_is_refused() -> None:
-    """The same crash as above, but B's retry disagrees with the answer
-    that actually resumed the turn: refused for good, even once A's
-    segment has expired and a matching retry would have succeeded."""
+    """Refused for good, even once A's segment has expired."""
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -5222,10 +4838,7 @@ async def test_a_different_answer_after_a_crashed_resume_expires_is_refused() ->
 async def test_a_retried_resume_of_an_ask_must_carry_the_answers_that_resumed_it(
     retried: int, status: int
 ) -> None:
-    """A's resume of an answered ask dies on its search, its segment lease
-    left behind. Once the lease expires, B's retry resumes only with the
-    answers A resumed with; other answers to the same question are refused
-    for good."""
+    """Once A's lease expires, B resumes only with the answers A resumed with."""
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -5282,8 +4895,7 @@ async def test_a_retried_resume_of_an_ask_must_carry_the_answers_that_resumed_it
 
 
 class _GatedSurface(ScriptedSurface):
-    """`ScriptedSurface`, but each `call_tool` waits for `release` first, so a
-    resumed segment holds its lease until the test lets it go on."""
+    """Each call waits for `release`, so a resumed segment keeps its lease until then."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -5295,9 +4907,7 @@ class _GatedSurface(ScriptedSurface):
 
 
 def _meet_at_first_save(monkeypatch: pytest.MonkeyPatch, *apps: FastAPI) -> None:
-    """Hold each app's next `StudioStore.save` until every app has reached
-    its own, so each request has loaded the conversation and read the turn's
-    cursor before any of them saves."""
+    """Each request then has read the turn's cursor before any of them saves."""
     barrier = asyncio.Barrier(len(apps))
 
     def _meeting(save: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
@@ -5321,14 +4931,10 @@ def _meet_at_first_save(monkeypatch: pytest.MonkeyPatch, *apps: FastAPI) -> None
 async def test_two_concurrent_first_answers_to_one_interrupt_give_one_stream_and_one_409(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A and B both answer the SAME fresh interrupt at once: whichever
-    instance's claim save lands first resumes the turn; the other's save
-    finds the ledger already moved and answers the existing 409, rather
-    than each resuming its own segment of the turn. Both claim saves wait
-    until both requests have loaded the conversation and read the paused
-    cursor, so the answers overlap however the loop schedules them. The
-    winner's plan step waits on a gate, so its segment still holds the
-    lease when the loser's answer comes back."""
+    """Both claim saves wait until both requests have read the paused cursor.
+
+    The winner's plan step waits on a gate, so its lease is live when the loser's answer comes back.
+    """
     surface_a, surface_b = _GatedSurface(), _GatedSurface()
     app_a = build_app(*_plan(), tool_surface=surface_a)
     app_b = build_app(tool_surface=surface_b)
@@ -5375,9 +4981,7 @@ async def test_two_concurrent_first_answers_to_one_interrupt_give_one_stream_and
 
 
 async def test_an_answer_refused_as_busy_leaves_no_unsaved_approval_behind() -> None:
-    """Another instance streams on the conversation, so an approval's claim
-    is refused as busy. The approval it recorded and never saved is
-    dropped from the instance's live state."""
+    """Another instance streams on the conversation."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     other = StudioStore(
@@ -5409,10 +5013,7 @@ async def test_an_answer_refused_as_busy_leaves_no_unsaved_approval_behind() -> 
 async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Another instance streams on a conversation with a card, so a `/turn`
-    is refused as busy. The live state keeps the canvas, trace id and turn
-    the load read, and the span the refused turn opened ends as
-    `not_started` at warning level and is exported."""
+    """The refused turn's span ends as `not_started`."""
     app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
     other = StudioStore(
@@ -5460,10 +5061,7 @@ async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
 async def test_an_answer_after_a_refused_turn_resumes_on_the_paused_turn_s_span(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """A `/turn` on a paused conversation loses its claim save, so nothing
-    is claimed. The answer that follows resumes the paused turn on its own
-    span: the span the resumed segment ends is the one whose external id is
-    the paused turn's trace id."""
+    """The refused `/turn` claimed nothing."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
@@ -5494,12 +5092,7 @@ async def test_an_answer_after_a_refused_turn_resumes_on_the_paused_turn_s_span(
 async def test_an_answer_whose_turn_holds_no_pause_is_refused_before_anything_is_saved(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """No open turn is paused on the answer's interrupt, so `/interrupt`
-    answers 404 before its claim save: no approval of the plan is recorded
-    and the pending entry is not marked resuming, live or stored, so an
-    answer with another decision is refused the same way, never as a
-    conflict with the first. The lock is released, and the refused answers
-    open no span: the one span ended is the paused segment's."""
+    """An answer with another decision is refused the same way, never as a conflict."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
 
@@ -5530,10 +5123,7 @@ async def test_an_answer_whose_turn_holds_no_pause_is_refused_before_anything_is
 
 
 async def test_a_resumed_segments_stream_fatal_error_leaves_no_resuming_entry() -> None:
-    """A resumed segment that ends in a stream-fatal error (not a crash)
-    drops its resuming entry through `release`'s own `drop_resuming`, the
-    same as a clean `done`, so a later retry of the same answer is refused
-    the same way an unknown interrupt id is."""
+    """A later retry of the same answer is then refused as an unknown interrupt id is."""
 
     class _BoomExecutor(ScriptedExecutor):
         async def __call__(
@@ -5541,8 +5131,7 @@ async def test_a_resumed_segments_stream_fatal_error_leaves_no_resuming_entry() 
         ) -> dict[str, Any]:
             raise RuntimeError("describe_frame call failed")
 
-    # The resumed segment's hand-back describes the plan's frame through the
-    # executor, which raises.
+    # The hand-back describes the plan's frame through the executor, which raises.
     app = build_app(*_plan(), executor=_BoomExecutor(), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -5561,9 +5150,6 @@ async def test_a_resumed_segments_stream_fatal_error_leaves_no_resuming_entry() 
 
     assert retry.status_code == 404
     assert retry.json()["error"] == "not_found"
-
-
-# --- the composition routes ---------------------------------------------------------
 
 
 async def test_pin_mints_a_user_revision() -> None:
@@ -5594,7 +5180,6 @@ async def test_a_stale_expected_revision_is_an_edit_conflict_and_applies_nothing
 
         assert conflict.status_code == 409
         assert conflict.json()["error"] == "edit_conflict"
-        # Nothing applied: the block is still there at the same revision.
         retry = await client.post(
             "/api/studio/composition",
             json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
@@ -5604,13 +5189,7 @@ async def test_a_stale_expected_revision_is_an_edit_conflict_and_applies_nothing
 
 
 async def test_two_same_instance_compositions_give_one_success_and_one_conflict() -> None:
-    """Two `/composition` calls target the SAME conversation and instance,
-    both against the current revision. A's `mutate_composition` call is
-    delayed (`gated_mutate_composition`) until after B's whole request has
-    run, and the composition lock serializes them so the two never
-    interleave. One call succeeds; the other's `expected_revision`
-    is stale, so it returns `edit_conflict` rather than a second silent 200
-    that drops one edit."""
+    """A waits until B's request has run, so its `expected_revision` is stale."""
     app = build_app(*card_parts(), resolver=canned_search())
     async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
@@ -5659,10 +5238,7 @@ async def test_two_same_instance_compositions_give_one_success_and_one_conflict(
 
 
 async def test_a_composition_edit_leaves_the_instance_s_live_state_alone() -> None:
-    """`/composition` reads the stored canvas and digest entries in its own
-    transaction. It never reloads the live state this instance keeps, which
-    a `/turn` on the same instance may be claiming over, so a field the live
-    state holds and has not saved survives the edit."""
+    """A `/turn` may be claiming over the live state, so its unsaved fields must survive."""
     app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
     async with app_client(app) as client:
@@ -5682,9 +5258,7 @@ async def test_a_composition_edit_leaves_the_instance_s_live_state_alone() -> No
 
 
 async def test_an_unknown_composition_id_is_a_404_tool_error() -> None:
-    """A known conversation with no such composition -- distinct from
-    `test_an_unknown_conversation_is_a_404_on_composition` below, which the
-    store never held at all."""
+    """The conversation is known and the composition is not."""
     async with app_client(build_app()) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body())
         response = await client.post(
@@ -5721,17 +5295,8 @@ async def test_an_unknown_conversation_is_a_404_on_composition() -> None:
     assert body["pointer"] == "/conversation_id"
 
 
-# --- failures reach the stream as error frames ---------------------------------------
-
-
 def _timeout_error(tool: str, arguments: dict[str, Any] | None = None) -> MCPError:
-    """What `harness.studio.clients.resolver._raise_call_tool_error` raises when a
-    per-tool deadline elapses: the same `MCPError` the transport raises, tagged
-    with which tool hit it and a key of the call itself (tool + its own
-    arguments) -- the same shape
-    `harness.studio.clients.resolver._McpTimeoutError`/`_canonical_arguments`
-    build, so these tests exercise `harness.studio.translate.fatal.stream_fatal`'s real repeat
-    logic."""
+    """As the transport raises it, tagged, so `stream_fatal`'s real repeat logic runs."""
     error = MCPError(code=REQUEST_TIMEOUT, message=f"{tool} timed out")
     error.timeout_tool = tool  # type: ignore[attr-defined]
     canonical = json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
@@ -5740,8 +5305,6 @@ def _timeout_error(tool: str, arguments: dict[str, Any] | None = None) -> MCPErr
 
 
 def _fatal(conversation: ConversationState, exc: Exception) -> dict[str, Any]:
-    """The wire `error` of the stream-fatal frame `exc` ends a fresh turn of
-    `conversation` with."""
     conversation.begin_turn()
     frame = stream_fatal(conversation, exc)
     return frame.model_dump(mode="json", exclude_none=True)["error"]
@@ -5759,11 +5322,7 @@ def _fatal(conversation: ConversationState, exc: Exception) -> dict[str, Any]:
 def test_a_timeout_is_advised_the_wait_unless_the_same_call_timed_out_before(
     tool: str, arguments: dict[str, Any], retry: str
 ) -> None:
-    """The first timeout on a call is transient and advises the pinned wait.
-    The conversation remembers each timed-out call by its tool and its own
-    arguments: the same call timing out again says the wait bought nothing,
-    while a different search, or another tool, is a first occurrence: evidence
-    the service is slow, and still worth the wait."""
+    """A different search or another tool is a first occurrence, still worth the wait."""
     conversation = ConversationState(conversation_id=CONVERSATION)
 
     first = _fatal(conversation, _timeout_error("search", {"question": "kenya oda 2023"}))
@@ -5775,8 +5334,7 @@ def test_a_timeout_is_advised_the_wait_unless_the_same_call_timed_out_before(
     assert again["error"] == "transient_unavailable"
     assert again["retry"] == retry
     assert again.get("retry_after_seconds") == (30 if retry == "retry_after_delay" else None)
-    # The reply is the transient sentence for the frame's retry mode. It names
-    # no tool and no trace id.
+    # It names no tool and no trace id.
     for error in (first, again):
         assert error["detail"] == classed_sentence("transient_unavailable", error["retry"])
         assert is_user_sentence(error["detail"])
@@ -5785,14 +5343,10 @@ def test_a_timeout_is_advised_the_wait_unless_the_same_call_timed_out_before(
 
 
 def test_a_surface_changed_refusal_reaches_the_wire_as_do_not_retry() -> None:
-    """`harness.pipeline.execution.outcomes.RefusalKind.SURFACE_CHANGED` -- a plan step whose
-    tool has changed since the plan was compiled -- has no member of its own
-    in `harness.wire.base.ErrorCode`. `harness.studio.translate.fatal.stream_fatal`
-    must not fall back to `transient_unavailable`/`retry_after_delay` for it: retrying a stale
-    compiled plan can never clear the mismatch, so the wire frame has to
-    carry `capability_unavailable`/`do_not_retry` and no `retry_after_seconds`,
-    honouring the refusal's own declared `retry_mode` instead of discarding
-    it."""
+    """The wire's `ErrorCode` lacks `SURFACE_CHANGED`.
+
+    A retry can never clear it, so it must not fall back to `retry_after_delay`.
+    """
     refused = ResolverError(
         "surface changed",
         refusal={
@@ -5810,9 +5364,7 @@ def test_a_surface_changed_refusal_reaches_the_wire_as_do_not_retry() -> None:
 
 
 async def test_a_write_component_timeout_is_never_advised_a_retry() -> None:
-    """The write was sent, so the platform may have stored the component, and a
-    retry can store a second draft. An Edit Card write is a call no agent
-    tool answers, so its timeout ends the stream."""
+    """The platform may have stored the component, and a retry can store a second."""
 
     class WriteTimeoutExecutor(ScriptedExecutor):
         async def __call__(
@@ -5846,12 +5398,8 @@ async def test_a_write_component_timeout_is_never_advised_a_retry() -> None:
     assert is_user_sentence(error["detail"])
 
 
-# --- cancel --------------------------------------------------------------------
-
-
 async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> None:
-    """POST /api/studio/cancel while a turn streams: the stream ends with a
-    stream-fatal `cancelled` error frame and no `done` follows."""
+    """No `done` follows."""
 
     app = build_app(*card_parts(), resolver=_HangingResolver())
     studio = app.state.studio
@@ -5882,9 +5430,7 @@ async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> 
 
 
 async def test_cancelling_an_idle_conversation_is_a_no_op_204() -> None:
-    """The conversation id here was never created by a `/turn`, so this also
-    pins the unknown-conversation case: `/cancel`'s contract is an idempotent
-    no-op, unlike `/interrupt` and `/composition`'s 404."""
+    """`/cancel` has no 404 as `/interrupt` and `/composition` do."""
     async with app_client(build_app()) as client:
         response = await client.post(
             "/api/studio/cancel",
@@ -5892,9 +5438,6 @@ async def test_cancelling_an_idle_conversation_is_a_no_op_204() -> None:
             headers=AUTH,
         )
     assert response.status_code == 204
-
-
-# --- the Edit Card route (component_ref intent=edit) ----------------------------
 
 
 class ScriptedEditModel:
@@ -5948,9 +5491,7 @@ async def test_component_ref_edit_patch_streams_component_revised(
     stored_warnings: list[dict[str, Any]] | None,
     stated: list[dict[str, Any]] | None,
 ) -> None:
-    """A card's `warnings` reach both frames and the state read's stored card,
-    as an empty list on a revision that drops the ones the card held. A new title keeps
-    who the card's values leave out and its cut."""
+    """A revision that drops `warnings` sends an empty list. A new title keeps the card's cut."""
     monkeypatch.setattr(
         "harness.studio.translate.translator.card_records",
         lambda state: {"cmp_01test0001": record},
@@ -6010,7 +5551,6 @@ async def test_component_ref_edit_patch_streams_component_revised(
     assert manifest["blocks"][0]["revision"] == 2
     assert manifest["blocks"][0]["title"] == title
     assert edit_model.calls[0]["stored_intent"] == STORED_INTENT
-    # the edit turn's exact call sequence and the write's exact arguments
     assert [c["tool"] for c in executor.calls[3:]] == [
         "describe_component",
         "describe_frame",
@@ -6031,10 +5571,7 @@ async def _edit_without_a_write_token(
     removed: bool = False,
     view: dict[str, Any] = VIEW,
 ) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
-    """An Edit Card patch on a card this conversation holds no write
-    token for: its create returned none, as a fork, a gallery card or a
-    card made before tokens would. `removed` takes the card off the canvas
-    before the edit, and `describe_frame` answers `view`."""
+    """As for a card created with no token. `removed` takes it off the canvas first."""
     recreated = {
         **COMPONENT,
         "component_id": "cmp_01test0002",
@@ -6075,9 +5612,7 @@ async def _edit_without_a_write_token(
 
 
 async def test_an_edit_patch_on_a_card_holding_no_write_token_recreates_it_in_its_slot() -> None:
-    """A card this conversation holds no write token for cannot be
-    revised, so the patch is merged into the stored intent and written as
-    a create, and the new card takes the old block's slot."""
+    """Without a token the card cannot be revised."""
     frames, executor = await _edit_without_a_write_token(
         {"title": "Aid to Kenya, 2018-2024", "select": {"unit": "USD"}},
         view=view_with("unit", "USD"),
@@ -6087,9 +5622,7 @@ async def test_an_edit_patch_on_a_card_holding_no_write_token_recreates_it_in_it
     assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
     manifest = frame_of(frames, "done")["composition"]
     assert [b["component_id"] for b in manifest["blocks"]] == ["cmp_01test0002"]
-    # A create: the stored intent with the patch merged in at the top
-    # level, as apis `merge_intent` merges a revise, so `select` is
-    # replaced whole, and no component_id or token.
+    # The patch is merged at the top level, as apis merges a revise, so `select` is replaced whole.
     assert executor.calls[-1] == {
         "tool": "write_component",
         "args": {
@@ -6115,7 +5648,6 @@ async def test_a_card_rebuilt_after_it_left_the_canvas_is_not_put_back_on_it() -
 
 
 def _described_frame(name: str) -> dict[str, Any]:
-    """The saved `description` of the wire fixture `name`."""
     fixtures = Path(__file__).parents[2] / "wire_fixtures" / "studio"
     return json.loads((fixtures / name).read_text())["description"]
 
@@ -6126,9 +5658,7 @@ def _described_frame(name: str) -> dict[str, Any]:
     ids=["described", "not-described"],
 )
 async def test_a_cards_description_rides_its_frames_alone(revised: dict[str, Any]) -> None:
-    """Each frame states the description of its own revision, the revise's frame none where
-    that revision has none. The conversation keeps no copy, the state read states none, and
-    no model is sent a word of it."""
+    """The conversation keeps no copy, and no model is sent a word of it."""
     drawn = _described_frame("event-27-component-description.json")
     facts = COMPONENT["fact_summary"]
     executor = ScriptedExecutor(
@@ -6177,7 +5707,7 @@ async def test_a_cards_description_rides_its_frames_alone(revised: dict[str, Any
     assert "description" not in conversation.components[COMPONENT["component_id"]]
     cards = [card for turn in read.json()["closed_since"] for card in turn["cards"]]
     assert cards
-    # The requests hold what `make_charts` returned of the card, and the canvas after it.
+    # The requests have what `make_charts` returned of the card, and the canvas after it.
     sent = "".join(
         part.model_dump_json(exclude_none=True)
         for request in app.state.model.requests
@@ -6191,8 +5721,6 @@ async def test_a_cards_description_rides_its_frames_alone(revised: dict[str, Any
 
 
 async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
-    """The model drafted its text for an in-place revise; the user reads
-    that the card became a new one with a fresh history."""
     frames, _ = await _edit_without_a_write_token({"title": "Aid to Kenya, 2018-2024"})
 
     text = frame_of(frames, "message.complete")["text"]
@@ -6205,8 +5733,7 @@ async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
 
 
 async def test_a_patch_dropping_a_select_key_drops_it_from_the_rebuilt_card() -> None:
-    """The widened select replaces the stored one whole, so the dropped
-    series filter does not survive into the new card."""
+    """The widened select replaces the stored one whole."""
     stored = {**STORED_INTENT, "select": {"stat_var": "dcid:Aid", "series": ["dac"]}}
 
     _, executor = await _edit_without_a_write_token(
@@ -6249,10 +5776,7 @@ async def test_a_patch_naming_a_create_only_field_is_refused_before_any_write() 
 
 
 class _TokenIssuingPlatform:
-    """A presentation-mcp client stand-in that behaves like the platform on
-    write tokens: a create returns a fresh `cmw_` token in the payload its `_meta`
-    carries (`COMPONENT_REPLY_META_KEY`), as the real tool does, and a revise is
-    refused unless it presents that component's token."""
+    """A create returns a fresh `cmw_` token in `_meta`, and a revise is refused without it."""
 
     def __init__(self) -> None:
         self.tokens: dict[str, str] = {}
@@ -6296,8 +5820,7 @@ class _TokenIssuingPlatform:
     def _component(
         self, body: dict[str, Any], *, meta: dict[str, Any] | None = None
     ) -> SimpleNamespace:
-        """A component reply as presentation-mcp answers one: a lead in `content` and
-        `body` in `_meta` alone."""
+        """As presentation-mcp answers one: `body` in `_meta` alone."""
         lead = f"Stat card (`{body['component_id']}`, revision {body['revision']})."
         return self._result(
             None, text=[lead], meta={**(meta or {}), COMPONENT_REPLY_META_KEY: body}
@@ -6348,7 +5871,6 @@ class _TokenIssuingPlatform:
 
 @pytest.fixture
 async def certified_card_timing(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    """The pinned retrieval and saved calculation used by the cross-instance card tests."""
     saved = {
         ("ops_" + "9" * 32, "ocv_" + "9" * 32): FrameRef(
             spec_id="spec_" + "9" * 32, content_version="cv_" + "9" * 32
@@ -6362,11 +5884,7 @@ async def certified_card_timing(monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
 async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A studio create then an Edit Card revise, through the real
-    `McpExecutor` over a platform that issues `cmw_` tokens: the revise
-    presents the create's token, and no SSE frame, digest,
-    turn record, executor record or state repr carries it. The ledger
-    holds it apart from the component digest entries."""
+    """The ledger has the token apart from the component digest entries."""
     platform = _TokenIssuingPlatform()
     serve_children(monkeypatch, lambda: platform)
     records: list[Any] = []
@@ -6382,8 +5900,8 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     release = RecordingExecutor.release
 
     def _keep_and_release(self: RecordingExecutor, conversation: str) -> None:
-        # The records the stream did not translate, which its owner's end
-        # drops, taken through the unpatched drain so none is kept twice.
+        # The records the stream did not translate, taken through the unpatched drain so that none
+        # is kept twice.
         records.extend(drain(self, conversation))
         release(self, conversation)
 
@@ -6402,8 +5920,8 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
             "recreate": None,
         }
     )
-    # The plan's steps run through `tool_surface`, so the platform sees only
-    # the hand-back's frame description, the chart's create and the revise.
+    # The plan's steps run through `tool_surface`, so the platform sees only the describe, the
+    # create and the revise.
     app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=McpExecutor(settings=Settings(), provenance=provenance),
@@ -6441,8 +5959,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     ]
     assert "cmw_" not in json.dumps(client_visible, default=str)
     assert "cmw_" not in repr(conversation)
-    # The edit's revise names the card's frame to the executor, which strips
-    # it, and the call's record leaves it out too.
+    # The executor strips the card's frame from the revise, and the call's record leaves it out too.
     revises = [
         record
         for record in records
@@ -6453,8 +5970,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     assert "cmw_" not in json.dumps(
         [(record.args, record.result) for record in records], default=str
     )
-    # `McpExecutor` took the token off every result before any reader downstream of
-    # `McpExecutor` saw it.
+    # `McpExecutor` took the token off every result before any later reader saw it.
     assert "cmw_" not in json.dumps(
         [
             (r.structured_content, r.meta, [block.text for block in r.content])
@@ -6496,11 +6012,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
 async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_first_draw(
     monkeypatch: pytest.MonkeyPatch, edit: dict[str, Any], event: str
 ) -> None:
-    """A card is drawn on one instance from a frame resting on two
-    retrievals whose step declared one StatVar, and edited on a second
-    instance whose provenance store is empty. The edit reads the lineage the
-    card's write stored with it, so the edited card states the same sources
-    and indicator count as the first draw."""
+    """The second instance's store is empty, so the lineage comes from the card's write."""
     platform = _TokenIssuingPlatform()
     serve_children(monkeypatch, lambda: platform)
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
@@ -6511,8 +6023,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
     ]
     for ref, source in retrievals:
         drawn.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
-    # The plan's chart names the plan's terminal frame, and the platform
-    # draws it from REF_A.
+    # The chart names the plan's terminal frame, and the platform draws it from REF_A.
     for frame in (REF_A, {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}):
         assert drawn.alias(
             conversation=conversation,
@@ -6550,16 +6061,13 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
     edited_card = frame_of(edited, event)
     assert [source["id"] for source in drawn_card["provenance"]["sources"]] == ["src:a", "src:b"]
     assert drawn_card["fact_summary"]["attribution"]["indicator_count"] == 1
-    # The attribution names the sources and counts them and the indicators.
     assert edited_card["fact_summary"]["attribution"] == drawn_card["fact_summary"]["attribution"]
     if event == "component.created":
         assert edited_card["provenance"]["sources"] == drawn_card["provenance"]["sources"]
 
 
 class _FrameNamingPlatform(_TokenIssuingPlatform):
-    """`_TokenIssuingPlatform` whose created card resolves to the frame its
-    write named, so a card drawn from a plan's frame reads that frame's
-    lineage."""
+    """A created card resolves to the frame its write named."""
 
     async def call_tool(
         self,
@@ -6584,9 +6092,7 @@ class _FrameNamingPlatform(_TokenIssuingPlatform):
 
 
 class _FetchingMcpExecutor:
-    """`McpExecutor` with `get_data` and `describe_frame` answered as
-    `ScriptedExecutor` answers them, and the fetched frame's lineage put in
-    the executor's store as `McpExecutor._get_data` puts it."""
+    """The fetched frame's lineage is stored as `McpExecutor._get_data` stores it."""
 
     def __init__(self, inner: McpExecutor, provenance: ProvenanceStore) -> None:
         self._inner = inner
@@ -6611,20 +6117,17 @@ class _FetchingMcpExecutor:
 
 
 def _lineage_manifest(source: str, ref: Mapping[str, str]) -> dict[str, Any]:
-    """`get_data`'s result for the version `ref` names, cited to `source`."""
     facts = version_facts(
         dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
     )
     return version_result(facts)
 
 
-# The plan frame `ScriptedSurface`'s plan hands back.
 _PLAN_REF = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
 
 
 def _plan_lineage(provenance: ProvenanceStore) -> None:
-    """The lineage `RecordingSurface` writes for the plan's frame: two
-    retrievals under a step that declared one StatVar."""
+    """Two retrievals under a step that declared one `StatVar`."""
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
     retrievals = [
         ({"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}, source)
@@ -6641,9 +6144,7 @@ def _plan_lineage(provenance: ProvenanceStore) -> None:
 
 
 class _LineageWritingSurface(ScriptedSurface):
-    """`ScriptedSurface` whose plan run writes its frame's lineage into
-    `provenance` (`_plan_lineage`) as `RecordingSurface` does while the
-    plan's steps run."""
+    """The plan run writes its frame's lineage, as `RecordingSurface` does."""
 
     def __init__(self, provenance: ProvenanceStore) -> None:
         super().__init__()
@@ -6679,13 +6180,11 @@ def _drawing_app(
     )
 
 
-# A turn that fetches SPEC_A, runs a plan, then asks the user a question.
 _FETCH_PLAN_ASK = (
     search_call("aid to Kenya"),
     fetch_call(SPEC_A),
     *_plan("q with forks", *_ask("reading A", "reading B")),
 )
-# What the agent does once the user answers: one card on each frame.
 _CHARTS_BOTH = (
     make_charts_call(
         chart(FRAME_A, type_="stat_card", title="Fetched"),
@@ -6696,7 +6195,6 @@ _CHARTS_BOTH = (
 
 
 async def _fetch_plan_ask(client: httpx2.AsyncClient) -> dict[str, Any]:
-    """Run `_FETCH_PLAN_ASK` to its question and return the question's frame."""
     created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
     plan = frame_of(created, "plan.proposed")
     approved = await stream_frames(
@@ -6715,8 +6213,6 @@ def _answer(elicitation: dict[str, Any]) -> dict[str, Any]:
 
 
 def _drawn_cards(frames: list[dict[str, Any]]) -> dict[str, Any]:
-    """Each created card's sources and indicator count, by the frame it was
-    drawn from."""
     return {
         frame["provenance"]["inputs"][0]["spec_id"]: (
             [source["id"] for source in frame["provenance"]["sources"]],
@@ -6732,13 +6228,11 @@ def _drawn_cards(frames: list[dict[str, Any]]) -> dict[str, Any]:
 async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     monkeypatch: pytest.MonkeyPatch, restore: str
 ) -> None:
-    """A turn fetches a frame and runs a plan on one instance, then asks the
-    user a question. The answer lands on a second instance whose provenance
-    store is empty, and the agent charts both frames there. The turn's state
-    still names both and holds one lineage row for each, written once across
-    the turn's two pauses. Each card states the sources and indicator count a
-    draw on the first instance states. When the second instance cannot read
-    the rows, the turn goes on and both cards are withheld."""
+    """The answer lands on an instance whose provenance store is empty.
+
+    The turn's state has one lineage row a frame across two pauses. When the rows cannot be read,
+    both cards are withheld.
+    """
     platform = _FrameNamingPlatform()
     serve_children(monkeypatch, lambda: platform)
     same = ProvenanceStore()
@@ -6827,8 +6321,7 @@ async def test_component_ref_edit_recreate_replaces_the_block_in_place() -> None
     )
     async with app_client(app) as client:
         await _conversation_with_component(client)
-        # A second card, pinned by the user, so the replacement has a
-        # neighbour whose slot and pin it must leave alone.
+        # A pinned neighbour, whose slot and pin the replacement must leave alone.
         before = await _conversation_with_component(client)
         pinned = await client.post(
             "/api/studio/composition",
@@ -6842,12 +6335,10 @@ async def test_component_ref_edit_recreate_replaces_the_block_in_place() -> None
     assert (created["component_id"], created["replaces"]) == ("cmp_01test0002", "cmp_01test0001")
     manifest = frame_of(frames, "done")["composition"]
     assert [b["component_id"] for b in before["blocks"]] == ["cmp_01test0001", "cmp_01test0003"]
-    # Replaced in its own slot; the pinned neighbour is untouched.
     assert [b["component_id"] for b in manifest["blocks"]] == ["cmp_01test0002", "cmp_01test0003"]
     assert manifest["blocks"][0]["type"] == "line_chart"
     assert manifest["blocks"][1]["pinned"] is True
-    # the recreate intent was pinned to the stored frame_ref by the route,
-    # carrying the model's full intent and no component_id, which makes it a create
+    # The route pins the intent to the stored frame_ref. With no component_id it is a create.
     write_call = executor.calls[-1]
     assert write_call["tool"] == "write_component"
     assert write_call["args"] == {
@@ -6897,8 +6388,7 @@ async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
 
     assert "component.revised" not in frame_events(frames)
     assert frame_events(frames)[-1] == "done"
-    # The platform's message names a dimension and a dcid for the model. The
-    # closing message and the failed step give the sentence of its code.
+    # The platform's message names a dimension and a dcid, which are for the model.
     sentence = classed_sentence("schema_invalid", "do_not_retry")
     message = frame_of(frames, "message.complete")["text"]
     assert message == f"The edit was refused. {sentence}"
@@ -6910,8 +6400,7 @@ async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
 
 
 def _unreadable_refusal() -> dict[str, Any]:
-    """What the executor answers a write whose stored card the harness cannot
-    read (`harness.studio.clients.summaries.withheld_card`)."""
+    """As `harness.studio.clients.summaries.withheld_card` answers."""
     return {
         "outcome": "refusal",
         "refusal": harness_refusal(
@@ -6926,11 +6415,7 @@ def _unreadable_refusal() -> dict[str, Any]:
 async def test_an_edit_stored_as_a_card_the_harness_cannot_read_is_a_reported_failure(
     path: str,
 ) -> None:
-    """The platform stored the card, so nothing refused the edit, and the harness
-    cannot read what was stored. The turn ends on the failure sentence for
-    `stored_card_unreadable` with no component frame and does not go fatal. A
-    revise says the change was saved and the canvas shows the earlier version,
-    so the next edit builds on it. A rebuild says the canvas is unchanged."""
+    """The platform stored the card, so nothing refused the edit."""
     revise = path == "revise"
     edit_model = ScriptedEditModel(
         {
@@ -6998,9 +6483,7 @@ async def test_an_edit_stored_as_a_card_the_harness_cannot_read_is_a_reported_fa
 async def test_a_revise_is_judged_on_what_its_own_frame_needs(
     card: dict[str, Any], revised: bool
 ) -> None:
-    """A no-op revise ends on the no-op sentence whatever the stored card
-    holds, and a revised card streams `component.revised` when it carries the
-    members that frame needs, though `component.created` would refuse it."""
+    """It may have the members `component.revised` needs and lack `component.created`'s."""
     executor = ScriptedExecutor(
         [
             *card_results(write_token=WRITE_TOKEN),
@@ -7029,10 +6512,7 @@ async def test_a_revise_is_judged_on_what_its_own_frame_needs(
 
 
 async def test_a_no_op_revise_over_a_readable_head_above_the_canvas_catches_the_canvas_up() -> None:
-    """A revise timed out after the platform stored it, so the canvas shows revision 1
-    while the head is 2. The same edit again is a no-op write that returns the readable
-    head at revision 2: it is applied as a revise, with `component.revised` for that
-    revision, the canvas catching up, and the usual success text."""
+    """An earlier revise timed out after it was stored, so the head is at 2 and the canvas at 1."""
     head = {
         **COMPONENT,
         "revision": 2,
@@ -7121,10 +6601,7 @@ async def test_an_edit_whose_card_write_lost_its_acknowledgement_reports_one_can
     written: dict[str, Any],
     block: tuple[str, int],
 ) -> None:
-    """The card's write commits and its acknowledgement is lost. The retry
-    applies the change no second time: the canvas holds the one card at one
-    manifest revision past the last, the turn has one line for it, and the
-    stream still sends the `composition.updated` the commit made."""
+    """The write commits and its acknowledgement is lost, so the retry must not apply it again."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     executor = ScriptedExecutor(
         [
@@ -7175,11 +6652,7 @@ async def test_an_edit_whose_card_write_lost_its_acknowledgement_reports_one_can
 async def test_an_edit_whose_canvas_write_failed_lands_when_repeated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A revise lands on the platform (revision 1 to 2) and the card's write
-    fails, so the card's digest entry and its block stay at revision 1 and the
-    turn ends in an error. The same edit again is a no-op write over the head
-    at revision 2, which the conversation is behind, so it applies as a revise
-    and the canvas reaches revision 2."""
+    """The repeat is a no-op write that applies as a revise."""
     head = copy.deepcopy(COMPONENT)
     head["revision"] = 2
     head["fact_summary"]["revision"] = 2
@@ -7269,9 +6742,7 @@ def test_the_conversation_is_behind_a_head_its_entry_or_block_is_below(
 
 
 async def test_a_repeat_of_a_rebuild_stored_unreadable_writes_again() -> None:
-    """The first rebuild stored a card the harness could not read. The same
-    rebuild again is written again, since nothing records the first: each
-    repeat leaves one more orphan, which the platform's refusal log names."""
+    """Nothing records the first, so each repeat leaves one more orphan."""
     recreate = {"type": "line_chart", "title": "t", "select": {"stat_var": "dcid:Aid"}}
     executor = ScriptedExecutor(
         [
@@ -7333,8 +6804,6 @@ async def test_a_repeat_of_a_rebuild_stored_unreadable_writes_again() -> None:
     ],
 )
 async def test_an_edit_writes_the_period_as_the_model_drafted_it(period: dict[str, Any]) -> None:
-    """A person may ask for a period counted from the latest data or for named
-    years; the route sends either form to the write untouched."""
     recreate = {
         "type": "stat_card",
         "title": "Aid to Kenya",
@@ -7387,13 +6856,12 @@ _OTHER_SELECT = {"stat_var": "dcid:Loans"}
     [
         # The model copied the stored order onto a type that takes none.
         (_ORDERED_BAR, {"type": "stat_card", "order": _LARGEST_FIRST}, None),
-        # The model left the order out, so the rebuilt table is unordered.
         (_ORDERED_BAR, {"type": "table"}, None),
         # A bar chart takes no period.
         (_ORDERED_LINE, {"type": "bar_chart", "order": _ORDERED_LINE["order"]}, _LARGEST_FIRST),
         # The same series rank at the stored period.
         (_ORDERED_LINE, {"type": "table", "order": _ORDERED_LINE["order"]}, _ORDERED_LINE["order"]),
-        # Other series may hold no value at the stored period.
+        # Other series may have no value at the stored period.
         (
             _ORDERED_LINE,
             {"type": "line_chart", "select": _OTHER_SELECT, "order": _ORDERED_LINE["order"]},
@@ -7414,9 +6882,10 @@ _OTHER_SELECT = {"stat_var": "dcid:Loans"}
 async def test_an_edit_recreate_writes_the_drafted_order_where_the_type_takes_it(
     stored: dict[str, Any], recreate: dict[str, Any], written_order: dict[str, str] | None
 ) -> None:
-    """A recreate writes the order the model drafted, made legal for its type:
-    none on a stat card, no period on a bar chart, and the stored card's period
-    only over its series and window."""
+    """None on a stat card, and no period on a bar chart.
+
+    The stored period is used only over the card's series and window.
+    """
     recreate = {"title": "Aid to Kenya", "select": stored["select"], **recreate}
     executor = ScriptedExecutor(
         [
@@ -7445,8 +6914,7 @@ async def test_an_edit_recreate_writes_the_drafted_order_where_the_type_takes_it
 @pytest.mark.parametrize(
     ("patch", "written_order"),
     [
-        # Other members take the order a create of them takes, none on a line chart,
-        # since the stored order ranked the old members at its period.
+        # The stored order ranked the old members at its period.
         ({"select": _OTHER_SELECT}, None),
         ({"order": None}, None),
         (
@@ -7458,8 +6926,7 @@ async def test_an_edit_recreate_writes_the_drafted_order_where_the_type_takes_it
 async def test_an_edit_patch_writes_the_order_it_names(
     patch: dict[str, Any], written_order: dict[str, str] | None
 ) -> None:
-    """A patch sets or clears the order, and one that changes the select and
-    leaves the order alone drops the stored order's period."""
+    """One that changes the select and leaves the order alone drops the stored period."""
     _, executor = await _edit_without_a_write_token(patch, stored_intent=_ORDERED_LINE)
 
     write = executor.calls[-1]
@@ -7467,17 +6934,13 @@ async def test_an_edit_patch_writes_the_order_it_names(
     assert write["args"]["intent"].get("order") == written_order
 
 
-# --- an edit decided over its frame's rows -------------------------------------------
-
 _DONORS = [f"country/C{n:02d}" for n in range(12)]
 _DONOR_KIND = "financingProvider_party_kind"
 
 
 @pytest.fixture
 async def held_rows() -> AsyncIterator[Callable[..., Any]]:
-    """Holds a frame of each donor's `dcid:Aid` by period under REF_A, as `get_data`
-    holds a fetched frame, in the store an edit reads its card's rows from; with each
-    donor's kind unless `kinds` is False."""
+    """Each donor's `dcid:Aid` by period under REF_A, with its kind unless `kinds` is False."""
     store = InMemoryMaterialisationStore()
 
     async def hold(values: Mapping[str, Mapping[str, float]], *, kinds: bool = True) -> None:
@@ -7511,8 +6974,7 @@ async def held_rows() -> AsyncIterator[Callable[..., Any]]:
 def _donor_values(
     donors: Sequence[str] = _DONORS, periods: Sequence[str] = ("2018", "2020", "2023")
 ) -> dict[str, dict[str, float]]:
-    """Each donor's value at each period: its place in `donors` plus one, so the last
-    donors are the largest, and growing by a tenth each period."""
+    """The last donors are the largest, and every value grows by a tenth each period."""
     return {
         donor: {period: (n + 1) * (1 + 0.1 * p) for p, period in enumerate(periods)}
         for n, donor in enumerate(donors)
@@ -7520,7 +6982,6 @@ def _donor_values(
 
 
 def _donor_view(donors: Sequence[str] = _DONORS, *, kinds: bool = True) -> dict[str, Any]:
-    """`describe_frame`'s answer for the frame `_donor_values` holds."""
     dimensions = [
         {"name": "stat_var", "values": ["dcid:Aid"], "total_count": 1},
         {"name": "financingProvider", "values": list(donors), "total_count": len(donors)},
@@ -7550,10 +7011,7 @@ async def _edited(
     kinds: bool = True,
     fact_summary: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
-    """A card drawn by one turn, then edited by `draft` from `stored`, its frame
-    described by `view` (none when `view` is None) and its rows `values` held once the
-    card is drawn, its read summarised by `fact_summary` when given. `writes` answer the
-    edit's writes in order; any further call fails."""
+    """`values` are the frame's rows. `writes` answer in order, and any further call fails."""
     executor = ScriptedExecutor(
         [
             *(card if card is not None else card_results(write_token=WRITE_TOKEN)),
@@ -7578,7 +7036,6 @@ async def _edited(
 
 
 def _edit_writes(executor: ScriptedExecutor) -> list[dict[str, Any]]:
-    """The `write_component` calls the edit made, after the card turn's three calls."""
     return [call["args"] for call in executor.calls[3:] if call["tool"] == "write_component"]
 
 
@@ -7608,8 +7065,7 @@ _CAP_8 = {"dimension": "d", "cap": 8}
         ("line_chart", "show_over_cap", "compare_unbindable", _CAP_8, {"8"}),
         ("line_chart", "chart_over_limit", "over_limit", _SERIES, {"40", "12"}),
         ("table", "chart_over_limit", "over_limit", _ROWS, {"900", "500"}),
-        # The count can be a lower bound (`harness.cards.charts.intent._points_refusal`),
-        # so it is not stated.
+        # The count can be a lower bound, so it is not stated.
         ("line_chart", "chart_over_limit", "points_over_limit", _POINTS, {"60"}),
         ("line_chart", "select_invalid", "matches_no_row", {"dimensions": ["d"]}, set()),
         ("line_chart", "select_invalid", "select_shape", {"dimensions": ["d"]}, set()),
@@ -7622,9 +7078,7 @@ _CAP_8 = {"dimension": "d", "cap": 8}
 def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     type_: str, code: str, rule: str, fix: dict[str, Any], named: set[str]
 ) -> None:
-    """Each rule a create refuses by, which refuses an edit too, reads a sentence of its
-    own saying what to change, naming the counts it was refused over, in place of its
-    code's class sentence, which names no change to make. A cap of one reads "one"."""
+    """The code's class sentence names no change to make. A cap of one reads "one"."""
     refused = ChartRefusal(refusal={"code": code, "message": "m", "fix": fix}, rule=rule)
 
     sentence = decide._refusal_sentence(refused, type_=type_)
@@ -7634,9 +7088,8 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     assert set(re.findall(r"\d+", sentence)) == named
 
 
-# Rules `decide` refuses by that read no sentence of an edit's own: a fault the platform
-# answers, a read the turn had no time for, a ranking unread, and rows unread (written as
-# drafted).
+# A fault the platform answers, a read the turn had no time for, a ranking unread, and rows unread
+# (written as drafted).
 _RULES_WITHOUT_A_SENTENCE = {
     "placement_fault",
     "placement_transient",
@@ -7651,8 +7104,6 @@ _RULES_WITHOUT_A_SENTENCE = {
 def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_one(
     rule: str,
 ) -> None:
-    """A rule added to `RefusalRule` fails here until `_refusal_sentence` words it or
-    this test lists it as one an edit reads no sentence of."""
     fix = {"argument": "window", "span": "a", "types": ["table"], "dimensions": ["d"]}
     refused = ChartRefusal(refusal={"code": "c", "message": "m", "fix": fix}, rule=rule)
 
@@ -7663,16 +7114,13 @@ def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_
 
 @pytest.mark.parametrize("dropped", get_args(ChangeDropped.__value__))
 def test_every_dropped_change_an_edit_can_receive_is_worded(dropped: str) -> None:
-    """A value added to `ChangeDropped` fails here until Studio's edit words it."""
     assert decide._CHANGE_DROPPED[dropped]
 
 
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
     held_rows: Any,
 ) -> None:
-    """A line chart draws at most 8 series. A patch listing 10 donors is refused before
-    any write, as a create naming them is, with a sentence naming how many the card
-    shows and how many the edit names, so the user knows what to ask for."""
+    """The line chart draws at most 8 series and the patch lists 10 donors."""
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:10]}}
 
     frames, executor = await _edited(
@@ -7729,10 +7177,7 @@ async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places
     ranking: str,
     members: list[str],
 ) -> None:
-    """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
-    the order the patch names, else that of the frame's plan, as a create is. The title and the reply state the cut, the
-    reply after the model's own sentence, and the revised card offers no other years or
-    places."""
+    """12 donors are cut to 8, by the order the patch names, else the plan's."""
 
     async def followed(_: Any) -> PlanRanking | None:
         return plan and PlanRanking(column="provider", direction=plan, ranked_column="provider")
@@ -7767,7 +7212,7 @@ async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places
 
 
 class _EditsInTurn:
-    """An Edit Card model that answers each edit with the next of `patches`."""
+    """Answers each edit with the next of `patches`."""
 
     def __init__(self, *patches: dict[str, Any]) -> None:
         self._patches = list(patches)
@@ -7783,10 +7228,7 @@ async def _edited_in_turn(
     falls: int,
     stored: dict[str, Any] = _STORED_LINE_OF_THREE,
 ) -> list[dict[str, Any]]:
-    """Each revision of the `stored` card that `patches` make, edits of one conversation
-    over 12 donors, the first `falls` of them negative: the platform merges each write
-    into the stored intent, making no revision of a write that changes nothing, and
-    answers the next edit's read with it."""
+    """Over 12 donors, the first `falls` of them negative. An unchanging write makes no revision."""
     revisions: list[dict[str, Any]] = [stored]
 
     async def platform(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -7835,10 +7277,7 @@ _FALLING = {"by": "value", "direction": "descending"}
 async def test_a_descending_order_the_user_chose_decides_the_members_of_a_later_cut(
     held_rows: Any, stored: dict[str, Any], first: dict[str, Any]
 ) -> None:
-    """The user orders the card from the highest down, picks three donors, then asks for
-    every donor. The cut lists the highest, as the user ordered, and leaves the deep
-    falls out, though the card was already drawn in that order and the first edit changed
-    nothing."""
+    """The first edit changed nothing, and its choice must still be kept."""
     picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
     ordered = {**first, "order": _FALLING}
 
@@ -7856,9 +7295,7 @@ async def test_a_descending_order_the_user_chose_decides_the_members_of_a_later_
 async def test_a_cut_card_given_hand_picked_members_loses_the_words_of_its_cut(
     held_rows: Any,
 ) -> None:
-    """The title states a cut while the card draws one: the words go when the user picks
-    the members, and a later cut states its own once, though the user renamed the card
-    around the words of the first."""
+    """Even though the user renamed the card around the words of the first cut."""
     picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
     renamed = {"title": "Donors (8 largest of 12 in 2023)"}
     rising = {**_EVERY_DONOR, "order": {"by": "value", "direction": "ascending"}}
@@ -7876,9 +7313,7 @@ async def test_a_cut_card_given_hand_picked_members_loses_the_words_of_its_cut(
 async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_changed(
     held_rows: Any,
 ) -> None:
-    """A line chart already cut to its 8 largest donors, asked again for every donor, is
-    cut to the same 8. Nothing changes, and the reply still says why the card shows 8
-    of 12."""
+    """The reply still says why the card shows 8 of 12."""
     patch = {"select": {"stat_var": "dcid:Aid"}}
     draft = {"text": "Done.", "patch": patch, "recreate": None}
     revised = {"outcome": "ok", "frame_refs": [], "component": _REVISED}
@@ -7928,10 +7363,10 @@ async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_
 async def test_an_edit_marks_its_card_cut_only_when_it_cut_it(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch, patch: dict[str, Any], mark: bool | None
 ) -> None:
-    """A card cut to its largest members offers no other years or places. An edit
-    `decide` cut marks its card cut; one drawing members the user picked, other than the
-    stored ones, marks it uncut, so a card an earlier edit cut offers years and places
-    again; one keeping the stored members keeps the card's own mark."""
+    """A card cut to its largest members offers no other years or places.
+
+    So a wrong mark hides or wrongly gives the offer.
+    """
     marks: list[bool | None] = []
     revised = decide.revised_card
 
@@ -7939,7 +7374,7 @@ async def test_an_edit_marks_its_card_cut_only_when_it_cut_it(
         marks.append(cut)
         return revised(*args, cut=cut, **kwargs)
 
-    # The mark reaches the revised card's encoding (`harness.cards.units.card.encoded`).
+    # The mark reaches the revised card's encoding.
     monkeypatch.setattr(swap, "revised_card", spy)
 
     await _edited(
@@ -7995,10 +7430,7 @@ _WIDER = {"start": "2018", "end": "2023"}
 async def test_an_edit_moving_a_headlines_window_moves_the_change_it_kept(
     held_rows: Any, draft: dict[str, Any], basis: list[str]
 ) -> None:
-    """A headline compares 2020 with 2023 over a 2020 to 2023 window. An edit moving
-    the window to 2018 keeps the change, so the change it writes compares the new
-    window's ends, whether the model restated the stored basis or left the change
-    out. A basis the model names afresh stands."""
+    """Also where the model left the stored basis out. A basis named afresh stands."""
     frames, executor = await _edited(
         _STORED_HEADLINE,
         {"text": "Done.", "patch": None, "recreate": None, **draft},
@@ -8024,9 +7456,7 @@ async def test_an_edit_moving_a_headlines_window_moves_the_change_it_kept(
 async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change(
     held_rows: Any,
 ) -> None:
-    """A cleared window states no new ends to compare, so the headline keeps the
-    change it compared, 2020 with 2023, and is not turned into a change on the year
-    before."""
+    """A cleared window states no new ends to compare."""
     _, executor = await _edited(
         _STORED_HEADLINE,
         {"text": "Done.", "patch": {"window": None}, "recreate": None},
@@ -8042,8 +7472,7 @@ async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change
 
 
 def _client_failed_to_connect() -> RuntimeError:
-    """fastmcp's error for a connection refused under it
-    (`harness.pipeline.surface.tool_surface.transient`)."""
+    """As fastmcp raises it for a refused connection."""
     error = RuntimeError("Client failed to connect: connection refused")
     error.__cause__ = httpx2.ConnectError("connection refused")
     return error
@@ -8109,11 +7538,7 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
     sentence: str | None,
     drafted: dict[str, Any],
 ) -> None:
-    """An edit decides what its card draws from its frame's view. With no view (no
-    frame named, a refused description, one that failed in transport, which may pass
-    when repeated, one the server failed for good, which reads its internal-error
-    sentence, or an empty one) an edit drawing anything is refused, logged with its
-    card, and nothing is written, while a new title, which draws nothing, applies."""
+    """An edit decides from its frame's view, and a title draws nothing."""
     title_only = drafted is _TITLE_PATCH
     with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
         frames, executor = await _edited(
@@ -8144,7 +7569,6 @@ _SHARE_CHANGE = {"derivation": "percent_change", "basis": ["2018", "2020"]}
 
 
 def _one_series(unit: str) -> dict[str, Any]:
-    """`COMPONENT`'s fact summary, its one series in `unit`."""
     series = [{"id": "ken", "label": "Kenya", "coordinates": {"unit": unit}}]
     return {**COMPONENT["fact_summary"], "series": series}
 
@@ -8179,11 +7603,11 @@ async def test_a_title_edit_of_a_share_headline_states_its_change_as_mcp_does(
     change: dict[str, Any],
     patched: dict[str, Any] | None,
 ) -> None:
-    """A new title draws nothing and reads no rows, so it states the stored change by
-    the unit the stored select names, else by the one series the card's fact summary
-    lists, as `/mcp`'s title revise does
-    (`harness.cards.charts.facts.stored_stated_change`): a difference on a share, written
-    with the title. Any other change is left as stored and the title written alone."""
+    """A title edit reads no rows.
+
+    The unit comes from the stored select, else from the one series the fact summary lists. A share
+    states a difference.
+    """
     stored = {**STORED_INTENT, "select": {**STORED_INTENT["select"], **select}, "change": change}
 
     _, executor = await _edited(
@@ -8202,8 +7626,7 @@ async def test_a_title_edit_of_a_share_headline_states_its_change_as_mcp_does(
 
 
 async def test_a_stat_card_patch_naming_only_an_order_is_not_possible() -> None:
-    """A stat card draws one value and takes no order, so a patch naming only an order
-    names nothing the card can change, and nothing is written."""
+    """A stat card draws one value and takes no order."""
     frames, executor = await _edited(
         STORED_INTENT,
         {
@@ -8233,11 +7656,10 @@ _STORED_UNBOUND = {
 async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_repeat(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
-    """An edit cut to the largest donors needs the donors' kinds when the frame's rows
-    carry none. A kinds read that fails for now, times out within its own call, runs
-    out of the edit's time, or has no time left before the edit's writes refuses the
-    edit as one to repeat, as a create is refused, and nothing is written uncut. Only a
-    read the edit stopped waiting for is logged as ending after its edit."""
+    """The cut needs the kinds read. Nothing is written uncut.
+
+    Only a read the edit stopped waiting for is logged as ending after its edit.
+    """
     sent: list[Any] = []
     ended: list[Any] = []
 
@@ -8262,8 +7684,8 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         # A kinds read runs under the turn's time left before the writes alone.
         monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     if failure == "no-time-left":
-        # The lineage, the plan's ranking and the rows are read with time to spare; the
-        # kinds reads after them have none.
+        # The lineage, the ranking and the rows are read with time to spare, and the kinds reads
+        # after them have none.
         left = iter([600.0, 600.0, 600.0])
         monkeypatch.setattr(decide, "turn_time_left", lambda: next(left, 1.0))
     patch = {"select": {"stat_var": "dcid:Aid"}}
@@ -8280,7 +7702,7 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
 
     assert _edit_writes(executor) == []
     (refused,) = [r for r in caplog.records if r.getMessage().startswith("card edit refused")]
-    # The refusal speaks of the edit, which no `make_charts` call made.
+    # No `make_charts` call made the edit.
     assert "transient_unavailable" in refused.getMessage()
     assert "make_charts" not in refused.getMessage()
     assert frame_of(frames, "message.complete")["text"] == (
@@ -8293,10 +7715,8 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         assert not decide._ABANDONED_READS
         assert not [r for r in caplog.records if "ended after its edit" in r.getMessage()]
     if failure.startswith("timed-out"):
-        # The read the edit stopped waiting for runs on to its end, as a `get_data`
-        # mint it sent does, so a repeat of the edit finds the frame minted. Once it
-        # ends, with a result or a failure, it leaves the held reads, its failure
-        # retrieved there rather than reported as never retrieved.
+        # The abandoned read runs on to its end, so a repeat of the edit finds the frame minted. Its
+        # failure is retrieved there, or the loop would report it.
         (held,) = decide._ABANDONED_READS
         await asyncio.wait({held}, timeout=2)
         await asyncio.sleep(0)
@@ -8318,9 +7738,7 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
 async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ends: str, outcome: Any
 ) -> None:
-    """A kinds read can end in the loop step the edit's time runs out in. The edit
-    takes it as it ended: the kinds it read, or its refusal, retrieved there, so no
-    read is held past the edit and none ends unretrieved."""
+    """The read ends in the loop step the edit's time runs out in."""
     kinds = {"financingProvider": {"country/A": "party"}}
 
     async def read() -> Any:
@@ -8331,7 +7749,6 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
         return kinds
 
     async def ended_then_timed_out(task: asyncio.Future[Any]) -> Any:
-        # The read ends, then the edit's wait for it runs out in the same step.
         await asyncio.wait({task})
         raise TimeoutError
 
@@ -8344,7 +7761,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
         write_deadline_s=60.0,
     )
 
-    # `asyncio.shield` is the module's own, so the patch holds for this call alone.
+    # `asyncio.shield` is the module's attribute, so the patch is limited to this call.
     with (
         caplog.at_level(logging.INFO, logger="harness.studio.edit.decide"),
         monkeypatch.context() as m,
@@ -8363,8 +7780,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
 
 
 class _KindsHeldBack(ScriptedExecutor):
-    """A scripted executor whose kinds reads (`VERSION_TYPES_TOOL`) wait for
-    `release`, then are refused, outside the script."""
+    """Kinds reads wait for `release`, then are refused, outside the script."""
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         super().__init__(results, strict=True)
@@ -8392,20 +7808,14 @@ class _KindsHeldBack(ScriptedExecutor):
 async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An edit cut to the largest donors reads their kinds through the conversation's
-    recording executor. The read runs past the edit's time and the edit is refused; the
-    read goes on, held in its call, and is refused after the edit's turn has
-    ended. Its record belongs to that ended turn, so the next turn's Activity
-    shows no step of it.
+    """The next turn's Activity must show no step of it.
 
-    The order is forced: the held read is released only once the edit's segment has
-    ended and the recorder released it, and the next turn starts once the read has
-    ended. The edit stops waiting for the read after `_time_before_writes`, which the
-    read, held until then, cannot beat."""
+    The order is forced: the read is released only once the edit's segment has ended, and the next
+    turn starts once the read has.
+    """
     executor = _KindsHeldBack([])
     release = RecordingExecutor.release
     edit_started = False
-    # The kinds reads still held when the edit's segment ended.
     held_reads: list[asyncio.Task[Any]] = []
 
     def released(self: RecordingExecutor, conversation: str) -> None:
@@ -8453,9 +7863,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
 async def test_an_edit_whose_kinds_read_outlasts_a_row_read_is_cut(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A kinds read mints the frame again through `get_data`, which can take longer
-    than one row read may. It runs under the turn's time left before the writes, as
-    `make_charts`'s does, so a cold re-mint still cuts the card."""
+    """A kinds read mints the frame again, which can take longer than a row read may."""
 
     async def kinds(ref: Any, read: Any, **_: Any) -> Any:
         await asyncio.sleep(0.2)
@@ -8485,8 +7893,7 @@ async def test_an_edit_whose_kinds_read_outlasts_a_row_read_is_cut(
 async def test_an_edit_under_the_cap_reads_no_kinds(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An edit listing donors under the cap is cut by nothing, so it never pays for a
-    kinds read."""
+    """The listed donors are under the cap, so nothing is cut."""
 
     async def kinds(*_: Any, **__: Any) -> Any:
         raise AssertionError("an edit under the cap read its members' kinds")
@@ -8512,12 +7919,7 @@ async def test_an_edit_under_the_cap_reads_no_kinds(
 async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stall: str
 ) -> None:
-    """A headline's change over a moved window is checked against the frame's rows. A
-    row read that runs past the edit's read bound, or has no time left before the
-    edit's writes, leaves them unread: the edit is never refused for it. The change
-    cannot be checked, so the card is written with none, the reply says why, and
-    WARNINGs name the card and the pair its rows are stored under, and what was
-    written, the dropped change with it."""
+    """The change cannot be checked against the rows, and the reply says why."""
     sent: list[Any] = []
 
     async def stalls(pair: Any, query: Any) -> Any:
@@ -8561,9 +7963,7 @@ async def test_an_edit_asking_every_series_over_unread_rows_is_written_as_drafte
     caplog: pytest.LogCaptureFixture,
     select: dict[str, Any] | None,
 ) -> None:
-    """A patch asking a line chart for every donor needs the frame's rows to choose the
-    donors it draws. When they go unread for now the edit is never refused for it: the
-    patch is written as drafted, and a WARNING names the card."""
+    """The rows are needed to choose the donors drawn."""
 
     async def stalls(pair: Any, query: Any) -> Any:
         await asyncio.sleep(1)
@@ -8591,9 +7991,7 @@ async def test_an_edit_asking_every_series_over_unread_rows_is_written_as_drafte
 
 
 async def test_an_edit_keeping_a_headline_over_unread_rows_keeps_its_change() -> None:
-    """An edit restating a headline's member and renaming it, over rows that cannot be
-    read, cannot check the stored change again. The change stays as stored, so the
-    patch leaves it out, and the reply adds nothing about it."""
+    """The change was checked when it was written, so the patch leaves it out."""
     patch = {"title": "Aid, renamed", "select": _STORED_HEADLINE["select"]}
 
     frames, executor = await _edited(
@@ -8615,8 +8013,7 @@ _ROLLING = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "8" * 32}
 async def test_an_edit_keeps_a_stored_order_by_label_under_a_members_patch(
     held_rows: Any,
 ) -> None:
-    """An order by label is one Studio's edits cannot state. A patch naming other
-    members leaves it unnamed, so the patch leaves it out and the card keeps it."""
+    """Studio's edits cannot state an order by label."""
     stored = {
         **_STORED_LINE_OF_THREE,
         "type": "bar_chart",
@@ -8680,15 +8077,10 @@ _REBUILT_CARD = {
 async def test_an_edit_writes_the_same_card_by_every_path(
     held_rows: Any, stored: dict[str, Any], patch: dict[str, Any], rows: bool, path: str
 ) -> None:
-    """One edit of one card writes the same intent whichever way it is written: a revise
-    in place, a rebuild for want of a write token, and a recreate restating the stored
-    card with the edit. Each
-    keeps what the edit could not check (a headline's change over unread rows, whatever
-    member it draws) or cannot state (an order by label).
+    """A revise, a rebuild for want of a write token, and a recreate restating the stored card.
 
-    One path is named apart: an edit naming other members of a card on a rolling frame
-    whose lineage cannot be read is written as drafted
-    (`test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written_as_drafted`)."""
+    Each keeps what the edit could not check or cannot state.
+    """
     asked = {key: value for key, value in {**stored, **patch}.items() if key != "frame_ref"}
     draft = (
         {"text": "Done.", "patch": None, "recreate": asked}
@@ -8723,9 +8115,7 @@ async def test_an_edit_writes_the_same_card_by_every_path(
 async def test_a_card_keeps_the_order_its_user_picked(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    """An edit naming an order keeps its direction with the card, whether the card is
-    revised, rebuilt as another type, or drawn in that order already. A card drawn in an
-    order its user asked for in chat keeps it when it is rebuilt as another type."""
+    """Also where the card was drawn in that order already."""
     if path == "chat":
         monkeypatch.setattr(
             "harness.studio.translate.translator.card_records",
@@ -8768,8 +8158,7 @@ async def test_a_card_keeps_the_order_its_user_picked(
 
 
 async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
-    """A narration note draws no chart and names no frame, so its draft goes to the
-    platform as drafted, which states what a note takes."""
+    """The draft goes to the platform as drafted, which states what a note takes."""
     stored = {"type": "note_narration", "text": "Aid rose."}
     patch = {"text": "Aid rose fast.", "select": {"stat_var": "dcid:Aid"}}
     refused = {
@@ -8872,9 +8261,8 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
             _REPLAY,
             id="requested-of-another-frame",
         ),
-        # A retrieval named by its frame_ref and served under another pair is stored on
-        # the pair the write named, its `requested`, never on the served `frame`, so an
-        # edit naming other members reads no rolling frame.
+        # Stored on the pair the write named (`requested`), never on the served `frame`, so an edit
+        # naming other members reads no rolling frame.
         pytest.param(
             _lineage(
                 _STORE,
@@ -8904,12 +8292,7 @@ def test_an_edit_reads_the_frame_and_pair_its_card_was_drawn_from(
     frame: dict[str, str],
     pair: dict[str, str],
 ) -> None:
-    """An edit decides over the card's stored frame, read at the pair `make_charts`
-    read it at: a retrieval's own store pair where its lineage member states one, else
-    the frame's own. A card on a rolling frame is stored on a replay of it, the frame
-    its lineage was drawn from, and names the rolling frame it asked for; an edit naming
-    other members reads the rolling frame, which holds every series. A lineage whose
-    frame is not the card's stored one names no rolling card."""
+    """A rolling card is stored on a replay. An edit to other members reads the rolling frame."""
     chosen = decide._edit_frame_ref(stored, lineage, other_members=other_members)
 
     assert chosen == frame
@@ -8919,11 +8302,10 @@ def test_an_edit_reads_the_frame_and_pair_its_card_was_drawn_from(
 async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A card on a rolling frame was written on a replay of it holding the card's own
-    series. An edit naming other members decides them over the rolling frame, which
-    holds every series. A window naming a period the replay lacks is refused by the
-    platform's window check: the edit closes on that refusal's sentence and nothing is
-    drawn."""
+    """The replay has the card's series alone.
+
+    A window naming a period it lacks is refused by the platform, and nothing is drawn.
+    """
     stored = {
         "type": "bar_chart",
         "title": "Growth by donor",
@@ -8983,10 +8365,7 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
 async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written_as_drafted(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A card on a rolling frame whose lineage the edit cannot read (none stored, or
-    the read failed or ran out) cannot name the rolling frame to decide other members
-    over, and its replay frame holds only the card's own series. The edit is written as
-    drafted, with no rule of `decide` applied, and a WARNING names the card."""
+    """The replay has only the card's series, and nothing names the rolling frame."""
     stored = {
         "type": "line_chart",
         "title": "Aid by donor",
@@ -9028,11 +8407,7 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
 async def test_a_card_rebuilt_as_a_stat_card_as_drafted_states_the_change_a_create_does(
     drafted_change: dict[str, Any], written_change: dict[str, Any]
 ) -> None:
-    """A line chart on a rolling frame whose lineage the edit cannot read is rebuilt as
-    a stat card of another donor, written as drafted. It states the change a stat card
-    built new states, as a decided rebuild and `/mcp`'s headline recipe do: the
-    default when the draft names none, none when the draft names `change` null, and
-    the draft's own otherwise."""
+    """The default when the draft names no change, and none when it names `change` null."""
     stored = {
         "type": "line_chart",
         "title": "Aid by donor",
@@ -9059,12 +8434,8 @@ async def test_a_card_rebuilt_as_a_stat_card_as_drafted_states_the_change_a_crea
     assert create["intent"] == {**recreate, **written_change, "frame_ref": _REPLAY}
 
 
-# --- the canvas digest -----------------------------------------------------------
-
-
 def _digest(request: Any, label: str) -> dict[str, Any] | None:
-    """The digest the agent's `request` carries under `label`, the heading
-    `harness.agents.orchestrator.run` prepends it with, or `None` when it carries none."""
+    """The digest under `label`, the heading the orchestrator prepends it with."""
     opening = f"{label}: "
     for line in agent_read(request).split("\n"):
         if line.startswith(opening):
@@ -9085,12 +8456,7 @@ async def test_turn_two_receives_the_canvas_digest() -> None:
     assert turn2 == {"cards_on_canvas": 1, "cards_hidden": 0}
 
 
-# --- elicitation skip and free text -----------------------------------------------
-
-
 async def test_a_skipped_ask_resumes_and_hands_the_skip_back() -> None:
-    """An ask is skippable and takes free text, and a skip resumes the turn
-    with the agent told the user skipped it."""
     app = build_app(*_ask(), plain_text_part("Ask me something else."))
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
@@ -9130,8 +8496,8 @@ async def test_a_free_text_answer_resumes_in_the_users_own_words() -> None:
     )
 
 
-# Each answer `/interrupt` refuses to an elicitation of two questions, both
-# skippable on their own, offering options "A"/"B" and "C"/"D".
+# Each answer `/interrupt` refuses to an elicitation of two questions, each skippable, offering
+# "A"/"B" and "C"/"D".
 _REFUSED_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {
     "missing-question": ({"answers": {"q1": {"kind": "skipped"}}}, "missing ['q2']"),
     "extra-question": (
@@ -9183,8 +8549,7 @@ async def test_an_answer_that_does_not_fit_the_questions_is_refused(case: str) -
 
 
 def _converted_search() -> UnitSearch:
-    """dfo-apis holding France's aid to Kenya in current US dollars, which route 7
-    converts into US dollars at a base year from 2000 to 2023."""
+    """France's aid to Kenya in current US dollars, convertible at a base year from 2000 to 2023."""
     return UnitSearch(currencies=lambda dataset: (usd_currency(dataset, (2000, 2023)),))
 
 
@@ -9203,9 +8568,7 @@ def _converted_search() -> UnitSearch:
 async def test_a_unit_question_takes_a_unit_inside_its_offer(
     unit: dict[str, Any], refused: str | None
 ) -> None:
-    """A unit question carries its offer and takes no options or free text. A
-    unit outside the offer is refused; one inside resumes the turn and the
-    turn's record keeps it in words."""
+    """The turn's record keeps a unit inside the offer in words."""
     app = build_app(
         search_call("aid from France to Kenya"),
         call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
@@ -9245,10 +8608,7 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
 
 
 async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> None:
-    """A turn that declares no `unit_question` feature gets the unit question
-    as a single choice among the start currency's whole units, the start
-    first, with no free text. A pick resumes as the unit it names, as a unit
-    answer does, and a written answer is refused."""
+    """The start currency's whole units, the start first. A written answer is refused."""
     app = build_app(
         search_call("aid from France to Kenya"),
         call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
@@ -9290,9 +8650,7 @@ async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> No
 
 
 async def test_a_client_that_renders_no_multi_select_picks_one_option() -> None:
-    """A turn that declares no `multi_select` feature gets a multi-select
-    question as a single choice with free text. One pick resumes as one tick,
-    and several ticks are refused."""
+    """One pick resumes as one tick, and several ticks are refused."""
     app = build_app(
         call_part(
             "ask_user",
@@ -9334,9 +8692,7 @@ async def test_a_client_that_renders_no_multi_select_picks_one_option() -> None:
 
 
 async def test_an_interrupt_without_client_features_keeps_the_turn_s_features() -> None:
-    """The turn declares every question form and its answer declares none:
-    the question the resumed turn asks next keeps the form the turn's
-    request named."""
+    """The question the resumed turn asks next keeps the form the turn's request named."""
     sectors = {
         "question": "Which sectors?",
         "multi_select": True,
@@ -9370,8 +8726,7 @@ async def test_an_interrupt_without_client_features_keeps_the_turn_s_features() 
 
 
 async def test_a_question_that_is_the_only_one_cannot_be_skipped_alone() -> None:
-    """A lone question is dismissed with the whole pause, so its own
-    `skipped` answer is refused."""
+    """A lone question is dismissed with the whole pause."""
     async with app_client(build_app(*_ask())) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
         elicitation = frame_of(first, "elicitation.request")
@@ -9386,9 +8741,6 @@ async def test_a_question_that_is_the_only_one_cannot_be_skipped_alone() -> None
     assert "question 'q1' cannot be skipped" in response.json()["detail"]
 
 
-# --- auto_add and the add / set_card_meta ops --------------------------------------
-
-
 async def test_auto_add_false_streams_the_component_without_composing_it() -> None:
     app = build_app(*card_parts(), resolver=canned_search())
     async with app_client(app) as client:
@@ -9400,9 +8752,8 @@ async def test_auto_add_false_streams_the_component_without_composing_it() -> No
         assert "composition.updated" not in frame_events(frames)
         assert frame_of(frames, "done").get("composition") is None
 
-        # the client adds it later (the "Pin to Canvas" menu / Added chip);
-        # with no composition yet and no composition_id named, the add
-        # bootstraps an empty canvas.
+        # The client adds it later ("Pin to Canvas"). With no composition yet and no
+        # `composition_id` named, the add creates an empty canvas.
         response = await client.post(
             "/api/studio/composition",
             json={
@@ -9427,7 +8778,6 @@ async def test_add_appends_a_block_rebuilt_from_the_streamed_component() -> None
     app = build_app(*card_parts(), *card_parts(), resolver=canned_search(2), executor=executor)
     async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
-        # a second component that stays off the canvas (auto_add=false)
         frames = await stream_frames(
             client, "/api/studio/turn", {**studio_turn_body(), "auto_add": False}
         )
@@ -9476,13 +8826,8 @@ async def test_set_card_meta_writes_harness_owned_card_fields() -> None:
     assert block["meta"]["y_label"] == "USD ($)"
 
 
-# --- regression pins --------------------------------------------------------
-
-
 async def test_edit_frames_keep_seq_monotonic_across_the_recreate() -> None:
-    """Regression guard: the recreated component's frame must not be
-    constructed before the step that precedes it, which would give it a
-    LOWER seq and break the contract's monotonic `seq` guarantee."""
+    """A frame built before the step that precedes it would get a lower `seq`."""
     recreated = {
         **COMPONENT,
         "component_id": "cmp_01test0002",
@@ -9561,7 +8906,6 @@ async def test_answer_without_answers_is_refused() -> None:
         )
         assert response.status_code == 422
         assert "requires answers" in response.json()["detail"]
-        # the interrupt is still pending after the refusal; skipping works
         second = await stream_frames(
             client,
             "/api/studio/interrupt",
@@ -9583,8 +8927,8 @@ async def test_approve_with_a_payload_is_refused() -> None:
     assert "does not take a payload" in response.json()["detail"]
 
 
-# A scope choice a plan card shows: health counted as CRS 120 alone, with
-# CRS 120 and 130 to switch to and a third option out of reach.
+# Health counted as CRS 120 alone, with CRS 120 and 130 to switch to and a third option out of
+# reach.
 _CHOICE_ID = "spec_" + "b" * 32 + ":sector"
 _SHOWN_CHOICE = PendingChoice(
     active="sector:120",
@@ -9602,9 +8946,7 @@ async def _plan_with_a_choice(
     *,
     choices: dict[str, PendingChoice] | None = None,
 ) -> dict[str, Any]:
-    """Open a turn pausing on its plan card, and keep `choices`
-    (`_SHOWN_CHOICE` by default) on the pause as a card showing them would;
-    the plan.proposed frame."""
+    """Keeps `choices` on the pause as a card would. Returns the `plan.proposed` frame."""
     first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
     plan = frame_of(first, "plan.proposed")
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
@@ -9624,9 +8966,7 @@ def _switch_body(plan: dict[str, Any], **change: Any) -> dict[str, Any]:
 
 
 async def test_a_switch_the_card_cannot_take_is_refused_with_its_constraint() -> None:
-    """A stale revision is refused 409, an option the card does not offer
-    as switchable 422, each naming its constraint and leaving the pause to
-    answer; a switch carrying a payload breaks the payload discipline."""
+    """A 409 for a stale revision and a 422 for the option. Each leaves the pause to answer."""
     app = build_app(*_plan())
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
@@ -9656,9 +8996,8 @@ async def test_a_switch_the_card_cannot_take_is_refused_with_its_constraint() ->
     assert conversation.approvals == []
 
 
-# A planner decision a plan card shows as a switchable row
-# (`harness.cards.plan_card.display.switchable_decision`): the DAC total, with the top
-# 10 donors to switch to.
+# A planner decision a plan card shows as a switchable row: the DAC total, with the top 10 donors to
+# switch to.
 _DECISION_ID = "decision/donor_scope"
 _DAC_TOTAL = decision_option_id("the DAC total")
 _TOP_TEN = decision_option_id("the top 10 donors")
@@ -9674,10 +9013,7 @@ _SHOWN_DECISION = PendingChoice(
 async def test_a_planner_decision_switch_is_checked_as_a_scope_switch_and_resumes_the_plan() -> (
     None
 ):
-    """A switch naming a planner decision's row is refused 409 on a stale
-    revision and 422 on an option the row does not offer or already holds;
-    one to another option resumes the paused plan, approving nothing, and the
-    turn's record says which option the user chose."""
+    """A 409 or 422 when it cannot be taken. A valid switch approves nothing."""
     app = build_app(*_plan())
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client, choices={_DECISION_ID: _SHOWN_DECISION})
@@ -9712,8 +9048,8 @@ async def test_a_planner_decision_switch_is_checked_as_a_scope_switch_and_resume
     assert conversation.turn.user_message.endswith("(then: use the top 10 donors)")
 
 
-# The row of a unit question's whole unit a plan card shows
-# (`PlanDecision.unit`), in constant 2020 euros, as the wire fixture states it.
+# The row of a unit question's whole unit (`PlanDecision.unit`), in constant 2020 euros, as the wire
+# fixture states it.
 _UNIT_DECISION = PlanDecision.model_validate(
     next(
         decision
@@ -9748,12 +9084,11 @@ _USD_2015 = {"currency": "USD", "prices": "constant", "base_year": 2015}
 async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
     switch: dict[str, Any], line: str
 ) -> None:
-    """A switch of a unit row may carry `unit`, any unit the row's offer
-    holds, named by `option_id`, though the row's whole units do not list it.
-    A unit `option_id` does not name, one outside the offer, the one the row
-    holds and a unit on a row offering none are refused 422. Constant 2015
-    US dollars, or current euros the row lists, by its option or as a unit,
-    resumes the plan, and the turn's record names that unit in one form."""
+    """The row's whole units need not list it.
+
+    Refused 422: a unit `option_id` does not name, one outside the offer, the row's current one, and
+    any unit on a row offering none.
+    """
     app = build_app(*_plan())
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(
@@ -9822,8 +9157,6 @@ async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
 def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
     change: dict[str, Any], switch: dict[str, Any]
 ) -> None:
-    """The `switch` the paused `approve` node is handed names the row and the
-    option, and the unit when the answer carries one."""
     body = InterruptResponse.model_validate(
         {
             **interrupt_body("approve", "switch"),
@@ -9838,10 +9171,11 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
 
 
 class _AskingPickPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose plan states the user's current prices for its
-    part, a row the card offers to switch on a stored plan with no program
-    (`harness.agents.host.switch_outcome`), and whose replan for a pick asks the user a
-    question and then drafts until it is cancelled."""
+    """Its replan for a pick asks the user a question, then drafts until it is cancelled.
+
+    Its plan states current prices, a row the card offers to switch on a stored plan with no
+    program.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -9877,12 +9211,10 @@ class _AskingPickPlanner(ScriptedPlannerModel):
 async def test_a_stop_after_a_question_the_planner_asked_while_replanning_reoffers_the_plan() -> (
     None
 ):
-    """The user picks another option for a planner decision, and the planner
-    asks a question while it replans. The stream that answers it runs the
-    replan, so a Stop there is a switch's Stop: the stream ends on the same
-    plan re-offered with `switch_cancelled`, and the turn stays paused on it.
-    The planner node holds the turn's `StopScope` open over the replan, so
-    the route arms nothing."""
+    """The stream that answers it runs the replan, so a Stop there is a switch's Stop.
+
+    The planner node keeps the turn's `StopScope` open over the replan, so the route arms nothing.
+    """
     planner = _AskingPickPlanner()
     app = build_app(*_plan(), planner=planner)
     stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
@@ -9923,9 +9255,7 @@ async def test_a_stop_after_a_question_the_planner_asked_while_replanning_reoffe
 
 
 async def test_a_stale_approve_gets_the_current_card_and_the_shown_revision_approves() -> None:
-    """An approve naming a revision other than the paused plan's is refused
-    409 with the card the stream sent, approves nothing, and leaves the
-    pause; one naming the card's own revision approves it."""
+    """The refusal is a 409 with the card the stream sent."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -9949,10 +9279,7 @@ async def test_a_stale_approve_gets_the_current_card_and_the_shown_revision_appr
 
 
 async def test_a_switch_approves_nothing_and_the_plan_is_offered_again() -> None:
-    """A switch the card offers resumes the turn with no approval record;
-    the graph revises the plan and offers it on a fresh card. Here the plan
-    states no scope choice, so the same plan comes back saying why on the
-    card, with no chat message."""
+    """This plan states no scope choice, so the same plan comes back saying why."""
     app = build_app(*_plan())
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
@@ -9970,9 +9297,6 @@ async def test_a_switch_approves_nothing_and_the_plan_is_offered_again() -> None
 
 
 class _StopsTaken:
-    """Counts the Stop requests `store`'s heartbeat renewals read, each once,
-    so a test sends its next Stop only once the one before it was taken."""
-
     def __init__(self, store: StudioStore) -> None:
         self.taken = 0
         self._changed = asyncio.Condition()
@@ -9996,9 +9320,7 @@ class _StopsTaken:
 
 
 async def test_a_lock_just_handed_to_a_waiter_bounds_the_cancels_wait() -> None:
-    """The lock was just handed to a waiter that has not run yet, so it reads
-    as free: `/cancel`'s wait for it queues behind that waiter and still
-    gives up at its deadline."""
+    """The lock reads as free until the waiter runs, and `/cancel` queues behind it."""
     lock = asyncio.Lock()
     await lock.acquire()
     waiter = asyncio.ensure_future(lock.acquire())
@@ -10016,9 +9338,7 @@ async def test_a_lock_just_handed_to_a_waiter_bounds_the_cancels_wait() -> None:
 
 
 async def test_a_claim_ends_the_cancels_wait_for_a_lock_just_handed_to_a_waiter() -> None:
-    """The lock was just handed to a waiting request, so it reads as free;
-    that request's claim commits while `/cancel` waits behind it, and the
-    wait ends on the claim, well before its deadline."""
+    """The waiter's claim ends the wait well before its deadline."""
     lock = asyncio.Lock()
     claimed = asyncio.Event()
     await lock.acquire()
@@ -10039,9 +9359,7 @@ async def test_a_claim_ends_the_cancels_wait_for_a_lock_just_handed_to_a_waiter(
 async def test_a_cancel_whose_claim_keeps_losing_backs_off_until_its_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/cancel` finds no live lease and its own claim loses each time: it
-    decides again after a backoff, as the store's retries do, and answers
-    the retryable 503 at `CANCEL_LOCK_WAIT_S`."""
+    """It answers the retryable 503 at `CANCEL_LOCK_WAIT_S`."""
     monkeypatch.setattr(cancel_module, "CANCEL_LOCK_WAIT_S", 1.0)
     attempts: list[float] = []
 
@@ -10059,9 +9377,7 @@ async def test_a_cancel_whose_claim_keeps_losing_backs_off_until_its_deadline(
 
 
 async def test_a_cancel_cancelled_after_it_took_the_lock_lets_the_lock_go() -> None:
-    """`/cancel` waits for the conversation lock, the lock passes to it, and
-    the request is cancelled before it runs again: the lock is released, so
-    the conversation is not locked out."""
+    """The request is cancelled between being handed the lock and running again."""
     lock = asyncio.Lock()
     await lock.acquire()
     waiting = asyncio.ensure_future(cancel_module._lock_or_claim(lock, asyncio.Event(), timeout=5))
@@ -10083,11 +9399,7 @@ async def test_a_cancel_cancelled_after_it_took_the_lock_lets_the_lock_go() -> N
 async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pause(
     monkeypatch: pytest.MonkeyPatch, stops: int, deaf: bool
 ) -> None:
-    """POST /cancel while the switch's revision runs: the stream reads on and
-    ends on the same plan re-offered under a fresh interrupt, carrying
-    `switch_failed` `switch_cancelled`, which asking again can get past; the
-    turn stays paused on it. A switch that does not hear the Stop ends as any
-    Stop ends a stream, on a second Stop."""
+    """`switch_cancelled` is a refusal asking again can get past."""
     entered = asyncio.Event()
 
     async def _revising(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -10140,18 +9452,15 @@ async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pa
 
 
 async def _stop_live() -> bool:
-    """Whether a Stop is live for the conversation's turn, as a fresh
-    instance reads it (`StudioStore.stop_live`)."""
     return await StudioStore(shared_engine()).stop_live(PRINCIPAL, CONVERSATION)
 
 
 class _StopReaders:
-    """Who acted on each Stop: the heartbeat (renewals reporting a new live
-    stop id, `_StopsTaken`), whether it ended the turn or a node's
-    `StopScope` took it; the end of the segment, counted as `release` (the
-    stream's closing write closing the turn, `StudioStore.close_segment`);
-    a claimant that found the Stop live and closed its turn
-    (`_act_on_stop`); or `/cancel` under the lock (`_stop_open_turn`)."""
+    """Who acted on each Stop.
+
+    The heartbeat, a node's `StopScope`, the closing write (`release`), a claimant (`_act_on_stop`),
+    or `/cancel` under the lock.
+    """
 
     def __init__(self, app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
         store = app.state.studio.store
@@ -10236,9 +9545,7 @@ async def _stop_while_a_node_runs(row: _Row):
 
 
 def _switch_held_by_a_stop(row: _Row, *, deaf: bool, ends: asyncio.Event | None = None) -> None:
-    """The switch's revision hangs until cancelled, or, given `ends`, fails
-    once it is set; a deaf switch holds the scope open without hearing its
-    event, and sets `row.scope_closed` once the scope has closed."""
+    """It hangs until cancelled, or fails once `ends` is set. A deaf one never hears its event."""
     entered = asyncio.Event()
     row.switch_entered = entered  # type: ignore[attr-defined]
 
@@ -10289,9 +9596,7 @@ def _stop_while_a_switch_runs(stops: int):
 
 
 async def _stop_taken_by_the_scope_then_the_client_leaves(row: _Row):
-    """The scope takes the first Stop and the client leaves before the
-    turn's pause write records it taken: the Stop is still live, so the
-    release closes the turn `cancelled` under the lease it keeps."""
+    """The client leaves before the pause write records the Stop taken, so it is still live."""
     _switch_held_by_a_stop(row, deaf=True)
     app = await row.build(*_plan(), plain_text_part("Hello."))
     async with app_client(app) as client:
@@ -10313,10 +9618,7 @@ async def _stop_taken_by_the_scope_then_the_client_leaves(row: _Row):
 
 
 async def _second_stop_after_the_pause_write(row: _Row):
-    """The scope takes the first Stop, the turn pauses on the re-offered
-    plan, recording it taken, and a second Stop commits before the closing
-    write: that write closes the turn `cancelled`, and the stream ends on
-    `cancelled` alone, the re-offered plan never sent."""
+    """The second Stop commits before the closing write, so the plan is never re-offered."""
     _switch_held_by_a_stop(row, deaf=False)
     app = await row.build(*_plan())
     store = app.state.studio.store
@@ -10345,9 +9647,7 @@ async def _second_stop_after_the_pause_write(row: _Row):
 
 
 async def _stop_whose_pause_write_fails(row: _Row):
-    """The scope takes the first Stop, and the pause write that would
-    record it taken fails: the drive closes the turn `failed`, which ends
-    the Stop."""
+    """The drive closes the turn `failed`, which ends the Stop."""
     _switch_held_by_a_stop(row, deaf=False)
     app = await row.build(*_plan())
     turns = app.state.studio.turns
@@ -10370,10 +9670,7 @@ async def _stop_whose_pause_write_fails(row: _Row):
 
 
 async def _stop_after_the_claim_before_the_abandon(row: _Row):
-    """`/turn` commits its claim over a turn left paused, and a Stop lands on
-    the new lease before the claim abandons the old turn: the old turn ends
-    `abandoned`, and the Stop, which names the new turn, ends it
-    `cancelled`."""
+    """The Stop names the new turn and ends it. The old turn ends `abandoned`."""
     app = await row.build(
         *_plan(), *card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1
     )
@@ -10385,7 +9682,6 @@ async def _stop_after_the_claim_before_the_abandon(row: _Row):
         armed = [True]
 
         async def stopped_first(*args: Any, **kwargs: Any) -> Any:
-            # The route reads the turn left open once its claim committed.
             if armed:
                 armed.clear()
                 sent.append(await post_stop(client))
@@ -10399,11 +9695,10 @@ async def _stop_after_the_claim_before_the_abandon(row: _Row):
 
 
 async def _stop_whose_claimant_cannot_close_the_turn(row: _Row):
-    """A Stop left live on a paused turn whose lease lapsed. The next
-    `/turn` acts on it first, but its close is refused (another writer moved
-    the cursor), which rolls back the turn's record with it, so that
-    `/turn` answers a retryable 409 and starts nothing; its retry acts on
-    the Stop and runs the new turn."""
+    """Another writer moved the cursor, so the next `/turn`'s close rolls back with the record.
+
+    That `/turn` answers a retryable 409, and its retry acts on the Stop.
+    """
     app = await row.build(*_plan(), plain_text_part("Hello."), clock=True)
     store = app.state.studio.store
     sent: list[httpx2.Response] = []
@@ -10438,9 +9733,7 @@ async def _stop_whose_claimant_cannot_close_the_turn(row: _Row):
 
 
 async def _stop_whose_claim_commits_as_the_lease_is_read(row: _Row):
-    """`/cancel` finds no live lease while a `/turn` on this instance holds
-    the lock, and that `/turn`'s claim commits before `/cancel` starts to
-    wait: the wait sees the claim, and the Stop is recorded on it."""
+    """The claim commits before `/cancel` starts to wait, and the Stop is recorded on it."""
     row.monkeypatch.setattr(cancel_module, "CANCEL_LOCK_WAIT_S", 1.0)
     app = await row.build(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
     store = app.state.studio.store
@@ -10479,7 +9772,6 @@ async def _stop_in_after_commit_work(row: _Row):
     real = turn_loop_module._Owed.run
 
     async def held(owed: Any) -> None:
-        # Held once: the Stop cuts it, and the owed work then runs on.
         if not entered.is_set() and (await _turn_statuses())[-1] == "paused":
             entered.set()
             await asyncio.sleep(5)
@@ -10497,9 +9789,7 @@ async def _stop_in_after_commit_work(row: _Row):
 
 
 def _stop_before_the_release(message: str, *, contested: bool = False):
-    """The Stop commits after the stream's last renewal and before its
-    closing write. `contested`: before that write closes the turn under the
-    lease, another instance's answer to the card is refused as busy."""
+    """`contested`: another instance's answer to the card is first refused as busy."""
 
     async def scenario(row: _Row):
         script = (plain_text_part("Hello."),) if message == "hi" else _plan()
@@ -10533,11 +9823,11 @@ def _stop_before_the_release(message: str, *, contested: bool = False):
 
 
 async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
-    """A node fails and its close is not written, so the turn is left
-    running; the Stop commits before the closing write, and ending the
-    turn's runs inside that write fails. The stream ends on the node's
-    error frame alone, the lease lapses with the Stop live, and the next
-    turn acts on it first."""
+    """A node fails and its close is not written, and ending the turn's runs in the closing write
+    fails.
+
+    The lease lapses with the Stop live, and the next turn acts on it first.
+    """
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
@@ -10581,8 +9871,7 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
         stopped = await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        # The closing write did not commit, so the turn stays open with its
-        # Stop live, and the stream ends on the node's own error frame.
+        # The closing write did not commit, so the turn stays open with its Stop live.
         assert stopped[-1]["error"]["error"] == "capability_unavailable"
         assert await _stop_live()
         await row.lapse()
@@ -10590,9 +9879,7 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
 
 
 async def _stop_whose_release_write_fails(row: _Row):
-    """The Stop commits before the closing write, and that write never
-    lands. The lease lapses with the Stop live, and the next turn acts on
-    it first."""
+    """The lease lapses with the Stop live, and the next turn acts on it first."""
     app = await row.build(*_plan(), plain_text_part("Hello."), clock=True)
     store = app.state.studio.store
     sent: list[httpx2.Response] = []
@@ -10666,9 +9953,7 @@ async def _stop_before_the_claim_save(row: _Row):
 
 
 async def _stop_whose_claim_is_abandoned(row: _Row):
-    """`/cancel` waits on an `/interrupt` that holds the lock, the Stop lands
-    on the claim, and the `/interrupt` then abandons its claim (the pause
-    moved). The Stop stays live, and the next turn acts on it first."""
+    """The pause has moved, so the `/interrupt` whose claim the Stop is on abandons it."""
     app = await row.build(*_plan(), plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
@@ -10870,10 +10155,7 @@ async def test_each_stop_is_read_by_exactly_one_party(
     last_frame: str,
     readers: dict[str, int],
 ) -> None:
-    """One row per row of `/cancel`'s table: the Stop, posted through the
-    route at the named point, is acted on by the party the row names, every
-    turn ends as the row says, the last stream's last frame is the row's,
-    and no Stop is left live."""
+    """Each row posts a Stop at a named point and names the party that acts on it."""
     row = _Row(monkeypatch)
     frames, cancel = await scenario(row)
 
@@ -10895,8 +10177,7 @@ async def test_each_stop_is_read_by_exactly_one_party(
             )
         assert refused.status_code == 404
     if turns_after == ["paused"]:
-        # The re-offered card is live: an approve of it runs the plan as it
-        # stood before the switch.
+        # The re-offered card is live: an approve of it runs the plan as it stood before the switch.
         assert row.app is not None
         reoffered = frame_of(frames, "plan.proposed")
         async with app_client(row.app) as client:
@@ -10910,10 +10191,7 @@ async def test_each_stop_is_read_by_exactly_one_party(
 
 
 async def test_a_stop_that_lands_at_the_claim_save_closes_the_turn_and_the_retry_streams() -> None:
-    """A Stop lands on the turn left paused after `/turn` found none live and
-    before its claim save: the save refuses, `/turn` closes the paused turn
-    `cancelled` under a claim of its own and answers a retryable 409, the
-    stopped card's answer is refused, and the retried `/turn` streams."""
+    """The Stop lands after `/turn` found none live, so the claim save refuses."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
@@ -10921,7 +10199,6 @@ async def test_a_stop_that_lands_at_the_claim_save_closes_the_turn_and_the_retry
 
     async def stop_lands_first(*args: Any, **kwargs: Any) -> Any:
         if not landed:
-            # The claim of the second `/turn`.
             landed.append(True)
             async with shared_engine().begin() as conn:
                 await conn.execute(text("UPDATE conversations SET lease_cancel = true"))
@@ -10955,10 +10232,7 @@ async def test_a_stop_that_lands_at_the_claim_save_closes_the_turn_and_the_retry
 async def test_a_cancel_whose_claim_loses_to_another_instance_records_the_stop_on_its_lease() -> (
     None
 ):
-    """`/cancel` finds no live lease and claims to close the paused turn
-    itself, but another instance claims the conversation first: `/cancel`
-    decides again, finds that instance's live lease and records the Stop on
-    it, so the 204 it answers names a Stop the lease's holder acts on."""
+    """`/cancel` decides again, so its 204 names a Stop the lease's holder acts on."""
     app = build_app(*_plan())
     store = app.state.studio.store
     real_save = store.save
@@ -10991,13 +10265,10 @@ async def test_a_cancel_whose_claim_loses_to_another_instance_records_the_stop_o
 async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_next_claim(
     monkeypatch: pytest.MonkeyPatch, fails: str
 ) -> None:
-    """A Stop commits before the closing write of a stream paused on a plan,
-    and that write fails: it times out on a row another connection holds,
-    or closing the turn's cursor inside it fails. Nothing of it commits, so
-    the stream ends on the transient frame, the turn's cursor stays paused
-    with its Stop live, the record stays open with no pause stored to
-    answer, and once the lease lapses
-    the next `/turn` closes it `cancelled` before it streams."""
+    """The write times out on a locked row, or closing the cursor inside it fails.
+
+    Nothing of it commits: the cursor stays paused with its Stop live.
+    """
     clock = await StoreClock.start(shared_engine())
     store = StudioStore(shared_engine(), **clock.store_kwargs)
     app = build_app(*_plan(), plain_text_part("Hello."), store=store)
@@ -11050,11 +10321,7 @@ async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_n
 async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
     fails: str,
 ) -> None:
-    """`/cancel` finds no live lease on a paused turn, and the save of the
-    turn's record or the close of its cursor, which share one transaction,
-    fails: it answers a retryable 503, stores neither, and leaves a Stop
-    live, so the next `/turn` closes the turn `cancelled` before it streams.
-    The instance's live state changes only with a save that commits."""
+    """The record's save and the cursor's close share one transaction."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_save, real_close = store.save, claim_module.stop_turn_on
@@ -11103,9 +10370,7 @@ async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
 async def test_a_segment_left_unclosed_on_a_taken_stop_ends_its_stream_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A segment whose close on the Stop its `StopScope` took could not be
-    written ends `unclosed` with no `TurnFailed`, the turn open with that
-    Stop live: the stream still ends on a terminal `cancelled` frame."""
+    """The segment ends `unclosed` with no `TurnFailed`."""
 
     async def unclosed(_store: Any, _lease: Any, cursor: Any, **_kwargs: Any) -> Any:
         return turn_loop_module.Segment(cursor=cursor, outcome=turn_loop_module.Outcome.UNCLOSED)
@@ -11119,7 +10384,7 @@ async def test_a_segment_left_unclosed_on_a_taken_stop_ends_its_stream_cancelled
 
 
 class _HangingEditModel:
-    """An Edit Card model whose call waits until it is cancelled."""
+    """Its call waits until it is cancelled."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -11138,11 +10403,7 @@ class _HangingEditModel:
 async def test_a_stop_during_an_edit_card_stream_ends_it_cancelled_with_nothing_left_running() -> (
     None
 ):
-    """The Edit Card stream opens no turn on the loop, so its claim leaves the
-    conversation's turn index with no cursor. A Stop during it is live for
-    that turn while the lease is: the stream's heartbeat ends it on a
-    `cancelled` frame, the edit's model call is cancelled, the lease is
-    released, no Stop is left live, and the next turn streams."""
+    """An Edit Card stream opens no turn on the loop, so its turn index has no cursor."""
     executor = ScriptedExecutor([*card_results(write_token=WRITE_TOKEN), described_view(), VIEW])
     edit_model = _HangingEditModel()
     app = build_app(
@@ -11184,10 +10445,7 @@ async def test_a_stop_during_an_edit_card_stream_ends_it_cancelled_with_nothing_
 async def test_a_stop_from_another_instance_stops_a_switch_and_a_second_ends_its_stream(
     monkeypatch: pytest.MonkeyPatch, stops: int
 ) -> None:
-    """B POSTs `/cancel` while A's switch runs and the switch does not hear it:
-    A's heartbeat reads B's durable flag as the Stop of the switch and keeps
-    watching, so a second Stop from B ends A's stream with `cancelled`. One
-    Stop alone lets the stream read on."""
+    """A reads B's durable flag and keeps watching, as the switch does not hear the first."""
     entered = asyncio.Event()
     finish = asyncio.Event()
 
@@ -11248,15 +10506,10 @@ _SECTOR_LABELS = ("health (CRS 120)", "health and population", "population (CRS 
 async def test_an_approved_plan_names_what_a_choice_held_before_the_turns_first_switch(
     choice_id: str, option_ids: list[str]
 ) -> None:
-    """Health counted as CRS 120, switched to CRS 120 and 130, then to CRS
-    130, then approved: `plan.approved` names the choice by its id, as the
-    card did (`decision/<slot>` for a planner decision), and CRS 120, the
-    label on the card the first switch was made from, as what it changed
-    from."""
+    """`plan.approved` names the choice by the id its card used."""
     labels = dict(zip(option_ids, _SECTOR_LABELS, strict=True))
 
     async def _shows(app: FastAPI, interrupt_id: str, active: str) -> None:
-        # The card the pause holds shows the sector choice holding `active`.
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         pending = conversation.pending[interrupt_id]
         decision = PlanDecision(
@@ -11318,9 +10571,7 @@ async def test_an_approved_plan_names_what_a_choice_held_before_the_turns_first_
 
 
 async def test_an_amendment_drops_the_labels_the_turns_switches_kept() -> None:
-    """An amendment drafts the plan again, possibly under the same
-    requirement ids, so the next `plan.approved` names no `changed_from`
-    the turn's switches kept before it."""
+    """The new plan may reuse the same requirement ids."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
@@ -11337,10 +10588,7 @@ async def test_an_amendment_drops_the_labels_the_turns_switches_kept() -> None:
 
 
 async def test_a_switch_leaves_its_label_out_of_the_words_later_searches_send() -> None:
-    """A switch to grant equivalents that changes nothing (the plan states
-    no scope choice) stays in the turn's record, and a search after the plan
-    runs sends the user's own words alone, so Search reads no basis the user
-    did not state."""
+    """Search must read no basis the user did not state."""
     basis_id = "spec_" + "b" * 32 + ":measure_basis"
     basis = PendingChoice(
         active="measure_basis:gross",
@@ -11385,18 +10633,16 @@ def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) ->
     }
 
 
-# The dataset US health aid to Africa's reading reads, which a chip edits.
+# The dataset of US health aid to Africa, which a chip edits.
 _PIN = _hashed_scope()["compiled"]["spec_id"]
 
 
 def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
-    """Route 4's answer holding `part` alone."""
     return {"status": part["status"], "release": "b" * 64, "parts": [dict(part)]}
 
 
 def _scope_edit(body: Mapping[str, Any]) -> bool:
-    """Whether the route 5 `body` is the edit a `get_data` scope stands for, a `set` of
-    roles, facets or a window with what it clears."""
+    """Whether the route 5 `body` is the edit a `get_data` scope stands for."""
     edit_set = body.get("set") or {}
     return (
         bool(edit_set)
@@ -11406,10 +10652,7 @@ def _scope_edit(body: Mapping[str, Any]) -> bool:
 
 
 class _CopyingApis:
-    """dfo-apis' `/v2` routes for a turn whose fetches set a scope, which Studio reads
-    from route 5's copy of the dataset under it (`read_as_stored`): `WindowCopies` stores
-    and describes each copy, an edit setting only roles, facets or a window, and
-    `search`, where given, answers every other call."""
+    """dfo-apis' `/v2` routes, where a fetch's scope is read from route 5's copy of the dataset."""
 
     def __init__(self, search: SearchStub | None = None) -> None:
         self.search = search
@@ -11429,8 +10672,7 @@ class _CopyingApis:
 
 
 def _fetched(executor: ScriptedExecutor) -> list[dict[str, Any]]:
-    """The arguments of each `get_data` call `executor` answered, a read of a copy under
-    a scope stated as the fetch asked it, the dataset it copies under that scope."""
+    """A read of a copy is stated as the fetch asked it: the dataset it copies, and the scope."""
     return [as_asked(call["args"]) for call in executor.calls if call["tool"] == "get_data"]
 
 
@@ -11441,17 +10683,15 @@ def _chip_app(
     searches: int = 1,
     refuse: bool = False,
 ) -> tuple[FastAPI, dict[str, Any], SearchStub]:
-    """An app whose first turn searches US health aid to Africa, fetches it
-    once per entry of `fetches` (each the fetch's `scope`, `stat_vars` or
-    `breakdown`) and answers, then runs `script`; Search answers a chip moving
-    its sector to CRS 120 and 130. The search finds health aid each of
-    `searches` times it is called. With `refuse`, Search refuses the chip.
-    Returns the app, the scope and the Search stub, which the turns reach as the
-    process's dfo-apis client while `serving_apis` serves it."""
+    """The first turn searches US health aid to Africa, fetches it once per entry of `fetches` and
+    answers. `script` follows.
+
+    Search answers a chip moving the sector to CRS 120 and 130, or refuses it with `refuse`.
+    """
     scope = _hashed_scope()
     base, switched = switch_datasets(scope)
-    # Unmade by any edit, the switched dataset leaves route 5 refusing the chip's edit
-    # with `requested_option_unavailable`.
+    # No edit makes the switched dataset, so route 5 refuses the chip's edit with
+    # `requested_option_unavailable`.
     search = SearchStub(
         [base, StubDataset(part=switched.part, definition=switched.definition)]
         if refuse
@@ -11510,10 +10750,7 @@ _TWO_YEARS_READ = {"kind": "range", "start_year": 2015, "end_year": 2020}
 async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetched_it(
     fetches: list[dict[str, Any]],
 ) -> None:
-    """The chip fetches the switched reading once for each way the answer
-    fetched it, under that fetch's edit and with its reading, so it changes the
-    sector alone. Route 5 copies the switched dataset under each edit the answer's
-    fetches copied the answered one under."""
+    """Once for each way the answer fetched it, so the chip changes the sector alone."""
     executor = ScriptedExecutor()
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), executor=executor, fetches=fetches
@@ -11543,14 +10780,11 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
 
 
 async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() -> None:
-    """A chip whose choice no stored answer holds, or that is already on its
-    option, is stale; an option the choice does not offer or Search cannot
-    serve is unavailable. Each is a 422 before any stream, and a chip on a
-    conversation the store never had is unknown."""
+    """Each is a 422 before any stream."""
     app, scope, search = _chip_app()
     sector, basis = f"{_PIN}:sector", f"{_PIN}:measure_basis"
     cases = [
-        ((f"{_PIN}:provider", "provider:inclusive"), "scope_choice_stale"),
+        ((f"{_PIN}:flow_scope", "flow_scope:inclusive"), "scope_choice_stale"),
         ((sector, "sector:120"), "scope_choice_stale"),
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),
@@ -11585,10 +10819,7 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
 async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """The first answer offers a chip per other option of its reading's
-    choices. Clicking one applies it with no search and answers from the data
-    it fetched, with the basis line; the turn after it, which moves nothing
-    back, keeps it. The telemetry holds each step."""
+    """A click applies with no search, and the next turn keeps it."""
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), plain_text_part("Glad to help.")
     )
@@ -11632,9 +10863,7 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
 
 
 def _count_datasets() -> list[StubDataset]:
-    """Aid from France to Kenya's gross and net counts as dfo-apis holds them on `/v2`:
-    each part names the count it reads and offers the other as a `measure` alternative
-    on the `what` axis, a dataset of its own."""
+    """France's aid to Kenya, gross and net. Each part offers the other count's dataset."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     counts = {gross: "gross disbursements", FRANCE_KENYA_NET: "net disbursements"}
     held = []
@@ -11666,11 +10895,7 @@ def _count_datasets() -> list[StubDataset]:
 def _count_chip_app(
     *script: types.Part, executor: ScriptedExecutor | None = None
 ) -> tuple[FastAPI, ScriptedExecutor, SearchStub]:
-    """An app whose first turn searches aid from France to Kenya, which Search
-    counts as gross disbursements and offers as net disbursements too, fetches
-    it over two years and answers, then runs `script`, its calls answered by
-    `executor`. Search describes each count on `/v2` (`_count_datasets`). Returns the app,
-    the executor and the Search stub."""
+    """The first turn finds aid from France to Kenya, gross, and fetches two years."""
     executor = executor or ScriptedExecutor()
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     search = SearchStub(_count_datasets())
@@ -11687,16 +10912,11 @@ def _count_chip_app(
 
 
 async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -> None:
-    """The answer counted gross disbursements and Search offered net ones, so
-    its first chip switches the count. Clicking it fetches the net count's
-    spec_id over the answer's years, describing that dataset on route 4 with no
-    edit, and records the chip applied. The turn's reading is the
-    net count, read as the gross count's other count. The same chip again is
-    stale, since the part reads the net count. The net answer offers the
-    gross count back, and clicking that reads the first spec_id again, with
-    the definition the first search recorded, as the count Search elected.
-    It offers net again, and a plan pinning it from the ledger states how it
-    is counted, gross chosen beside net."""
+    """The fetch keeps the answer's years and describes the net dataset with no edit.
+
+    The chip back to gross reuses the definition the first search recorded. A plan pinning gross
+    then states it chosen beside net.
+    """
     app, executor, search = _count_chip_app(
         plain_text_part("Net, it was less."), plain_text_part("Gross again.")
     )
@@ -11781,8 +11001,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
 
 
 class _RefusingOne(ScriptedExecutor):
-    """A `ScriptedExecutor` whose `get_data` refuses `spec_id` as data-mcp
-    refuses a fetch it cannot serve just now."""
+    """`get_data` refuses `spec_id` as data-mcp refuses a fetch it cannot serve just now."""
 
     def __init__(self, spec_id: str) -> None:
         super().__init__()
@@ -11805,9 +11024,7 @@ class _RefusingOne(ScriptedExecutor):
 
 
 async def test_a_count_chip_back_to_a_count_with_no_definition_read_describes_it_again() -> None:
-    """Route 6 does not serve the gross count's definition, so the first turn's record keeps
-    no block of it: the chip back from the net count describes the gross dataset on route 4
-    and fetches it."""
+    """Route 6 does not serve the gross definition, so the first record has no block of it."""
     app, executor, search = _count_chip_app(
         plain_text_part("Net, it was less."), plain_text_part("Gross again.")
     )
@@ -11835,8 +11052,6 @@ async def test_a_count_chip_back_to_a_count_with_no_definition_read_describes_it
 
 
 async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() -> None:
-    """Clicking the net count's chip fetches it and data-mcp refuses the
-    fetch: the chip is recorded as not applied and its step fails."""
     app, executor, search = _count_chip_app(
         plain_text_part("That could not be counted."), executor=_RefusingOne(FRANCE_KENYA_NET)
     )
@@ -11861,9 +11076,7 @@ async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() 
 
 
 async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() -> None:
-    """The agent fetches the gross count, then the net count Search offered
-    beside it, and data-mcp refuses the net fetch. The part still reads
-    gross, so the answer offers the net count's chip on the gross spec_id."""
+    """data-mcp refuses the net fetch, so the part still reads gross."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     search = SearchStub(_count_datasets())
     app = build_app(
@@ -11903,9 +11116,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
 async def test_a_count_chip_that_cannot_apply_is_refused_with_its_constraint(
     pick: dict[str, str], constraint: str
 ) -> None:
-    """A count the part does not offer is unavailable. A chip naming a reading
-    the choice is not on, or the count the part already reads, is stale. Each
-    is a 422 before any stream, and Search is asked nothing."""
+    """Unavailable where not offered, and stale where the count is already read."""
     app, _, search = _count_chip_app()
     async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
@@ -11922,8 +11133,7 @@ async def test_a_count_chip_that_cannot_apply_is_refused_with_its_constraint(
 async def test_a_chip_search_refuses_is_recorded_as_not_applied(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """The turn keeps the chip it was asked to apply, and with no reading
-    Search compiled for it, the chip is recorded as not applied."""
+    """The turn keeps the chip it was asked to apply, with no reading Search compiled for it."""
     app, _, search = _chip_app(plain_text_part("That could not be counted."), refuse=True)
     async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
@@ -11945,8 +11155,6 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
 async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
     otlp_spans: InMemorySpanExporter,
 ) -> None:
-    """Search compiles the chip's reading and data-mcp refuses its fetch: the
-    chip is recorded as not applied and its step fails."""
     executor = _RefusingOne(_switched_answer(_hashed_scope())[0])
     app, _, search = _chip_app(plain_text_part("That could not be counted."), executor=executor)
     async with serving_apis(search), app_client(app) as client:
@@ -11976,9 +11184,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
 
 
 async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
-    """A chip on the Africa answer is stale once a newer answer, here the same
-    question asked for Ghana, stands: it is refused 422 before any stream, and
-    Search is asked nothing. The newer answer's own chip still applies."""
+    """A newer answer, here the same question for Ghana, makes the first chip stale."""
     pin = _hashed_scope()["compiled"]["spec_id"]
     app, scope, search = _chip_app(
         search_call("health aid"),
@@ -12017,10 +11223,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
 
 
 async def test_a_chip_made_stale_between_its_check_and_the_claim_is_refused() -> None:
-    """Another instance's turn answering anew between the chip's first check
-    and the claim makes the chip stale: the check on the conversation
-    reloaded under the claim refuses it 422, Search is asked nothing, no
-    turn is recorded, and the claim is let go, so the next turn streams."""
+    """Another instance's turn answers between the chip's first check and the claim."""
     app_a, _, search_a = _chip_app(plain_text_part("Next."))
     app_b, _, search_b = _chip_app()
     store_a: StudioStore = app_a.state.studio.store
@@ -12059,12 +11262,11 @@ async def test_a_chip_made_stale_between_its_check_and_the_claim_is_refused() ->
 
 
 async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> None:
-    """The Africa answer stands as the latest answered turn, but a later turn
-    paused on its plan and a switch on the card moved the chip's choice to a
-    new reading: the chip would switch a reading the answer did not use, so it
-    is refused 422 as stale. The switch moved the sector and the chip moves
-    the region, an option the new reading still offers, so the reading alone
-    marks the chip stale."""
+    """The chip would switch a reading the answer did not use.
+
+    The switch moved the sector and the chip moves the region, so the reading alone marks the chip
+    stale.
+    """
     app, scope, search = _chip_app(*_plan())
     async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
@@ -12076,8 +11278,8 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
             if c["option_id"] == "region:members_and_residuals"
         ]
         paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
-        # The switch node stores the reading Search compiled for the switch on
-        # the paused turn, as `store_search` writes it.
+        # As the switch node stores the reading Search compiled, through `store_search`, on the
+        # paused turn.
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         moved = copy.deepcopy(conversation.turns[0]["readings"][-1])
         moved["spec_id"] = _switched_answer(scope)[0]
@@ -12126,8 +11328,7 @@ async def test_adding_an_already_composed_component_mints_no_revision() -> None:
 
 
 async def test_a_failing_operation_applies_nothing() -> None:
-    """Transactional mutate: a valid pin followed by a missing remove leaves
-    the manifest untouched (revision AND pinned state)."""
+    """A valid pin followed by a missing remove leaves the revision and the pin unchanged."""
     executor = ScriptedExecutor()
     app = build_app(
         *card_parts(),
@@ -12148,7 +11349,7 @@ async def test_a_failing_operation_applies_nothing() -> None:
             headers=AUTH,
         )
         assert response.status_code == 404
-        # nothing applied: pin again from the SAME revision succeeds
+        # The pin succeeds from the same revision.
         retry = await client.post(
             "/api/studio/composition",
             json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
@@ -12159,8 +11360,6 @@ async def test_a_failing_operation_applies_nothing() -> None:
 
 
 async def test_a_concurrent_turn_on_a_streaming_conversation_is_409() -> None:
-    """The lock is taken eagerly in the route: a second request cannot slip
-    past the guard while the first is still streaming."""
     resolver = _HangingResolver()
     app = build_app(*card_parts(), resolver=resolver)
     async with app_client(app) as client:
@@ -12180,9 +11379,9 @@ async def test_a_concurrent_turn_on_a_streaming_conversation_is_409() -> None:
 
 
 async def test_the_lock_is_held_from_the_route_not_from_the_first_frame() -> None:
-    """Eagerness itself, which the route test above cannot see: a second
-    acquisition is refused before any stream has started, and only for the
-    conversation that holds the lock."""
+    """A second acquisition is refused before any stream has started, which the route test above
+    cannot see.
+    """
     store = StudioStore(shared_engine())
 
     first = await acquire_or_conflict(store, "u_a", CONVERSATION)
@@ -12201,9 +11400,6 @@ async def test_the_lock_is_held_from_the_route_not_from_the_first_frame() -> Non
     first.release()
     third = await acquire_or_conflict(store, "u_a", CONVERSATION)
     assert isinstance(third, LockHold) and third.lock is first.lock
-
-
-# --- conversation history: turn records and digest ----------------------------
 
 
 async def test_turn_two_receives_the_conversation_digest() -> None:
@@ -12276,11 +11472,7 @@ async def test_a_failed_turn_is_recorded_with_its_error() -> None:
 async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closing_write(
     then: str,
 ) -> None:
-    """A node fails and its close cannot be written: the client gets the
-    node's error frame, and the conversation's record of the turn holds
-    that error. The stream's closing write commits that record and closes
-    the cursor `failed` in the same transaction, so a later Stop or turn
-    finds no open turn and leaves record and cursor as they are."""
+    """One transaction, so a later Stop or turn finds no open turn."""
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
@@ -12348,14 +11540,8 @@ def test_the_conversation_digest_is_bounded() -> None:
     assert len(json.dumps(digest["turns"])) <= 5_000
 
 
-# --- recorder isolation and terminal-path records ------------------------------
-
-
 async def test_two_streaming_conversations_keep_their_steps_apart() -> None:
-    """Through the routes: both conversations sit inside their fetch at the
-    same moment, and each stream still reports only its own call. Each
-    conversation's agent fetches without a search, so the shared script
-    serves both whichever asks first."""
+    """Both are inside their fetch at the same moment."""
     both_inside = asyncio.Barrier(2)
 
     class MeetingExecutor(ScriptedExecutor):
@@ -12436,7 +11622,6 @@ async def test_the_recorder_keeps_concurrent_conversations_apart() -> None:
 
     a_records = recorder.drain("u_a/conv_a")
     assert [record.args["n"] for record in a_records] == [1, 3]
-    # B's record survives A's drain and comes out only for B.
     b_records = recorder.drain("u_b/conv_b")
     assert [record.args["n"] for record in b_records] == [2]
     assert recorder.drain("u_a/conv_a") == []
@@ -12475,8 +11660,7 @@ async def test_the_recorder_closes_a_call_that_raises_or_is_cancelled_as_a_faile
         ("refusal", HarnessCode.RAISED),
         ("refusal", "cancelled"),
     ]
-    # Both are codes the failure table classes, and the exception stays in
-    # the message.
+    # Both are codes the failure table classes, and the exception stays in the message.
     assert all(record.result["refusal"]["code"] in FAILURE_CLASS for record in records)
     assert "RuntimeError" in records[0].result["refusal"]["message"]
 
@@ -12501,8 +11685,6 @@ async def test_a_rejected_plan_turn_is_recorded() -> None:
 
 
 class _RecordingPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel`, keeping the prior plan and restart flag of each call."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[dict[str, Any] | None, bool]] = []
 
@@ -12523,11 +11705,7 @@ class _RecordingPlanner(ScriptedPlannerModel):
 async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_its_history(
     legacy: Callable[[dict[str, Any]], dict[str, Any]], submission: bool, cause: str
 ) -> None:
-    """A conversation an earlier release stored, its turn's plan run and the plan
-    in a form this release refuses, is retired
-    (`harness.db.retire_legacy_plans`) and loaded by another instance. The
-    question asked again is planned from no prior plan, and the plan runs. The
-    closed turn's record stays."""
+    """The plan is in a form this release refuses. The closed turn's record stays."""
     app = build_app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
     async with app_client(app) as client:
         first = await _paused_plan(client)
@@ -12541,7 +11719,6 @@ async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_i
         shared_engine(), mode=Mode.APPLY, expect={cause: 1}, out=out
     )
     summary = json.loads(out.getvalue().splitlines()[-1])
-    # The scripted executor stores no run, so the turn's state holds the plan.
     assert (retired, summary["retired"]) == (0, {"turn_cursors.state": 1})
     stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
@@ -12611,8 +11788,8 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
             paused_live = store.current(PRINCIPAL, CONVERSATION)
             assert paused_live is not None
             paused_trace_id = paused_live.trace_id
-            # The paused turn's cursor holds a plan record, which the record
-            # that closes the turn keeps.
+            # The paused turn's cursor has a plan record, which the record that closes the turn
+            # keeps.
             async with shared_engine().begin() as conn:
                 await conn.execute(
                     text(
@@ -12621,8 +11798,7 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
                     ),
                     {"records": json.dumps({ORCHESTRATOR_PLAN_RECORDS_KEY: [{"plan": 1}]})},
                 )
-            # A fresh turn supersedes the pause; the abandoned turn must not
-            # vanish from history.
+            # The abandoned turn must stay in the history.
             second = await stream_frames(
                 client, "/api/studio/turn", studio_turn_body("aid to kenya, quickly")
             )
@@ -12638,9 +11814,7 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
 
 
 async def test_a_replacement_turn_whose_save_fails_leaves_the_pause_answerable() -> None:
-    """The save that begins a new turn over a paused one fails after the
-    paused turn's close was written in it: nothing of the new turn or the
-    close is stored, so the plan the paused turn holds still approves."""
+    """The paused turn's close was written in the same save, so neither is stored."""
     app = build_app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
     store: StudioStore = app.state.studio.store
     real_save = store.save
@@ -12729,15 +11903,14 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
             "type": "bar_chart",
             "title": "Aid to Kenya",
             "action": "recreated",
-            # No lineage was recorded, so whether its data holds projections is not known.
             "projected": None,
             "specs": [SPEC_A],
         }
     ]
 
 
-# CRS 2025 partly reported, drawn by a card, as its freshness lists it. A `/v2` run
-# names no source and no reported share, so neither the card nor its line names them.
+# CRS 2025 partly reported, as a card's freshness lists it. A `/v2` run names no source or reported
+# share, so neither the card nor its line does.
 _PARTIAL_HELD = {"status": "partial", "start": "2025", "end": "2025", "served": True}
 _PARTIAL_HELD_LINE = "2025 is partly reported. The newest complete year is 2024."
 # The run a turn's card entry records for it, reached by the card.
@@ -12752,8 +11925,8 @@ _PARTIAL_RUN = {
 }
 
 
-# The lineage of a card drawn from a CRS frame of 2018 to 2025 that served
-# its partly reported 2025, as `harness.studio.clients.executor` returns it beside the card.
+# The lineage of a card drawn from a CRS frame of 2018 to 2025, as `harness.studio.clients.executor`
+# returns it.
 _PARTIAL_LINEAGE = CardLineage(
     component_id="cmp_01test0001",
     frame=(SPEC_A, "v1"),
@@ -12788,8 +11961,7 @@ _PARTIAL_LINEAGE = CardLineage(
 
 
 def _drawing_partial(component: dict[str, Any], **changes: Any) -> dict[str, Any]:
-    """`component`, changed by `changes`, with a freshness listing CRS's
-    partly reported 2025 as drawn."""
+    """`component` with `changes`, its freshness listing CRS's partly reported 2025 as drawn."""
     provenance = component["provenance"]
     freshness = {**provenance["freshness"], "partial_period": True, "held": [_PARTIAL_HELD]}
     return {**component, **changes, "provenance": {**provenance, "freshness": freshness}}
@@ -12799,10 +11971,7 @@ def _drawing_partial(component: dict[str, Any], **changes: Any) -> dict[str, Any
 async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_runs(
     patched: bool,
 ) -> None:
-    """A card edit that rebuilds or revises a card drawing CRS's partly
-    reported 2025 closes on the sentence a turn drawing it closes on, kept
-    apart from the answer as the turn's `held_line`, and the turn record
-    keeps the card's runs."""
+    """The sentence is kept apart from the answer, as the turn's `held_line`."""
     if patched:
         component = _drawing_partial(
             COMPONENT,
@@ -12880,9 +12049,7 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
 async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_reads(
     patch: dict[str, Any], said: bool
 ) -> None:
-    """A card drew CRS's partly reported 2025 and its turn said so. Renaming
-    it reads no data and keeps its runs, so the edit closes on its reply
-    alone, and changing its window says the line again."""
+    """Renaming the card reads no data and keeps its runs. Changing its window says the line again."""
     drawn = _drawing_partial(COMPONENT)
     component = _drawing_partial(
         COMPONENT, revision=2, fact_summary={**COMPONENT["fact_summary"], "revision": 2}
@@ -12920,11 +12087,7 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
 
 
 async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() -> None:
-    """The rebuilt card's own resolved span (`fact_summary.window`) rides
-    its `turn.components` entry into `conversation.turns`, the same way
-    `land_component` attaches `window` off the digest entry's `time`, so a
-    card last touched through the Edit Card route still feeds
-    `ConversationState.anaphor_window`."""
+    """`ConversationState.anaphor_window` reads it from `conversation.turns`."""
 
     class TypeSwitchEdit:
         async def __call__(self, **kwargs: Any) -> dict[str, Any]:
@@ -12986,22 +12149,16 @@ async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() 
             "title": "Aid to Kenya",
             "action": "recreated",
             "window": "2018-2024",
-            # No lineage was recorded, so whether its data holds projections is not known.
             "projected": None,
             "specs": [SPEC_A],
         }
     ]
 
 
-# --- the cards one chart call lands, end to end -------------------------------
-
-
 async def test_a_component_missing_fact_summary_never_lands(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An `ok` write whose component fails the `component.created` wire
-    contract (here, a missing `fact_summary`) is refused like any other
-    unusable write. No frame announces it and the canvas is unchanged."""
+    """It breaks the `component.created` contract, so the write is refused as unusable."""
     missing = {key: value for key, value in COMPONENT.items() if key != "fact_summary"}
     store = StudioStore(
         shared_engine(),
@@ -13026,10 +12183,7 @@ async def test_a_component_missing_fact_summary_never_lands(
 
 
 class _WritesUntil(ScriptedExecutor):
-    """`ScriptedExecutor` over two `_card` turns, the second drawing two
-    charts: its first write lands `cmp_01test0002`, and the conversation's
-    third write -- the second turn's second -- runs `third_write` instead
-    of answering."""
+    """`third_write` runs in place of the second turn's second write."""
 
     def __init__(self, third_write: Callable[[], Any]) -> None:
         super().__init__(
@@ -13060,13 +12214,7 @@ async def _reset() -> None:
 
 
 async def test_first_write_ok_then_cancellation_before_drain_leaves_the_canvas_unchanged() -> None:
-    """A cancel that lands while a chart call's second write hangs kills the
-    turn before the call returns. No event follows, so
-    `harness.studio.translate.translator`'s `_component_frames` does not run for either
-    write, and neither the first write's already-returned component nor the
-    second lands. `harness.studio.runner._close_work` drops
-    both undrained records with the turn. The canvas is exactly what the
-    first turn left it, with no card landed partway through the second."""
+    """The cancel lands while the second write hangs, so neither write is translated."""
     store = StudioStore(
         shared_engine(),
     )
@@ -13108,10 +12256,6 @@ async def test_first_write_ok_then_cancellation_before_drain_leaves_the_canvas_u
 
 
 async def test_a_chart_stored_as_a_card_the_harness_cannot_read_fails_its_line() -> None:
-    """`make_charts` draws nothing for a card the executor refused as unreadable,
-    and the recorded write that stored it ends the turn's line as a failed step
-    with the `stored_card_unreadable` sentence: no `produced`, no component
-    frame, and no canvas update."""
     executor = ScriptedExecutor(
         [*card_results()[:2], _unreadable_refusal()],
         strict=True,
@@ -13136,12 +12280,7 @@ async def test_a_chart_stored_as_a_card_the_harness_cannot_read_fails_its_line()
 async def test_first_write_ok_then_second_write_raises_still_announces_what_actually_landed() -> (
     None
 ):
-    """`make_charts` answers a write that raised as a chart it could not draw
-    and draws nothing after it, so the turn goes on. The first write's card
-    is announced (`component.created` plus `composition.updated`) and lands
-    for real: the server's own composition is exactly what the client was
-    told. The second write, which never returned, produces no frame and
-    never reaches the canvas."""
+    """The turn goes on. The server's composition is what the client was told."""
     store = StudioStore(
         shared_engine(),
     )
@@ -13160,8 +12299,6 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
 
     assert frame_events(second)[-1] == "done"
     created = [frame for frame in second if frame["event"] == "component.created"]
-    # Exactly the first write's card -- the second, which raised, never
-    # produced a component to announce.
     assert [frame["component_id"] for frame in created] == ["cmp_01test0002"]
     announced_manifest = frame_of(second, "composition.updated")["manifest"]
     server_blocks = store.current(PRINCIPAL, CONVERSATION).composition.blocks
@@ -13171,25 +12308,17 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
     assert [b.component_id for b in server_blocks] == ["cmp_01test0001", "cmp_01test0002"]
 
 
-# --- cross-instance: two StudioRunners over one shared database service ----
-
-
 async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_another() -> None:
-    """A pauses on the plan. B, a separate `StudioRunner` and `StudioStore`
-    that never built this plan, answers `/interrupt` and completes the
-    turn, restoring the plan's step labels into its own `RecordingSurface`
-    from the ledger's `harness.turn.conversation.pending.PendingInterrupt.step_labels` before
-    resuming. A
-    stale approve on B first gets back the card A sent, read from the
-    ledger. A second `/turn` on B then continues the same conversation: the turn
-    index advances past what A claimed, and the digest carries A's turn."""
+    """B never built this plan: it restores the step labels from the ledger before it resumes.
+
+    A stale approve on B first gets back the card A sent.
+    """
     app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
     )
-    # B's own model answers only after the hand-back: `/interrupt` resumes
-    # the turn A's own `/turn` already started, on the conversation
-    # A created, so B never sees the first turn's question.
+    # B's `/interrupt` resumes the turn A started, so B's model answers only after the hand-back and
+    # never sees the first question.
     app_b = build_app(tool_surface=ScriptedSurface())
 
     async with app_client(app_a) as client_a, app_client(app_b) as client_b:
@@ -13212,7 +12341,7 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
         assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {
             step["id"]: step["label"] for step in plan["steps"]
         }
-        # and links each line to the card step it runs for.
+        # It links each line to the card step it runs for.
         assert app_b.state.studio.surface_recorder._card_steps[f"{PRINCIPAL}/{CONVERSATION}"] == {
             step["id"]: step["id"] for step in plan["steps"]
         }
@@ -13235,12 +12364,7 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
 
 
 async def test_a_double_approve_across_two_instances_gives_one_success_and_one_409() -> None:
-    """A and B both hold the same plan pause and both answer `/interrupt`
-    approve. B's own save is held back (`delayed_save`) until after A's has
-    already committed, reproducing the actual race: both loaded the pending
-    entry before either wrote. B's save then finds the ledger has moved and
-    loses cleanly with a 409, rather than resuming its own segment of a
-    turn A has already finished."""
+    """B's save waits until A's has committed. Both loaded the pending entry first."""
     app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
@@ -13288,12 +12412,7 @@ async def test_a_double_approve_across_two_instances_gives_one_success_and_one_4
 async def test_two_instances_racing_the_first_turn_on_a_brand_new_conversation_both_complete() -> (
     None
 ):
-    """A and B both get the first-ever `/turn` for a never-before-seen
-    conversation id at nearly the same time. B's own `store.create` is
-    delayed until after A's create-and-claim has already committed, so B's
-    `create` raises `ConversationExists`. B must load what A created and
-    continue to its own claim, which advances the turn index it just loaded,
-    rather than answering a bare 500."""
+    """B's `store.create` waits for A's claim, so it raises `ConversationExists`."""
     app_a = build_app()
     app_b = build_app()
 
@@ -13327,11 +12446,7 @@ async def test_two_instances_racing_the_first_turn_on_a_brand_new_conversation_b
 
 
 async def test_a_composition_edit_on_one_instance_survives_a_concurrent_turns_release() -> None:
-    """B's `/composition` pins A's first turn's card while A's SECOND turn
-    is still writing its own new one, mid-stream, before A's release. A's
-    release finds the ledger has moved (B's pin) and replays A's own
-    recorded append onto B's freshly pinned manifest instead of overwriting
-    it with A's own stale copy -- B's edit survives."""
+    """A's release finds the ledger moved and replays its append onto B's manifest."""
     app_b = build_app()
 
     async with app_client(app_b) as client_b:
@@ -13359,10 +12474,7 @@ async def test_a_composition_edit_on_one_instance_survives_a_concurrent_turns_re
 
 
 class _PinsTheFirstCardFromB(ScriptedExecutor):
-    """`ScriptedExecutor` over two `_card` turns, the second landing
-    `cmp_01test0002`. Its second write, the second turn's, first pins
-    the first turn's card (`first_manifest`) through `client_b`, another
-    instance, as a concurrent `/composition` call would."""
+    """The second turn's write first pins `first_manifest`'s card through `client_b`."""
 
     def __init__(self, client_b: httpx2.AsyncClient) -> None:
         super().__init__(
@@ -13399,10 +12511,7 @@ class _PinsTheFirstCardFromB(ScriptedExecutor):
 
 
 async def test_ledger_at_turn_n_with_no_stream_running_lets_the_next_turn_succeed() -> None:
-    """A conversation whose ledger holds a completed turn n, with its
-    per-turn session `#t{n}` still existing, is idle rather than mid-claim:
-    the next `/turn` claims n+1 and succeeds, on a SECOND instance that
-    never saw the first."""
+    """A completed turn whose session `#t{n}` still exists leaves the conversation idle."""
     app_a = build_app()
     app_b = build_app()
 
@@ -13421,14 +12530,8 @@ async def test_ledger_at_turn_n_with_no_stream_running_lets_the_next_turn_succee
     assert state.turn_index == 2
 
 
-# --- the segment lease wired into the routes --------------------------------
-
-
 async def test_a_turn_from_another_instance_while_a_streams_is_409_with_retry_after() -> None:
-    """B's `/turn` arrives on a separate instance while A's segment is still
-    live: the ledger's lease, not A's process-local lock, answers with the
-    existing 409, carrying the segment's own remaining TTL as
-    `retry_after_seconds`."""
+    """`retry_after_seconds` is the segment's remaining TTL."""
     resolver = _HangingResolver()
     app_a = build_app(*card_parts(), resolver=resolver)
     app_b = build_app()
@@ -13460,13 +12563,11 @@ async def test_a_turn_from_another_instance_while_a_streams_is_409_with_retry_af
 async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A's segment expires (an injected clock, so the test does not wait
-    out the real TTL) while A's stream is still open: B's `/turn` claims
-    the conversation and completes, and A's own next heartbeat renewal
-    finds itself fenced out, ending A's stream with a stream-fatal
-    `transient_unavailable` error rather than `done`. A's renewals stall
-    until B's turn is done: a heartbeat that renews first would keep A's
-    segment alive, which is not the stalled instance this test is about."""
+    """An injected clock expires A's segment while its stream is open.
+
+    A's renewals stall until B's turn is done, since a heartbeat that renews first would keep the
+    segment alive.
+    """
     clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
         shared_engine(),
@@ -13513,14 +12614,10 @@ async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
 async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_passes_the_deadline(
     monkeypatch: pytest.MonkeyPatch, claim_takes: float
 ) -> None:
-    """`renew` raises on every call: the stream stays open, retried every
-    heartbeat interval, for as long as the store's instance clock reads
-    before 10 seconds short of a TTL past the load the claim's lease expiry
-    was dated from. Moving that clock past the deadline, with no real time
-    elapsed, is what ends the stream with a stream-fatal `segment_lost`
-    error. A claim whose turn takes `claim_takes` seconds to open
-    starts its heartbeat later and keeps the same deadline, since the lease
-    expires on the same date."""
+    """The deadline is 10 seconds short of a TTL past the load the lease was dated from.
+
+    So a claim whose turn takes `claim_takes` seconds to open keeps the same one.
+    """
     clock = await StoreClock.start(shared_engine())
     loaded_at = clock.at
     store = StudioStore(
@@ -13567,12 +12664,7 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
 async def test_cancel_from_another_instance_stops_the_live_stream_within_a_heartbeat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """B, which has never loaded this conversation, POSTs `/cancel`: with no
-    local armed event to signal, it falls to `request_cancel`, which finds
-    A's live segment and flags it durably. A's next heartbeat renewal (the
-    interval shrunk here so the test does not wait out the real one) picks
-    the flag up and ends A's stream the same way a same-instance Stop
-    does."""
+    """B never loaded the conversation. The heartbeat interval is shrunk here."""
     resolver = _HangingResolver()
     app_a = build_app(*card_parts(), resolver=resolver, heartbeat_seconds=0.05)
     app_b = build_app()
@@ -13600,11 +12692,7 @@ async def test_cancel_from_another_instance_stops_the_live_stream_within_a_heart
 async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A's heartbeat renews its live segment, which leaves
-    `entry.state.composition` alone, before B writes the canvas on another
-    instance. A's own `/composition` call afterwards must still see B's write
-    and build on it: `mutate_composition` always reads the stored canvas, so
-    A's live one never stands in for what the store holds."""
+    """`mutate_composition` must read the stored canvas, never A's live one."""
     resolver = _HangingResolver()
     app_a = build_app(*card_parts(), resolver=resolver, heartbeat_seconds=0.05)
 
@@ -13673,10 +12761,7 @@ async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
 async def test_a_request_cancelled_while_it_drops_its_claim_still_releases_the_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/turn` claims, then its turn cannot be opened, and the request is
-    cancelled while it drops the lease it claimed. The drop runs to the end,
-    and the conversation's lock is released, so the next request on this
-    instance is not refused."""
+    """The drop runs to the end."""
     app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
@@ -13719,8 +12804,6 @@ async def test_a_request_cancelled_while_it_drops_its_claim_still_releases_the_l
 async def test_a_claim_whose_span_end_raises_still_releases_the_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/turn` claims, then its turn cannot be opened. Recording the span of
-    the claim it lets go of raises; the lock is released all the same."""
     app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
 
@@ -13744,9 +12827,7 @@ async def test_a_claim_whose_span_end_raises_still_releases_the_lock(
 async def test_a_request_cancelled_after_it_let_go_leaves_the_next_request_s_claim_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A `/turn` refused as busy lets go of the lock, then waits on the
-    export of the span it recorded. Request B takes the lock and a working
-    copy, and A is cancelled during that export: B keeps both."""
+    """Refused, A waits on its span's export. B takes the lock, and A is cancelled."""
     app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
@@ -13786,12 +12867,10 @@ async def test_a_request_cancelled_after_it_let_go_leaves_the_next_request_s_cla
 
 
 async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
-    """Under ASGI spec 2.3 Starlette reads the client's disconnect beside
-    the body, so a client already gone ends the response before the body's
-    first frame is pulled. The segment's owner runs as a task of its own
-    and still ends the segment: the lock is released, the lease cleared and
-    the turn left open, and the next `/turn`, on another instance, claims
-    and records it `abandoned`."""
+    """Under ASGI spec 2.3 a client already gone ends the response before its first frame.
+
+    The segment's owner is a separate task and still ends the segment.
+    """
     app = build_app(search_call("aid to Kenya"), resolver=_HangingResolver())
     store = app.state.studio.store
     body = json.dumps(studio_turn_body("hi")).encode()
@@ -13807,8 +12886,8 @@ async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
     sent: list[dict[str, Any]] = []
 
     async def send(message: dict[str, Any]) -> None:
-        # A server's send yields to the loop, where the disconnect's
-        # cancellation lands before the body is pulled.
+        # A send yields to the loop, where the disconnect's cancellation lands before the body is
+        # pulled.
         await asyncio.sleep(0)
         sent.append(message)
 
@@ -13845,8 +12924,6 @@ async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
 
 
 async def test_a_pause_frame_is_not_sent_when_its_closing_write_fails() -> None:
-    """When the closing write after the pause fails, the stream ends with
-    the transient frame and the client never receives `plan.proposed`."""
     app = build_app(*_plan(), tool_surface=ScriptedSurface())
     _close_as(app.state.studio.store, SegmentClose.FAILED)
 
@@ -13864,9 +12941,6 @@ async def test_a_pause_frame_is_not_sent_when_its_closing_write_fails() -> None:
 async def test_a_stream_that_lost_its_segment_ends_its_span_as_lost(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The closing write finds the lease another instance's, so nothing more
-    of the turn is stored. The segment's span ends once, `lost` at warning
-    level, and is exported before the stream ends."""
     app = build_app(plain_text_part("Hello."))
     ended = _recording_span_ends(monkeypatch)
     exported_at_flush: list[int] = []
@@ -13899,12 +12973,10 @@ async def test_a_stream_that_lost_its_segment_ends_its_span_as_lost(
 async def test_a_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
     caplog: pytest.LogCaptureFixture, failure: Exception
 ) -> None:
-    """Another instance took the conversation over while this stream drew a
-    card, so the card's canvas write is fenced out. The stream ends as at a
-    fenced-out closing write: a transient error, the turn left open for the
-    instance that owns it, and no internal fault in the log. A write that
-    could not reach the database before the lease's deadline ends it the
-    same way, leaving the turn as stored, since no close could be saved."""
+    """The turn is left open for the instance that owns it.
+
+    A write that could not reach the database before the lease's deadline ends it the same way.
+    """
     app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
 
@@ -13932,8 +13004,6 @@ async def test_a_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
 async def test_an_edited_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The Edit Card route's own canvas write, fenced out by a takeover, ends
-    its stream as the turn route's does."""
     revised_component = {
         **COMPONENT,
         "revision": 2,
@@ -13976,11 +13046,7 @@ async def test_an_edited_card_fenced_out_by_a_takeover_ends_the_turn_as_transien
 async def test_a_remote_composition_write_during_a_stream_reaches_its_done_frame_and_the_ledger() -> (
     None
 ):
-    """A remote instance's `/composition` write, landing mid-stream before
-    A's second turn finishes, is merged in by the canvas write of A's
-    second card, which reads the canvas as stored
-    (`StudioStore.change_canvas`): A's own Done frame carries it, not just a later reload
-    from the ledger, pinned on the composition manifest specifically."""
+    """A's second card reads the canvas as stored, so B's write is in A's `done` frame."""
     app_b = build_app()
 
     async with app_client(app_b) as client_b:
@@ -14026,16 +13092,12 @@ def test_digest_asks_stay_whole_and_older_answers_go_before_the_oldest_turn() ->
 
     assert digest is not None
     assert len(json.dumps(digest)) <= 5_000
-    # Whole asks run about 900 bytes, so once the older answers are gone the
-    # 5,000-byte cap keeps the newest four turns, dropping the oldest first.
+    # Whole asks run about 900 bytes, so the 5,000-byte cap keeps the newest four turns.
     assert [turn["user"] for turn in digest["turns"]] == [
         f"q{i} " + "u" * 900 for i in range(6, 10)
     ]
     assert [turn["assistant"] for turn in digest["turns"]] == ["", "", "", "a" * 900]
     assert digest["total_turns"] == 10
-
-
-# --- seeded turns: Search results handed to Studio -----------------------------
 
 
 _SEED_ID = spec_id_for(canonicalize({"seed": "education aid"}))
@@ -14058,8 +13120,7 @@ def _seeded_turn_body(
     return {**studio_turn_body(message), "seed_spec": [seed]}
 
 
-# A version 1 spec block dfo-apis' recorded answer imports, and one it refuses (422
-# `no_family`), as an older Search page handed a part over.
+# A version 1 spec block dfo-apis' recorded answer imports, and one it refuses (422 `no_family`).
 _V1_FIXTURES = Path(__file__).parents[2] / "fixtures"
 _V1_IMPORTED: dict[str, Any] = json.loads(
     (_V1_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
@@ -14070,8 +13131,7 @@ _V1_REFUSED: dict[str, Any] = json.loads(
 
 
 def _v1_block_seed(block: dict[str, Any] = _V1_IMPORTED) -> dict[str, Any]:
-    """`block` handed over as an older Search page hands a part over: its version 1
-    spec block, and the operations."""
+    """`block` as an older Search page hands it over: version 1, and the operations."""
     return {"spec": block, "operations": [_RANK]}
 
 
@@ -14098,8 +13158,7 @@ async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or
 
 
 async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_not_used() -> None:
-    """The shape `seed_spec` was reserved with is accepted, as it was: the turn
-    answers the question, and a failed step says the reference seeded nothing."""
+    """`seed_spec` was reserved with this shape. A failed step says the reference seeded nothing."""
     body = {
         **studio_turn_body("life expectancy in Kenya"),
         "seed_spec": {"spec_id": _SEED_ID, "content_version": "cv_" + "0" * 32},
@@ -14120,9 +13179,7 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
 
 
 async def test_an_older_page_s_spec_block_seed_is_imported_and_keeps_its_series() -> None:
-    """A version 1 seed is described as the `/v2` dataset route 5 imports its identity
-    to, as a stored conversation's dataset is converted, so the turn starts from the
-    series the user saw, with no search."""
+    """Route 5 imports its identity to a `/v2` dataset, so no search runs."""
     search = CannedSearch()
     imported = recorded_import(_V1_IMPORTED["definition"]["identity"])
     assert isinstance(imported, StubDataset)
@@ -14169,7 +13226,6 @@ async def test_a_spec_block_seed_whose_import_is_refused_fails_its_step_and_the_
 
 
 def _member_paths(value: Any, path: str = "") -> set[str]:
-    """The path of every leaf member under `value`, a list's items as `[]`."""
     if isinstance(value, dict):
         return {
             leaf
@@ -14182,8 +13238,6 @@ def _member_paths(value: Any, path: str = "") -> set[str]:
 
 
 class _OpenedTurns:
-    """Records the inputs and opening state of each turn `app` opens."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.turns: list[tuple[dict[str, Any], dict[str, Any]]] = []
         open_turn = turn_module.open_turn_on
@@ -14198,9 +13252,7 @@ class _OpenedTurns:
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The inputs a seeded turn opens with hold each seed's dataset id and steps,
-    an older page's seed's block id, identity and operations, and for a seed the
-    harness cannot take, the refusal its step fails with at its own index."""
+    """Each seed's id and steps, and a refused seed's refusal at its index."""
     body = {
         **studio_turn_body("top 5 donors of education aid to Kenya"),
         "seed_spec": [
@@ -14253,8 +13305,6 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
 async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_other_is_kept(
     malformed: dict[str, Any],
 ) -> None:
-    """A seed the harness cannot read is refused as it is taken; one whose
-    id dfo-apis holds no dataset under is dropped."""
     search = CannedSearch()
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"].insert(0, malformed)
@@ -14288,8 +13338,7 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
 
 
 def _padded_v1_seed(size: int) -> dict[str, Any]:
-    """A version 1 seed whose spec block measures about `size` bytes of compact JSON,
-    padded through the block's trace, which the model leaves free."""
+    """About `size` bytes of compact JSON, padded through the block's trace."""
     block = {**_V1_IMPORTED, "trace": {"padding": ""}}
     base = len(json.dumps(block, separators=(",", ":")).encode())
     block["trace"] = {"padding": "x" * (size - base)}
@@ -14299,9 +13348,7 @@ def _padded_v1_seed(size: int) -> dict[str, Any]:
 async def test_a_version_1_seed_of_a_real_block_s_size_is_not_refused_for_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A 420 KB block, the size the dev Search API gives a CRS flow, passes the body
-    bound and the per-seed cap: the stream runs, and the seeds slot holds the block's
-    id and identity without the padding."""
+    """420 KB is the size the dev Search API gives a CRS flow. The slot leaves the padding out."""
     body = {**studio_turn_body("top 5 donors"), "seed_spec": [_padded_v1_seed(420_000)]}
     assert len(json.dumps(body).encode()) > 400_000
     opened = _OpenedTurns(monkeypatch)
@@ -14317,7 +13364,7 @@ async def test_a_version_1_seed_of_a_real_block_s_size_is_not_refused_for_size(
 
 
 def _oversized_seed(form: str) -> dict[str, Any]:
-    """A seed one member past its cap, in a body well under `MAX_TURN_REQUEST_BYTES`."""
+    """One member past its cap, in a body well under `MAX_TURN_REQUEST_BYTES`."""
     if form == "dataset-href":
         return {**_SEED.seed, "dataset": {**_SEED.seed["dataset"], "href": "/" * 2_049}}
     if form == "v1-identity":
@@ -14331,8 +13378,7 @@ def _oversized_seed(form: str) -> dict[str, Any]:
 async def test_a_seed_past_its_size_cap_is_refused_on_its_own(
     form: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The body is inside the request bound, so the route reads it; the seed is
-    refused as `seed_invalid` and the turn runs on."""
+    """The route reads the body, the seed is refused as `seed_invalid`, and the turn runs on."""
     body = {**studio_turn_body("top 5 donors"), "seed_spec": [_oversized_seed(form)]}
     assert len(json.dumps(body).encode()) < MAX_TURN_REQUEST_BYTES
     opened = _OpenedTurns(monkeypatch)
@@ -14345,8 +13391,8 @@ async def test_a_seed_past_its_size_cap_is_refused_on_its_own(
     assert seed["refused"]["code"] == "seed_invalid"
 
 
-# Each bounded route's cap, a request to it, valid in shape, and the status the route
-# answers it with for a conversation the store does not hold.
+# Each bounded route's cap, a request of valid shape, and the status it gets for a conversation the
+# store does not have.
 _BOUNDED_BODIES: dict[str, tuple[int, dict[str, Any], int]] = {
     "composition": (
         MAX_COMPOSITION_REQUEST_BYTES,
@@ -14376,7 +13422,6 @@ _BOUNDED_BODIES: dict[str, tuple[int, dict[str, Any], int]] = {
 }
 
 
-# `AUTH` with the JSON content type a raw body needs.
 _JSON_AUTH = {**AUTH, "Content-Type": "application/json"}
 
 
@@ -14394,11 +13439,7 @@ async def test_a_body_past_its_routes_cap_is_refused_and_one_at_the_cap_is_read(
     past: int,
     chunked: bool,
 ) -> None:
-    """`/composition`, `/cancel` and `/resume` each read a body of up to their cap,
-    whether the client declares its length or streams it in chunks, and refuse one a
-    byte longer 413 `resource_exhausted`. The bodies differ only in trailing JSON
-    whitespace, so the route answers the one at the cap as it answers the request
-    unpadded."""
+    """By declared length or in chunks. The bodies differ only in trailing JSON whitespace."""
     cap, request, answered = _BOUNDED_BODIES[route]
     compact = json.dumps(request, separators=(",", ":")).encode()
     body = compact + b" " * (cap + past - len(compact))
@@ -14459,9 +13500,7 @@ async def test_a_body_past_its_routes_cap_is_refused_and_one_at_the_cap_is_read(
 async def test_an_interrupt_past_its_bounds_is_refused_before_it_touches_the_conversation(
     change: dict[str, Any], status: int, code: str
 ) -> None:
-    """`/interrupt` reads at most `MAX_INTERRUPT_REQUEST_BYTES`, so a client cannot post
-    lists of any length, takes at most `MAX_INTERRUPT_TEXT_CHARS` of the user's words,
-    and declares at most `MAX_CLIENT_FEATURES` features."""
+    """`/interrupt` bounds its body, the user's words and the features declared."""
     app = build_app(*_ask_questions(("Count?", ("A", "B"))))
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
@@ -14485,8 +13524,7 @@ async def test_an_interrupt_past_its_bounds_is_refused_before_it_touches_the_con
 
 
 def test_the_interrupt_schema_states_the_cap_on_the_users_words() -> None:
-    """A client built from the schema sees `MAX_INTERRUPT_TEXT_CHARS` on an amendment
-    and on a free-text answer."""
+    """`MAX_INTERRUPT_TEXT_CHARS`, on an amendment and on a free-text answer."""
     schema = InterruptResponse.model_json_schema()
     (payload,) = [s for s in schema["properties"]["payload"]["anyOf"] if s["type"] == "string"]
     text = schema["$defs"]["TextAnswer"]["properties"]["text"]
@@ -14498,8 +13536,7 @@ def test_the_interrupt_schema_states_the_cap_on_the_users_words() -> None:
 async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The turn opens with the earlier turns' readings, warnings and the
-    spec_ids it can pin from a stored block, without the block."""
+    """The `spec_id`s it can pin come from a stored block, which is left out."""
     store = StudioStore(
         shared_engine(),
     )
@@ -14525,8 +13562,8 @@ async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
 
     ((inputs, state),) = opened.turns
     assert "stored block" not in json.dumps([inputs, state], default=str)
-    # The stored turn was recorded before turn records kept
-    # `price_decisions`, which the ledger marks.
+    # The stored turn was recorded before turn records kept `price_decisions`, which the ledger
+    # marks.
     assert state.get(ORCHESTRATOR_PRIOR_LEDGER_KEY) == {
         "readings": [reading],
         "warnings": {spec_id: []},
@@ -14554,9 +13591,7 @@ def test_the_turn_keeps_the_plan_records_readings_and_spec_blocks_its_events_wri
 async def test_a_paused_turn_closed_without_a_stream_keeps_its_stored_spec_blocks(
     closer: str,
 ) -> None:
-    """The record a turn paused on a question closes with, by `/cancel` or by
-    the next `/turn` abandoning it, holds the spec blocks the turn's rows
-    hold, as a turn closed any other way does."""
+    """It is closed by `/cancel`, or by the next `/turn` abandoning it."""
     app = build_app(
         search_call("aid to Kenya"),
         *_plan("q with forks", *_ask()),
@@ -14591,21 +13626,18 @@ async def test_a_paused_turn_closed_without_a_stream_keeps_its_stored_spec_block
     assert record["specs"] == stored
 
 
-# The `studio.turn` line and `turn` outcome each committed turn writes, the
-# caller each turn's in-process dfo-apis calls name, and the specs a turn
-# hears, driven through the Studio routes on `StudioStore`.
+# Each committed turn's `studio.turn` line and `turn` outcome, the caller its in-process dfo-apis
+# calls name, and the specs it hears.
 
 
 def _other_store() -> StudioStore:
-    """A second instance's store on the running test's database."""
     return StudioStore(shared_engine())
 
 
 def _spy_outcomes(
     monkeypatch: pytest.MonkeyPatch, *, paused: bool = False
 ) -> list[tuple[str, str | None]]:
-    """`(trace_id, error)` of each `turn` outcome the store writes as a save
-    commits; with `paused`, `(trace_id, paused)` of every outcome instead."""
+    """`(trace_id, error)` as a save commits, or `(trace_id, paused)` with `paused`."""
     outcomes: list[tuple[str, Any]] = []
 
     def record(trace_id: str, *, error: str | None = None, paused_: bool = False) -> None:
@@ -14633,13 +13665,11 @@ async def _asgi(
     sent: list[str] | None = None,
     spec_version: str = "2.3",
 ) -> None:
-    """Run one POST through `app` as raw ASGI, so the route's task sees the
-    client leave: the second `receive` is a disconnect, once
-    `disconnect_after` is set when one is given. Each body chunk the route
-    sends lands in `sent`. At ASGI `spec_version` 2.4 Starlette reads no
-    disconnect, so the client is gone at the first send, which raises
-    `OSError` as a server's write to a closed socket does, and Starlette's
-    `ClientDisconnect` is expected."""
+    """Posts as raw ASGI, so the route's task sees the client leave at the second `receive`.
+
+    At `spec_version` 2.4 Starlette reads no disconnect, so the first send raises `OSError`, as a
+    server's write to a closed socket does.
+    """
     encoded = json.dumps(body).encode()
     request_sent = False
 
@@ -14655,8 +13685,8 @@ async def _asgi(
     async def send(message: dict[str, Any]) -> None:
         if spec_version == "2.4":
             raise OSError("the client is gone")
-        # A server's send yields to the loop, where a disconnect's
-        # cancellation can land before the body's first chunk.
+        # A send yields to the loop, where a disconnect's cancellation can land before the body's
+        # first chunk.
         await asyncio.sleep(0)
         if sent is not None and message.get("body"):
             sent.append(message["body"].decode())
@@ -14691,11 +13721,7 @@ async def _asgi(
 async def test_a_client_gone_before_the_first_chunk_leaves_the_conversation_free(
     otlp_spans: InMemorySpanExporter, request_kind: str, spec_version: str
 ) -> None:
-    """The client of each route that streams a segment is gone before the
-    response's first body chunk. The segment's owner runs as a task of its
-    own, so it still ends the segment: the lock is let go, the lease
-    cleared, and the segment's span ended with the client gone. The next
-    turn on the same instance streams."""
+    """The segment's owner is a separate task, so it still ends the segment."""
     if request_kind == "edit":
         app = build_app(*card_parts(), **_edit_app(Finish.DONE))
     elif request_kind == "turn":
@@ -14742,10 +13768,7 @@ class _HangingDataClient:
 async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A card's early `get_data`, sent through `McpExecutor.get_data_in_background`,
-    is still in flight when the user rejects the card. It runs on, and the
-    teardown that cancels it adds one `dfo.tool_result` marked background
-    with outcome `cancelled`."""
+    """The teardown that cancels it adds one `dfo.tool_result`, marked background."""
     events: list[dict[str, Any]] = []
     monkeypatch.setattr(
         surface_module,
@@ -14785,10 +13808,7 @@ _CALLER_PRINCIPAL = "caller-principal-secret"
 
 
 async def _in_process_dfo_apis_call() -> dict[str, str | None]:
-    """The identity headers a dfo-apis call the graph makes in process carries:
-    data-mcp's `UpstreamClient` outside any MCP request, as the executor's
-    statistics fetch and label lookups make it. Beside them, the caller and
-    turn the harness's MCP clients are keyed on and name in their headers."""
+    """Its identity headers, as the executor's label lookups send them outside any MCP request."""
     sent: list[httpx2.Request] = []
     version = REF_A["content_version"]
     path = f"/v2/datasets/{SPEC_A}/versions/{version}"
@@ -14815,12 +13835,7 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
 async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_turn(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """On a turn and on the resume an approval sends, a dfo-apis call made in
-    process, outside any MCP request, carries the conversation's caller and the
-    turn's trace id beside the caller principal, and the harness's MCP clients
-    are keyed on the same caller and turn. Each call also names the caller the
-    request's `x-dfo-caller` identified, a signed-in account on the turn and a
-    visitor on the approval, whose allowance dfo-apis counts it under."""
+    """Each call also names the caller `x-dfo-caller` identified, for its allowance."""
     seen: dict[str, dict[str, str | None]] = {}
 
     class CallingExecutor(ScriptedExecutor):
@@ -14869,8 +13884,7 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
         }
 
     settings = Settings(studio_api_token="test-token")
-    # Each turn streams in a task of its own, so its context stays out of the
-    # resume's, as two requests' contexts do in production.
+    # Each turn streams in its own task, so its context stays out of the resume's, as in production.
     turn_app = build_app(
         fetch_call(SPEC_A),
         plain_text_part("Kenya."),
@@ -14900,7 +13914,6 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    # The resume continues the turn the plan paused, under that turn's id.
     fetched_turn = frame_of(fetched, "done")["trace_id"]
     assert planned_turn is not None
     assert fetched_turn != planned_turn
@@ -14913,10 +13926,11 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
 async def test_a_turn_that_abandons_a_pause_streams_before_a_slow_flush_ends(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The claim save that writes an abandoned pause's close starts the
-    export and does not wait for it, so a slow backend holds no frame of the
-    new turn back. The route runs as raw ASGI, since the test client hands
-    back a body only once the response has ended."""
+    """The claim save starts the export and does not wait for it.
+
+    The test client hands a body back only once the response has ended, so the route runs as raw
+    ASGI.
+    """
     app = build_app(*_plan(), *_plan())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -14959,7 +13973,6 @@ async def test_a_turn_that_abandons_a_pause_streams_before_a_slow_flush_ends(
 
 
 async def _wait_until_armed(store: StudioStore) -> None:
-    """Until the conversation's turn is streaming with a Stop it can hear."""
     while True:
         live = store.current(PRINCIPAL, CONVERSATION)
         if live is not None and live.renew_now is not None:
@@ -14970,11 +13983,7 @@ async def _wait_until_armed(store: StudioStore) -> None:
 async def test_a_stop_whose_close_raises_still_releases_the_segment_and_the_lock(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A Stop's close of the turn as `cancelled` that raises in the segment's
-    owner (`Finish.CANCELLED`) still runs the closing write, which releases
-    the segment and the conversation's lock, so the next `/turn` is not
-    refused, and records the turn `cancelled` with its one `studio.turn`
-    line."""
+    """The closing write records the turn `cancelled` with its one `studio.turn` line."""
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     real_close_turn = studio_state_module.ConversationState.close_turn
     raised: list[str] = []
@@ -15014,12 +14023,7 @@ async def test_a_stop_whose_close_raises_still_releases_the_segment_and_the_lock
 async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Another instance takes the segment's lease over in the database while
-    a Stop's frames unwind. The Stop's `cancelled` close then reaches no
-    commit, since the turn's close and the closing write are both fenced on
-    the lost segment. The close writes no `studio.turn` line and no `turn`
-    outcome, and the stored turn stays open under the other instance's
-    lease, for that instance to close."""
+    """Both closes are fenced on the lost segment, so nothing commits."""
     outcomes = _spy_outcomes(monkeypatch)
 
     class _TakenOverOnUnwindResolver(_HangingResolver):
@@ -15060,8 +14064,7 @@ async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
 async def test_a_turn_whose_record_cannot_be_built_does_not_block_the_next(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A paused turn whose abandoned record cannot be built leaves one
-    minimal record, and the `/turn` that abandons it runs."""
+    """The abandoned turn leaves one minimal record."""
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("bad plan record")
@@ -15091,10 +14094,7 @@ async def test_a_turn_whose_record_cannot_be_built_does_not_block_the_next(
 async def test_a_rejection_whose_client_drops_before_the_first_frame_closes_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A client gone from the `/interrupt` that rejects a plan as soon as the
-    route starts leaves the turn closed once by the segment's owner, which
-    runs on without it: one `studio.turn` line, naming the record the store
-    holds for the turn."""
+    """The segment's owner runs on without the client and closes the turn."""
     app = build_app(*_plan())
     store = app.state.studio.store
     async with app_client(app) as client:
@@ -15123,9 +14123,7 @@ async def test_a_rejection_whose_client_drops_before_the_first_frame_closes_once
 async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_caller(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A paused turn whose stored usage names no one, as one paused before
-    `TurnUsage` was stored does, takes its caller from the `/interrupt` that rejects
-    it, and its `studio.turn` line names it."""
+    """As for a turn paused before `TurnUsage` was stored."""
     app = build_app(*_plan())
     store = app.state.studio.store
     async with app_client(app) as client:
@@ -15135,9 +14133,8 @@ async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_ca
         assert conversation is not None
         conversation.turn.usage = TurnUsage(trace_id=conversation.trace_id)
         await store.save(PRINCIPAL, CONVERSATION)
-        # The in-process transport runs each route in this task's context, so
-        # `/turn` left its conversation set here. A request reaching another
-        # instance starts without one.
+        # The in-process transport runs each route in this task's context, where `/turn` left its
+        # conversation set.
         current_conversation_id.set(NO_CONVERSATION)
         with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
             resumed = await stream_frames(
@@ -15157,14 +14154,11 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A `/turn` on a paused conversation whose claim does not land writes
-    no `studio.turn` line and no `turn` outcome, since the instance whose
-    claim landed owns the paused turn's close. A segment another instance
-    holds (`SegmentBusy`) and a lease claim another instance's write beat
-    (`ConversationStale` from `StudioStore.claim_turn_lease`) refuse before
-    the claim save. A claim save that fails commits no record and so writes
-    no line. Each refusal exports once, for the zero-length segment span its
-    claim ends."""
+    """The instance whose claim landed owns the paused turn's close.
+
+    `SegmentBusy` and `ConversationStale` refuse before the claim save, and a claim save that fails
+    commits no record.
+    """
     app = build_app(*_plan())
     store = app.state.studio.store
     other = _other_store()
@@ -15229,13 +14223,11 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A `/turn` on a paused conversation whose claim save raises after its
-    write committed or before it. A claim that landed wrote the paused
-    turn's `abandoned` line and outcome as it committed, even when another
-    instance's claim saved on top of it after (`overtaken`), and the route
-    releases its lease. One that did not land writes neither. No other claim
-    can land between this claim's lease and its save, since the lease is
-    claimed first (`StudioStore.claim_turn_lease`)."""
+    """A claim that landed wrote them as it committed, even when `overtaken` by another claim.
+
+    No other claim can land between this claim's lease and its save, since the lease is claimed
+    first.
+    """
     app = build_app(*_plan())
     store = app.state.studio.store
     outcomes = _spy_outcomes(monkeypatch)
@@ -15265,8 +14257,8 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
             if committed:
                 await real_save(*args, **kwargs)
             if claim == "overtaken":
-                # The claim's lease lapses, as the route that dies here
-                # leaves it, so another instance can claim over it.
+                # The lease lapses, as a route that dies here leaves it, so another instance can
+                # claim over it.
                 claimed = store.current(PRINCIPAL, CONVERSATION)
                 assert claimed is not None and claimed.segment is not None
                 await store.drop_lease(PRINCIPAL, CONVERSATION, claimed.segment.id)
@@ -15312,14 +14304,10 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
     committed: bool,
     span: tuple[str, str],
 ) -> None:
-    """An `/interrupt` whose claim save raises, its request cancelled once
-    the write committed or the save failing before it. A claim that
-    committed is released as one: its lease is dropped and its zero-length
-    segment span ends `cancelled` (`harness.studio.routes.claim.release_claim`), a
-    cancellation and no failure, so a retry of the same answer resumes at
-    once instead of meeting the lease until its TTL lapses. One that did not
-    commit ends its working copy's span `failed` and leaves the stored lease
-    empty too."""
+    """A committed claim drops its lease, so a retry resumes at once.
+
+    One that did not commit ends its span `failed`.
+    """
     app = build_app(*_plan())
     store = app.state.studio.store
     async with app_client(app) as client:
@@ -15359,12 +14347,7 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
 
 @pytest.mark.parametrize("route", ["turn", "interrupt"])
 async def test_a_claim_save_that_committed_unseen_still_frees_its_lease(route: str) -> None:
-    """A claim save whose write committed but whose bookkeeping never
-    reached the live state, as a COMMIT that lands and then times out leaves
-    it, raises with the live state not holding the claimed segment. The
-    route drops that segment's lease all the same, so the next request is
-    not refused until the lease's TTL lapses: a `/turn` claims anew, and an
-    `/interrupt` retried with the same answer resumes."""
+    """A COMMIT that lands and then times out leaves the live state without the segment."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_take_draft = store._take_draft
@@ -15399,10 +14382,7 @@ async def test_a_claim_save_that_committed_unseen_still_frees_its_lease(route: s
 def _cut_at_commit(
     store: StudioStore, how: str, request: asyncio.Task[Any], cut: list[str]
 ) -> None:
-    """Make the next transaction `store` opens land its COMMIT and cut its
-    caller there: cancel `request` while the COMMIT runs (`cancelled`), or
-    raise as a lost acknowledgement once the COMMIT landed (`ack-lost`).
-    Each cut made is named on `cut`."""
+    """`request` is cancelled during the COMMIT, or a lost acknowledgement raised after it."""
     real_transaction = store._transaction
 
     @asynccontextmanager
@@ -15421,7 +14401,6 @@ def _cut_at_commit(
 
 
 async def _post_cut(client: httpx2.AsyncClient, path: str, body: dict[str, Any], how: str) -> None:
-    """POST `body`, which the store's cut ends: cancelled, or raising."""
     with pytest.raises(asyncio.CancelledError if how == "cancelled" else ConnectionResetError):
         await client.post(path, json=body, headers=AUTH)
     task = asyncio.current_task()
@@ -15432,11 +14411,7 @@ async def _post_cut(client: httpx2.AsyncClient, path: str, body: dict[str, Any],
 
 @pytest.mark.parametrize("how", ["cancelled", "ack-lost"])
 async def test_a_turn_whose_lease_claim_is_cut_at_its_commit_frees_the_lease(how: str) -> None:
-    """A `/turn` whose lease claim (`StudioStore.claim_turn_lease`) commits
-    and is cut there, its request cancelled during the COMMIT or the COMMIT's
-    acknowledgement lost, drops that lease before it lets go, so the next
-    `/turn` streams at once instead of meeting the lease until its TTL
-    lapses."""
+    """Otherwise the next `/turn` would meet the lease until its TTL lapses."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
@@ -15465,10 +14440,7 @@ async def test_a_turn_whose_lease_claim_is_cut_at_its_commit_frees_the_lease(how
 
 @pytest.mark.parametrize("how", ["cancelled", "ack-lost"])
 async def test_a_stop_whose_claim_save_is_cut_at_its_commit_frees_the_lease(how: str) -> None:
-    """A `/cancel` on a paused turn claims a lease of its own with a save
-    (`_stop_turn_at`). Cut at that save's COMMIT, its request cancelled or
-    the acknowledgement lost, it drops that lease before it lets go, so the
-    next `/turn` is not refused until the lease's TTL lapses."""
+    """`/cancel` claims a separate lease with a save (`_stop_turn_at`)."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_save = store.save
@@ -15499,9 +14471,7 @@ async def test_a_stop_whose_claim_save_is_cut_at_its_commit_frees_the_lease(how:
 async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
     otlp_spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An `/interrupt` that fails after it claimed its segment on the working
-    copy and before its claim save started stored no lease, so it drops
-    none, and ends its span `failed`."""
+    """The claim was on the working copy alone, so no lease was stored."""
     app = build_app(*_plan())
     store = app.state.studio.store
     dropped: list[str] = []
@@ -15537,10 +14507,7 @@ async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
 async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_one_for(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A paused turn whose `/turn` recorded no one takes the `/interrupt`
-    request's account before that route's claim save, so another instance
-    that loads the conversation right after the save sees the account
-    beside the claimed segment."""
+    """Another instance that loads right after the save sees the account."""
     monkeypatch.setattr(turn_module, "TurnUsage", lambda **_: TurnUsage())
     account = "a" * 64
     app = build_app(*_plan(), settings=Settings(studio_api_token="test-token"))
@@ -15574,9 +14541,7 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
 
 
 class _SpecNotingResolver(_HangingResolver):
-    """Hangs like `_HangingResolver`, and notes a fetched spec as its
-    cancellation unwinds it, as a `get_data` call that lands while the
-    stream stops does."""
+    """As a `get_data` call that lands while the stream stops does."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -15589,11 +14554,7 @@ class _SpecNotingResolver(_HangingResolver):
 async def test_a_stopped_turn_logs_the_specs_its_unwind_noted(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A Stop closes the turn once the work has unwound, in the segment's
-    closing write (`StudioStore.close_segment`), so the turn's one
-    `cancelled` line lists a spec noted during the unwind, and the store
-    already holds the record the line names: the next turn finds nothing
-    open to abandon."""
+    """The turn is closed after the work has unwound, so its one line lists the spec."""
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     resolver = _SpecNotingResolver()
     app = build_app(*card_parts(), resolver=resolver)
@@ -15619,11 +14580,7 @@ async def test_a_stopped_turn_logs_the_specs_its_unwind_noted(
 async def test_a_pause_logs_one_paused_line_and_the_close_logs_its_own(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The cursor write that pauses the turn on its plan card
-    (`TurnStore.pause`) writes one `studio.turn` line with status `paused`
-    and one outcome marked paused. The closing write after it writes no
-    second one. The rejection that closes the turn later writes its own
-    `closed` line under the same trace id."""
+    """The closing write after `TurnStore.pause` writes no second paused line."""
     outcomes = _spy_outcomes(monkeypatch, paused=True)
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     app = build_app(*_plan())
@@ -15648,13 +14605,10 @@ async def test_a_pause_logs_one_paused_line_and_the_close_logs_its_own(
 
 
 def test_a_spec_use_heard_after_the_conversation_moved_to_another_turn_is_dropped() -> None:
-    """The sink a turn's request sets names that turn's trace: a use heard
-    while the conversation still holds it lands, one heard once a later turn
-    began is dropped."""
+    """The sink names the turn's trace, so a use heard once a later turn began is dropped."""
     conversation = ConversationState(conversation_id=CONVERSATION)
     conversation.begin_turn()
     store = SimpleNamespace(current=lambda principal, conversation_id: conversation)
-    # `current` is all the sink reads of its store.
     note = _spec_use_sink(store, PRINCIPAL, CONVERSATION, conversation.trace_id)  # type: ignore[arg-type]
 
     note("fetched", "spec_a")
@@ -15679,14 +14633,10 @@ def test_a_spec_use_heard_after_the_turn_is_recorded_is_dropped() -> None:
     assert conversation.turn.usage.drawn_specs == []
 
 
-# --- the user's licence to read projected years across turns -------------------
-
-# A run of projected years, as a route 4 part's coverage lists it (`held_back_runs`).
 _PROJECTED_RUN = {"source": "dc/wb_ids", "start_year": 2026, "end_year": 2030}
 
 
 def _projected_envelope() -> dict[str, Any]:
-    """A search answer reading SPEC_A, whose coverage states IDS's projections."""
     answer = definite_envelope(spec_id=SPEC_A)
     answer["parts"][0]["coverage"]["held_back_runs"] = [_PROJECTED_RUN]
     return answer
@@ -15698,8 +14648,7 @@ def _window(start: int, end: int, *include: str) -> dict[str, Any]:
 
 
 def _window_edit(window: Mapping[str, Any]) -> dict[str, Any]:
-    """The `fetch` edit setting `window`, a range as `_window` states one, as a `/v2`
-    definition's window."""
+    """`window`, a range as `_window` states one, as a `/v2` definition's window."""
     return {"set": {"window": dataset_window(window)}}
 
 
@@ -15751,12 +14700,11 @@ def _window_edit(window: Mapping[str, Any]) -> dict[str, Any]:
 async def test_the_licence_the_users_words_set_holds_for_later_turns(
     turns: list[tuple[str, TextReading, dict[str, Any], dict[str, Any]]],
 ) -> None:
-    """Each typed turn reads its words once as it opens and updates the
-    conversation's licence, which the turn's close keeps for the next. A
-    follow-up naming no year carries it, so "and for Uganda?" is served the
-    projections turn 1 asked for. A turn whose words name years without
-    asking about the future replaces it even when its own fetch asks for no
-    projected year, so a later follow-up is served none."""
+    """A follow-up naming no year keeps it.
+
+    Words that name years without asking about the future replace it, even when the fetch asks for
+    no projected year.
+    """
     readings = {words: reading for words, reading, _, _ in turns}
     reads: list[list[str]] = []
 
@@ -15791,10 +14739,7 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
 
 
 async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close() -> None:
-    """The read the seed starts goes on while the turn runs, and a turn
-    answered with no fetch, which never reads its licence, takes that read as
-    it ends, so its close keeps the licence and the next turn's fetch is
-    served the projections the first turn's words asked for."""
+    """The read started at the turn's opening is taken as the turn ends."""
     readings = {
         "Kenya debt service projections to 2030": TextReading(named_years=(2030,), projection=True),
         "and for Uganda?": TextReading(),
@@ -15826,10 +14771,7 @@ async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close()
 
 
 async def test_a_stated_scope_read_that_raises_licenses_nothing_and_the_turn_answers() -> None:
-    """A reader fault outside `LiveApisError`, such as a reading that fails
-    validation, is logged as the turn opens and records nothing, so the fetch
-    reads the words again. That read's fault is logged too, the fetch is
-    served no projected year, and the turn still answers."""
+    """A fault outside `LiveApisError` is logged, and the fetch reads the words again."""
     reads: list[list[str]] = []
 
     async def reader(texts: Sequence[str]) -> list[TextReading]:
@@ -15859,9 +14801,7 @@ _SECOND = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test
 
 
 def _swaps_the_card() -> tuple[types.Part, ...]:
-    """What the agent does to replace `_card`'s card: it removes it and
-    fetches in one response, which is no lone removal the harness answers
-    itself, then draws another card."""
+    """It fetches in the same response, since the harness answers a lone removal itself."""
     return (
         reply(call_part("remove_cards", {"component_ids": ["cmp_01test0001"]}), fetch_call(SPEC_A)),
         make_charts_call(chart(FRAME_A, type_="stat_card", title="Aid to Uganda")),
@@ -15870,9 +14810,7 @@ def _swaps_the_card() -> tuple[types.Part, ...]:
 
 
 class _SearchesThenHangs:
-    """Answers the first search with `_search()`'s envelope and hangs on the
-    next, setting `entered`, as a slow upstream does while the client
-    leaves."""
+    """The second search hangs, setting `entered`, as a slow upstream does."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -15888,8 +14826,7 @@ class _SearchesThenHangs:
 
 
 def _removal_order(frames: list[dict[str, Any]]) -> list[str]:
-    """The removal's and the drawing's lines and the canvas updates, in
-    stream order, up to the update that follows the removal."""
+    """The removal's and drawing's lines and the canvas updates, up to the one after the removal."""
     order = [
         f"{f['tool']}:{f['status']}" if f["event"] == "activity.step" else f["event"]
         for f in frames
@@ -15921,12 +14858,10 @@ _HELD_REMOVAL = [
 async def test_each_streaming_route_holds_a_removal_only_when_its_body_asks(
     route: str, hold: dict[str, Any], order: list[str]
 ) -> None:
-    """A turn replaces the card an earlier turn drew: it removes it, then
-    draws another, on a `/turn`, on the `/interrupt` that answers its
-    question, or on the `/resume` of a turn whose client left. Without
-    `hold_removals` in that request's body, the canvas update goes out as
-    the removal's answer is read, before its line closes. With it, the
-    update follows the line that draws the new card."""
+    """Without it the canvas update goes out before the removal's line closes.
+
+    With it, the update follows the line that draws the new card.
+    """
     executor = ScriptedExecutor([*card_results(), *card_results(_SECOND)])
     resolver = _SearchesThenHangs()
     before = (*_ask("A", "B"),) if route == "interrupt" else ()
@@ -15975,12 +14910,7 @@ async def test_each_streaming_route_holds_a_removal_only_when_its_body_asks(
 async def test_a_replayed_pause_takes_hold_removals_from_its_body(
     monkeypatch: pytest.MonkeyPatch, route: str, hold: dict[str, Any], held: bool
 ) -> None:
-    """A pause the client never read is sent again with no node run
-    (`_replay_pause`): on `/interrupt`, the retried answer of a stream whose
-    closing write kept the answered entry; on `/resume`, a turn whose
-    closing write failed. A replay runs no node, so no removal of its own
-    orders its frames: its segment takes the body's `hold_removals`, which
-    decides how it reports one this instance owes."""
+    """A replay runs no node, so the body's `hold_removals` alone decides."""
     built: list[tuple[bool, bool]] = []
 
     class _Seen(runner.SegmentWork):
@@ -16043,12 +14973,10 @@ _THIRD = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test0
 async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
     hold: bool, again: bool, draws: bool
 ) -> None:
-    """A follow-up removes a card and searches in one response, fetches in
-    the next (removing the other card too when `again`), then draws and
-    answers, or only answers. With `hold_removals`, one update drops the
-    removed cards: right after the drawing line and before the new card,
-    or, when nothing is drawn, after the reply's text and before `done`.
-    Without it, the update goes out as the removal's answer is read."""
+    """One update drops the removed cards, before the new card.
+
+    When nothing is drawn, it goes after the reply's text and before `done`.
+    """
     executor = ScriptedExecutor(
         [
             *card_results(),
@@ -16109,9 +15037,7 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
 def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
     option_id: str, user_words: bool
 ) -> None:
-    """A pick of a prices option is the user's words in the turn's record. A pick of a
-    reading of the question about a stated choice Search left out, or of going on with some
-    asks, names a label code wrote, which Search would read as scope the user stated, so it is none."""
+    """Code wrote the label, which Search would read as scope the user stated."""
     label = "bilateral flows to countries and regions, in constant 2024 USD"
     pending = PendingInterrupt(
         adk_id="int_1",

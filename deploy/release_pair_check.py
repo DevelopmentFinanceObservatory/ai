@@ -116,7 +116,6 @@ PG_HOST_PORT = 55432
 PG_URL = "postgresql+asyncpg://postgres:postgres@127.0.0.1:{port}/{database}"
 
 CLIENT_NAME = "dfo-release-pair-check"
-# Readiness and build identity of the API behind the gcloud proxy.
 APIS_PROBE_PATH = "/v2"
 COMMIT_HEADER = "x-dfo-commit"
 _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -124,15 +123,14 @@ PROXY_READY_S = 60.0
 HARNESS_READY_S = 240.0
 CALL_TIMEOUT_S = 180.0
 LOG_TAIL_LINES = 40
-# Keys the harness never gets, besides every key ending in _BUCKET: storage stays
-# local and in this run's database, and nothing is traced.
+# Storage stays local and in this run's database, and nothing is traced.
 DROPPED_PREFIXES = ("SESSION_STORE_", "LANGFUSE_", "OTEL_")
 DETAIL_CHARS = {True: 100, False: 260}
 
 EXIT_OK, EXIT_PAIR_BROKEN, EXIT_ENVIRONMENT = 0, 1, 2
 
-# The fixed question. Three donors over four years give every verb a frame with
-# more than one series and more than one period.
+# Three donors over four years give every verb a frame with more than one series and more than one
+# period.
 SEARCH_PART = {
     "variable": "gross ODA disbursements",
     "entities": [
@@ -142,15 +140,15 @@ SEARCH_PART = {
     ],
     "time": "2019 to 2022",
 }
-# A frame of more than 20 periods, where a digest cuts its per-period list and
-# states the series' first, latest, lowest and highest points in a series line.
+# A frame of more than 20 periods, where a digest cuts its per-period list and states the series'
+# first, latest, lowest and highest points in a series line.
 LONG_SEARCH_PART = {
     "variable": "gross ODA disbursements",
     "entities": [{"text": "France", "role": "from"}],
     "time": "1990 to 2022",
 }
-# The verbs every surface must offer: the analysis tools of the 16-tool surface,
-# and ops of run_steps on the 7-tool one.
+# The verbs every surface must offer: analysis tools on the 16-tool surface, ops of run_steps on the
+# 7-tool one.
 VERBS = ("growth", "aggregate", "rank", "share_of", "compare", "filter")
 
 
@@ -171,7 +169,6 @@ def _say(message: str) -> None:
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-    """Runs a command to completion; a missing binary or a non-zero exit is a SetupError."""
     try:
         done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     except OSError as exc:
@@ -180,9 +177,6 @@ def _run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None 
         tail = (done.stderr or done.stdout).strip()[-2000:]
         raise SetupError(f"`{' '.join(cmd[:4])} ...` exited {done.returncode}:\n{tail}")
     return done.stdout.strip()
-
-
-# The ai commit and its worktree --------------------------------------------------
 
 
 def _main_checkout() -> Path:
@@ -199,11 +193,7 @@ def _gcloud_json(*args: str, project: str, region: str) -> Any:
 
 
 def serving_revisions(service: str, status: dict[str, Any]) -> list[str]:
-    """The revisions `status`'s traffic split gives more than 0 percent.
-
-    A `latestRevision` entry names the latest ready revision. A service with no
-    traffic split, or a serving entry that names no revision, is a SetupError.
-    """
+    """Raises SetupError when there is no traffic split, or a serving entry names no revision."""
     if not status.get("traffic"):
         raise SetupError(f"{service} describes no status.traffic")
     revisions: dict[str, None] = {}
@@ -222,12 +212,8 @@ def serving_revisions(service: str, status: dict[str, Any]) -> list[str]:
 
 
 def prod_ai_commits() -> dict[str, str]:
-    """Each revision dfo-prod-ai serves, mapped to the commit its image was tagged with.
-
-    A revision records its image by digest only. The service template keeps the
-    `<image>:<commit>` tag the deploy set, and that template made the latest
-    created revision, so the tag names exactly that revision's commit. A serving
-    revision that is not the latest created one has no readable commit.
+    """A revision records its image by digest only. The service template has the commit tag, and it
+    made the latest created revision, so any other serving revision has no readable commit.
     """
     described = _gcloud_json(
         "run", "services", "describe", PROD_AI_SERVICE, project=PROD_PROJECT, region=PROD_REGION
@@ -252,7 +238,6 @@ def prod_ai_commits() -> dict[str, str]:
 
 
 def resolve_ai_under_test(ai_ref: str | None) -> str:
-    """`ai_ref`, or the one commit every serving revision of dfo-prod-ai runs."""
     try:
         commits = prod_ai_commits()
     except SetupError as exc:
@@ -273,7 +258,6 @@ def resolve_ai_under_test(ai_ref: str | None) -> str:
 
 
 def resolve_commit(ref: str) -> str:
-    """The full sha of `ref`, fetching origin once if the commit is not local."""
     probe = ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]
     try:
         return _run(probe)
@@ -286,7 +270,6 @@ def resolve_commit(ref: str) -> str:
 
 
 def ensure_worktree(sha: str, root: Path) -> Path:
-    """A detached worktree of `sha` under `root`, synced; reused when present."""
     path = root / f"pair-{sha[:9]}"
     if path.exists():
         head = _run(["git", "-C", str(path), "rev-parse", "HEAD"])
@@ -299,8 +282,7 @@ def ensure_worktree(sha: str, root: Path) -> Path:
     else:
         _run(["git", "worktree", "add", "--detach", str(path), sha])
         _say(f"made worktree {path}")
-    # pydantic-settings reads a .env in the working directory, which would bring
-    # back every key `harness_env` drops.
+    # Its .env would bring back every key `harness_env` drops.
     if (path / ".env").exists():
         raise SetupError(f"{path / '.env'} exists; remove it so the harness reads no .env")
     env = {k: v for k, v in os.environ.items() if k not in _UV_CHILD_DROPPED}
@@ -309,11 +291,9 @@ def ensure_worktree(sha: str, root: Path) -> Path:
     return path
 
 
-# Processes ------------------------------------------------------------------------
-
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-# `deferring` counts open _signals_deferred blocks; `pending` holds a signal one
-# of them held back; `raised` is set once a stop signal has unwound the run.
+# `deferring` counts open _signals_deferred blocks. `raised` is set once a stop signal has unwound
+# the run.
 _signal_state: dict[str, Any] = {"deferring": 0, "pending": None, "raised": False}
 
 
@@ -332,8 +312,8 @@ def _on_stop_signal(signum: int, _frame: object) -> None:
 def _signals_deferred() -> Iterator[None]:
     """Holds stop signals until the block ends, so a step and its cleanup run whole.
 
-    A flag, not a signal mask: Python runs handlers on the main thread whichever
-    thread the kernel delivers to, and the apis forwarder runs its own thread.
+    A signal mask would not do: Python runs handlers on the main thread whichever thread the kernel
+    delivers to, and the apis forwarder runs on a second thread.
     """
     _signal_state["deferring"] += 1
     try:
@@ -354,8 +334,6 @@ def free_port() -> int:
 
 @dataclass
 class Server:
-    """A process this check started, in its own session so it can be stopped whole."""
-
     name: str
     process: subprocess.Popen[bytes]
     log: Path
@@ -377,11 +355,8 @@ class Server:
             self._stop()
 
     def _stop(self) -> None:
-        """Stops every process in the server's group, the leader's children too.
-
-        The leader leads its own session and group (start_new_session), so the
-        group holds only what this check started: gcloud and its cloud-run-proxy
-        child, or uv and its harness child, which can outlive uv.
+        """Stops the whole group, since a child (cloud-run-proxy under gcloud, the harness under uv)
+        can outlive its leader. `start_new_session` keeps any other process out of the group.
         """
         for sig, grace_s in ((signal.SIGTERM, 15.0), (signal.SIGKILL, 5.0)):
             if not self._group_alive():
@@ -406,7 +381,6 @@ def start_server(
     cwd: Path | None = None,
     env: dict[str, str],
 ) -> Server:
-    """Starts `cmd` in its own session; `stack` stops it on exit."""
     with _signals_deferred(), log.open("wb") as out:
         process = subprocess.Popen(
             cmd,
@@ -424,7 +398,6 @@ def start_server(
 
 
 def apis_build(apis_url: str) -> str:
-    """Reads the full commit from the selected readiness probe."""
     url = f"{apis_url}{APIS_PROBE_PATH}"
     try:
         response = httpx2.get(url, timeout=10.0, follow_redirects=False)
@@ -452,7 +425,6 @@ def _answers(url: str) -> bool:
 
 
 def wait_ready(server: Server, url: str, *, timeout_s: float, ready: set[int]) -> None:
-    """Polls `url` until it answers a status in `ready`; raises with the log tail."""
     deadline = time.monotonic() + timeout_s
     last = "no answer"
     while time.monotonic() < deadline:
@@ -502,7 +474,6 @@ def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server
     return server, url
 
 
-# Headers a proxy hop owns; the forwarder neither passes them on nor copies them back.
 _HOP_HEADERS = frozenset(
     {
         "host",
@@ -514,18 +485,13 @@ _HOP_HEADERS = frozenset(
         "upgrade",
     }
 )
-# An id in a route, printed as its kind: spec_<hex> as {spec}, sha256:<hex> as {sha256}.
+# An id in a route, printed as its kind: spec_<hex> as {spec}.
 _ID_SEGMENT = re.compile(r"\b(spec|cv|ops|ocv|sha256)[_:][0-9a-f]+")
 
 
 class ApisForwarder:
-    """A local HTTP forwarder between the harness and the gcloud proxy.
-
-    apis stamps its build commit on every response in `x-dfo-commit`. Each
-    response the harness gets is checked against the expected build, so a dev
-    deploy that moves traffic mid-run cannot pass as the release: a response with
-    the header missing or naming another commit is a fault. It runs uvicorn on its
-    own thread.
+    """A local HTTP forwarder that checks the build commit in every response's `x-dfo-commit`, so a
+    dev deploy that moves traffic mid-run cannot pass as the release.
     """
 
     def __init__(self, upstream: str, expected: str) -> None:
@@ -591,7 +557,6 @@ class ApisForwarder:
         return response
 
     async def _body(self, upstream: httpx2.Response, route: str) -> AsyncIterator[bytes]:
-        """The upstream body as it arrives; a read that fails is a fault, then re-raised."""
         try:
             async for chunk in upstream.aiter_raw():
                 yield chunk
@@ -617,7 +582,6 @@ class ApisForwarder:
         _say(f"{state}: apis forwarder")
 
     def check_faults(self) -> None:
-        """Raises SetupError when a response named another build or none, or broke off."""
         if self.faults:
             shown = "\n".join(self.faults[:10])
             raise SetupError(
@@ -638,7 +602,6 @@ _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 @contextlib.contextmanager
 def scratch_database(name: str) -> Iterator[str]:
-    """A fresh database in the local Postgres container, dropped on exit."""
     psql = ["docker", "exec", PG_CONTAINER, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1"]
     try:
         _run([*psql, "-c", f'CREATE DATABASE "{name}"'])
@@ -656,8 +619,8 @@ def scratch_database(name: str) -> Iterator[str]:
                 _say(f"could not drop database {name}: {exc}")
 
 
-# VIRTUAL_ENV would point uv at this checkout's venv; UV_ENV_FILE would make uv
-# load a dotenv into the child after harness_env filtered it.
+# VIRTUAL_ENV would point uv at this checkout's venv. UV_ENV_FILE would make uv load a dotenv into
+# the child after harness_env filtered it.
 _UV_CHILD_DROPPED = frozenset({"VIRTUAL_ENV", "UV_ENV_FILE"})
 
 
@@ -668,12 +631,8 @@ def _dropped(key: str) -> bool:
 def harness_env(env_file: Path) -> dict[str, str]:
     """The .env and the shell environment, the shell winning, less every dropped key.
 
-    Keys are upper-cased first, as the services' settings read them case-blind, so
-    `frame_store_bucket` is dropped like `FRAME_STORE_BUCKET` and each forced
-    override replaces every case variant.
-
-    Dropped keys are unset, not blanked: the services test a bucket setting with
-    `is not None`, so an empty value would name a bucket called "".
+    Keys are upper-cased, as the services read them case-blind. Dropped keys are unset, since a
+    blank bucket setting would name a bucket called "".
     """
     from_file = {k.upper(): v for k, v in dotenv_values(env_file).items() if v is not None}
     from_shell = {k.upper(): v for k, v in os.environ.items() if k.upper() not in _UV_CHILD_DROPPED}
@@ -694,12 +653,12 @@ def start_harness(
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = harness_env(env_file)
-    # The harness refuses to start without this secret, and apis refuses a principal it does not hold, so no
-    # placeholder serves.
+    # The harness refuses to start without this secret, and apis refuses a principal it does not
+    # know, so no placeholder serves.
     if not env.get("DFO_CALLER_PRINCIPAL"):
         raise SetupError(
             f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
-            "run `just env` to fill it from Secret Manager"
+            "add the line by hand, with the value `just _secret dfo-dev-caller-principal` prints"
         )
     if not (env.get("LIVE_REFRESH_PRINCIPAL") or env.get("APIS_SERVICE_ACCOUNT")):
         raise SetupError(
@@ -717,9 +676,8 @@ def start_harness(
         "V2_PRESENTATION_ENABLED": "true",
         "V2_COMPONENTS_ENABLED": "true",
     }
-    # The harness refuses to start on a model it has no surface for, and the
-    # .env names today's models. Public /mcp calls no model, so the commit's own
-    # .env.example defaults serve.
+    # The harness refuses to start on a model it has no surface for, and the .env names today's
+    # models, so the commit's .env.example defaults serve. Public /mcp calls no model.
     example = dotenv_values(worktree / ".env.example")
     env |= {k.upper(): v for k, v in example.items() if k.upper().endswith("MODEL_NAME") and v}
     server = start_server(
@@ -734,13 +692,10 @@ def start_harness(
     return server, base
 
 
-# The flow -------------------------------------------------------------------------
-
 FRANCE, GERMANY = "country/FRA", "country/DEU"
 WINDOW = {"window_start": "2019", "window_end": "2022"}
-# Arguments for each verb over the fixed frame, valid on both surfaces. A run_steps
-# op or a tool the check does not know fails the run, so a new verb cannot pass
-# unchecked.
+# Valid on both surfaces. A run_steps op or a tool the check does not know fails the run, so a new
+# verb cannot pass unchecked.
 VERB_ARGS: dict[str, dict[str, Any]] = {
     "growth": {**WINDOW, "entity_by": ["origin"]},
     "aggregate": {"aggregation": "sum", "group_by": ["time_period"]},
@@ -755,18 +710,16 @@ VERB_ARGS: dict[str, dict[str, Any]] = {
     "change_over": {**WINDOW, "by": "origin"},
     "total_by": {},
 }
-# Ops a run_steps plan may hold that are no analysis verb over one frame.
+# Ops a run_steps plan may have that are no analysis verb over one frame.
 NOT_VERBS = frozenset({"chart", "join"})
-# Tools this check may call; calling any other raises ToolRefusedError.
 READ_ONLY_TOOLS = frozenset(
     {"search", "get_data", "get_methodology", "describe", "run_steps"}
 ) | set(VERB_ARGS)
-# Listed tools the check knows and leaves alone: they write, take two frames, or
-# describe. Any listed tool in neither set fails the run.
+# Tools left alone: they write, take two frames, or describe. A listed tool in neither set fails the
+# run.
 KNOWN_OTHER_TOOLS = frozenset(
     {
         "chart",
-        # The 16-tool surface lists `export_data`; the 7-tool one `download_data`.
         "export_data",
         "download_data",
         "write_component",
@@ -774,8 +727,8 @@ KNOWN_OTHER_TOOLS = frozenset(
         "describe_frame",
         "sources",
         "join",
-        # The guide tool: `get_methodology` on the 7-tool surface, `get_skill` on the
-        # 16-tool one and on 7-tool builds before the rename.
+        # The guide tool: `get_methodology` on the 7-tool surface, `get_skill` on the 16-tool one
+        # and on 7-tool builds before the rename.
         "get_methodology",
         "get_skill",
         "describe",
@@ -784,7 +737,6 @@ KNOWN_OTHER_TOOLS = frozenset(
 
 
 def unknown_tools(names: Iterable[str]) -> list[str]:
-    """The listed tool names in neither READ_ONLY_TOOLS nor KNOWN_OTHER_TOOLS, sorted."""
     return sorted(set(names) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
 
 
@@ -822,31 +774,26 @@ _NUMBER = r"[-+]?\d[\d,]*(?:\.\d+)?"
 # A money figure as the digests print it: "US$14.5 billion", "+US$7.5 billion", or
 # a bare number.
 _MONEY = rf"[-+]?(?:US\$)?{_NUMBER}(?:\s*(?:thousand|million|billion|trillion))?"
-# A labelled value: "  time_period=2019 [2019, 3 rows]: 60367070000", or a kept
-# row "  stat_var=dcid:..., time_period=2019: 26900500000 [CurrencyUSD]". The
-# label before the last colon must hold an "=" or a year, which leaves out echoes
-# such as "  rows: 0".
+# A labelled value: " time_period=2019 [2019, 3 rows]: 60367070000". The label before the last colon
+# must have an "=" or a year, which leaves out echoes such as " rows: 0".
 _VALUE = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_NUMBER}(?:\s*\[[^\]]*\]|\s*\([^)]*\))?\s*$"
-# The result lines each verb's digest states, in either of two wordings. In raw
-# numbers: growth and change_over a percentage after the entity ("...(country/DEU):
-# +49.3% (value 0.49...)"); rank and top_n a "#1" entity and its value ("#1
-# ...(country/DEU): 135701510000 [...]"); share_of and share_of_total a period's
-# quotient ("2019: 14543970000 / 60367070000 = 24.093%"); compare a period's two
-# sides and delta ("2019: 145 -> 269 (delta 124)"). In scaled money: "2019: US$60.4
-# billion", "1. Germany: US$135.7 billion (46.5%)", "2019: 24.0%, US$14.5 billion
-# of US$60.4 billion", "first US$12.4 billion in 2019 (Germany ...)". The surface
-# of the release under test may print either.
+# The result lines each verb's digest states, in either of two wordings, as the surface of the
+# release under test may print either. In raw numbers: "...(country/DEU): +49.3% (value 0.49...)",
+# "#1 ...(country/DEU): 135701510000 [...]", "2019: 14543970000 / 60367070000 = 24.093%", "2019: 145
+# -> 269 (delta 124)". In scaled money: "2019: US$60.4 billion", "1. Germany: US$135.7 billion
+# (46.5%)", "2019: 24.0%, US$14.5 billion of US$60.4 billion", "first US$12.4 billion in 2019
+# (Germany ...)".
 _SHARE_OLD = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%"
 _SHARE_NEW = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}%,\s*{_MONEY} of {_MONEY}"
 _PERCENT = rf"^\s+\S[^:]*:\s*{_NUMBER}%"
 _RANK_OLD = rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b"
 _RANK_NEW = rf"^\s+\d+\.\s[^:]*:\s*{_MONEY}"
 _PERIOD_NEW = rf"^\s+\d{{4}}:\s*{_MONEY}\s*$"
-# A kept row in scaled money: "  Germany, 2019: US$26.9 billion". The figure ends the
-# line, so an echo such as "  Periods 2019 to 2022: 0 rows kept" states none.
+# A kept row in scaled money: " Germany, 2019: US$26.9 billion". The figure ends the line, so an
+# echo such as " Periods 2019 to 2022: 0 rows kept" states none.
 _KEPT_NEW = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_MONEY}\s*$"
-# A list cut to its 20 largest entries prints one series line in place of its
-# entries: "first US$313 (1990), latest ..." or "first 43.196% (1990), latest ...".
+# A list cut to its 20 largest entries prints one series line in their place: "first US$313 (1990),
+# latest ..." or "first 43.196% (1990), latest ...".
 _CUT_SERIES = rf"^.*\bfirst\s+{_MONEY}%?\s+\(\d{{4}}\),\s+latest\s"
 FIGURE_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
     verb: tuple(re.compile(pattern) for pattern in patterns)
@@ -867,22 +814,20 @@ FIGURE_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
         ),
     }.items()
 }
-# A series line states four points, each a value and its year: "first US$60.4
-# billion (2019)" or "first US$12.4 billion in 2019".
+# Each point is a value and its year: "first US$60.4 billion (2019)" or "first US$12.4 billion in
+# 2019".
 SERIES_POINTS = ("first", "latest", "lowest", "highest")
-# A list of 20 periods or fewer prints whole, with the same series line, so a long
-# series must also count more than 20 sums: "33 sums, by period." in the cut form.
+# A list of 20 periods or fewer prints whole, with the same series line, so a long series must also
+# count more than 20 sums: "33 sums, by period." in the cut form.
 LONG_SERIES_SUMS = 21
 
 
 def _figure_lines(verb: str, text: str) -> list[str]:
-    """The lines of `verb`'s digest that state a result figure in either wording."""
     shapes = FIGURE_SHAPES[verb]
     return [line.strip() for line in text.splitlines() if any(s.match(line) for s in shapes)]
 
 
 def missing_series_points(text: str) -> list[str]:
-    """The points of SERIES_POINTS that `text` does not state with a value and a year."""
     return [
         point
         for point in SERIES_POINTS
@@ -891,8 +836,7 @@ def missing_series_points(text: str) -> list[str]:
 
 
 def long_series_fault(text: str) -> str | None:
-    """Why `text` is no long series' digest: a point of SERIES_POINTS without a value
-    and a year, or no count of LONG_SERIES_SUMS sums or more. None when it is one."""
+    """Why `text` is no long series' digest, or None when it is one."""
     if missing := missing_series_points(text):
         return f"no value and year for {', '.join(missing)}"
     counts = [int(count.replace(",", "")) for count in re.findall(r"\b(\d[\d,]*) sums\b", text)]
@@ -902,8 +846,6 @@ def long_series_fault(text: str) -> str | None:
 
 
 class Flow:
-    """One MCP session over a harness's public /mcp, calling only allowlisted tools."""
-
     def __init__(self, client: Client) -> None:
         self.client = client
         self.transcript: list[dict[str, Any]] = []
@@ -939,7 +881,6 @@ def _ms(start: float) -> int:
 
 
 async def _attempt(flow: Flow, tool: str, args: dict[str, Any]) -> tuple[Any, str]:
-    """Calls a tool; an exception other than ToolRefusedError becomes the error string."""
     try:
         return await flow.call(tool, args), ""
     except ToolRefusedError:
@@ -962,7 +903,6 @@ def _verb_outcome(verb: str, via: str, result: Any, error: str, start: float) ->
 
 
 async def run_flow(label: str, url: str, token: str, *, transcript: Path) -> FlowResult:
-    """Runs the flow over `url` and writes every call and its result to `transcript`."""
     flow_result = FlowResult(label, url)
     transport = StreamableHttpTransport(url, auth=token)
     client = Client(transport, client_info=Implementation(name=CLIENT_NAME, version="1"))
@@ -978,7 +918,7 @@ async def run_flow(label: str, url: str, token: str, *, transcript: Path) -> Flo
 async def _load_frame(
     flow: Flow, outcomes: list[Outcome], part: dict[str, Any], *, suffix: str = ""
 ) -> dict[str, str] | None:
-    """search -> get_data for `part`, recording both; the frame's ref, or None on a fault."""
+    """The frame's ref, or None on a fault."""
     start = time.monotonic()
     search, error = await _attempt(flow, "search", {"parts": [part]})
     text = _text(search) if search else error
@@ -1003,7 +943,6 @@ async def _load_frame(
 
 
 async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
-    """search -> get_data -> every analysis verb, then a long series, recording an Outcome per call."""
     outcomes = flow_result.outcomes
     tools = {tool.name: tool for tool in await flow.client.list_tools()}
     flow_result.tools = sorted(tools)
@@ -1042,9 +981,7 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
 
 
 async def _long_series(flow: Flow, outcomes: list[Outcome], offered: list[str], via: str) -> None:
-    """A per-period sum over more than 20 years must state its first, latest, lowest and
-    highest, and count its sums, by `total_by`, else by `aggregate` where the surface
-    does not offer `total_by`."""
+    """Uses `total_by`, else `aggregate` where the surface does not offer `total_by`."""
     verb = next((verb for verb in ("total_by", "aggregate") if verb in offered), None)
     if verb is None:
         detail = "the surface offers neither total_by nor aggregate"
@@ -1086,9 +1023,6 @@ def print_table(result: FlowResult) -> None:
             f"  {outcome.call:<{width}}  {mark}  {outcome.via:<9} {outcome.elapsed_ms:>6} ms  "
             f"{outcome.detail}"
         )
-
-
-# Main -----------------------------------------------------------------------------
 
 
 def _arguments() -> argparse.Namespace:
@@ -1141,8 +1075,7 @@ def _pair_fault(
     apis_url: str,
     forwarder: ApisForwarder,
 ) -> Exception:
-    """A pair-phase failure: exit 1, unless apis answered from another build or the
-    proxy stopped answering."""
+    """Exit 1, unless apis answered from another build or the proxy stopped answering."""
     try:
         forwarder.check_faults()
     except SetupError as exc:
@@ -1153,10 +1086,8 @@ def _pair_fault(
 
 
 def _recheck_prod(sha: str, ai_ref: str | None, *, strict: bool) -> None:
-    """Reads the commit prod ai serves again and prints it beside the result.
-
-    With `strict` and no `ai_ref`, a commit other than `sha`, or none readable, is a
-    SetupError: the run tested something prod no longer serves.
+    """With `strict` and no `ai_ref`, a commit other than `sha`, or none readable, is a SetupError:
+    the run tested something prod no longer serves.
     """
     _say("")
     if ai_ref is not None or not strict:

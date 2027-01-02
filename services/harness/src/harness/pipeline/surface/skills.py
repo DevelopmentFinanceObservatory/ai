@@ -1,13 +1,5 @@
-"""The planner's skill tool, `get_skill`, over no agent framework.
-
-It is data-mcp's `get_skill`, called through the harness's
-`harness.pipeline.surface.tool_surface.ToolSurface` (`read_skill_page`) in the shape the public MCP
-surface offers. A call reads the skill's first page, or one file of it when
-`path` is given, with `offset` and `digest` to read on.
-A call answers with data-mcp's text as it came back, a refusal's included. An
-unknown id refuses `skill_not_found`, and a deployment with no Skills API
-refuses `capability_unavailable`, which the planner reads and drafts on without
-the skill. A call that does not complete answers with one sentence saying so.
+"""The planner's skill tool, data-mcp's `get_skill`. A call answers with data-mcp's text as it came
+back, a refusal's included, so the planner can draft on without the skill.
 """
 
 from __future__ import annotations
@@ -17,10 +9,8 @@ from collections.abc import Mapping
 
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 
-# data-mcp's op that serves a skill's pages.
 GET_SKILL = "get_skill"
-# The skill a question about DFO itself is answered from. The planner's
-# instruction names it.
+# The planner's instruction names it.
 DFO_FAQ_SKILL_ID = "dfo-faq"
 
 logger = logging.getLogger(__name__)

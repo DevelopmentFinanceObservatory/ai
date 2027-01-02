@@ -1,4 +1,6 @@
-"""Turn record prices: the prices form a plan card offers and the price default it falls back to."""
+"""The prices form a part is asked in, and the unit it defaults to when the user left its prices
+open.
+"""
 
 from __future__ import annotations
 
@@ -14,12 +16,7 @@ from harness.wire.units import UnitChoice, UnitPrices
 type PricesForm = Literal["unit", "closed"]
 
 
-# Why a part's prices take no default (`price_default`): its window covers one
-# period or none (`single_period`), the question's words fixed its price basis
-# (`prices_bound`), the part is not money in current prices
-# (`not_current_money`), no currency the part converts into serves both bases
-# (`constant_not_served`), or the parts share no constant unit in the currency they
-# are served in (`no_shared_unit`).
+# Why a part's prices take no default. `prices_bound` is a price basis the question's words fixed.
 type PriceDefaultOff = Literal[
     "single_period",
     "prices_bound",
@@ -30,17 +27,13 @@ type PriceDefaultOff = Literal[
 
 
 def single_period(window: Mapping[str, Any] | None) -> bool:
-    """Whether `window`, a settled window (`harness.pipeline.contracts.settled_window`),
-    covers one period or none: figures over it take no price default."""
+    """Whether `window` covers one period or none: figures over it take no price default."""
     return not isinstance(window, Mapping) or window.get("start") == window.get("end")
 
 
 def _prices_closed(
     block: Mapping[str, Any], window: Mapping[str, Any] | None
 ) -> PriceDefaultOff | None:
-    """Why the part's prices are closed by its window, its question's words or its
-    unit, `None` when the window spans several years of money served in current prices
-    (`served_unit`) at a price basis the words left open (`prices_bound`)."""
     if single_period(window):
         return "single_period"
     if prices_bound(block):
@@ -57,17 +50,8 @@ def prices_form(
     window: Mapping[str, Any] | None,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> PricesForm:
-    """Whether a `definite` part's prices are asked as a unit ("unit") or not at all
-    ("closed"). `currencies` is the conversation's held map of route 7's currencies by
-    dataset (`harness.plan.search.part_reads.dataset_currencies`).
-
-    The part is asked its unit when its `window`
-    (`harness.pipeline.contracts.settled_window`) spans more than one year, the `/v2`
-    part its spec block keeps is served in money at current prices
-    (`harness.cards.units.offer.served_unit`) at a price basis the question's words
-    left open (`harness.plan.search.part_reads.prices_bound`), and a currency the part converts into
-    serves both bases (`harness.cards.units.offer.converts_both_bases`): route 7's held
-    currencies of its dataset, else the units its unit axis lists.
+    """ "unit" for money in current prices over several years, where the words left the basis open
+    and some currency serves both bases.
     """
     if _prices_closed(block, window) is not None:
         return "closed"
@@ -75,15 +59,13 @@ def prices_form(
 
 
 class PriceDefault(NamedTuple):
-    """The unit figures read over several years default to (`price_default`):
-    `unit`, constant prices at a base year, read by re-reading the part in `unit`
-    through a route 5 edit (`harness.cards.units.series.resolve_series`)."""
+    """Constant prices at a base year, which re-reading the part through a route 5 edit gives."""
 
     unit: UnitChoice
 
 
 class NoPriceDefault(NamedTuple):
-    """Figures that keep the prices they are served in, and why (`PriceDefaultOff`)."""
+    """Figures that keep the prices they are served in, and why."""
 
     reason: PriceDefaultOff
 
@@ -94,23 +76,13 @@ def price_default(
     window: Mapping[str, Any] | None,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> PriceDefault | NoPriceDefault:
-    """The unit the parts `blocks`, which must share one unit, are read in when
-    the user left their prices open, DFO's house basis for figures read over
-    several years: constant prices at the latest base year.
+    """The unit `blocks`, parts that must share one, are read in when the user left their prices
+    open: constant prices at the latest base year, DFO's house basis for figures over several
+    years.
 
-    It fires when `window` spans more than one period and every part's prices
-    are open: money at a price basis the user's words left open, in current prices
-    (`prices_form`) or in constant ones nobody asked for, with the part listing both bases. A currency alone, as in "in
-    euros", leaves the basis open. A part whose unit the user settled is the caller's to leave out, since a
-    choice the user made replaces the default. The unit is constant prices in the
-    currency the parts are served in (`harness.cards.units.offer.served_unit`), at
-    the base year the first part completes an unnamed one to, or the nearest
-    every part serves (`harness.cards.units.offer.constant_unit`, with
-    `currencies`, the held map).
-
-    The parts move together or not at all: one part closed, parts served in
-    different currencies, or no constant unit every part serves leaves every part in
-    its own prices.
+    The parts move together or not at all. A currency alone, as in "in euros", leaves the basis
+    open. The caller leaves out a part whose unit the user settled, since that choice replaces the
+    default.
     """
     for block in blocks:
         closed = _prices_closed(block, window)
@@ -137,9 +109,7 @@ def open_prices(
     window: Mapping[str, Any] | None,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> list[dict[str, str]]:
-    """The prices a `definite` part's unit question can ask about, empty when its
-    prices are closed (`prices_form`): the prices search read, current, then
-    constant prices."""
+    """The prices a `definite` part's unit question can ask about, empty when they are closed."""
     if prices_form(block, window=window, currencies=currencies) == "closed":
         return []
     return [{"label": CURRENT_PRICES}, {"label": CONSTANT_PRICES}]

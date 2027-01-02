@@ -1,5 +1,3 @@
-"""The per-series statistics fetch, its errors, and the default label lookup."""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,60 +26,43 @@ from harness.pipeline.surface.retrieved import Retrieved
 
 logger = logging.getLogger(__name__)
 
-# Subtracted from what remains of the step's budget so a read the evidence check
-# makes under its own `asyncio.timeout` always expires before the step's outer
-# one: `asyncio.timeout` only converts a cancellation into `TimeoutError` for the
-# context whose own deadline fired, so two deadlines landing at the same instant
-# could let the outer budget's cancellation reach `_check_evidence` as a bare
-# `CancelledError`.
+# Subtracted from what remains of the step's budget, so the evidence check's read expires before the
+# step does. `asyncio.timeout` converts a cancellation only for the context whose deadline fired, so
+# two deadlines at one instant could reach `_check_evidence` as a bare `CancelledError`.
 EVIDENCE_DEADLINE_MARGIN_S = 1.0
 
-# The most entity cells one evidence check asks names for: two requests of
-# `describe_nodes`' 50. The largest short series' come first
-# (`unlabelled_series_cells`), and an answer names three of them.
+# Two requests of `describe_nodes`' 50.
 LABELLED_REFS = 100
 
-# The most seconds that lookup may take. Past it the series stay unlabelled,
-# and an answer counts them as it would without the lookup.
+# Past it the series stay unlabelled.
 LABEL_ALLOWANCE_S = 5.0
 
-# The part of it a read of the labels of the rows may take (`_row_labels`), so the graph's
-# names stand where that read runs late.
+# The part of `LABEL_ALLOWANCE_S` a read of the rows' labels may take, so the graph's names stand
+# where it runs late.
 ROW_LABELS_ALLOWANCE_S = 4.0
 
-# The progress message a step's call reports once its result is back and the
-# executor checks it.
 RESULT_RECEIVED = "Result received; checking it"
 
 
 class StatisticsUnreachableError(Exception):
-    """A retrieval's per-series statistics could not be read this time.
-
-    A later try can get past it, so `Run._check_evidence` stops the step
-    `TRANSPORT_FAILED`.
+    """A retrieval's per-series statistics could not be read this time, which a later try can get
+    past.
     """
 
 
 class StatisticsUnusableError(Exception):
-    """A retrieval's per-series statistics cannot be read or trusted.
-
-    Nothing the user asked for is wrong, so `Run._check_evidence` stops the
-    step `STEP_RESULT_UNUSABLE`.
+    """A retrieval's per-series statistics cannot be read or trusted, through no fault of what the
+    user asked for.
     """
 
 
 def every_cancel_ends_run() -> bool:
-    """`CancelEndsRun` for a caller whose every cancellation ends the run."""
     return True
 
 
 async def default_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
-    """The table `evidence_from_retrieved` keeps as `RetrievalEvidence.series`:
-    `execute_approved_plan`'s default `fetch_series_stats`.
-
-    A version that holds no rows answers an empty table, which `series_issues` reads
-    as `STATISTICS_UNAVAILABLE`, as there is nothing a read could add. Any other
-    version's statistics are read from its frame (`frame_series_statistics`).
+    """The statistics of a version's frame, or an empty table for a version with no rows, which
+    `series_issues` reads as `STATISTICS_UNAVAILABLE`.
 
     Raises:
         StatisticsUnreachableError: The frame could not be read this time.
@@ -93,24 +74,14 @@ async def default_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
 
 
 async def frame_series_statistics(retrieved: Retrieved) -> pa.Table:
-    """The per-series statistics of the frame `retrieved.frame_ref` names, with the
-    StatVar and the entities of each series, in `SERIES_STATISTICS_ARROW_SCHEMA`.
-
-    data-mcp registers that frame in the materialisation store once its rows hash to
-    the version's `rows_sha256` (`data_mcp.get_data.version_path`), so this reads it
-    back from the store under a claim on the row budget and computes the table from its
-    rows (`data_mcp.frames.frame_statistics.frame_series_statistics_table`) in a worker
-    thread. The whole read runs under its own deadline: what remains of the step's
-    budget (`current_step_deadline`), capped at `EVIDENCE_ALLOWANCE_S` and less
-    `EVIDENCE_DEADLINE_MARGIN_S`, so it gives up before the step's budget does and its
-    failure is reported as its own.
+    """The per-series statistics of the frame `retrieved.frame_ref` names, read back from the store
+    under a claim on the row budget.
 
     Raises:
-        StatisticsUnreachableError: The store failed to serve the frame, the read ran
-            past its deadline, or the row budget has no room for the frame this time.
-        StatisticsUnusableError: The store holds no frame under the pair, states no row
-            count for it, holds one that fails its checks, has expired, does not
-            compute, or holds more rows than the process's row budget ever admits.
+        StatisticsUnreachableError: The store failed, the deadline passed, or the row
+            budget has no room for the frame this time.
+        StatisticsUnusableError: The frame is missing, fails its checks, has expired,
+            does not compute, or has more rows than the row budget ever admits.
     """
     ref = retrieved.frame_ref
     named = f"{ref.spec_id}/{ref.content_version}"
@@ -127,8 +98,6 @@ async def frame_series_statistics(retrieved: Retrieved) -> pa.Table:
 
 
 async def _read_statistics(ref: FrameRef, named: str) -> pa.Table:
-    """`frame_series_statistics` of the frame `ref`, `named` in its errors, with no
-    deadline of its own."""
     try:
         held = await get_store().open(ref)
     except PERMANENT_STORE_ERRORS as exc:
@@ -170,15 +139,12 @@ async def _read_statistics(ref: FrameRef, named: str) -> pa.Table:
 
 
 async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The names of `cells` of `retrieved`: `execute_approved_plan`'s default `label_refs`.
+    """The names of `cells`: a breakdown cell takes its code's label, any other its node's.
 
-    The graph names them (`data_mcp.upstream.nodes.describe_nodes`): a breakdown cell takes
-    the label of a code of its own axis, as the figures name it
-    (`common.reading.breakdown_labels.code_label`), and any other cell its node's label.
-    In a calculation, the label its rows give a breakdown cell comes first (`_row_labels`):
-    a code whose row stands beside those of the codes below it holds the amounts recorded on
-    the code itself ("education, not split further"), where the graph names the whole. A code
-    the graph does not hold takes that label alone."""
+    In a calculation the label the rows give a breakdown cell comes first: a code whose row stands
+    beside those of the codes below it has the amounts recorded on the code itself ("education, not
+    split further"), where the graph names the whole.
+    """
     nodes, stated = await asyncio.gather(
         describe_nodes(list(dict.fromkeys(dcid for _, dcid in cells))),
         _row_labels(retrieved, cells),
@@ -187,7 +153,6 @@ async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Map
     for role, dcid in cells:
         node = nodes.get(dcid)
         if node is None or isinstance(node, NotHeldEntry):
-            # A code the graph does not hold takes the name its rows give.
             label = stated.get((role, dcid))
         elif (axis := breakdown_axis(role)) is not None:
             label = code_label(
@@ -201,10 +166,10 @@ async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Map
 
 
 async def _row_labels(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The label the rows of `retrieved`, a calculation, give each breakdown cell of
-    `cells` (`data_mcp.upstream.row_labels.read_row_labels`). None for a stored dataset,
-    where each code's row holds its whole amount, and none where the rows' file cannot be
-    read, so the graph's names stand."""
+    """The label the rows of a calculation give each breakdown cell of `cells`. None for a stored
+    dataset, where each code's row has its whole amount, and none where the rows' file cannot be
+    read.
+    """
     columns = {role for role, _ in cells if breakdown_axis(role) is not None}
     if retrieved.derived is None or not columns:
         return {}
@@ -225,7 +190,5 @@ async def _row_labels(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Ce
 
 
 async def no_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The `LabelRefs` that names nothing, for a read no answer is written from
-    (`read_anchors`) and a caller that makes no upstream call."""
     del retrieved, cells
     return {}

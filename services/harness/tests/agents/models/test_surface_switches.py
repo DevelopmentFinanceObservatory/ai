@@ -1,11 +1,4 @@
-"""The model Studio's agents run on (`harness.agents.models.surface`).
-
-The startup refusal of any other model, the minimal tool descriptions, the
-parameter texts written for `gemini-4-hydrogen`, and the surface fingerprint on
-each model call's span. The declarations are pinned byte for byte by the
-recorded requests in `fixtures/orchestrator_requests`
-(`orchestrator/test_hydrogen_requests.py`).
-"""
+"""The recorded requests in `fixtures/orchestrator_requests` pin the declarations byte for byte."""
 
 from __future__ import annotations
 
@@ -45,10 +38,8 @@ from testkit.harness.scripted_genai import Request, ScriptedGenai, reply, text_p
 
 from ...support.agents.pai_runs import DIGESTS, TODAY
 
-# A retired model's name, which Studio refuses.
 _FLASH = "gemini-3.8-flash"
 _HELIUM = "gemini-helium"
-# Startup refuses before it opens the database.
 _NO_DATABASE = "postgresql+asyncpg://refused@127.0.0.1:1/never"
 
 
@@ -62,13 +53,11 @@ def _tools() -> dict[str, Any]:
 
 
 async def _orchestrator_request() -> Request:
-    """The first request the orchestrator sends."""
     tools = build_orchestrator_tools(resolver=_unused, executor=_unused)
     return await _request_of(orchestrator_agent(tools))
 
 
 async def _request_of(orchestrator: Orchestrator) -> Request:
-    """The first request `orchestrator` sends on a turn answered with text."""
     scripted = ScriptedGenai([reply(text_part("Hello."))])
     async for _ in run_orchestrator(
         orchestrator,
@@ -86,9 +75,6 @@ async def _request_of(orchestrator: Orchestrator) -> Request:
     ):
         pass
     return scripted.requests[0]
-
-
-# --- the model Studio runs ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -166,9 +152,9 @@ def test_a_planner_model_name_the_developer_api_cannot_serve_is_refused() -> Non
 async def test_the_app_builds_before_a_release_is_admitted_and_each_request_states_it(
     monkeypatch, pg_database_url
 ) -> None:
-    """presentation-mcp admits the release in its lifespan, after `create_app`
-    built the orchestrator. A request the orchestrator sends then states the
-    admitted limits: 3 lines and 5 series under a lowered release."""
+    """presentation-mcp admits the release in its lifespan, after `create_app` built the
+    orchestrator.
+    """
     monkeypatch.setattr(holder.holder, "_release", None)
     built: list[Orchestrator] = []
 
@@ -202,9 +188,7 @@ async def test_the_app_builds_before_a_release_is_admitted_and_each_request_stat
 async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
     monkeypatch, caplog
 ) -> None:
-    """With no release admitted, a request leaves out `make_charts`, whose
-    text states the limits, and serves the other tools as declared, as `/mcp`
-    leaves out `chart`. The first such request in the process logs at ERROR."""
+    """`make_charts`'s text states the release's limits."""
     orchestrator = orchestrator_agent(build_orchestrator_tools(resolver=_unused, executor=_unused))
     monkeypatch.setattr(holder.holder, "_release", None)
     agent_module._log_unadmitted.cache_clear()
@@ -251,9 +235,6 @@ def test_startup_refuses_a_fallback_other_than_flash(monkeypatch) -> None:
         )
 
 
-# --- minimal tool descriptions -------------------------------------------------
-
-
 def _descriptions(node: Any) -> list[str]:
     if isinstance(node, dict):
         found = [node["description"]] if isinstance(node.get("description"), str) else []
@@ -264,7 +245,6 @@ def _descriptions(node: Any) -> list[str]:
 
 
 def _texts_at(declaration: types.FunctionDeclaration, path: str) -> list[str]:
-    """Each description `declaration` carries at the dotted `path`."""
     schema = declaration.parameters_json_schema
     assert isinstance(schema, dict)
     found: list[str] = []
@@ -294,8 +274,6 @@ def _texts_at(declaration: types.FunctionDeclaration, path: str) -> list[str]:
 
 
 def _unminimised(tool: Any) -> types.FunctionDeclaration:
-    """`tool`'s declaration with its built texts and the Hydrogen parameter texts,
-    before the minimal surface replaces them, with the admitted limits stated."""
     return state(declarations._hydrogen(declarations._built(tool)), limits())
 
 
@@ -312,7 +290,6 @@ def test_minimal_descriptions_replace_every_text_and_keep_the_schema(name) -> No
     tool = _tools()[name]
     full = _unminimised(tool)
     minimal = tool_declaration(tool)
-    # A kept path keeps the full text.
     kept = {
         text
         for path in minimal_surface.MINIMAL_FULL_PATHS.get(name, ())
@@ -341,8 +318,6 @@ def test_every_minimal_key_names_a_description_the_declaration_carries(name: str
 
 @pytest.mark.parametrize("name", TOOL_NAMES)
 def test_minimal_texts_keep_the_token_caps(name: str) -> None:
-    # A token is counted as four characters: 30 per tool, 12 per parameter,
-    # and 20 for a parameter that states a rule the answer depends on.
     rules = minimal_surface.MINIMAL_RULE_PATHS.get(name, frozenset())
     assert len(minimal_surface.MINIMAL_TOOL_DESCRIPTIONS[name]) <= 30 * 4
     for path, text in minimal_surface.MINIMAL_PARAM_DESCRIPTIONS.get(name, {}).items():
@@ -356,7 +331,7 @@ def test_minimal_texts_keep_the_token_caps(name: str) -> None:
         ("search", "parts.entities.role", "'from' donor, 'to' recipient"),
         ("search", "parts.time", "'between YYYY and the latest'"),
         ("search", "parts.open_roles", "none for a total or a named side"),
-        ("plan", "asks.across_years", "false per year"),
+        ("plan", "asks.across_years", "false per year, for a peak"),
         ("plan", "asks.across_years", "or for a change"),
     ],
 )
@@ -381,7 +356,6 @@ def test_minimal_make_charts_keeps_the_full_chart_texts(path, rule) -> None:
     tool = _tools()["make_charts"]
     minimal = tool_declaration(tool)
 
-    # The full text, `HYDROGEN_SELECT_JSON_DESCRIPTION` for the select.
     assert _texts_at(minimal, path) == _texts_at(_unminimised(tool), path)
     assert all(rule in text for text in _texts_at(minimal, path))
 
@@ -431,9 +405,6 @@ async def test_minimal_descriptions_are_the_declarations_sent() -> None:
     ]
 
 
-# --- hydrogen parameter texts ------------------------------------------------------
-
-
 @pytest.mark.parametrize("name", TOOL_NAMES)
 def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     tool = _tools()[name]
@@ -451,9 +422,6 @@ def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     assert changed == {stated(text, limits()) for text in params.values()}
 
 
-# --- fingerprint ---------------------------------------------------------------------
-
-
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
@@ -468,8 +436,6 @@ async def test_each_model_call_s_span_names_the_surface_it_was_sent(
     exported_spans: InMemorySpanExporter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The span takes the history arm from the turn that sent the call.
-    Outside a turn it names `digest` whatever `STUDIO_HISTORY` says."""
     monkeypatch.setenv("STUDIO_HISTORY", "full")
     current_history.set(history)
     with trace.get_tracer(__name__).start_as_current_span("chat"):

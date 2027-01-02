@@ -1,16 +1,4 @@
-"""The Gemini model an agent runs on, kept to the turn's budget.
-
-`gemini_model` builds `harness.agents.models.gemini_agent.GeminiModel`, Pydantic AI's
-`GoogleModel` with its lookalike notes sent in the contents, over a google-genai
-client whose streamed call is `harness.agents.models.gemini_wire.GeminiStream`. That
-call puts the request in one fixed form, sends it under the turn's budget, records
-its usage and how it ended on the call's span, and sends once more a call Gemini
-ended on a function call it could not parse. A call whose first chunk comes too
-late goes to the budget's fallback model, as does the rest of the request
-(`GeminiModel.request_stream`). The planner adds its `before_request`
-and `after_response` hooks; the orchestrator's stream passes answer text on as it
-arrives, since the user reads it as it streams.
-"""
+"""The Gemini model an agent runs on, kept to the turn's budget."""
 
 from __future__ import annotations
 
@@ -38,27 +26,15 @@ def gemini_model(
     before_request: BeforeRequest | None = None,
     after_response: AfterResponse | None = None,
 ) -> GeminiModel:
-    """The `GeminiModel` one agent's run calls.
+    """The `GeminiModel` one agent's run calls. `client` is left unchanged.
 
     Args:
-        model_name: The Gemini model, as google-genai names it.
-        client: The google-genai client the model's calls go through. It is
-            left unchanged; the model calls a wrapper over its streamed call.
         budget: The turn's budget, or None to run every call unbounded.
-        role: The agent each call's usage is recorded under
-            (`harness.pipeline.surface.context.note_model_usage`).
-        passes_text: Pass answer text on as it arrives. Left false, every chunk
-            is held to the call's end.
-        before_request: Run before each request (`BeforeRequest`).
-        after_response: Run on each response the model gave or a bound
-            closed (`AfterResponse`). A stream that passes text on takes none.
-
-    Returns:
-        A `GeminiModel` on `GEMINI_PROFILE`, the profile
-        `harness.agents.models.gemini_wire.in_canonical_form` expects, whose
-        streamed calls go through `GeminiStream`. When `budget` names a
-        fallback model, a sibling `GeminiModel` for it on the same stream
-        takes the calls once the request is on the fallback.
+        role: The agent each call's usage is recorded under.
+        passes_text: Pass answer text on as it arrives. Left false, every chunk is kept back to
+            the call's end.
+        after_response: Run on each response the model gave or a bound closed. A stream that
+            passes text on takes none.
     """
     stream = GeminiStream(
         client=client,

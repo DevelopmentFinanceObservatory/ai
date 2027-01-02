@@ -1,7 +1,3 @@
-"""`op_spec_hash` and toolkit `content_version` minting: determinism, domain
-separation, duplicate refusal, and the recompute path a replayer uses.
-"""
-
 from __future__ import annotations
 
 import json
@@ -59,10 +55,8 @@ def test_op_spec_hash_moves_when_the_op_spec_changes() -> None:
 
 
 def test_an_nfd_category_match_is_its_nfc_form() -> None:
-    """`Frame.build` NFC-normalises every cell it stores, and
-    `CategoryMatchPredicate.values` normalises to NFC at construction too, so an
-    NFD-spelled predicate is the NFC one: the same values, and one op-spec hash,
-    rather than two results against an NFC-stored cell.
+    """`Frame.build` stores NFC cells, so an NFD-spelled predicate has to match one and mint the
+    same hash.
     """
     nfd = "café"
     nfc = "café"
@@ -115,10 +109,9 @@ def test_share_of_and_quotient_of_over_the_same_parameters_mint_different_hashes
 def test_op_spec_hash_is_independent_of_denominator_by_key_order(
     model: type[ShareOfOpSpec | QuotientOfOpSpec],
 ) -> None:
-    """Two calls differing only in `denominator_by`'s own key insertion
-    order mint one `op_spec_hash`. JCS sorts an object's own members regardless
-    of Python dict insertion order, so this needs no registration in
-    `identity._normalise_parameters`, as an array-shaped field does."""
+    """JCS sorts an object's members, so this takes no registration in
+    `identity._normalise_parameters`.
+    """
     a = op_spec_hash_for(
         _two_sided_op_spec(
             model,
@@ -201,8 +194,6 @@ def test_duplicate_input_content_version_refuses() -> None:
 
 
 class TestOpSpecHashVectors:
-    """The `ops1` golden vector suite: ~12 positive and negative cases."""
-
     _vectors = json.loads((_FIXTURES / "vectors" / "op_spec_hash_vectors.json").read_text())[
         "vectors"
     ]
@@ -226,8 +217,6 @@ _ROLLING_POSITIVE = {v["name"]: v for v in _ROLLING_VECTORS if v["classification
 
 
 class TestRollingOpSpecHashVectors:
-    """The `ops1` vectors for the rolling overlay, each beside its fixed twin."""
-
     @pytest.mark.parametrize("vector", _ROLLING_VECTORS, ids=lambda v: v["name"])
     def test_vector(self, vector: dict[str, object]) -> None:
         if vector["classification"] == "positive":
@@ -279,8 +268,6 @@ def test_an_unset_rank_limit_stays_out_of_the_preimage_and_a_set_one_enters() ->
 
 
 class TestToolkitContentVersionVectors:
-    """The `opcv1` golden vector suite."""
-
     _vectors = json.loads(
         (_FIXTURES / "vectors" / "toolkit_content_version_vectors.json").read_text()
     )["vectors"]

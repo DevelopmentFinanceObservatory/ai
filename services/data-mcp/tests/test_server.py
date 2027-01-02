@@ -22,6 +22,7 @@ from common.materialisation.stores.holder import store_is_set as frame_store_is_
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves import jev
 from data_mcp import server
+from data_mcp.get_data.tool import STORES, get_data
 from data_mcp.search.tool import SEARCH_PARTS_RULE
 from data_mcp.server import PUBLIC_SHAPES, mcp
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
@@ -47,11 +48,6 @@ async def test_server_exposes_its_eight_tools() -> None:
 
 
 async def test_every_tool_declares_a_version() -> None:
-    """Read off the registered `FunctionTool` objects directly
-    (`run_middleware=False`), matching `analysis_mcp.server`'s own
-    version-declaration test. No `output_schema` is declared here -- see
-    `server.py`'s own comment at the registration site.
-    """
     tools = await mcp.list_tools(run_middleware=False)
 
     versions = {tool.name: tool.version for tool in tools}
@@ -68,7 +64,6 @@ async def test_every_tool_declares_a_version() -> None:
     assert all(tool.output_schema is None for tool in tools)
 
 
-# The tools outside clients reach through the combined server.
 _CATALOGUE_TOOLS = (
     "search",
     "get_data",
@@ -80,7 +75,6 @@ _CATALOGUE_TOOLS = (
 
 
 def _nodes(schema: Any) -> list[dict[str, Any]]:
-    """Every object in `schema`, at any depth."""
     if isinstance(schema, list):
         return [node for item in schema for node in _nodes(item)]
     if not isinstance(schema, dict):
@@ -89,7 +83,6 @@ def _nodes(schema: Any) -> list[dict[str, Any]]:
 
 
 def _long_sentences(text: str) -> list[str]:
-    """`text`'s sentences of seven words or more, whitespace normalised."""
     sentences = re.split(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+", " ".join(text.split()))
     return [sentence for sentence in sentences if len(sentence.split()) >= 7]
 
@@ -99,9 +92,6 @@ def _long_sentences(text: str) -> list[str]:
 async def test_a_catalogue_tool_declares_a_plain_inline_schema(
     name: str, run_middleware: bool
 ) -> None:
-    """No `$comment`, `$ref`, `$defs`, empty `required` or nullable `anyOf`, and no long
-    sentence said twice across the description and the schema, in what a client lists
-    and in what the harness reads off the registered tool."""
     (tool,) = [t for t in await mcp.list_tools(run_middleware=run_middleware) if t.name == name]
     nodes = _nodes(tool.parameters)
 
@@ -118,7 +108,6 @@ async def test_a_catalogue_tool_declares_a_plain_inline_schema(
 
 
 async def test_search_lists_how_a_question_divides_into_parts() -> None:
-    """The model reads the rule on `parts`, here and in the public listing."""
     (tool,) = [t for t in await mcp.list_tools() if t.name == "search"]
 
     assert tool.parameters["properties"]["parts"]["description"] == SEARCH_PARTS_RULE
@@ -186,10 +175,6 @@ async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
 
 
 class _FakeGcsMaterialisationStore:
-    """Stands in for `GcsMaterialisationStore`, monkeypatched over the name
-    `common.materialisation.stores.factory.build_store` looks up, so the frame store's own
-    GCS branch can be exercised without real credentials or network."""
-
     def __init__(
         self,
         *,
@@ -214,10 +199,9 @@ async def test_lifespan_closes_the_jev_client() -> None:
 
 
 async def test_lifespan_does_not_touch_the_frame_store_when_no_bucket_is_configured() -> None:
-    """The common case: standalone with no `FRAME_STORE_BUCKET`, or running alongside
-    analysis-mcp, which configures its own. Either way this service's own lifespan
-    leaves the shared holder alone rather than installing an unseeded default that
-    could beat a later, better-configured install to the holder."""
+    """An unseeded default could reach the shared holder before the better-configured store of
+    analysis-mcp.
+    """
     async with server._lifespan(mcp):
         assert frame_store_is_set() is False
 
@@ -265,8 +249,6 @@ async def test_lifespan_installs_a_durable_frame_store_when_a_bucket_is_configur
 async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
     monkeypatch: pytest.MonkeyPatch, installed_before: bool, bucket: str | None
 ) -> None:
-    """The client is held with a frame store bucket and without one, and looks frames up
-    only with one."""
     monkeypatch.setattr(
         materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
     )
@@ -275,7 +257,6 @@ async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_hold
     else:
         monkeypatch.setenv("FRAME_STORE_BUCKET", bucket)
     if installed_before:
-        # Another service of the process holds the lookup already.
         install_record_lookup(base_url="http://apis.test", names_frames=False)
     earlier = record_lookup._installed.client
     try:
@@ -296,12 +277,6 @@ async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_hold
 async def test_lifespan_does_not_replace_a_frame_store_already_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Whatever installed a store first -- from any source -- this service's own
-    install call must be a no-op, never a replacement: see `install_store_if_unset`'s
-    own docstring for the ownership rule this covers from data-mcp's side.
-    `test_composed_order_installs_one_store_with_analysis_mcps_own_verify_setting`
-    below covers the actual production order, where this service's own lifespan is
-    always the one that runs first."""
     already_installed = InMemoryMaterialisationStore()
     set_frame_store(already_installed)
     monkeypatch.setattr(
@@ -316,14 +291,8 @@ async def test_lifespan_does_not_replace_a_frame_store_already_installed(
 async def test_composed_order_installs_one_store_with_analysis_mcps_own_verify_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The real production order (`harness/server.py`'s `combine_lifespans` call):
-    this service's own lifespan always enters before analysis-mcp's, so this
-    service's own `install_store_if_unset` call always wins the race when both are
-    configured with the same bucket. `verify_content_version_on_read` must still come
-    out `True` and carry a real deriver, from analysis-mcp's own
-    `FRAME_STORE_VERIFY_CONTENT_VERSION` setting reaching this service's identical
-    field of the same name -- not from whichever service happened to install the
-    store.
+    """`combine_lifespans` enters this service's lifespan before analysis-mcp's, so its
+    `verify_content_version_on_read` must be on.
     """
     monkeypatch.setattr(
         materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
@@ -331,10 +300,6 @@ async def test_composed_order_installs_one_store_with_analysis_mcps_own_verify_s
     monkeypatch.setenv("FRAME_STORE_BUCKET", "shared-bucket")
     monkeypatch.setenv("FRAME_STORE_VERIFY_CONTENT_VERSION", "true")
 
-    # This service's own install call already wins by the time analysis-mcp's own
-    # lifespan runs -- `analysis_mcp.server._lifespan` finds `store_is_set()` true and
-    # skips its own `_build_store` entirely, exactly as it does in the real composed
-    # app.
     async with server._lifespan(mcp), analysis_server._lifespan(analysis_mcp):
         installed = get_frame_store()
 
@@ -347,11 +312,9 @@ async def test_composed_order_installs_one_store_with_analysis_mcps_own_verify_s
 async def test_standalone_lifespan_refuses_to_start_when_verify_is_on_with_no_deriver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A deployment that sets `FRAME_STORE_VERIFY_CONTENT_VERSION` without also
-    running analysis-mcp in the same process (the only thing that ever registers a
-    content_version deriver) has nothing for the check to run against. Forces that
-    state directly, regardless of whether some other test in this one-process suite
-    has already imported `analysis_mcp` and registered the real deriver."""
+    """Only analysis-mcp registers a deriver. The test forces that state, since another test may
+    have imported `analysis_mcp`.
+    """
     monkeypatch.setattr(
         materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
     )
@@ -367,11 +330,14 @@ async def test_standalone_lifespan_refuses_to_start_when_verify_is_on_with_no_de
 async def test_lifespan_refuses_to_start_on_cloud_run_without_a_site_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Artifact links handed to models need the public site origin there, since
-    dfo-apis refuses callers without an ID token."""
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
     monkeypatch.delenv("DFO_SITE_ORIGIN", raising=False)
 
     with pytest.raises(ValidationError, match="DFO_SITE_ORIGIN"):
         async with server._lifespan(mcp):
             pass
+
+
+def test_get_data_says_what_it_stores_in_each_of_its_descriptions() -> None:
+    assert STORES in " ".join((get_data.__doc__ or "").split())
+    assert STORES in PUBLIC_SHAPES["get_data"].paragraphs

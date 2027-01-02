@@ -1,6 +1,3 @@
-"""Tests for `harness.cards.units.card`: which cards can change unit, and how their frame and title
-move."""
-
 from __future__ import annotations
 
 import asyncio
@@ -71,7 +68,6 @@ def _component(spec_id: str = _SPEC) -> dict[str, Any]:
 
 
 def _lineage(frame: tuple[str, str], members: int = 1) -> CardLineage:
-    """A card's lineage of `members` reads of version `_CV` of dataset `_SPEC`."""
     result = version_result(version_facts(dataset=_SPEC, version=_CV))
     return CardLineage(
         component_id="cmp_1",
@@ -227,7 +223,6 @@ _BASE = "spec_" + "a" * 32
 
 
 def _asked(kind: str, column: str, node: str, label: str) -> dict[str, str]:
-    """A `/v2` part's name of a place the question asked for, on `column`."""
     return {"kind": kind, "label": label, "node": node, "origin": "asked", "about": f"{column}:"}
 
 
@@ -238,14 +233,11 @@ _FRANCE = _asked("provider", "origin", "country/FRA", "France")
 def _part_block(
     spec_id: str, *names: dict[str, str], years: tuple[int, int] = (1978, 2024)
 ) -> dict[str, Any]:
-    """The block a search keeps (`entry_block`) of the route 4 part describing
-    `spec_id` over `years`, naming `names`."""
     part = described_part(spec_id, "Aid", rows=years[1] - years[0] + 1, years=years)
     part["names"] = list(names)
     return entry_block(part)
 
 
-# The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.
 _BASE_DEFINITION: dict[str, Any] = identity_v2.made(
     family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
     roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
@@ -257,8 +249,6 @@ _BASE_DEFINITION: dict[str, Any] = identity_v2.made(
 def _blocks(
     definitions: Mapping[str, Mapping[str, Any]], **blocks: dict[str, Any]
 ) -> card_unit.ConversationBlocks:
-    """The conversation's `blocks`, by spec_id, with the `/v2` definitions on record
-    for their datasets, `definitions`, by dataset id."""
     return card_unit.ConversationBlocks(blocks, [], definitions=definitions.get)
 
 
@@ -391,15 +381,11 @@ def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
     scope: dict[str, Any] | None,
     drawn: dict[str, str],
 ) -> None:
-    """A retrieval served under its own spec reads back as the Search block it
-    scoped, with the places and window its definition changed from the one on record
-    for the block's dataset, as the datasets API applies a scope: places close the
-    open roles they bind, and are keyed by the role the block names them under, else
-    by their axis; and a fetch binding the card's drawn facets by ref binds the
-    dataset's own alike. A facet the served fetch bound beyond the dataset's that the
-    card's drawn facets (`drawn`, every series' coordinates) do not bind matches no
-    block, since a later fetch would leave it unbound. One that differs from every
-    block elsewhere reads its own spec."""
+    """Places close the open roles they bind, as the datasets API applies a scope.
+
+    A facet the fetch bound that the card's drawn facets do not bind matches no block, since a later
+    fetch would leave it unbound.
+    """
     lineage = _lineage((_SPEC, _CV))
     blocks = _blocks({_BASE: base, _SPEC: served}, **{_BASE: _part_block(_BASE, *names)})
 
@@ -407,8 +393,6 @@ def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
 
     card = unit_card(component, lineage, blocks)
 
-    # The card reads the block's spec and draws the served copy, with the places the
-    # copy binds where they are not the block's. A card matching no block draws its own.
     places = {
         role: [ref.removeprefix("dcid:") for ref in refs]
         for role, refs in (scope or {}).get("entities", {}).items()
@@ -433,10 +417,9 @@ _OTHER_BASE = "spec_" + "c" * 32
 def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
     requested: str | None, spec_id: str, reversed_blocks: bool
 ) -> None:
-    """Two blocks match the served definition outside its places. The card reads
-    the one its retrieval asked for, in whatever order the conversation keeps
-    them; a retrieval that recorded none reads its own spec and offers no
-    change, since either block could be the one."""
+    """Two blocks match the served definition outside its places. A retrieval that recorded none
+    offers no change, since either could be the one.
+    """
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
     lineage = CardLineage(
@@ -474,8 +457,6 @@ def test_a_lineage_keeps_the_spec_its_retrieval_asked_for() -> None:
 
 
 def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
-    """The frame holds Kenya and Uganda and the chart draws Kenya: Kenya is
-    the place shown, and adding Uganda is a change."""
     block = _france_kenya_block()
     scoped = card_unit.UnitCard(
         spec_id=block["spec_id"],
@@ -504,19 +485,14 @@ _DATASET = f"spec_{'f' * 32}"
 
 
 def _pick(ref: str, role: str = "recipient", base: str = _DATASET) -> dict[str, Any]:
-    """The route 5 edit route 7 writes for picking `ref` on `role` of `base`."""
     return {"base": base, "set": {"roles": {role: [ref]}}}
 
 
 def _set(ref: str) -> list[dict[str, Any]]:
-    """An entity's `edits` holding its `set` edit alone."""
     return [{"label": ref, "change": "set", "edit": _pick(ref)}]
 
 
 class _Door:
-    """Route 7's places: lists `listed` places, fails with `fail`, and with `stall`
-    waits past the deadline."""
-
     def __init__(self, listed: int = 2, *, fail: bool = False, stall: bool = False) -> None:
         self.listed, self.fail, self.stall = listed, fail, stall
 
@@ -539,7 +515,6 @@ class _Door:
 async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, door: _Door
 ) -> None:
-    """The read is refused, and the warning names the conversation and card."""
     monkeypatch.setattr(place_options, "PLACE_OPTIONS_DEADLINE_S", 0.05)
 
     with caplog.at_level(logging.WARNING), pytest.raises(place_options.PlacesUnavailableError):
@@ -564,23 +539,16 @@ async def test_a_place_read_keeps_the_cap_and_says_it_cut_the_list() -> None:
 
 
 class _Client:
-    """A `LiveApisClient` stand-in serving route 7's places, `items` for any dataset
-    and role, or the failure `fails` names."""
-
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = [
             {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edits": _set("country/UGA")}
         ]
         self.fails: BaseException | None = None
         self.partial = False
-        # Set, the reason `items` are outside the contract on purpose.
         self.off_contract: str | None = None
         self.asked = 0
-        # The dataset and role of each read, in order.
         self.asked_for: list[tuple[str, str]] = []
-        # Set, a read waits for it before it answers.
         self.held: asyncio.Event | None = None
-        # The reads running now, and how many were running at each close.
         self.reading = 0
         self.reading_at_close: list[int] = []
 
@@ -622,9 +590,6 @@ async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination
 
 
 async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
-    """A lookup no read waits on any longer still runs at shutdown. The process
-    lifecycle's close ends it before the reader's `aclose` closes the client the lookup
-    reads through."""
     client = _Client()
     client.held = asyncio.Event()
     reader = _reader(client, [0.0])
@@ -644,11 +609,7 @@ async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() ->
 async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
     caplog: pytest.LogCaptureFixture, read: str, asked: int
 ) -> None:
-    """The process lifecycle closes at shutdown, before the reader's client closes, and
-    ends the lookup a read still waits on. A read after it starts no lookup. Either read raises
-    `PlacesUnavailableError`, logged as places not read, which every reader of places
-    answers as places not read; it is not `PlacesNotServedError`, since apis may still
-    serve the door."""
+    """Not `PlacesNotServedError`, since apis may still serve the door."""
     client = _Client()
     client.held = asyncio.Event()
     reader = _reader(client, [0.0])
@@ -671,8 +632,7 @@ async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
 async def test_an_apis_mounting_no_datasets_routes_stops_the_offers_until_the_ttl_runs_out() -> (
     None
 ):
-    """A `route_group_absent` stops the offers, and reads are refused without a call,
-    until the TTL runs out and the next read finds the routes back."""
+    """`route_group_absent` also refuses reads without a call until then."""
     now = [0.0]
     client = _Client()
     client.fails = LiveApisError(status=404, code=ROUTE_GROUP_ABSENT, retryable=False)
@@ -698,10 +658,6 @@ async def test_an_apis_mounting_no_datasets_routes_stops_the_offers_until_the_tt
 
 
 class _Route7:
-    """dfo-apis' route 7 as the contract serves a bound role: two pages of same-type
-    places with data, each with its coverage and the route 5 edit picking it. Any other
-    request, the version 1 options door's body among them, answers 422."""
-
     def __init__(self) -> None:
         self.requests: list[httpx2.Request] = []
 
@@ -733,9 +689,6 @@ class _Route7:
 
 
 async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> None:
-    """The reader asks route 7 for the card's dataset and the role's definition noun,
-    page by page, posts nothing, and keeps the route 5 edit route 7 wrote for each
-    place, which names the card's dataset as its base."""
     apis = _Route7()
     reader = place_options.ApisPlaceOptions(
         base_url="http://apis.test",
@@ -761,9 +714,6 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
 
 
 async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
-    """A card's role key is asked under the noun the dataset's definition names it by.
-    An item outside the contract, one with no `edits` among them, and one whose `edits`
-    is empty are left out while the rest stay readable."""
     client = _Client()
     client.items = [
         {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edits": _set("country/UGA")},
@@ -794,8 +744,6 @@ async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
 async def test_an_apis_unreachable_at_first_costs_nothing_once_it_is_back(
     failure: BaseException,
 ) -> None:
-    """A read that cannot reach apis is refused to retry and leaves the offers
-    on, and the next read once apis is back answers."""
     now = [0.0]
     client = _Client()
     client.fails = failure
@@ -833,8 +781,9 @@ async def test_a_route_7_refusal_is_refused_for_good_and_leaves_the_offers_on(
 
 
 async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -> None:
-    """Reads of every conversation join one lookup, so it runs on no caller's deadline,
-    in shared work, and on no turn's trace."""
+    """Reads of every conversation join one lookup, so it runs on no caller's deadline or turn's
+    trace.
+    """
     seen: list[tuple[bool, object, bool]] = []
 
     class Seen(_Client):
@@ -856,7 +805,6 @@ async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -
 
 
 def test_a_roles_places_are_read_once_a_minute() -> None:
-    """A picker's read and the change applied from it make one call."""
     now = [0.0]
     client = _Client()
     reader = _reader(client, now)
@@ -893,9 +841,6 @@ async def test_a_partial_list_of_places_is_served_and_read_again() -> None:
 
 @pytest.mark.parametrize("fails", [False, True], ids=["answers", "fails"])
 async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
-    """Twenty reads of one role while its lookup runs wait on that lookup. A
-    failed lookup raises in every one of them and is kept for none, so the
-    next read asks again."""
     client = _Client()
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND if fails else None
@@ -923,9 +868,8 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     [
         ("2015", "2024", 10),
         ("2015-01", "2024-12", 120),
-        # 400 calendar days, and seven days the calendar lacks that the frame
-        # may hold: 2023-02-29 to 2023-02-31 and the 31st of April, June,
-        # September and November.
+        # 400 calendar days, and seven the calendar lacks that the frame may have: 2023-02-29 to
+        # 2023-02-31 and the 31st of April, June, September and November.
         ("2023-01-01", "2024-02-04", 407),
         ("2015-Q1", "2024-Q4", None),
     ],
@@ -934,13 +878,9 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
 def test_a_tables_place_limit_counts_the_periods_it_draws(
     start: str, end: str, periods: int | None
 ) -> None:
-    """A table draws its places' rows at every period of its window, so the
-    most places it can draw is the most whose rows at every period fit the
-    row cap, months counted as months, and no more series than a component
-    draws. The card's frame is not read, so a day window counts every day the
-    calendar lacks that the frame may hold, and the places it states fit
-    whichever it holds. A window whose periods the harness cannot count states
-    no limit."""
+    """The card's frame is not read, so a day window counts every day the calendar lacks that the
+    frame may have, and the limit fits either way.
+    """
     card = card_unit.UnitCard(spec_id="spec_x", args={}, roles={"destination": True})
     component = {"fact_summary": {"window": {"start": start, "end": end}}}
 
@@ -972,8 +912,6 @@ def test_a_tables_place_limit_counts_the_periods_it_draws(
 def test_a_one_period_tables_place_limit_is_the_released_series_per_component(
     monkeypatch: pytest.MonkeyPatch, limits: ChartLimits, most: int
 ) -> None:
-    """A table of one period draws as many places as one component draws under
-    the admitted release, its one row per place within the row cap."""
     admit(monkeypatch, limits)
     card = card_unit.UnitCard(spec_id="spec_x", args={}, roles={"destination": True})
     component = {"fact_summary": {"window": {"start": "2024", "end": "2024"}}}
@@ -984,9 +922,6 @@ def test_a_one_period_tables_place_limit_is_the_released_series_per_component(
 
 
 async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() -> None:
-    """A read woken in the same loop pass as the lookup that fails, after it
-    but before any callback the failure schedules, starts a new lookup and
-    never receives the old failure."""
     client = _Client()
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND
@@ -1021,8 +956,6 @@ async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() ->
     ids=["both", "one-form", "not-a-mapping", "none"],
 )
 def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object) -> None:
-    """The forms a coverage entry's noun states, under its axis and its own
-    label; a role whose entry states none has no noun."""
     entry: dict[str, object] = {"label": "debtorCountry", "count": 3, "axis": "destination"}
     if noun is not None:
         entry["noun"] = noun
@@ -1069,10 +1002,7 @@ _V2_BASE = identity_v2.edited("no-family", roles=_KENYA_ROLES, window=_V2_YEARS)
 def test_a_version_2_card_is_served_over_its_window_and_places_alone(
     served: dict[str, Any], places: dict[str, list[str]] | None
 ) -> None:
-    """Route 5's copy of a card's `/v2` definition over other years, a cleared window
-    reading as every year, matches the card's block with no places of its own; over
-    other places it names them under the card's role; over another facet, an edit only
-    Search makes, it matches no block."""
+    """Another facet is an edit only Search makes, so that copy matches no block."""
     assert card_unit._places_over(_V2_BASE, served, bound={}, roles={}) == places
 
 
@@ -1136,11 +1066,9 @@ def test_a_stored_card_change_mark_that_does_not_validate_is_dropped_and_logged(
 def test_a_role_takes_several_places_where_each_draws_its_own_series(
     kind: str, select: dict[str, Any], several: bool
 ) -> None:
-    """dfo-apis' assembler draws a line chart over Kenya and Uganda as two
-    series, from a select listing both or leaving the place unbound. It
-    refuses a line or bar chart listing two dimensions. It draws a bar chart
-    of two places as one bar each at one period, so a bar chart over time
-    keeps one."""
+    """dfo-apis refuses a line or bar chart listing two dimensions, and draws two places as bars
+    only at one period.
+    """
     intent = {"type": kind, "select": select}
 
     assert card_unit.takes_several(intent, ["country/KEN"]) is several
@@ -1171,19 +1099,15 @@ _G7 = ["country/USA", "country/JPN", "country/DEU", "country/FRA"]
 def test_a_role_beside_one_drawing_several_series_keeps_one_place(
     select: dict[str, Any], others: list[list[str]], several: bool
 ) -> None:
-    """A line chart whose donors draw seven series cannot draw a second
-    recipient as well."""
     intent = {"type": "line_chart", "select": select}
 
     assert card_unit.takes_several(intent, ["country/KEN"], others) is several
 
 
 def _france_kenya_block(years: tuple[int, int] = (1978, 2024)) -> dict[str, Any]:
-    """The block of France's aid to Kenya, whose part covers `years`."""
     return _part_block("spec_85bd3b844a3a080e524ee49dfd344bba", _KENYA, _FRANCE, years=years)
 
 
-# The `/v2` definition dfo-apis stores for France's aid to Kenya: every year it holds.
 _FK_DEFINITION: dict[str, Any] = {**_BASE_DEFINITION, "window": {"kind": "all"}}
 
 
@@ -1241,12 +1165,7 @@ _FETCHED_2016_2024 = {"window": {"start": "2016", "end": "2024"}}
 def test_a_card_showing_one_value_offers_the_year_it_draws(
     intent: dict[str, Any], drawn: dict[str, Any], window: tuple[int, int, bool | None] | None
 ) -> None:
-    """Fetched over 2016 to 2024, a card showing one value per series draws
-    one year, which its offer names as both bounds, read off the drawn
-    payload, since the platform's fact summary states no window for it. One
-    whose drawn year cannot be read offers no years. Other cards offer the
-    years their fact summary states. A change to a range is refused exactly
-    where the offer is of one year at a time."""
+    """The fact summary states no window for such a card, so the year is read off the drawn payload."""
     block = _france_kenya_block()
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=block["spec_id"], args={}),
@@ -1299,9 +1218,6 @@ def test_a_card_of_one_year_offers_the_years_its_series_hold(
     intent: str,
     window: tuple[int, int, int, int, list[int] | None, bool | None] | None,
 ) -> None:
-    """A part read over 2020 alone serves that year and states the years its series hold
-    data in, which are the ones its card can change to. One holding no other year, or
-    stating none, offers no years."""
     part = described_part(_BASE, "Aid", years=(2020, 2020))
     part["names"] = [_KENYA, _FRANCE]
     if held is not None:
@@ -1343,9 +1259,7 @@ def test_a_card_of_one_year_offers_the_years_its_series_hold(
 def test_a_narrowed_card_offers_the_years_its_dataset_serves_beyond_the_reported(
     served: tuple[int, int], last_held: int
 ) -> None:
-    """The years with data leave out the projected and partly reported ones, which the
-    dataset serves. A card of it narrowed to 2020 to 2024 offers them, and a change
-    outside the offer is refused with the span the offer names."""
+    """The years with data leave out the projected and partly reported ones."""
     part = with_years_held(described_part(_BASE, "Aid", years=served), 1980, last_held, [1988])
     part["names"] = [_KENYA, _FRANCE]
     block = entry_block(part)
@@ -1418,9 +1332,9 @@ def test_the_missing_years_are_those_neither_span_holds(
     run: tuple[int, bool] | None,
     years: tuple[int, int, list[int]],
 ) -> None:
-    """The years between two spans that do not touch hold nothing the part states. A
-    partly reported year is no year with data, so the gaps list it, and the part holds
-    figures for it where its read serves it."""
+    """A partly reported year is no year with data, so the gaps list it although the part can have
+    figures for it.
+    """
     part = with_years_held(described_part(_BASE, "Aid", years=served), *held)
     if run is not None:
         partial, drawn = run
@@ -1494,14 +1408,9 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
     unit: str,
     unit_set: dict[str, Any],
 ) -> None:
-    """The picker lists places from route 7 for the dataset the card draws, posting
-    only the one edit that pins what the card shows and its definition leaves unstated:
-    the year a key number draws, with the `include` of the window it reads, the
-    facets the card was drawn with, and a converted unit it was drawn in as route 5's
-    `set.unit`, which is no facet node. A change of places posts the edit route 7 wrote for
-    the place picked, of that same dataset, and draws the places picked beside the
-    other role's. A card whose definition states it all lists the places of its own
-    dataset and posts nothing."""
+    """The one edit posted pins what the card shows and its definition leaves unstated. A converted
+    unit goes as route 5's `set.unit`, since it is no facet node.
+    """
     block = _france_kenya_block(years or (1978, 2024))
     definition = {**_FK_DEFINITION, **({"window": drawn_window} if drawn_window else {})}
     card = card_unit.encoded(
@@ -1550,16 +1459,13 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
 def test_a_years_change_keeps_the_include_on_record_or_is_refused(
     include: list[str], refused: bool
 ) -> None:
-    """A change of years keeps the window `include` the definition on record states. One
-    outside route 5's contract refuses the change, which the route answers as one not
-    offered."""
     card = card_unit.UnitCard(spec_id=_SPEC, args={})
     offer = CardChanges(
         spec_id=_SPEC,
         window=WindowOffer(start_year=2015, end_year=2023, first_year=1978, last_year=2024),
     )
-    # Spread rather than `edited`, since the schema refuses an `include` outside route 5's
-    # contract, which a definition on record can still state.
+    # The schema refuses this `include`, which a definition on record can still state, so it is not
+    # built with `edited`.
     definition = {**identity_v2.vector("no-family"), "window": {"kind": "all", "include": include}}
     change = WindowChange(kind="window", start_year=2010, end_year=2020)
 
@@ -1575,8 +1481,6 @@ def test_a_years_change_keeps_the_include_on_record_or_is_refused(
 async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A line chart drawn with the facets its dataset's definition binds pins nothing.
-    The picker reads route 7 on the card's own dataset id and posts no edit."""
     card = card_unit.UnitCard(
         spec_id=_SPEC, args={}, dataset_id=_COPY, facets={"provenance": "dcid:CRS"}
     )
@@ -1596,9 +1500,6 @@ async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothi
 
 
 def test_a_pick_of_several_places_posts_one_edit_holding_each_place_listed() -> None:
-    """Each route 7 item's edit binds the role to its one place and closes the role the
-    dataset holds open. A pick of two posts one edit binding both, in pick order, with
-    the role closed once."""
     opened = {"clear": ["open_roles.recipient"]}
     listed = place_options.RolePlaces(
         places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
@@ -1626,8 +1527,6 @@ def test_a_single_window_naming_a_range_is_refused_on_the_wire() -> None:
 
 
 async def test_a_roles_places_are_listed_by_label() -> None:
-    """Search lists places by ref; a reader reads them by name, accents and
-    case ignored."""
     listed = (
         ("country/ABW", "Aruba"),
         ("country/AFG", "Afghanistan"),
@@ -1654,8 +1553,6 @@ async def test_a_roles_places_are_listed_by_label() -> None:
     ]
 
 
-# --- a card on a sum of its one retrieval -----------------------------------
-
 _OPS = ("ops_" + "c" * 32, "ocv_" + "3" * 32)
 _SUM = {"aggregation": "sum", "group_by": ["time_period", "financingRecipient"]}
 _LEFT_OUT = {"column": "financingProvider", "values": ["country/USA"]}
@@ -1674,8 +1571,6 @@ def _sum_node(parameters: Mapping[str, Any], inputs: Mapping[str, Any]) -> dict[
     }
 
 
-# The tree node of the one root a sum reads, as the runner stores it
-# (`common.apis.recipe`).
 _ROOT_NODE = {"frame": {"spec_id": _SPEC, "content_version": _CV}, "root": 0}
 
 
@@ -1685,8 +1580,6 @@ def _root(spec_id: str = _SPEC) -> dict[str, Any]:
 
 
 def _sum_recipe(**changed: Any) -> dict[str, Any]:
-    """The recipe dfo-apis' runner stores for a sum by year of one
-    retrieval, with the members `changed` names in place."""
     return {
         "schema_version": 1,
         "tree": _sum_node(_SUM, {"frame_ref": _ROOT_NODE}),
@@ -1754,10 +1647,9 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
 
 
 def _f91b184f_from_json(stored: Any) -> tuple[str, dict[str, Any]] | None:
-    """A frozen copy of `UnitCard.from_json` at commit f91b184f, the release a
-    rollback returns to, giving the `spec_id` and `args` of the card it reads.
-    That release fetches a unit change with `args` and ignores every other
-    key."""
+    """A frozen copy of `UnitCard.from_json` at commit f91b184f, the release a rollback returns to.
+    It fetches a unit change with `args` and ignores every other key.
+    """
     if not isinstance(stored, Mapping):
         return None
     spec_id, args = stored.get("spec_id"), stored.get("args")
@@ -1768,14 +1660,11 @@ def _f91b184f_from_json(stored: Any) -> tuple[str, dict[str, Any]] | None:
 
 _ARGS = {"breakdown": {"code_system": "crsPurpose", "level": 0}}
 _COPY = "spec_" + "d" * 32
-# The dataset route 5 stores for the edit pinning what a card shows.
 _PINNED = "spec_" + "e" * 32
 _PLACES = {"destination": ["country/UGA", "country/KEN"]}
 
 
 def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
-    """A card as first drawn from a retrieval that named a scope over its
-    Search block (`_retrieval_card`)."""
     lineage = _lineage((_SPEC, _CV))
     blocks = _blocks(
         {_BASE: _BASE_DEFINITION, _SPEC: {**_BASE_DEFINITION, "roles": _UGANDA}},
@@ -1788,7 +1677,6 @@ def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
 
 
 def _summed_and_scoped() -> card_unit.UnitCard:
-    """A card on a sum whose years changed."""
     return card_unit.UnitCard(
         spec_id=_SPEC,
         args=_ARGS,
@@ -1817,12 +1705,9 @@ def _summed_and_scoped() -> card_unit.UnitCard:
 def test_the_rolled_back_release_offers_no_unit_change_on_a_card_drawing_a_copy(
     build: Any, offered: bool
 ) -> None:
-    """A card drawing route 5's copy of its spec, whether a change made it or its
-    retrieval read it, is stored where the f91b184f reader finds no arguments, so that
-    release, which fetches a unit change of the spec as stored, offers the card
-    none. A card on a sum is stored under `summed` whatever it draws. A card
-    drawing its spec keeps the shape that release reads. This harness reads
-    each record back as the card it stored."""
+    """That release would fetch a unit change of the spec as stored, not of the copy, so the
+    arguments are stored where it does not look.
+    """
     card = build()
     stored = json.loads(json.dumps(card.as_json()))
 
@@ -1837,8 +1722,6 @@ def test_the_rolled_back_release_offers_no_unit_change_on_a_card_drawing_a_copy(
 def test_a_card_drawing_a_copy_stored_with_its_arguments_at_the_top_level_reads_back(
     places: dict[str, list[str]] | None,
 ) -> None:
-    """A record of a card drawing a copy whose arguments sit at the top level beside
-    its `dataset_id` reads as the same card."""
     stored = {
         "spec_id": _SPEC,
         "args": _ARGS,
@@ -1854,8 +1737,6 @@ def test_a_card_drawing_a_copy_stored_with_its_arguments_at_the_top_level_reads_
 async def test_a_card_on_its_retrievals_own_frame_reads_no_recipe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only a derived frame resting on one retrieval has its recipe read."""
-
     async def recipe_of(ref: object) -> dict[str, Any]:
         raise AssertionError(f"read the recipe of {ref}")
 
@@ -1866,8 +1747,6 @@ async def test_a_card_on_its_retrievals_own_frame_reads_no_recipe(
 
 
 def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit.UnitCard:
-    """A line chart on the sum by year and recipient of France to Kenya,
-    showing the places `shown` names."""
     block = _france_kenya_block()
     return card_unit.UnitCard(
         spec_id=block["spec_id"],
@@ -1907,12 +1786,7 @@ def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit
 def test_a_sum_offers_the_places_it_keeps_apart_and_not_the_ones_it_adds_up(
     donors: list[str], left_out: dict[str, Any], offered: dict[str, tuple[bool, int]]
 ) -> None:
-    """The sum keeps each recipient apart and adds up the donors. The
-    recipient changes as on a plain card. One donor changes only to one other,
-    so the sum still runs over one donor; two donors summed offer no change,
-    since others would give another sum under the same title, and nor does a
-    side the sum leaves a donor out of. A card holding no words for who its sum
-    leaves out offers nothing. Its unit cannot change."""
+    """Other donors than the two summed would give another sum under the same title."""
     block = _france_kenya_block()
     card = _summed_card({"destination": ["country/KEN"], "origin": donors})
     assert card.total is not None
@@ -1937,8 +1811,6 @@ def test_a_sum_cut_to_its_largest_members_offers_nothing() -> None:
     assert changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True) is None
 
 
-# --- recorded cards: a select is keyed by the frame's columns ----------------
-
 _RECORDED = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_card_selects.json").read_text()
 )
@@ -1947,9 +1819,6 @@ _RECORDED_CARDS = [name for name in _RECORDED if not name.startswith("_")]
 
 @pytest.mark.parametrize("name", _RECORDED_CARDS)
 def test_a_recorded_select_is_keyed_by_its_frames_columns(name: str) -> None:
-    """The control every recorded-card test rests on. The select the card
-    wrote, and the one the platform resolved from it, name the columns its
-    series carry, a flow role's places under the party column."""
     card = _RECORDED[name]
     columns = {key for series in card["fact_summary"]["series"] for key in series["coordinates"]}
 
@@ -1959,9 +1828,6 @@ def test_a_recorded_select_is_keyed_by_its_frames_columns(name: str) -> None:
 
 
 def test_a_recorded_card_offers_the_places_its_select_draws() -> None:
-    """Health aid to Kenya by provider, as recorded, has a frame holding
-    Kenya, Tanzania and Uganda and a select drawing Kenya under
-    `financingRecipient`. The offer names Kenya alone."""
     card = _RECORDED["health_aid_kenya_by_provider"]
     (recorded,) = card["card_changes"]["places"]
     held = {"destination": [place["id"] for place in recorded["chosen"]]}
@@ -1975,10 +1841,6 @@ def test_a_recorded_card_offers_the_places_its_select_draws() -> None:
 
 
 def test_a_summed_card_keeps_several_places_where_the_sum_adds_up_another_role() -> None:
-    """The recorded sum of health aid to Kenya, its written select and type,
-    over a frame whose providers (France and Germany) the sum adds up. The
-    providers draw no series of their own on the sum, so the recipient takes
-    several places as on a line chart of one role."""
     recorded = _RECORDED["health_aid_kenya_summed"]
     block = _france_kenya_block()
     card = card_unit.UnitCard(
@@ -2001,12 +1863,9 @@ def test_a_summed_card_keeps_several_places_where_the_sum_adds_up_another_role()
 
 
 def test_a_place_role_beside_a_list_of_one_value_takes_one_place() -> None:
-    """A card reads its written select (`stored_intent`), and the recorded
-    health aid to Kenya by provider writes its recipient as one value beside
-    its providers' list. Cut to one provider, as a change of providers writes
-    it, the providers stay a list. The platform binds a line chart's list of
-    one value as a listed dimension, so a second recipient listed beside it
-    would be refused, and the recipient takes one place."""
+    """The platform binds a list of one value as a listed dimension, so a second recipient listed
+    beside it would be refused.
+    """
     recorded = _RECORDED["health_aid_kenya_by_provider"]
     written = recorded["written_select"]
     one = {**written, "financingProvider": written["financingProvider"][:1]}
@@ -2038,13 +1897,12 @@ def test_a_place_role_beside_a_list_of_one_value_takes_one_place() -> None:
 def test_a_role_its_select_leaves_unbound_offers_the_places_it_draws(
     select: dict[str, Any], several: bool
 ) -> None:
-    """A line chart drawing Kenya and Uganda through a recipient column its
-    select leaves unbound. A change of the role writes no entry for it (as
-    the recorded debt card's redraw wrote none), so a list of one value
-    beside it stays the redraw's one listed dimension, and the role takes
-    several places. Beside a list of two values the role takes one, and a
-    card that draws two places for it offers none for it, so no offer
-    shows more places than its `max`."""
+    """A change of the role writes no select entry for it, so a list of one value beside it stays
+    the one listed dimension.
+
+    Beside a list of two the role takes one place, and a card drawing two offers none, so no offer
+    shows more places than its `max`.
+    """
     block = _france_kenya_block()
     card = card_unit.UnitCard(
         spec_id=block["spec_id"],
@@ -2066,10 +1924,9 @@ def test_a_role_its_select_leaves_unbound_offers_the_places_it_draws(
 
 
 def test_a_truncated_fact_summary_binds_no_facet_and_its_card_offers_no_change() -> None:
-    """The recorded health aid to Kenya by provider lists every series it
-    draws. Marked truncated, the facets its listed series share may not be
-    the cut ones', so none is bound, the redraw cannot be checked, and a card
-    on the retrieval's own frame offers no change."""
+    """The facets its listed series share may not be the cut ones', so none is bound and the redraw
+    cannot be checked.
+    """
     recorded = _RECORDED["health_aid_kenya_by_provider"]
     whole = recorded["fact_summary"]
     cut = {**whole, "series_truncated": {"showing": len(whole["series"]), "total": 36}}
@@ -2089,7 +1946,6 @@ def test_a_truncated_fact_summary_binds_no_facet_and_its_card_offers_no_change()
     assert changes.card_changes(card, block, fact_summary=cut, places=True) is None
 
 
-# A key number for 2022 compared with 2021, as `decide` stores a headline with a change.
 _KEY_NUMBER = {
     "type": "stat_card",
     "window": {"start": "2021", "end": "2022"},
@@ -2207,10 +2063,9 @@ def _one_year(year: int) -> dict[str, Any]:
 def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
     stored: dict[str, Any], window: dict[str, Any], years_moved: bool, start: int
 ) -> None:
-    """A key number's change of places or years fetches from the first period its
-    change compares to the year it draws, which stays the end, with the window's
-    `include`. A card with no change, a basis after the year drawn, and quarters
-    inside it fetch the one year."""
+    """A card with no change, a basis after the year drawn, and quarters inside it fetch the one
+    year.
+    """
     end = window["end_year"]
 
     widened = changes.basis_window(window, stored, years_moved=years_moved, first_year=1990)
@@ -2239,9 +2094,7 @@ def test_a_window_with_no_years_is_fetched_as_given() -> None:
 def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
     offset: int, first_year: int | None, start: int
 ) -> None:
-    """An end counted from the latest is fetched from no earlier than the first year
-    the card's data holds, and from its own offset, no more than fifty years back,
-    when that year is unknown."""
+    """Where that year is unknown the fetch goes back by the offset, fifty years at most."""
     stored = {
         "type": "stat_card",
         "change": {"derivation": "difference", "basis": [_LAST_TWO[0] | {"offset": offset}]},
@@ -2315,9 +2168,6 @@ def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
 def test_a_key_number_moved_to_another_year_keeps_the_start_it_compares_from(
     stored: dict[str, Any], year: int, kept: dict[str, Any] | None
 ) -> None:
-    """A key number "since 2015" moved to 2020 compares 2020 with 2015, and one counted
-    from the latest keeps its window. One moved to its start, one comparing the year
-    before, and one of quarters compare the year before, as a new key number does."""
     assert changes.kept_window(stored, year) == kept
 
 
@@ -2345,7 +2195,4 @@ _FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEqui
 def test_a_fetch_widens_only_where_it_binds_every_drawn_facet(
     card: card_unit.UnitCard, definition: dict[str, Any] | None, held: bool
 ) -> None:
-    """A fetch over more years than a card draws can elect another source or method
-    unless it binds every facet the card was drawn with, over the `/v2` definition on
-    record for its dataset."""
     assert changes.facets_held(card, definition) is held

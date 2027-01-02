@@ -9,9 +9,6 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cells, unit_codes
 
 
 def stated_rows(frame: Frame, *, roles: Sequence[str]) -> dict[str, Any]:
-    """What a `/v2` version's facts state of the rows of `frame`: the first of them as its
-    `preview`, each of `roles` under its column, those as its `dimensions`, and their `unit` where
-    every row has one id."""
     column = frame.table.column(UNIT_COLUMN)
     cells = unit_cells(column, unit_codes(column))
     unit = cells[0] if len(cells) == 1 else None
@@ -30,11 +27,8 @@ def stated_rows(frame: Frame, *, roles: Sequence[str]) -> dict[str, Any]:
 
 
 def mixed_unit_frame(*, with_provenance: bool = False) -> Frame:
-    """Three rows over two role columns (`reporter`, `recipient`), one with
-    `unit=None`, one with a bare unit ref, one with a converted `UnitRequest`
-    unit: every shape the frame codec's unit column has to tell apart.
-
-    `with_provenance` adds `measurementMethod` and `provenance` to the last row.
+    """Three rows with every shape the frame codec's unit column has to tell apart: `unit=None`, a
+    bare unit ref, and a converted `UnitRequest` unit.
     """
     last_row_provenance = (
         {"measurementMethod": "dcid:M1", "provenance": "dcid:P1"} if with_provenance else {}

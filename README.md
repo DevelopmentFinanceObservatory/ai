@@ -9,25 +9,22 @@ This repository is under active development. Interfaces, schemas, and data may c
 A [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/) monorepo. Each member has its own dependencies and tests, and all of them deploy together as one Cloud Run service.
 
 ```text
-packages/common/            Shared logging, telemetry, settings base, and materialisation store
+packages/common/            API client, settings, logging, tracing, and frame store shared by the services
+packages/testkit/           Test support shared by the suites
 services/harness/           Agent loop on Pydantic AI and FastAPI, streamed over SSE
 services/data-mcp/          Data discovery, minting, materialisation, and graph entity description
-services/analysis-mcp/      Deterministic computation across seven analytical verbs
+services/analysis-mcp/      Calculations over retrieved data
 services/presentation-mcp/  Canvas component authoring and frame view tools
-evals/                      Planner and studio evals; live-model runs are by hand
-docs/                       Architecture notes, the studio interface, and the MCP user guide
-deploy/                     Dockerfile and deploy notes
+evals/                      Planner and Studio evals
+docs/                       Architecture, the Studio interface, and the MCP user guide
+deploy/                     Dockerfile and the deploy runbook
 ```
-
-The harness holds the orchestrator and planner agents (`harness.agents`) and the translation, compilation and execution code (`harness.pipeline`) under `services/harness/src/harness/`. Each service uses a src layout, `services/<name>/src/<package>/`, with tests in `services/<name>/tests/`.
 
 The servers query the knowledge graph through the Datasets and Search APIs in [`apis`](https://github.com/DevelopmentFinanceObservatory/apis), and the public site in [`website`](https://github.com/DevelopmentFinanceObservatory/website) talks to the harness.
 
 ## Getting started
 
-Running the whole stack needs access to ONE's Google Cloud project (`dev-fin-observatory`) for the Gemini and Langfuse keys, and a reachable `apis` deployment for data. Without that access you can read the code, run the lint, type checks, and tests, and read the docs.
-
-Without cloud access you need [`just`](https://github.com/casey/just) and [`uv`](https://docs.astral.sh/uv/):
+The checks and tests run without cloud access. You need [`just`](https://github.com/casey/just), [`uv`](https://docs.astral.sh/uv/) and Docker:
 
 ```bash
 uv sync --all-packages
@@ -35,12 +32,13 @@ uv run playwright install --only-shell chromium   # headless Chromium for the br
 just check        # lint, type check, workflow lint, and the full test suite
 ```
 
-With access, authenticate and start the harness on `localhost:8080`, with the three MCP servers running in its process:
+Running the whole stack needs access to ONE's Google Cloud project (`dev-fin-observatory`). This starts the harness on `localhost:8080`, with the three MCP servers in its process:
 
 ```bash
 gcloud auth login
 gcloud auth application-default login
 just setup        # generates .env, syncs dependencies, installs headless Chromium and pre-commit hooks
+just apis-proxy   # in a second terminal: dev's API on localhost:8083
 just dev
 ```
 
@@ -49,10 +47,10 @@ just dev
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains how the services fit together.
-- [Studio interface](docs/frontend-interface.md) is the integration guide for frontend developers, and [the wire contract](docs/studio-contract-v1.md) records the protocol decisions behind it.
+- [The Studio wire contract](docs/studio-contract-v1.md) has the rules the website follows when it talks to the harness.
 - [MCP user guide](docs/guide/connect.md) shows how to connect an AI assistant to the DFO server.
-- [Maintainer notes](docs/development.md) cover configuration, secrets, and upgrade hazards, and [deploy/README.md](deploy/README.md) covers deploys.
-- Each component has its own README: [common](packages/common/README.md), [harness](services/harness/README.md), [data-mcp](services/data-mcp/README.md), [analysis-mcp](services/analysis-mcp/README.md), and [presentation-mcp](services/presentation-mcp/README.md).
+- [Maintainer notes](docs/development.md) cover configuration, secrets, and moving the API pin, and [deploy/README.md](deploy/README.md) covers deploys.
+- Each component has its own README: [common](packages/common/README.md), [testkit](packages/testkit/README.md), [evals](evals/README.md), [harness](services/harness/README.md), [data-mcp](services/data-mcp/README.md), [analysis-mcp](services/analysis-mcp/README.md), and [presentation-mcp](services/presentation-mcp/README.md).
 
 ## Contributing
 

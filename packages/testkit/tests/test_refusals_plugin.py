@@ -1,6 +1,3 @@
-"""`testkit.refusals_plugin` fails the test each refused reply falls in, and tells a run that
-lists refusals apart from one that enforces them."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,14 +1,5 @@
-"""Best-effort reads and writes of the lineage rows a card or a turn stores.
-
-A lineage row helps a later draw state its sources, and nothing waits on it
-past a small bound or fails for want of it. `bounded_read` runs one read for
-at most a budget, used by the card lineage read
-(`harness.studio.clients.executor.McpExecutor`) and the turn frame lineage
-restore (`harness.turn.store.TurnStore`). `execute_in_savepoint` runs a
-statement without risking the write around it, used by the card lineage insert
-(`harness.turn.conversation.store.writes.insert_card_lineage`). Each takes its caller's
-logger and a label it builds only when it logs, so a call that succeeds
-formats nothing.
+"""Best-effort reads and writes of the lineage rows a card or a turn stores. Such a row helps a
+later draw state its sources, so nothing waits on it past a small bound or fails for want of it.
 """
 
 from __future__ import annotations
@@ -33,13 +24,10 @@ async def bounded_read[T](
     logger: logging.Logger,
     what: Callable[[], str],
 ) -> T | None:
-    """`read`'s result, or `None` when it fails or runs past `budget_s`,
-    logged as a warning on `logger` that starts with `what()`. The read runs
-    as a task of its own, so a connection that stalls while the read is
-    cancelled holds up only that task. A read past its budget, or whose
-    caller is cancelled, is cancelled and kept in `held` until it finishes
-    its cleanup, and logged on `logger` if that fails. A read whose own
-    result can be `None` reads the same as one that failed."""
+    """`None` when the read fails or runs past `budget_s`, logged. It runs as another task, so a
+    connection that stalls while the read is cancelled holds up only that task, which `held`
+    keeps until its cleanup ends.
+    """
     task = asyncio.create_task(read)
     try:
         done, _ = await asyncio.wait({task}, timeout=budget_s)
@@ -64,11 +52,10 @@ def _abandon(
     logger: logging.Logger,
     what: Callable[[], str],
 ) -> None:
-    """Cancel `task` and hold it in `held` until it finishes, without waiting. The
-    process lifecycle keeps it too: a task abandoned before the shutdown's drain ends
-    has its cleanup waited for, up to the shutdown's deadline, before the engine it
-    reads through is disposed, and one abandoned after the drain ended is cancelled
-    at once (`common.service.lifecycle.Lifecycle.keep`)."""
+    """Cancel `task` and keep it in `held` until it finishes, without waiting. The process lifecycle
+    waits for its cleanup, up to the shutdown's deadline, before the engine it reads through is
+    disposed.
+    """
     task.cancel()
     held.add(task)
     LIFECYCLE.keep(task)
@@ -89,11 +76,9 @@ async def execute_in_savepoint(
     logger: logging.Logger,
     failure: Callable[[], str],
 ) -> None:
-    """Run `statement` with `params` on `conn` in a savepoint, so a failure
-    leaves the caller's transaction to commit. A transient fault
-    (`harness.pipeline.surface.tool_surface.transient`) raises, for the whole
-    write to be retried; any other is logged at error on `logger` as
-    `failure()`."""
+    """Run `statement` in a savepoint, so a failure leaves the caller's transaction to commit. A
+    transient fault raises, for the whole write to be retried, and any other is logged.
+    """
     try:
         async with conn.begin_nested():
             await conn.execute(statement, params)

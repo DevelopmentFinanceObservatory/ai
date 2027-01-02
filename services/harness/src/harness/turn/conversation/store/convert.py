@@ -1,115 +1,12 @@
 """Converts a conversation's stored records from version 1 datasets to `/v2` datasets.
 
-A conversation stored before Studio read `/v2` holds version 1 spec blocks, identities
-and spec ids in its turn records, its open turn's draft and its cards. `converted`
-rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
-version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
-dataset it imports the identity to (`import_definition`). For one whose part the records
-use (`_used_in_full`), it then asks route 4 to describe that dataset (`described_answer`),
-and route 7 for the currencies it converts to (`read_currency_offer`), which dfo-apis reads
-off the part it has just described. A dataset the records hold by its identity alone, as
-most of those a plan offered and did not use, keeps its definition alone, and a later turn
-that pins it has it described then. Each is asked once per conversation, at most `REMOTE_CONCURRENCY` calls in flight across the
-process and `CONVERSATION_CONCURRENCY` of them for one conversation, so a large history
-leaves the other permits to the conversations loading beside it. The currencies are read
-under permits of their own (`_CurrencyReads`), so no import or describe waits for one. A
-caller that serves no reader passes `converted` permits of its own in place of the
-process's.
+The rewrite is durable and leaves no version 1 shape for a reader after the load, except that a
+stored frame or version keeps its `spec_id` with its `content_version`, because dfo-apis serves a
+stored version at the pair it was minted as. Free text keeps the ids it names.
 
-The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
-runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
-stamped, within `harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`, and
-answers `conversation_converting` past it. `harness.db.conversion_restore` puts a
-converted conversation back for a rollback.
-
-The currencies are held on the newest turn's record (`currencies`), as a turn that read
-them holds them, so a converted card offers every unit dfo-apis converts its dataset to
-(`harness.turn.conversation.state.ConversationState.earlier_currencies`). Where route 7
-fails, or has not answered `CURRENCY_OFFER_DEADLINE_S` after the conversion started and
-the rest of it is done, the conversation converts without them: the failure is logged,
-the card offers the units its described part lists, and a later turn's search or plan
-that reads the dataset reads them again.
-
-The described part is the dataset as stored, which no words of the planner's chose: it
-has no word roles and marks no axis as the planner's, as a dataset handed over from
-Search does. Each version 1 block becomes that part's block
-(`harness.plan.search.answer.entry_block`), keeping the old block's record of the
-search that served it (`harness.plan.state.standing.SHOWING_KEYS`); each version 1
-identity becomes the imported definition; and every structured occurrence of the
-version 1 id, as a value or a map key, becomes the `/v2` id, except in a frame pair.
-Free text keeps the ids it names. The conversation records `aliases`, each version 1
-id to its `/v2` id, and its stamp (`KEY_CONVERTED`), so a second run changes nothing.
-
-Every version 1 shape a stored record can hold is rewritten here, so no reader after
-the load reads one. A search reading's version 1 scope record (`scope`), on a reading
-or on a plan source's `aligned_basis`, becomes the scope alternatives of the part its
-dataset was imported to (`scope_options`,
-`harness.plan.search.alternatives.settled_alternatives`), which name the `/v2`
-dataset's own options. Each axis the record's choices settled by the user's words, a
-carried choice or a switch stays settled that way (`_stored_options`), so a later
-search carries it (`harness.plan.search.alternatives.carried_entries`). The record's
-wording, its dropped entries and its served-figure corrections go with it; a closed
-turn keeps the lines it showed as text (`basis_line`, its chips). A record of a
-dataset that was not imported is dropped. A choice id (`"<dataset>:<axis>"`), as an
-applied chip's record holds one, moves with its dataset, so a chip offered before the
-conversion, its ids moved at ingress (`canonical_id`), applies to the converted
-reading.
-
-A stored card's version 1 `get_data` scope (`unit_card.scope`: `entities` by role,
-each place `dcid:`-marked, a `window`, `facets` by frame column) becomes the dataset it
-draws (`harness.cards.units.card.UnitCard.dataset_id`): the dataset route 5 stores for
-the edit of the card's `/v2` dataset that reads it there (`_scope_set`, every member
-the scope replaced whole written as route 5's `set` and `clear` over the imported
-definition), with the places it binds (`UnitCard.places`), and the definition route 6
-stores for that copy recorded on the newest turn, as a fetched copy's is. A scope that
-names a place by anything but its node, or a facet column with no contract key, or
-that route 5 refuses for good, leaves the card with no `unit_card`, so it offers no
-change; route 5 or 6 failing any other way converts nothing, as a failed import does.
-A reading's stored `fetch` arguments (`FetchReading.args`) holding a version 1 `scope`
-hold its edit instead (`edit`, `_scope_set`), so a chip's fetch of a converted reading
-validates; a scope that cannot be written so is dropped from them, and the chip reads
-the dataset as stored.
-
-A stored frame or version keeps the pair it was minted as, a `spec_id` with a
-`content_version` beside it, its version 1 id included: dfo-apis' version routes read a
-version by its own row, so the version 1 pair is the one they serve it at. Each card's
-stored lineage (`conversation_card_lineage`) moves too: a member holding a version 1
-`get_data` manifest holds instead the version result of that stored version
-(`harness.db.version_1.version_result`), so every reader of a lineage reads a version
-result (`harness.pipeline.surface.retrieved.Retrieved`), and the dataset the card's
-retrieval asked for (`requested_spec_id`) becomes the `/v2` dataset it was imported
-to. A lineage holding a member that cannot move, its dataset refused say, is deleted
-(`_Moves.lineage`).
-
-A dataset dfo-apis refuses to import (`harness.plan.search.dataset_definition.importer_refused`)
-leaves history only: its blocks and identities are dropped, and each turn's reading of
-it becomes a history stub (`HISTORY_STUBS_KEY`: its sentence, its version 1 id and the
-refusal's code), so the prior ledger's `spec_ids` leave it out and it cannot be pinned,
-fetched or offered a price choice. The before-image of the rows, kept by the job that
-writes them (`harness.db.price_key_rewrite`), is the one place its block survives.
-
-A dataset described here whose describe dfo-apis refuses for a reason that holds for it
-(`DESCRIBE_REFUSALS`: `dataset_unknown`, a describe naming no one definite part,
-`describe_not_definite`, or one of the importer's own reasons) is refused the same
-way, under that code. An import or describe that failed any other way (no answer, a
-5xx, a 429, a route group not mounted, an answer outside the contract, a 401 or 403,
-a 4xx with no problem code, no dfo-apis client) converts nothing and stamps nothing
-(`ConversionOutcome.TRANSIENT`), so a fix on the dfo-apis side mends it, and the load
-that ran it refuses its request (`ConversionPendingError`).
-
-A refused dataset is history wherever the records would name it: its readings
-become stubs, and every structured field of a turn record or the turn state that
-names it (a map keyed by it, a plan source or candidate naming it, an id in a list)
-leaves it out. Cards keep it. An open turn whose cursor holds a
-version 1 dataset is closed `abandoned` before the conversion, as `begin_turn` closes
-a turn left open: converting its pins would change a plan awaiting approval. The
-datasets of its blocks (`StoredValues.open_turn`) are imported with the rest, so the
-readings its closing record keeps name `/v2` datasets.
-
-`canonical_in` is the one reader of `aliases` and the history stubs, called where an
-id enters from outside the harness's state: a client request (`canonical_id`), and a
-pin or fetch the model writes, through the ids the turn opens with
-(`conversation_ids`, `harness.turn.slots.keys.CONVERSATION_IDS_SLOT`).
+A dataset dfo-apis refuses for good becomes history, which cannot be pinned, fetched or offered a
+price choice. Any other failure of an import, a describe or a card's copy converts and stamps
+nothing, so that a later run can mend it. Unread currencies do not stop a conversion.
 """
 
 from __future__ import annotations
@@ -126,6 +23,7 @@ from typing import Any, Final, TypeGuard
 from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
 from common.apis.identity_view import identity_window
+from common.apis.scope_names import scope_axis, scope_option
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
@@ -179,46 +77,27 @@ from harness.turn.conversation.store.serialize import (
 
 logger = logging.getLogger(__name__)
 
-# A turn record's history stubs: each reading of a dataset dfo-apis refused to import,
-# as `{"sentence", "spec_id", "refused"}`.
+# A turn record's readings of datasets dfo-apis refused to import, as `{"sentence", "spec_id",
+# "refused"}`.
 HISTORY_STUBS_KEY: Final = "history_stubs"
-# The code an id that names a history stub is refused with at ingress.
 HISTORY_ONLY: Final = "dataset_history_only"
-# The codes a request on a conversation its load could not convert is refused with:
-# retryable, and not (`ConversionPendingError`).
+# A retryable refusal, and one only the sweep's report settles.
 CONVERSION_PENDING: Final = "conversation_converting"
 CONVERSION_REFUSED: Final = "conversation_unconvertible"
-# The code a conversion fails under when no answer to an import arrived.
 IMPORT_UNAVAILABLE: Final = "import_unavailable"
-# The codes a describe of an imported dataset is refused with that hold for the
-# dataset itself, which no later ask mends: the dataset unknown, a describe naming no
-# one definite part, or one of the importer's own reasons. Any other failure (no
-# answer, a 5xx, a 429, a route group not mounted, an answer outside the contract, a
-# 401 or 403, a 4xx with no problem code, no client installed) leaves the
-# conversation unconverted.
+# The describe refusals that hold for the dataset itself, which no later ask mends. Any other
+# failure leaves the conversation unconverted.
 DESCRIBE_REFUSALS: Final = frozenset({"dataset_unknown", DESCRIBE_NOT_DEFINITE, *IMPORTER_REFUSALS})
-# The import links a release that recorded them kept in a turn record and in the open
-# turn's state, which the aliases replace.
+# Import links an earlier release kept, which the aliases replace.
 _IMPORTED: Final = "imported"
-# The key a turn record keeps the user's own words under
-# (`ConversationState.earlier_user_words`), and the keys that mark a turn whose message
-# the harness wrote: a chip, a change to a card, a line shown in the message's place.
 _USER_WORDS: Final = "user_words"
 _WRITTEN_BY_HARNESS: Final = ("applied_choice", "card_change", "user_display")
 _TURN_IMPORTED: Final = "turn_imported"
-# The key a search reading and a plan source's `aligned_basis` held a version 1 scope
-# record under, and the key its `/v2` scope alternatives take.
 _V1_SCOPE: Final = "scope"
 _SCOPE_OPTIONS: Final = "scope_options"
-# The `get_data` arguments a card entry stores for the next turn's model
-# (`harness.studio.edit.reads.FETCHED_KEY`), whose version 1 scope moves as a reading's
-# fetch arguments do (`_fetch_args_moved`).
 _FETCHED_WITH: Final = "fetched_with"
-# The axes a choice id (`"<dataset>:<axis>"`) names: a rule axis, or a count choice's
-# (`harness.cards.records.chips.count_choice_id`).
 _CHOICE_AXES: Final = frozenset({*RULE_AXES, "count"})
-# What settled a version 1 scope choice (its `provenance`), as a `/v2` part states it
-# (`harness.plan.search.alternatives.SettledBy`).
+# A version 1 scope choice's `provenance`, as a `/v2` part states it.
 _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
     "explicit": "asked",
     "carried": "carried",
@@ -228,20 +107,11 @@ _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
 
 @dataclass(frozen=True)
 class _Imported:
-    """A version 1 dataset's import: the `/v2` dataset's id, its definition and the
-    route 4 part describing it, `None` for a dataset no record uses in full
-    (`_used_in_full`)."""
-
     dataset_id: str
     definition: Mapping[str, Any]
     part: Mapping[str, Any] | None
 
     def described(self) -> Mapping[str, Any]:
-        """The part.
-
-        Raises:
-            LookupError: the dataset was not described.
-        """
         if self.part is None:
             raise LookupError(f"{self.dataset_id} was imported and not described")
         return self.part
@@ -259,9 +129,6 @@ class _Failed:
 
 @dataclass(frozen=True, slots=True)
 class _CardsFailed:
-    """The cards whose copy route 5 or route 6 failed to give, as component key to
-    code."""
-
     codes: dict[str, str]
 
 
@@ -272,13 +139,12 @@ async def converted(
     remote_permits: asyncio.Semaphore | None = None,
     currency_permits: asyncio.Semaphore | None = None,
 ) -> Conversion:
-    """`values`, a conversation's stored values, converted to `/v2` datasets and stamped;
-    `values` as they are when stamped already, or when an import or describe failed
-    for a reason a later run can mend (`ConversionOutcome.TRANSIENT`). The currencies are
-    waited for until `currency_deadline_s`, or `CURRENCY_OFFER_DEADLINE_S`, after the
-    start. Route 7 reads take `currency_permits` and the other calls `remote_permits`,
-    each the process's own (`CURRENCY_CONCURRENCY`, `REMOTE_CONCURRENCY`) when not given;
-    the conversation holds `CONVERSATION_CONCURRENCY` of either at most."""
+    """`values` converted and stamped, or unchanged when they are stamped already or an import, a
+    describe or a card's copy failed for a reason a later run can mend
+    (`ConversionOutcome.TRANSIENT`).
+
+    A caller that serves no reader passes its permits, so that it takes none of the process's.
+    """
     if values.turn_state.get(KEY_CONVERTED) is True:
         return Conversion(ConversionOutcome.STAMPED, values)
     wait_s = CURRENCY_OFFER_DEADLINE_S if currency_deadline_s is None else currency_deadline_s
@@ -288,15 +154,13 @@ async def converted(
 
 
 async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -> Conversion:
-    """`converted` for `values` not stamped yet, each call under a permit of `own` and the
-    currencies of each dataset imported read through `reads`."""
     stored = [
         values.turn_state,
         *values.turns,
         *values.components.values(),
         *values.lineages.values(),
-        # The open turn's blocks: a turn they make close `abandoned` keeps its
-        # readings, which name their datasets by these blocks' ids.
+        # A turn these blocks close as `abandoned` keeps its readings, which name their datasets by
+        # the blocks' ids.
         *values.open_turn,
     ]
     identities = version_1_identities(stored)
@@ -377,29 +241,21 @@ async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -
     )
 
 
-# The key a stored card entry keeps its `harness.cards.units.card.UnitCard` under
-# (`CARD_UNIT_KEY`), and the key a version 1 one held its `get_data` scope under.
 _CARD_UNIT: Final = "unit_card"
-# The contract's facet key of each frame column a version 1 scope bound a facet by.
+# The contract's facet key of each frame column a version 1 scope bound.
 _FACET_KEYS: Final = {
     "provenance": "provenance",
     "measurementMethod": "measurement_method",
     "measurement_method": "measurement_method",
     "unit": "unit",
 }
-# The statuses route 5 refuses an edit with for good.
 _REFUSED_STATUSES: Final = frozenset({400, 404, 409, 422})
 
 
 def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The route 5 `set` and `clear` that read the dataset whose `/v2` definition is
-    `definition` under `scope`, a version 1 `get_data` scope, each of whose members
-    replaced that member whole: roles by the noun the definition names them under
-    (`definition_role`), each place's `dcid:` mark dropped, every role the scope leaves
-    out and the definition binds cleared, and a role the definition holds open closed;
-    facets by the contract's keys (`_FACET_KEYS`), every axis the scope leaves out
-    cleared; the window as a definition states one (`dataset_window`). `None` where
-    the scope restates the definition.
+    """The route 5 `set` and `clear` that read the dataset of `definition` under `scope`, a version
+    1 `get_data` scope, or `None` where the scope restates the definition. Each member of a
+    version 1 scope replaced that member whole, so what the scope leaves out is cleared.
 
     Raises:
         ValueError: If the scope names a place by anything but its `dcid:`-marked node,
@@ -444,10 +300,9 @@ def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[
 
 
 def _fetch_args_moved(args: object, definition: Mapping[str, Any] | None) -> object:
-    """`args`, a reading's stored `fetch` arguments (`FetchReading.args`), each one
-    holding a version 1 `scope` holding its edit (`_scope_set`) over `definition`, the
-    `/v2` definition of the reading's dataset, instead. A scope that cannot be written
-    so, or with no definition, is dropped."""
+    """A reading's stored `fetch` arguments with each version 1 `scope` replaced by its edit. A
+    scope that cannot be written as an edit is dropped.
+    """
     if not isinstance(args, list):
         return args
     moved: list[Any] = []
@@ -477,12 +332,10 @@ async def _drawn_cards(
     definitions: Mapping[str, Mapping[str, Any]],
     own: _Share,
 ) -> tuple[dict[str, Any], dict[str, Mapping[str, Any]]] | _CardsFailed:
-    """`components`, the moved card entries, each card whose `unit_card` holds a
-    version 1 `scope` drawing the dataset route 5 stores for it (`_drawn_card`) over
-    `definitions`, the `/v2` definition of each imported dataset by its id, with the
-    route 6 definition of each copy by its id; `_CardsFailed`, each failed card's
-    component key with its code, where route 5 or 6 failed for a reason a later run
-    can mend. `own` is the conversation's share of the remote permits (`_permit`)."""
+    """The moved card entries, each with a version 1 `scope` drawing a stored copy instead, and each
+    copy's definition by its id. `_CardsFailed` where route 5 or 6 failed for a reason a later
+    run can mend.
+    """
     held = {
         key: entry
         for key, entry in components.items()
@@ -515,11 +368,9 @@ async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no c
     definitions: Mapping[str, Mapping[str, Any]],
     own: _Share,
 ) -> tuple[dict[str, Any], str, Mapping[str, Any]] | _Failed | None:
-    """`unit`, a stored `UnitCard` holding a version 1 `scope`, drawing the dataset
-    route 5 stores for that scope's edit of its `/v2` dataset (`_scope_set`), with the
-    copy's id and its route 6 definition; `None` where the card cannot draw one (its
-    dataset not imported, a scope `_scope_set` cannot write, or one route 5 refuses for
-    good); `_Failed` where route 5 or 6 failed otherwise."""
+    """The unit drawing the dataset route 5 stores for its scope's edit, with that dataset's id and
+    definition. `None` where the card cannot draw one for good: it then offers no change.
+    """
     spec_id, scope = unit.get("spec_id"), unit["scope"]
     kept = {k: v for k, v in unit.items() if k != "scope"}
     definition = definitions.get(spec_id) if isinstance(spec_id, str) else None
@@ -563,17 +414,13 @@ async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no c
         else None
     )
     moved = {**kept, "dataset_id": copy, **({"places": places} if places else {})}
-    # A card drawing a copy keeps its arguments under `scoped`, as `UnitCard.as_json`
-    # writes it.
+    # `UnitCard.as_json` writes the arguments of a card that draws a copy under `scoped`.
     if "args" in moved and "summed" not in moved:
         moved["scoped"] = {"args": moved.pop("args")}
     return moved, copy, copied
 
 
 def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any]]:
-    """The version 1 identity of each dataset `values` holds one for, by its id: a
-    recorded or plan source's identity, or a spec block's, stating a `shape` and no
-    `"identity_version": 2`."""
     found: dict[str, Mapping[str, Any]] = {}
     for spec_id, recorded in collect(values).items():
         stated = [
@@ -587,10 +434,9 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
 
 
 def _used_in_full(values: Iterable[object]) -> set[str]:
-    """The id of each dataset whose part the rewrite of `values` reads: one with a version 1
-    block, under its `spec_id` or the key the map holds it by, one a reading or an aligned basis
-    holding a version 1 scope record read, or was based on, and one a card draws and offers
-    changes of."""
+    """The ids of the datasets whose part the rewrite reads. Only these are described: a dataset
+    named by its identity alone is described when a later turn pins it.
+    """
     used: set[object] = set()
     left: list[tuple[object, object]] = [(None, value) for value in values]
     while left:
@@ -608,22 +454,17 @@ def _used_in_full(values: Iterable[object]) -> set[str]:
     return {one for one in used if isinstance(one, str)}
 
 
-# The most dfo-apis calls the conversions a process's loads run have in flight at once: each
-# dataset's import and its describe, and each card's route 5 copy and
-# route 6 read, each hold one permit (`_remote_permits`), so a large history waits its
-# turn within the load's deadline rather than sending every import at once.
+# The most dfo-apis calls a process's loads have in flight for conversions, so that a large history
+# does not send every import at once.
 REMOTE_CONCURRENCY: Final = 8
-# The most of those permits one conversation holds at once. A large history then
-# leaves the rest to the conversations loading beside it, which convert within their
-# own deadlines while it runs.
+# The most permits one conversation takes, so that a large history leaves the rest to the
+# conversations converting beside it, each within its load's deadline.
 CONVERSATION_CONCURRENCY: Final = 2
-# How long after a conversion starts it still waits for route 7 to list currencies: one
-# deadline for every dataset of the conversation, retries included, well under a load's
-# (`harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`). A conversation converts
-# without the currencies not read by then.
+# How long after its start a conversion waits for currencies, for all its datasets and with retries.
+# It stays well under a load's `CONVERSION_DEADLINE_S`. Without them, the card offers the units its
+# described part lists.
 CURRENCY_OFFER_DEADLINE_S: Final = 10.0
-# The most route 7 reads the conversions a process's loads run have in flight at once, beside
-# the `REMOTE_CONCURRENCY` other calls; one conversation holds `CONVERSATION_CONCURRENCY`.
+# The most route 7 reads in flight, beside the `REMOTE_CONCURRENCY` other calls.
 CURRENCY_CONCURRENCY: Final = 8
 type _LoopPermits = weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
 _REMOTE_PERMITS: Final[_LoopPermits] = weakref.WeakKeyDictionary()
@@ -631,7 +472,6 @@ _CURRENCY_PERMITS: Final[_LoopPermits] = weakref.WeakKeyDictionary()
 
 
 def _on_loop(permits: _LoopPermits, size: int) -> asyncio.Semaphore:
-    """The running loop's semaphore in `permits`, made with `size` permits on first use."""
     loop = asyncio.get_running_loop()
     if (held := permits.get(loop)) is None:
         held = permits[loop] = asyncio.Semaphore(size)
@@ -639,19 +479,16 @@ def _on_loop(permits: _LoopPermits, size: int) -> asyncio.Semaphore:
 
 
 def _remote_permits() -> asyncio.Semaphore:
-    """The running loop's permits for the conversions' imports, describes and card reads."""
     return _on_loop(_REMOTE_PERMITS, REMOTE_CONCURRENCY)
 
 
 def _currency_permits() -> asyncio.Semaphore:
-    """The running loop's permits for the conversions' route 7 reads."""
     return _on_loop(_CURRENCY_PERMITS, CURRENCY_CONCURRENCY)
 
 
 @dataclass(frozen=True)
 class _Share:
-    """One conversation's permits (`own`), and those it shares with the conversations
-    converting beside it (`shared`)."""
+    """One conversation's permits, and those it shares with the conversations converting beside it."""
 
     own: asyncio.Semaphore
     shared: asyncio.Semaphore
@@ -659,17 +496,17 @@ class _Share:
 
 @asynccontextmanager
 async def _permit(share: _Share) -> AsyncGenerator[None]:
-    """One of the conversation's permits, then one of the shared ones, each waited for in
-    turn. A conversation at its share waits on its own permits, so it never queues more
-    than its share for the others."""
+    """The conversation's permit is taken first, so a conversation at its share never queues for
+    more of the shared ones.
+    """
     async with share.own, share.shared:
         yield
 
 
 class _CurrencyReads:
-    """The route 7 reads of one conversion: each dataset's started once it is described
-    (`start`), under permits no other call takes, and collected once the rest of
-    the conversion is done (`listed`)."""
+    """The route 7 reads of one conversion, under separate permits so that no import or describe
+    waits for one.
+    """
 
     def __init__(self, deadline_s: float, permits: asyncio.Semaphore) -> None:
         self._deadline_s = deadline_s
@@ -680,8 +517,9 @@ class _CurrencyReads:
         self._stopped = False
 
     def start(self, dataset_id: str) -> None:
-        """Read the currencies of `dataset_id` (`read_currency_offer`), once. Nothing after
-        `stop`: a describe that outlives a conversion another one failed starts no read."""
+        """Start reading the currencies of `dataset_id`, once. After `stop` it does nothing, since a
+        describe can outlive the conversion that another one failed.
+        """
         if not self._stopped and dataset_id not in self._reads:
             self._reads[dataset_id] = asyncio.create_task(self._read(dataset_id))
 
@@ -690,9 +528,9 @@ class _CurrencyReads:
             return await read_currency_offer(dataset_id)
 
     async def listed(self, dataset_ids: Iterable[str]) -> dict[str, tuple[CurrencyOption, ...]]:
-        """The currencies route 7 lists for each of `dataset_ids`, all started, by id. One
-        whose read failed is left out, as is one not read by the deadline
-        after the conversion started, logged as a failed read is."""
+        """The currencies of each of `dataset_ids`, all of which were started. One that failed or
+        was not read by the deadline is left out.
+        """
         reads = {one: self._reads[one] for one in dataset_ids}
         if not reads:
             return {}
@@ -713,7 +551,6 @@ class _CurrencyReads:
         return currencies
 
     async def stop(self) -> None:
-        """Cancel every read still running, wait for each to end, and start no more."""
         self._stopped = True
         for read in self._reads.values():
             read.cancel()
@@ -724,7 +561,6 @@ class _CurrencyReads:
 async def _currency_reads(
     deadline_s: float, permits: asyncio.Semaphore
 ) -> AsyncGenerator[_CurrencyReads]:
-    """A conversion's `_CurrencyReads`, none left running when it ends."""
     reads = _CurrencyReads(deadline_s, permits)
     try:
         yield reads
@@ -740,10 +576,11 @@ async def _import(
     *,
     describe: bool,
 ) -> _Imported | _Refused | _Failed:
-    """The `/v2` dataset dfo-apis imports `spec_id` to and, with `describe`, its describe, or
-    why not, each call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
-    once it is described: route 7 answers from the described part dfo-apis keeps, and
-    asked beside the describe it computes that part a second time."""
+    """The `/v2` dataset dfo-apis imports `spec_id` to, or why not.
+
+    The currencies are read after the describe: route 7 answers from the described part dfo-apis
+    keeps, and asked beside the describe it computes that part a second time.
+    """
     async with _permit(own):
         link = await import_definition(spec_id, identity)
     if link is None:
@@ -763,7 +600,6 @@ async def _import(
 async def _described_part(
     spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: _Share
 ) -> dict[str, Any] | _Refused | _Failed:
-    """The route 4 part describing `dataset_id`, imported from `spec_id`, or why not."""
     try:
         async with _permit(own):
             described = await described_answer(dataset_id, definition=definition)
@@ -778,16 +614,16 @@ async def _described_part(
 
 
 def _is_frame_pair(value: Mapping[str, Any]) -> bool:
-    """Whether `value` names a stored frame or version by its pair, a `spec_id` with a
-    `content_version` beside it, which keeps the version 1 id it was stored under:
-    dfo-apis serves a stored version at the pair it was minted as."""
+    """Whether `value` names a stored frame or version, which keeps its version 1 id because
+    dfo-apis serves it at the pair it was minted as.
+    """
     return isinstance(value.get("spec_id"), str) and isinstance(value.get("content_version"), str)
 
 
 def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
-    """Whether `values` hold a version 1 identity, or name any of `ids` as a value or
-    a map key, a JSON document held as a string included, as a turn's state holds
-    its plan (`harness.plan.state.plan_slots.PLAN_SLOT`)."""
+    """Whether `values` have a version 1 identity or name any of `ids`, also inside a JSON document
+    stored as a string, as a turn's state stores its plan.
+    """
     values = list(values)
     if version_1_identities(values):
         return True
@@ -805,7 +641,6 @@ def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
 
 
 def _decoded(text: str) -> object:
-    """The JSON document `text` holds, `None` where it holds none."""
     try:
         return json.loads(text)
     except ValueError:
@@ -813,9 +648,9 @@ def _decoded(text: str) -> object:
 
 
 def _abandoned(values: StoredValues) -> StoredValues:
-    """`values` with the open turn closed `abandoned`, as `ConversationState.begin_turn`
-    closes a turn left open: its record appended, and the turn state's keys the close
-    changes."""
+    """`values` with the open turn closed as `ConversationState.begin_turn` closes a turn left open.
+    Converting its pins would change a plan awaiting approval.
+    """
     flat: dict[str, Any] = {
         **values.turn_state,
         **{f"{TURN_ITEM_PREFIX}{index}": record for index, record in enumerate(values.turns)},
@@ -846,10 +681,6 @@ def _abandoned(values: StoredValues) -> StoredValues:
 
 
 class _Moves:
-    """The rewrite of stored values: each imported dataset's blocks, identities and ids
-    moved to its `/v2` dataset, and each refused dataset's blocks and identities
-    dropped."""
-
     def __init__(self, imported: Mapping[str, _Imported], refused: Mapping[str, str]) -> None:
         self.imported = imported
         self.refused = refused
@@ -857,13 +688,12 @@ class _Moves:
         self.definitions = {one.dataset_id: one.definition for one in imported.values()}
 
     def record(self, record: Mapping[str, Any], turns: Sequence[str]) -> dict[str, Any]:
-        """A turn record moved, each reading of a refused dataset a history stub, and
-        the definition of each imported dataset whose block it holds recorded as its
-        identity, which its price decisions are keyed by. `turns` are the user's words
-        (`_user_words`) of each turn up to this one. The record keeps its own, so prices the
-        user named in it still hold for a later question, and a dataset whose version 1 search
-        named its prices is held in them where the user's words name them too
-        (`_prices_asked`): the model writes the words of a search."""
+        """A turn record moved.
+
+        `turns` are the user's words of each turn up to this one. A dataset whose version 1 search
+        named its prices is marked as asked for in them only where the user's words name them too,
+        because the model writes the words of a search.
+        """
         readings, stubs = self._stubbed(record.get("readings"))
         held = {k: v for k, v in record.items() if k != _IMPORTED}
         if stubs:
@@ -889,8 +719,6 @@ class _Moves:
         return moved
 
     def draft(self, turn_state: Mapping[str, Any]) -> dict[str, Any]:
-        """The turn state moved, its import links dropped and its readings of a refused
-        dataset left out."""
         held = {k: v for k, v in turn_state.items() if k != _TURN_IMPORTED}
         readings, stubs = self._stubbed(held.get(KEY_TURN_READINGS))
         if stubs:
@@ -917,21 +745,17 @@ class _Moves:
         return kept, stubs
 
     def value(self, value: Any, owner: str | None = None, *, history: bool = False) -> Any:
-        """`value` moved. `owner` is the dataset the map holding `value` keys it by.
+        """`value` moved. `owner` is the dataset the map with `value` keys it by.
 
-        With `history`, in a turn record or the turn state, a refused dataset is
-        history wherever an imported one would be moved: a map entry keyed by its
-        id, a list member that is its id or a map naming it as `spec_id` (a plan
-        source, a candidate, a held block), and a map entry whose value is either,
-        are left out, so no reader can pin, fetch or offer it. The history stubs
-        keep it. A card keeps it (`history` false), and the client's request naming
-        it is refused at ingress (`canonical_id`)."""
+        With `history`, in a turn record or the turn state, every entry and list member that names a
+        refused dataset is left out, so that no reader can pin, fetch or offer it. A card keeps it,
+        and `canonical_id` refuses a client's request that names it.
+        """
         if isinstance(value, str):
             return self._alias_id(value)
         if isinstance(value, list):
             moved: list[Any] = []
-            # A list naming a dataset by two ids, version 1 ids imported to one
-            # dataset or one beside that dataset's own id, names it once.
+            # Two version 1 ids can import to one dataset, which the list then names once.
             named = {self.aliases[m] for m in value if isinstance(m, str) and m in self.aliases}
             for member in value:
                 if history and self._names_refused(member):
@@ -943,6 +767,7 @@ class _Moves:
             return moved
         if not isinstance(value, Mapping):
             return value
+        value = version_1.scope_record(value)
         if _is_v1_scope(value.get(_V1_SCOPE)):
             value = self._scope_moved(value)
         spec_id = value.get("spec_id")
@@ -963,8 +788,8 @@ class _Moves:
                 out[key] = member
                 continue
             moved_key = self._alias_id(key)
-            # The entry the map holds under the `/v2` id, or the first of two version 1
-            # ids imported to one dataset, is the one kept.
+            # The entry under the `/v2` id, or the first of two version 1 ids imported to one
+            # dataset, is kept.
             if moved_key != key and (moved_key in value or moved_key in out):
                 continue
             if key == "identity" and imported is not None and version_1.is_identity(member):
@@ -986,11 +811,10 @@ class _Moves:
         return out
 
     def _scope_moved(self, holder: Mapping[str, Any]) -> dict[str, Any]:
-        """`holder`, a reading or an aligned basis holding a version 1 scope record,
-        with the record replaced by the scope alternatives of the part its dataset was
-        imported to (`_stored_options`), or dropped where that dataset was not. Its
-        dataset is the one it read (`spec_id`), the dataset its record's choices compiled
-        to, else the record's base (`id`): the options active there are the ones shown."""
+        """`holder` with its version 1 scope record replaced by the scope alternatives of the
+        imported part, or dropped where there is none. The part is that of `spec_id`, the dataset
+        the record's choices compiled to, because the options active there are the ones shown.
+        """
         scope = holder[_V1_SCOPE]
         moved = {key: member for key, member in holder.items() if key != _V1_SCOPE}
         own = holder.get("spec_id")
@@ -998,28 +822,19 @@ class _Moves:
         options = _stored_options(imported.described(), scope) if imported is not None else None
         if options is not None:
             moved[_SCOPE_OPTIONS] = options
-        # A reading's choice ids named the record's base (`"<base>:<axis>"`); where that
-        # is another dataset than the reading's own, the reading keeps it as the base
-        # its choice ids name (`SearchReading.choice_base`), aliased as every id is.
+        # A reading's choice ids name the record's base, which is kept where the reading's dataset
+        # is another one.
         base = scope.get("id")
         if "status" in holder and isinstance(base, str) and base != holder.get("spec_id"):
             moved.setdefault("choice_base", base)
         return moved
 
     def lineage(self, entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """A card's stored lineage (`StoredValues.lineages`) with each version 1 member
-        moved: its frame key and the row's pair kept, the dataset it asked for
-        (`requested_spec_id`) becoming the `/v2` dataset that dataset was imported to,
-        and its manifest the version result of the stored version
-        (`version_1.version_result`). `entry` itself when it
-        holds no version 1 member.
+        """A card's stored lineage with each version 1 manifest replaced by a version result.
 
-        `None`, which deletes the row, when a member is neither a version result nor
-        a version 1 manifest that converts: its dataset refused or never imported, or
-        its manifest missing a fact a version result needs. The card keeps its place
-        on the canvas, and an edit of it, which finds no lineage, is withheld
-        `provenance_unavailable` (`harness.studio.clients.executor.McpExecutor`); the
-        row's before-image is kept (`harness.db.price_key_rewrite`)."""
+        `None`, which deletes the row, when a member cannot move. The card stays on the canvas, and
+        an edit of it is withheld as `provenance_unavailable`.
+        """
         members = entry.get("members")
         if not isinstance(members, list):
             return None
@@ -1031,8 +846,7 @@ class _Moves:
         moved = [self._member(member) for member in members]
         if any(member is None for member in moved):
             return None
-        # The row's frame pairs (`spec_id`, `requested_spec_id`, each beside its
-        # content version column) keep the version 1 ids they were stored under.
+        # These are frame pairs, which keep the version 1 ids they were stored under.
         return {
             "spec_id": entry.get("spec_id"),
             "requested_spec_id": entry.get("requested_spec_id"),
@@ -1040,7 +854,6 @@ class _Moves:
         }
 
     def _member(self, member: object) -> dict[str, Any] | None:
-        """A lineage member moved (`lineage`), `None` where it cannot be."""
         if not isinstance(member, Mapping) or not isinstance(member.get("manifest"), Mapping):
             return None
         manifest = member["manifest"]
@@ -1073,38 +886,32 @@ class _Moves:
         }
 
     def _alias_id(self, text: str) -> str:
-        """`text` moved: an imported dataset's id becomes its `/v2` id, and so does the
-        dataset a choice id (`"<dataset>:<axis>"`) names, as a chip or an applied
-        choice holds one."""
+        """`text` moved, also where it is a choice id (`"<dataset>:<axis>"`) or a scope option's id."""
         if (moved := self.aliases.get(text)) is not None:
             return moved
         head, sep, axis = text.rpartition(":")
+        axis = scope_axis(axis)
         if sep and axis in _CHOICE_AXES and (dataset := self.aliases.get(head)) is not None:
             return f"{dataset}:{axis}"
-        return text
+        return scope_option(text)
 
     def _alias(self, spec_id: object) -> object:
-        """`spec_id` moved to its `/v2` dataset where it names an imported one."""
         return self.aliases.get(spec_id, spec_id) if isinstance(spec_id, str) else spec_id
 
     def _names_refused(self, value: object) -> bool:
-        """Whether `value` is a refused dataset's id, or a map naming one as its
-        `spec_id`."""
         if isinstance(value, str):
             return value in self.refused
         return isinstance(value, Mapping) and value.get("spec_id") in self.refused
 
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
-        """The block of the part `spec_id` was imported to, keeping `block`'s record of
-        the search that served it."""
+        """The imported part's block, with `block`'s record of the search that served it."""
         view = entry_block(self.imported[spec_id].described())
-        kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
+        shown = version_1.scope_record(block)
+        kept = {key: self.value(shown[key]) for key in SHOWING_KEYS if key in shown}
         return {**view, **kept}
 
 
 def _user_words(record: Mapping[str, Any]) -> str:
-    """The user's own words of the turn `record`, empty for a turn whose message the harness wrote.
-    A record of a release that kept no `user_words` takes them from the message it stored."""
     if stored := record.get(_USER_WORDS):
         return str(stored)
     if any(record.get(key) for key in _WRITTEN_BY_HARNESS):
@@ -1113,10 +920,10 @@ def _user_words(record: Mapping[str, Any]) -> str:
 
 
 def _prices_asked(block: Mapping[str, Any], named: NamedPrices | None) -> dict[str, Any]:
-    """`block`, a described part's, with the unit it is served in `settled_by` `asked`
-    (`harness.plan.search.part_reads.prices_bound`) where `named`, the prices of the user's words,
-    are its prices. A described part states its unit `held`, which leaves the prices open to the
-    harness's default."""
+    """`block` with its active unit `settled_by` `asked` where the user's words name its prices. A
+    described part states its unit as `held`, which leaves the prices open to the harness's
+    default.
+    """
     part = block[ANSWER_ENTRY_KEY]
 
     def is_asked(option: Mapping[str, Any]) -> bool:
@@ -1133,35 +940,31 @@ def _prices_asked(block: Mapping[str, Any], named: NamedPrices | None) -> dict[s
 
 
 def _is_v1_scope(value: object) -> TypeGuard[Mapping[str, Any]]:
-    """Whether `value` is a version 1 scope record a stored reading held: its choices
-    and the identity they compiled to."""
     return isinstance(value, Mapping) and {"choices", "compiled", "base"} <= value.keys()
 
 
 def _stored_options(part: Mapping[str, Any], scope: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The scope alternatives a reading of `part`, the `/v2` part a dataset was imported
-    to, keeps (`settled_alternatives`), each axis the version 1 record `scope` settled
-    by the user's words or a carried choice settled the same way (`asked`, `carried`)
-    and each axis its ledger switched read as a switch (`SWITCHED`): a described part
-    states every axis `held`, which no later search carries. `None` where the part
-    lists no alternatives."""
+    """The scope alternatives a reading of `part` keeps, each axis settled as the version 1 record
+    `scope` settled it. A described part states every axis as `held`, which no later search
+    carries. `None` where the part lists no alternatives.
+    """
     settled = {
-        str(choice["axis"]): how
+        scope_axis(str(choice["axis"])): how
         for choice in scope.get("choices") or ()
         if isinstance(choice, Mapping)
         and (how := _SETTLED_BY_PROVENANCE.get(str(choice.get("provenance")))) is not None
     }
     for step in scope.get("ledger") or ():
         if isinstance(step, Mapping) and isinstance(step.get("axis"), str):
-            settled[step["axis"]] = SWITCHED
+            settled[scope_axis(step["axis"])] = SWITCHED
     options = settled_alternatives({**entry_block(part), SETTLED_AXES_BLOCK_KEY: settled})
     return options.model_dump(mode="json", exclude_none=True) if options is not None else None
 
 
 class HistoryOnlyError(Exception):
-    """An id naming a dataset the conversation holds as history only: dfo-apis refused
-    to import it (`code`, `HISTORY_ONLY`), so it cannot be pinned, fetched or changed;
-    search again."""
+    """An id of a dataset dfo-apis refused to import, which cannot be pinned, fetched or changed.
+    The remedy is a new search.
+    """
 
     code = HISTORY_ONLY
 
@@ -1172,8 +975,6 @@ class HistoryOnlyError(Exception):
 
 
 def history_only(conversation: ConversationState) -> dict[str, str]:
-    """Each dataset `conversation`'s turn records hold as a history stub, by id, to the
-    code dfo-apis refused it with."""
     return {
         str(stub["spec_id"]): str(stub.get("refused"))
         for record in conversation.turns
@@ -1183,9 +984,6 @@ def history_only(conversation: ConversationState) -> dict[str, str]:
 
 
 def conversation_ids(conversation: ConversationState) -> dict[str, Any] | None:
-    """What `canonical_in` reads of `conversation`, as the turn's state holds it
-    (`harness.turn.slots.keys.CONVERSATION_IDS_SLOT`): its `aliases` and its
-    `history_only` datasets. `None` when it holds neither."""
     aliases, refused = dict(conversation.aliases), history_only(conversation)
     if not (aliases or refused):
         return None
@@ -1193,10 +991,9 @@ def conversation_ids(conversation: ConversationState) -> dict[str, Any] | None:
 
 
 def canonical_in(ids: Mapping[str, Any], spec_id: str) -> str:
-    """The dataset `spec_id`, an id from outside the harness's state, names in the
-    conversation whose ids are `ids` (`conversation_ids`): the `/v2` dataset a
-    version 1 id was converted to, else `spec_id` itself, a `/v2` id or one the
-    conversation does not hold.
+    """The dataset `spec_id` names in the conversation of `ids` (`conversation_ids`). Every id from
+    outside the harness's state, in a client's request or written by the model, goes through
+    here.
 
     Raises:
         HistoryOnlyError: If `spec_id` names a history stub.
@@ -1217,13 +1014,26 @@ def canonical_id(conversation: ConversationState, spec_id: str) -> str:
     return canonical_in(conversation_ids(conversation) or {}, spec_id)
 
 
+def canonical_choice(
+    conversation: ConversationState, choice_id: str, option_id: str
+) -> tuple[str, str]:
+    """A chip's choice and option as `conversation` names them, since a chip offered before the
+    conversion names a version 1 dataset, axis and option.
+
+    Raises:
+        HistoryOnlyError: If either names a history stub.
+    """
+    head, sep, axis = choice_id.partition(":")
+    choice = f"{canonical_id(conversation, head)}{sep}{scope_axis(axis)}"
+    return choice, scope_option(canonical_id(conversation, option_id))
+
+
 class ConversionPendingError(Exception):
-    """A conversation stored before Studio read `/v2` datasets that its load could not
-    convert (`harness.turn.conversation.store.store.StudioStore.load`), so it is
-    served to no request. `retryable` when a later load can convert it
-    (`CONVERSION_PENDING`): an import or describe that failed for a reason that can
-    pass, a live lease, the database. Else its price decisions' keys collide
-    (`CONVERSION_REFUSED`), which only the sweep's report settles."""
+    """A conversation its load could not convert, which is served to no request.
+
+    It is `retryable` when a later load can convert it. Otherwise its price decisions' keys collide,
+    which only the sweep's report settles.
+    """
 
     def __init__(self, conversation: int, outcome: str, *, retryable: bool) -> None:
         super().__init__(f"conversation {conversation} is not converted ({outcome})")

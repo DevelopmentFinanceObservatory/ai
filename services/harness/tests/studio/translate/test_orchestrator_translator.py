@@ -1,6 +1,3 @@
-"""`harness.studio.translate.translator.Translator` over the turn's events, in the order an agent's
-run emits them."""
-
 from __future__ import annotations
 
 import logging
@@ -76,7 +73,6 @@ from ...support.cards.v2_units import v2_block
 from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
-# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")
 
 
@@ -94,9 +90,6 @@ def _translator() -> Translator:
 def _event(
     *parts: types.Part, partial: bool = False
 ) -> TextDelta | ModelResponded | ToolsAnswered | None:
-    """The event the agent's run emits for `parts`: a streamed chunk's answer
-    text (`partial`), none for a chunk of thought alone, which the run does
-    not stream, the answers of a response's calls, or a whole response."""
     if partial:
         text = "".join(part.text or "" for part in parts if part.text and not part.thought)
         return TextDelta(text) if text else None
@@ -107,12 +100,10 @@ def _event(
 
 
 def _status(text: str, failure: dict[str, Any] | None = None) -> AgentStatus:
-    """The status line an `orchestrate` entry opens with."""
     return AgentStatus(text=text, failure=failure)
 
 
 def _handed_off(kind: str) -> NodeDone:
-    """`orchestrate` finishing on the hand-off of `kind` its run ended on."""
     return NodeDone(node="orchestrate", label=kind, output={"kind": kind})
 
 
@@ -151,7 +142,6 @@ async def test_streamed_text_is_sent_once_and_completed_whole():
 
 
 async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn_used():
-    """The note is sent as one more delta, so the deltas add up to the message."""
     translator = _translator()
     conversation = translator._conversation
     conversation.turn.readings = [
@@ -165,7 +155,6 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
             "fetch": {"summary": "12 observations"},
         }
     ]
-    # The `/v2` part Search answered, served in current US dollars.
     conversation.turn.specs = {"spec_c": v2_block(spec_id="spec_c")}
 
     frames = await _frames(translator, _event(types.Part(text="Climate support grew.")))
@@ -211,8 +200,6 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
 async def test_a_tool_call_completes_on_its_response_and_a_line_names_what_the_model_reads(
     name, args, answer, step, reading
 ):
-    """The tool's complete frame comes first, so a page showing the last
-    frame shows the model reading the result."""
     translator = _translator()
     call = types.FunctionCall(id="call_1", name=name, args=args)
     response = types.FunctionResponse(id="call_1", name=name, response=answer)
@@ -253,8 +240,6 @@ async def test_text_after_a_hand_off_is_not_shown_until_the_next_run_starts():
     translator = _translator()
     call = types.FunctionCall(id="call_1", name="ask_user", args={"question": "Which Congo?"})
 
-    # The run ends on the hand-off; the next run, after the answer, opens
-    # under its own status line.
     frames = await _frames(
         translator,
         _event(types.Part(function_call=call)),
@@ -273,7 +258,6 @@ async def test_text_after_a_hand_off_is_not_shown_until_the_next_run_starts():
 @pytest.mark.parametrize(
     ("answer", "code", "retry_mode"),
     [
-        # An answer that states no code still fails its step with a sentence.
         ({"error": "search is down"}, None, None),
         (
             {"refusal": "request_invalid: /input/scope/window", "code": "request_invalid"},
@@ -290,7 +274,6 @@ async def test_text_after_a_hand_off_is_not_shown_until_the_next_run_starts():
             "tool_budget_spent",
             "do_not_retry",
         ),
-        # A refusal body states its own code.
         (
             {
                 "outcome": "refusal",
@@ -305,8 +288,6 @@ async def test_text_after_a_hand_off_is_not_shown_until_the_next_run_starts():
 async def test_a_tool_that_returned_an_error_or_a_refusal_is_a_failed_step_with_its_codes_sentence(
     answer, code, retry_mode
 ):
-    """The reason is written for the model, so the failed line states the
-    sentence of the answer's code and none of its prose."""
     translator = _translator()
     call = types.FunctionCall(id="call_1", name="fetch", args={"spec_id": "spec_x"})
     failed = types.FunctionResponse(id="call_1", name="fetch", response=answer)
@@ -324,8 +305,7 @@ async def test_a_tool_that_returned_an_error_or_a_refusal_is_a_failed_step_with_
 
 
 async def test_step_ids_stay_unique_across_the_segments_of_one_turn():
-    """Studio resumes a paused turn into one Activity entry keyed by step_id,
-    and each segment gets a fresh translator over the same conversation."""
+    """Studio keys a turn's Activity entry by `step_id`, and each segment gets a fresh translator."""
     conversation = ConversationState(conversation_id="c1")
     recorder = RecordingExecutor(_no_executor, store=unconnected_store())
     first = Translator(conversation=conversation, recorder=recorder)
@@ -344,9 +324,7 @@ async def test_step_ids_stay_unique_across_the_segments_of_one_turn():
 @pytest.mark.parametrize(
     "answer",
     [
-        # Its budget spent.
         {"error": "plan has been called 1 time(s) this turn, its limit."},
-        # Its asks past the planner's limits: a refusal, with no "error".
         {"refusal": "plan recorded nothing: asks lists 7 outputs, more than 6.", "code": "x"},
     ],
 )
@@ -407,7 +385,6 @@ async def test_the_models_thinking_sends_no_thought_text():
     ("counts", "detail"),
     [
         ("DFO holds 92 datasets.", "DFO holds 92 datasets."),
-        # The model's instruction to quote no count is not shown to the user.
         (COUNTS_UNAVAILABLE, None),
     ],
 )
@@ -429,7 +406,6 @@ async def test_explain_dfos_step_shows_the_counts_it_read(counts, detail):
     ]
 
 
-# A refusal detail with every slot a `STOP_SENTENCES` template reads filled.
 _FILLED_DETAIL = {
     "tool": "propose_plan",
     "reference": "4f2a9c0d1e7b4a55",
@@ -442,7 +418,6 @@ _FILLED_VALUES = ("propose", "4f2a9c0d", "aid_by_donor", "forecast", "U.S.", "7"
 
 
 async def _plan_failed_step(failure: object) -> ActivityStep:
-    """The failed step a plan hand-back with no plan shows for `failure`."""
     frames = await _frames(
         _translator(),
         _status("Reading your question"),
@@ -457,7 +432,6 @@ async def _plan_failed_step(failure: object) -> ActivityStep:
     return next(f for f in frames if f.event == "activity.step" and f.status is StepStatus.FAILED)
 
 
-# The admission refusals that record nothing, each of which can end a plan.
 _PROPOSAL_REFUSALS = (
     ProblemCode.BUDGET_EXHAUSTED,
     ProblemCode.QUESTION_FIXED,
@@ -471,9 +445,9 @@ _PROPOSAL_REFUSALS = (
 
 @pytest.mark.parametrize("code", [*StopCode, *_PROPOSAL_REFUSALS])
 async def test_a_plan_the_planner_refused_shows_its_code_s_sentence_and_none_of_its_detail(code):
-    """The refusal's own sentence is filled for the agent with a tool name, a
-    reference, a requirement id or the declined ask. The step reads the
-    failure table by the code alone."""
+    """The refusal's sentence names tools and ids for the agent, so the step reads the failure table
+    by the code alone.
+    """
     refused = {"code": code, "detail": _FILLED_DETAIL}
     reason = refusal_sentence(refused)
 
@@ -494,8 +468,6 @@ async def test_a_plan_declined_whole_shows_the_cause_its_declines_share():
 
 
 async def test_a_hand_back_for_constant_prices_reads_as_a_search_for_them():
-    """`prices_unserved` hands the turn back for a search, which may still
-    answer, so its step does not read as data that does not cover the question."""
     failed = await _plan_failed_step({"code": "prices_unserved"})
 
     assert failed.detail == failure_sentence("prices_unserved")
@@ -505,7 +477,6 @@ async def test_a_hand_back_for_constant_prices_reads_as_a_search_for_them():
 @pytest.mark.parametrize(
     ("failure", "code"),
     [
-        # A reason written for the agent stays out, and the code's sentence shows.
         (
             {"code": "internal_error", "reason": "the planner ran past 400 events"},
             "internal_error",
@@ -525,8 +496,6 @@ async def test_a_plan_the_planner_could_not_make_shows_as_a_failed_step_with_its
 
 
 async def test_a_plan_that_ran_is_read_from_the_execute_nodes_result_through_the_hand_back():
-    """The line opens at the execute node's result, so it covers `plan_done`,
-    and the hand-back's status keeps it running until the agent's next move."""
     translator = _translator()
     executed = NodeDone(node="execute", label="ok", output={"frame_refs": []})
     hand_back = _status(ORCHESTRATOR_PLAN_RAN_STATUS)
@@ -542,9 +511,9 @@ async def test_a_plan_that_ran_is_read_from_the_execute_nodes_result_through_the
 
 
 async def test_thinking_leaves_the_reading_line_running_until_the_answer_text():
-    """Studio hides thought text, so a thought chunk, streamed or in a
-    finished call, leaves the line the model reads under running. The
-    answer's first text completes it."""
+    """Studio hides thought text, so only the answer's first text completes the line the model reads
+    under.
+    """
     translator = _translator()
     call = types.FunctionCall(id="call_1", name="make_charts", args={"charts": [{}]})
     response = types.FunctionResponse(
@@ -572,8 +541,6 @@ async def test_a_plan_sent_back_for_a_replan_opens_no_reading_line():
 
 
 async def test_a_successful_hand_off_to_the_planner_shows_only_the_planner_status_line():
-    """The hand-off call shows no step; "Working on a plan" opens and the
-    planner's own status lines follow it."""
     translator = _translator()
     call = types.FunctionCall(id="call_1", name="plan", args={"brief": "b", "asks": ["a"]})
 
@@ -609,9 +576,6 @@ _LONG_ASK = (
     ids=["one", "several", "long", "first-blank", "strings", "a-string", "none"],
 )
 async def test_the_planning_line_names_what_the_plan_is_drafted_for(asks, detail):
-    """ "Working on a plan" carries the first output the hand-off asks for and
-    how many more, within 110 characters, and keeps it when the planner node
-    opens the same line."""
     translator = _translator()
     args = {"brief": "b", **({"asks": asks} if asks is not None else {})}
     call = types.FunctionCall(id="call_1", name="plan", args=args)
@@ -656,7 +620,6 @@ async def test_a_failed_skill_read_shows_and_a_successful_one_does_not():
 
 
 _FAULT = {"error": "boom", "code": "internal_error"}
-# data-mcp's refusal of a call whose arguments the model must correct.
 _SLIP = {
     "error": "open_roles word 'purpose' names no recognised role",
     "code": "request_invalid",
@@ -676,7 +639,6 @@ def _response(call_id: str, name: str, answer: dict[str, Any]) -> Any:
 
 
 def _plan_card() -> Paused:
-    """The approval pause a planner that made a plan leads to."""
     plan = scripted_plan("kenya life expectancy", spec_id=None)
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
     return Paused(kind="approve", interrupt_id=wire_id("int"), round=1, payload=payload)
@@ -687,8 +649,6 @@ def _no_plan() -> AgentStatus:
 
 
 def _settled_failures(frames: list) -> list[ActivityStep]:
-    """The latest frame of each step that failed, as Studio's Activity record
-    keeps it: the latest frame on a step_id wins."""
     steps = [frame for frame in frames if frame.event == "activity.step"]
     failed = {frame.step_id for frame in steps if frame.status is StepStatus.FAILED}
     latest = {frame.step_id: frame for frame in steps if frame.step_id in failed}
@@ -696,8 +656,7 @@ def _settled_failures(frames: list) -> list[ActivityStep]:
     return list(latest.values())
 
 
-# A hand-off whose ask lists donors one by one and totals across them, and
-# the orchestrator's refusal of it.
+# The ask lists donors one by one and also totals across them, which the orchestrator refuses.
 _ASKED_TWICE = {"brief": "b", "asks": [{"by": ["donor"], "over": ["donor"], "across": "2022"}]}
 _ASK_SLIP = {
     "error": "plan: asks.0: `by` lists donor and `over` totals across donor.",
@@ -715,7 +674,6 @@ _ASK_SLIP = {
             _call("c2", "plan", {"brief": "b", "asks": [{"by": ["donor"], "across": "2022"}]}),
             _handed_off("plan"),
         ],
-        # A skill read under a wrong name.
         lambda: [
             _call("c1", "get_skill", {"name": "wrong"}),
             _response("c1", "get_skill", {**_SLIP, "code": "skill_not_found"}),
@@ -726,9 +684,9 @@ _ASK_SLIP = {
     ids=["hand-off", "skill-read"],
 )
 async def test_a_quiet_call_the_model_corrects_shows_no_failed_step(events):
-    """A hand-off or a skill read shows only when it fails, and a refusal
-    the model corrects is no failure: a line stating one, even settled later,
-    reads as a fault in the system."""
+    """A refusal the model corrects is no failure, and a line stating one reads as a fault in the
+    system.
+    """
     translator = _translator()
 
     frames = [*await _frames(translator, *events()), *await translator.finish()]
@@ -740,28 +698,24 @@ async def test_a_quiet_call_the_model_corrects_shows_no_failed_step(events):
 @pytest.mark.parametrize(
     "events",
     [
-        # f7b: the same search, tried again.
         lambda: [
             _call("c1", "search", _SEARCH),
             _response("c1", "search", _FAULT),
             _call("c2", "search", _SEARCH),
             _response("c2", "search", {"parts": []}),
         ],
-        # A refusal that asked for a corrected call, then the corrected call.
         lambda: [
             _call("c1", "search", {**_SEARCH, "open_roles": ["purpose"]}),
             _response("c1", "search", _SLIP),
             _call("c2", "search", _SEARCH),
             _response("c2", "search", {"parts": []}),
         ],
-        # f6a: a hand-off that hit a fault, then one the planner took.
         lambda: [
             _call("c1", "plan", {"brief": "b", "asks": ["a"]}),
             _response("c1", "plan", _FAULT),
             _call("c2", "plan", {"brief": "b again", "asks": ["a"]}),
             _handed_off("plan"),
         ],
-        # A planner that made no plan, then a plan made on a second hand-off.
         lambda: [
             _no_plan(),
             _call("c2", "plan", {"brief": "b"}),
@@ -777,8 +731,7 @@ async def test_a_quiet_call_the_model_corrects_shows_no_failed_step(events):
     ],
 )
 async def test_a_failed_step_a_later_try_made_good_settles_as_complete(events):
-    """A failed line standing beside an answer reads as a failure the user
-    must weigh, so a later try of the same step settles it on its own id."""
+    """A failed line beside an answer reads as a failure the user must weigh."""
     translator = _translator()
 
     frames = await _frames(translator, *events())
@@ -789,9 +742,6 @@ async def test_a_failed_step_a_later_try_made_good_settles_as_complete(events):
 
 
 async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_succeeds():
-    """The refusal of a `search` call that sends no parts (argument validation)
-    asks for a corrected call, so the later search settles the first line."""
-
     async def resolver(**_: Any) -> dict[str, Any]:
         return {"part_digests": []}
 
@@ -821,30 +771,24 @@ async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_s
 @pytest.mark.parametrize(
     "events",
     [
-        # A different search is another step, not a retry.
         lambda: [
             _call("c1", "search", _SEARCH),
             _response("c1", "search", _FAULT),
             _call("c2", "search", {"parts": [{"variable": "FDI to Kenya"}]}),
             _response("c2", "search", {"parts": []}),
         ],
-        # f5b: no plan, then an answer from separate fetches.
         lambda: [
             _no_plan(),
             _call("c2", "fetch", {"spec_id": "spec_x"}),
             _response("c2", "fetch", {"summary": "12 observations"}),
             _event(types.Part(text="Here are both figures.")),
         ],
-        # A hand-off the planner took, which then made no plan.
         lambda: [
             _call("c1", "plan", {"brief": "b"}),
             _handed_off("plan"),
             _no_plan(),
         ],
-        # A failure no later step tried again: the turn ends on it.
         lambda: [_call("c1", "search", _SEARCH), _response("c1", "search", _FAULT)],
-        # A hand-off refused as one to correct, which the model never
-        # corrected: held to the segment's end, it shows then.
         lambda: [
             _call("c1", "plan", _ASKED_TWICE),
             _response("c1", "plan", _ASK_SLIP),
@@ -875,7 +819,6 @@ _OTHER_CHARTS = {"charts": [{"title": "Aid to Kenya by donor"}]}
 _BAR = {"frame": "f1", "type": "bar_chart"}
 _NAMED_CHARTS = {"charts": [{**_BAR, "title": "Aid to Kenya in 2024"}]}
 _CORRECTED_CHARTS = {"charts": [{**_BAR, "title": "Aid to Kenya"}]}
-# `make_charts` refusing a chart whose title names a year of its frame.
 _TITLE_REFUSED = {
     "charts": [
         {
@@ -889,7 +832,6 @@ _TITLE_REFUSED = {
 
 
 def _calls(*calls: tuple[str, str, dict[str, Any]]) -> Any:
-    """One model call that makes several tool calls at once."""
     return _event(
         *(
             types.Part(function_call=types.FunctionCall(id=call_id, name=name, args=args))
@@ -912,7 +854,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
 @pytest.mark.parametrize(
     ("events", "settled"),
     [
-        # Two refusals asking for a correction, then a call that completes.
         (
             lambda: [
                 _call("c1", "search", _SLIPPED),
@@ -924,8 +865,7 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.COMPLETE, StepStatus.COMPLETE],
         ),
-        # A correction that hits a fault leaves the slip waiting; the fault
-        # itself is keyed by its own arguments.
+        # A correction that hits a fault leaves the slip waiting.
         (
             lambda: [
                 _call("c1", "search", _SLIPPED),
@@ -946,7 +886,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.FAILED, StepStatus.FAILED],
         ),
-        # Parallel corrections, one failing and one completing, either order.
         (
             lambda: [
                 _call("c1", "search", _SLIPPED),
@@ -971,7 +910,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.COMPLETE, StepStatus.FAILED],
         ),
-        # Another tool's call corrects nothing.
         (
             lambda: [
                 _call("c1", "search", _SLIPPED),
@@ -981,8 +919,7 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.FAILED],
         ),
-        # A call made beside the refused one, in the same batch, is no
-        # correction of it.
+        # A call in the same batch as the refused one is no correction of it.
         (
             lambda: [
                 _calls(
@@ -993,8 +930,7 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.FAILED],
         ),
-        # A correction failed by its outcome, with no error in its answer,
-        # leaves the slip waiting too.
+        # A correction can fail by its outcome, with no error in its answer.
         (
             lambda: [
                 _call("c1", "make_charts", {"charts": "Aid to Kenya"}),
@@ -1010,7 +946,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.COMPLETE, StepStatus.FAILED],
         ),
-        # A chart refused for a title the model corrects, then the corrected call.
         (
             lambda: [
                 _call("c1", "make_charts", _NAMED_CHARTS),
@@ -1020,7 +955,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.COMPLETE],
         ),
-        # The corrected chart drawn beside others corrects it too.
         (
             lambda: [
                 _call("c1", "make_charts", _NAMED_CHARTS),
@@ -1041,8 +975,7 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
             ],
             [StepStatus.FAILED],
         ),
-        # A chart of another frame or another type drawn later leaves the
-        # refused one undrawn.
+        # A chart of another frame or type does not correct the refused one.
         (
             lambda: [
                 _call("c1", "make_charts", _NAMED_CHARTS),
@@ -1103,8 +1036,6 @@ def _responses(*responses: tuple[str, str, dict[str, Any]]) -> Any:
     ],
 )
 async def test_a_later_call_of_its_tool_that_completes_settles_a_slip(events, settled):
-    """A refusal that asks the model to correct its call is settled by any
-    later call of the same tool that completes, whatever its arguments."""
     translator = _translator()
 
     frames = await _frames(translator, *events())
@@ -1182,8 +1113,6 @@ async def test_a_search_step_leads_with_the_words_searched_for(args, led_by):
 
 
 async def test_a_long_search_line_is_cut_within_the_cap_while_it_runs():
-    """The running line of a search is within 110 characters; the label stays as
-    for any search."""
     variable = "total official development assistance from the United Kingdom to health " * 3
     args = {"parts": [{"variable": variable.strip()}]}
     search = types.FunctionCall(id="call_1", name="search", args=args)
@@ -1226,8 +1155,6 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
     ]
     summary = "24 observations, 2000-2023 · World Development Indicators"
     answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary}}
-    # The search tool's state write, which `studio._keep_turn_records` keeps
-    # on the conversation before the translator sees the event.
     translator._conversation.turn.readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"},
         {"text": "infant mortality", "status": "definite", "spec_id": "spec_im"},
@@ -1255,7 +1182,6 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
     )
 
     lines = [(f.label, f.detail) for f in frames if f.event == "activity.step" and f.tool is None]
-    # Several fetches read as one line naming each measure in its detail.
     assert lines[-1] == (
         "Looking at the data",
         f"life expectancy: {summary}; infant mortality: {summary}",
@@ -1283,9 +1209,6 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
 
 
 async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a_resume():
-    """A fetch in a resumed segment, or in a later turn, finds the measure in
-    the readings the conversation kept, a chosen candidate included. A reading
-    stored under a dataset's id, its own or one a switch copied, names nothing."""
     conversation = ConversationState(conversation_id="c1")
     conversation.turns = [
         {
@@ -1346,7 +1269,6 @@ def _refused_chart(title: str, code: str) -> dict[str, Any]:
             },
             [("binding_invalid", ["B"])],
         ),
-        # The charts past the limit of one call are named too.
         (
             ["A", "B"],
             {
@@ -1355,7 +1277,6 @@ def _refused_chart(title: str, code: str) -> dict[str, Any]:
             },
             [("chart_not_drawn", ["B"])],
         ),
-        # Charts refused for one reason share it, in the order they were asked.
         (
             ["A", "B", "C"],
             {
@@ -1371,8 +1292,6 @@ def _refused_chart(title: str, code: str) -> dict[str, Any]:
     ids=["refused", "past-the-limit", "two-reasons"],
 )
 async def test_a_chart_call_that_drew_only_some_of_its_charts_fails(asked, answer, reasons):
-    """The failed line gives each reason as the sentence of its code, then the
-    cards it holds for, and nothing of the refusal's own message."""
     translator = _translator()
     charts = [{"title": title} for title in asked]
     call = types.FunctionCall(id="call_1", name="make_charts", args={"charts": charts})
@@ -1398,8 +1317,6 @@ async def test_a_chart_call_that_drew_only_some_of_its_charts_fails(asked, answe
         f"{classed_sentence(code, 'do_not_retry').removesuffix('.')}: {'; '.join(titles)}"
         for code, titles in reasons
     ]
-    # The first reason and its cards are whole, and the rest follow as far as
-    # the Activity log shows.
     assert failed.detail.startswith(said[0])
     assert "; ".join(said).startswith(failed.detail.removesuffix("\u2026"))
     assert is_user_sentence(failed.detail)
@@ -1468,9 +1385,6 @@ _LONG_TITLE = (
 async def test_a_chart_line_names_the_first_chart_it_draws_and_the_reading_line_repeats_it(
     events, detail
 ):
-    """The charts line and the line the model reads them under lead with the
-    first title the call states, count the other charts after it, and say
-    `again: ` for charts a refusal asked to correct; within 110 characters."""
     translator = _translator()
     frames = await _frames(translator, *events())
     call_id = "c2" if len(events()) > 1 else "c1"
@@ -1496,8 +1410,6 @@ async def test_a_chart_line_names_the_first_chart_it_draws_and_the_reading_line_
     ids=["every-call-failed", "one-call-drew"],
 )
 async def test_the_charts_reading_line_names_only_charts_a_call_drew(answers, detail):
-    """ "Going over the charts" takes its detail from a `make_charts` call
-    that drew its charts, and has none when every call in the batch failed."""
     translator = _translator()
     await _frames(
         translator,
@@ -1510,8 +1422,9 @@ async def test_the_charts_reading_line_names_only_charts_a_call_drew(answers, de
 
 
 async def test_a_failed_chart_lines_reason_survives_titles_too_long_for_the_activity_log():
-    """The Activity log shows the first 139 characters of a detail. The
-    reason leads, so the cut falls in a title."""
+    """The Activity log shows the first 139 characters of a detail, so the reason leads and a title
+    is cut.
+    """
     translator = _translator()
     titles = ["Official development assistance to " + "sub-Saharan Africa " * 4] * 3
     call = types.FunctionCall(
@@ -1538,8 +1451,6 @@ async def test_a_failed_chart_lines_reason_survives_titles_too_long_for_the_acti
 
 
 def _cut_chart(title: str, *, drawn: int, holding: int, other_kinds: int, unvalued: int) -> dict:
-    """The `make_charts` entry of a card cut to its `drawn` largest members,
-    with what it holds as `harness.cards.charts.reply_figures.card_holds` states it."""
     cut = TopMembers(
         members=[f"m{n}" for n in range(drawn)],
         period="2024",
@@ -1555,7 +1466,6 @@ def _cut_chart(title: str, *, drawn: int, holding: int, other_kinds: int, unvalu
 
 
 async def _charts_step(*charts: dict[str, Any]) -> ActivityStep:
-    """The closing line of a `make_charts` call that answered `charts`."""
     call = types.FunctionCall(
         id="call_1", name="make_charts", args={"charts": [{"title": c["title"]} for c in charts]}
     )
@@ -1571,9 +1481,6 @@ async def _charts_step(*charts: dict[str, Any]) -> ActivityStep:
 
 
 async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
-    """A cut card's counts reach the stream in its step's detail: how many it
-    draws, of how many with a value, and how many it left out of each kind.
-    A zero count is omitted, and a card drawn whole states nothing."""
     whole = {"title": "Aid over time", "holds": {"series_count": 2}, "reply_figures": []}
     cut = _cut_chart("Aid by donor", drawn=24, holding=70, other_kinds=15, unvalued=3)
     plain = _cut_chart("Aid by sector", drawn=20, holding=31, other_kinds=0, unvalued=0)
@@ -1583,15 +1490,11 @@ async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
     assert checks._numbers_in_prose(detail) == {24, 70, 2024, 15, 3}
     assert is_user_sentence(detail)
     assert checks._numbers_in_prose((await _charts_step(plain)).detail) == {20, 31, 2024}
-    # One sentence a cut card, in the order drawn.
     both = (await _charts_step(cut, plain)).detail
     assert both == f"{detail} {(await _charts_step(plain)).detail}"
 
 
 class _PlanSurface:
-    """A `ToolSurface` answering each plan step's call with the structured
-    content scripted for its tool."""
-
     def __init__(self, results: Mapping[str, Mapping[str, Any]]) -> None:
         self._results = results
 
@@ -1611,9 +1514,6 @@ class _PlanSurface:
 
 
 async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, ActivityStep]:
-    """The closing line of each plan step, by tool, after a plan whose steps
-    call each tool of `results` once through the recording surface and each
-    complete (`StepSettled`) with the result its call returned."""
     current_conversation_id.set("c1")
     surface = RecordingSurface(_PlanSurface(results), provenance=ProvenanceStore())
     translator = Translator(
@@ -1647,7 +1547,6 @@ async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Act
 
 
 def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[str, Any]:
-    """An analysis verb's structured content, as analysis-mcp builds it."""
     return VerbResult(
         spec_id="ops_1",
         content_version="v1",
@@ -1662,7 +1561,6 @@ def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[s
 
 
 async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
-    """A ranking and any other analysis step state the rows their result holds."""
     steps = await _plan_steps(
         {"rank": _verb_result(10, ranked_before_limit=70), "growth": _verb_result(1)}
     )
@@ -1675,7 +1573,6 @@ async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
 
 
 def _counted_version() -> dict[str, Any]:
-    """The version result of the 2023 to 2025 ODA read the reply below states."""
     facts = version_facts(
         dataset="spec_" + "5" * 32,
         version="cv_" + "5" * 32,
@@ -1687,10 +1584,6 @@ def _counted_version() -> dict[str, Any]:
 
 
 async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frames():
-    """The Studio eval grounds a reply's numbers in the stream alone
-    (`evals/src/evals/studio/checks.py`'s `check_grounding`). A fetch's summary, a cut
-    card's counts and a ranking's row count are grounded by the step frames that state
-    them, and by nothing else in the turn."""
     fetch = types.FunctionCall(id="call_f", name="fetch", args={"spec_id": "spec_oda"})
     fetched = types.FunctionResponse(
         id="call_f", name="fetch", response={"summary": "170 observations, 2016\u20132024"}
@@ -1715,7 +1608,6 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
     turn = [frame.model_dump(mode="json") for frame in steps]
 
     assert checks.check_grounding([[*turn, reply]]) == []
-    # The same turn with its step details withheld grounds none of them.
     bare = [{**frame, "detail": None} for frame in turn]
     (violation,) = checks.check_grounding([[*bare, reply]])
     assert all(number in violation for number in ("170", "2016", "70", "15", "31", "25", "64"))
@@ -1730,14 +1622,11 @@ def _record(tool: str, *, step_id: str | None = None, **result: object) -> Execu
 @pytest.mark.parametrize(
     ("record", "shown"),
     [
-        # A fetch's own retrieval and check: its fetch line stands for them.
         (_record("get_data", outcome="ok", summary="24 observations"), False),
         (_record("describe_frame", outcome="ok"), False),
         (_record("get_skill", outcome="ok"), False),
-        # The same calls failing still show.
         (_record("get_data", outcome="refusal", refusal={"code": "x", "message": "m"}), True),
         (_record("describe_frame", outcome="refusal", refusal={"code": "x", "message": "m"}), True),
-        # A plan step's call, and a card, always show.
         (_record("get_data", step_id="aid_received", outcome="ok"), True),
         (_record("write_component", outcome="ok", summary="table: Aid"), True),
     ],
@@ -1747,9 +1636,6 @@ def test_calls_an_agent_tool_made_on_its_own_behalf_show_only_when_they_fail(rec
 
 
 async def test_a_hand_off_to_the_planner_is_one_line_until_the_planner_drafts():
-    """The hand-off opens the line the planner node opens as it starts, so
-    the user sees one "Working on a plan" from the hand-off on; the agent's
-    run winds down after it, and that thinking or text must not close it."""
     translator = _translator()
     call = types.FunctionCall(
         id="call_1", name="plan", args={"brief": "growth", "asks": ["growth"]}
@@ -1778,10 +1664,9 @@ async def test_a_hand_off_to_a_question_opens_no_line():
 
 @pytest.mark.parametrize("same_translator", [True, False], ids=["same-segment", "resumed-segment"])
 async def test_the_hand_back_a_resumed_run_opens_on_shows_only_its_status_line(same_translator):
-    """A run that resumes after a hand-off first answers the call it handed
-    off on with the hand-back. The status line the run opens under stands for
-    it, so its answer adds no line: the agent reads under that status until
-    its next move."""
+    """A resumed run first answers the call it handed off on. Its status line stands for that
+    answer, so no line is added.
+    """
     translator = _translator()
     call = types.FunctionCall(id="call_1", name="plan", args={"brief": "b", "asks": ["a"]})
     await _frames(translator, _event(types.Part(function_call=call)), _handed_off("plan"))
@@ -1840,7 +1725,6 @@ def test_tool_call_labels_come_from_the_arguments():
         == "Looking back at an earlier turn"
     )
     assert tool_call_label("sources", {}) == "Checking the datasets DFO holds"
-    # A tool with no label is never shown by its machine name.
     assert tool_call_label("download_data", {}) == "Working on your request"
 
 
@@ -1852,7 +1736,6 @@ def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail(
     assert record_label(card, {}) == "Line chart: Aid to Kenya, 2000-2023"
     assert record_detail(card) is None
     assert record_label(untitled, {}) == "Adding a chart"
-    # A plan step's line takes the plan's label and keeps its tool's result.
     assert record_label(step, {"kept_1990": "Filter life expectancy (1)"}) == (
         "Filter life expectancy (1)"
     )
@@ -1869,8 +1752,6 @@ def _reading_lines(frames: list) -> list[tuple[str, StepStatus, str | None]]:
 
 
 def _batch(*pairs: tuple[str, dict[str, Any], dict[str, Any]]) -> tuple[Any, Any]:
-    """One model turn's parallel calls, and their answers in one event. A
-    call whose answer records a hand-off has none: the run ends on it."""
     calls = [
         types.FunctionCall(id=f"call_{index}", name=name, args=args)
         for index, (name, args, _) in enumerate(pairs)
@@ -1933,8 +1814,6 @@ async def test_a_search_line_carries_the_limits_its_result_states_in_words():
 
 
 class _NoSurface:
-    """A `ToolSurface` the translator only reads manifests beside."""
-
     async def list_tools(self) -> list[ToolSchema]:
         raise AssertionError("not called")
 
@@ -1953,7 +1832,6 @@ class _NoSurface:
     [
         ({"start_year": 2000, "end_year": 2023}, "Looking at life expectancy, 2000\u20132023"),
         ({"start_year": 2023, "end_year": 2023}, "Looking at life expectancy, 2023"),
-        # A retrieval that states no years: the summary's own are not parsed.
         ({}, "Looking at life expectancy"),
     ],
 )
@@ -1985,7 +1863,6 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
     called, responded = _batch(("fetch", {"spec_id": "spec_le"}, {"summary": summary}))
 
     frames = await translated(translator, called)
-    # The fetch tool's own retrieval, recorded before its response arrives.
     await recorder(tool="get_data", args={"spec_id": "spec_le"})
     frames += await translated(translator, responded)
 
@@ -1995,7 +1872,6 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
 @pytest.mark.parametrize(
     ("batch", "label"),
     [
-        # The later stage names a mixed batch.
         (
             [
                 ("search", {"parts": [{"variable": "q"}]}, {"parts": []}),
@@ -2014,7 +1890,6 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
             ],
             "Reading what the search found",
         ),
-        # A batch that hands off opens no line.
         (
             [
                 ("search", {"parts": [{"variable": "q"}]}, {"parts": []}),
@@ -2024,7 +1899,6 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
         ),
         ([("explain_dfo", {}, {"explainer": "DFO is"})], "Going over the notes on DFO"),
         ([("sources", {}, {"sources": []})], "Going over the datasets DFO holds"),
-        # A refused hand-off leaves the agent to choose its next move.
         (
             [
                 (
@@ -2100,10 +1974,9 @@ _GDP_FOUND = {
 async def test_a_skill_read_keeps_the_reading_line_running_and_notes_itself_on_it(
     answer, detail, restored
 ):
-    """The read shows no step of its own. The line it runs under says it
-    reads a method note, then gives back its own detail when the agent's
-    next model call starts. A line with no detail gets an empty one back,
-    since Studio keeps a running line's detail when a frame carries none."""
+    """A line with no detail gets an empty one back, since Studio keeps a running line's detail when
+    a frame has none.
+    """
     translator = _translator()
     frames = await _frames(
         translator,
@@ -2145,10 +2018,6 @@ _SWITCHED = ModelSwitched(model="gemini-3.8-flash", waited_s=10.0)
 async def test_a_switch_to_the_fallback_model_notes_itself_on_the_running_line_until_it_answers(
     response, after
 ):
-    """The switch shows on the line the agent works under until the fallback
-    model's response arrives. Answer text closes the line, a skill read
-    notes itself in its place, and a response that leaves the line running
-    gives it its own detail back."""
     translator = _translator()
     opened = await _frames(translator, _status("Reading your question"))
 
@@ -2192,7 +2061,6 @@ async def test_expected_cards_go_out_on_the_open_line_with_the_note_it_shows(bef
     ids=["cards", "questions", "title"],
 )
 def test_expected_cards_and_a_title_are_marked_with_no_calls(event):
-    """They come from work beside the run, so the calls recorded by then go to the run's next event."""
     marks = EventRecords(RecordingExecutor(_no_executor, store=unconnected_store()))
 
     assert marks.recorded(event) == (event, None)
@@ -2213,7 +2081,7 @@ async def test_a_session_title_goes_out_as_its_frame_and_is_kept_to_be_stored():
     apply_delta(loaded, stored)
     assert loaded.title == "Health aid to Kenya"
     assert loaded.title_turn == translator._conversation.turn_index
-    # A row stored before sessions had titles holds no such key.
+    # A row stored before sessions had titles has no such key.
     del stored["title"], stored["title_turn"], stored["title_questions"]
     untitled = ConversationState(conversation_id="c")
     apply_delta(untitled, stored)
@@ -2249,7 +2117,6 @@ async def test_the_questions_a_turn_judged_replace_its_own_and_the_newest_ten_st
     assert await translated(translator, QuestionsJudged(fit)) == []
 
     assert [(entry["turn"], entry["words"]) for entry in conversation.title_questions] == kept
-    # A copy of the conversation shares the entries, so none is changed in place.
     assert before == held
 
 
@@ -2279,8 +2146,7 @@ async def test_a_switch_line_opened_with_no_line_running_ends_on_a_response_that
 
 
 async def test_cards_the_agent_removed_reach_the_client_as_a_composition_update():
-    """The website drops a card only on a manifest without it; a refused
-    removal changes nothing and sends none."""
+    """The website drops a card only on a manifest without it."""
     conversation = ConversationState(conversation_id="c1")
     for cid in ("cmp_01", "cmp_02"):
         land_component(
@@ -2309,10 +2175,9 @@ async def test_cards_the_agent_removed_reach_the_client_as_a_composition_update(
 async def test_a_removal_reported_after_a_newer_canvas_edit_carries_that_edit(
     pg_engine: AsyncEngine,
 ):
-    """`/composition` can commit a newer revision between the agent's removal
-    and the drain that reports it, here a pin. The client renders every
-    update, so the removal's update carries the stored manifest: never a
-    revision below the one the pin committed, and the pin with it."""
+    """`/composition` can commit a newer revision between the agent's removal and the drain that
+    reports it. The client renders every update, so the update sent has the stored manifest.
+    """
     store = StudioStore(pg_engine)
     await store.create("principal", "c1")
     conversation = store.current("principal", "c1")
@@ -2358,9 +2223,6 @@ async def test_a_removal_reported_after_a_newer_canvas_edit_carries_that_edit(
 
 
 async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(caplog):
-    """No path gives the translator a manifest below a revision it sent. One
-    forced on it is withheld and logged with both revisions, and a manifest
-    at the revision last sent goes out."""
     conversation = ConversationState(conversation_id="c1")
     for cid in ("cmp_01", "cmp_02", "cmp_03"):
         land_component(
@@ -2382,7 +2244,6 @@ async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(
         return [f.manifest.revision for f in frames if f.event == "composition.updated"]
 
     assert await revisions(*_batch(removal)) == [sent.revision]
-    # The same revision again, as after a `/composition` response the client holds.
     conversation.mark_removal_unreported()
     assert await revisions(*_batch(removal)) == [sent.revision]
 

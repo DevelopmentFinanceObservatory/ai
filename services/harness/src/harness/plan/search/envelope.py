@@ -1,17 +1,4 @@
-"""Reads a held spec block into the source a plan can select.
-
-Discovery reads a `search` answer into a `DiscoveryOutcome`
-(`harness.plan.search.answer.outcome_from_answer`): its status, one reading
-(`definite`), several (`candidates`), none (`no_data`), or an ask it cannot serve
-(`unsupported`), and each spec block it carries read into a `SelectedSource`, the
-record a `RetrieveOperation` is compiled against and a workflow keeps.
-
-A spec block the harness holds keeps a `/v2` part, or an entry it offers, under
-`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry.
-
-A block is untrusted input from another service. A block that does not
-carry what a source needs raises `ValueError`, for the caller to report.
-"""
+"""Read a held spec block, which is untrusted input from another service, into a plan's source."""
 
 from __future__ import annotations
 
@@ -41,11 +28,9 @@ from harness.plan.terms.workflow import (
 
 logger = logging.getLogger(__name__)
 
-# The `coverage.kind` under which `search` reports a real series window.
 EXACT_COVERAGE = "exact"
 
-# The `resolved.facets.provenance.account` of a table of the flows a provider
-# reports, as the OECD and ONE aid tables are.
+# The source is a table of the flows a provider reports, as the OECD aid tables are.
 PROVIDER_ACCOUNT = "provider"
 
 
@@ -58,18 +43,11 @@ class DiscoveryStatus(StrEnum):
     UNSUPPORTED = "unsupported"
 
 
-# The code a warning that states none carries, on the wire and in every record
-# of what search said.
 UNSPECIFIED_WARNING_CODE = "unspecified"
 
 
 def warning_code(warning: Mapping[Any, object]) -> str:
-    """The `code` of a search `warning`, `UNSPECIFIED_WARNING_CODE` when it states none.
-
-    The one place a warning's code is read, so a warning the digest puts on
-    the wire, a stored reading keeps, and a pin is judged on carries the same
-    code.
-    """
+    """Read a warning's code only here, so the wire, a stored reading and a pin agree on it."""
     return str(warning.get("code") or UNSPECIFIED_WARNING_CODE)
 
 
@@ -87,9 +65,7 @@ class PartWarning(StrictModel):
     spec_id: str | None = None
 
 
-# The `no_data` reasons (`NoDataReason` in apis' `search.models.vocab`)
-# that refuse a `source_code` itself, whatever dataset is pinned to the
-# requirement stating it.
+# The `no_data` reasons that refuse a `source_code` itself, whatever dataset is pinned.
 SOURCE_CODE_REFUSALS = frozenset(
     {"source_code_shares_variable", "source_code_not_held", "source_code_ambiguous"}
 )
@@ -132,7 +108,6 @@ class DiscoveryOutcome(StrictModel):
 def source_constraint_matches(
     mentions: Sequence[ResolvedSourceMention], *, text: str, ref: str | None, exclude: bool
 ) -> bool:
-    """Whether Search confirmed this wording, polarity and optional chosen reference."""
     return any(
         " ".join((mention.text or "").casefold().split()) == " ".join(text.casefold().split())
         and (mention.polarity == "exclude") == exclude
@@ -144,22 +119,12 @@ def source_constraint_matches(
 def source_from_spec_block(
     block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
-    """The source `block`, a held spec block, states: the `/v2` entry it keeps under
-    `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.entry_block`), read as
-    `harness.plan.search.answer.source_of_answer` reads a part, with what it states of
-    its own dataset, and `harness.plan.search.answer.source_of_offered_entry` a
-    candidate or alternative, with its dataset and sentence.
+    """The source `block`, a held spec block, states.
 
-    `definition`, the route 6 definition dfo-apis stores for the dataset, is the
-    source's `identity` when given; a block keeps none. The block's `_bound_refs`,
-    the rows of the search that carried it (`bound_refs`, written by
-    `harness.pipeline.answer_digest.answer_digest`), are the source's `bound_refs`,
-    and its `_resolved_sources`, where it states them, the sources the search
-    confirmed, in place of the ones the part's names state.
+    The block's `_resolved_sources` replace the sources the part's names state.
 
     Raises:
-        ValueError: If the block keeps no `/v2` entry, the entry names no dataset, or
-            its `_bound_refs` are not a list of `BoundEntity` rows.
+        ValueError: The block has no readable `/v2` entry, dataset or `_bound_refs`.
     """
     from harness.plan.search.answer import (  # noqa: PLC0415 - answer imports this module
         source_of_answer,
@@ -197,16 +162,12 @@ def source_from_spec_block(
 
 
 NAMED_SETS_BLOCK_KEY = "_named_sets"
-"""The block key `with_switched_names` keeps the named sets of a switched dataset under."""
 
 
 def readable_source(
     block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource | None:
-    """The source `block` states, read with `definition`, the definition dfo-apis
-    stores for its dataset, where given (`source_from_spec_block`); `None` with a
-    warning logged where it is not usable as one, for a caller that names or labels by
-    the source and falls back to other words without it."""
+    """The source `block` states, `None` with a warning logged where it does not read as one."""
     try:
         return source_from_spec_block(block, definition=definition)
     except ValueError as exc:
@@ -217,32 +178,11 @@ def readable_source(
 def with_origin_showing_keys(
     block: Mapping[str, Any], *, origin: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """`block`, a spec block Search answered for an identity with no words, with
-    the record of the search that served `origin`, the block it was compiled from.
+    """`block`, answered for an identity with no words, with what the search behind `origin`
+    recorded.
 
-    A compile, scope switch or unit read posts `origin`'s identity and named sets
-    with no words, so its block states no `_bound_refs` and no `_resolved_sources`,
-    the two keys that say which refs a search's words named and which source
-    constraints it confirmed (`harness.plan.state.standing.standing_block`). Without them a pin of
-    the compiled block names a set by its label alone, which need not be the
-    user's words. This copies them from `origin`:
-
-    - a row of `origin`'s `_bound_refs` is carried when the entities it names
-      that `origin` binds are the entities it names that `block` binds, and
-      there is at least one (`_still_names`). A set's ref, published total and
-      registry id count for nothing here: a switch posts `origin`'s sets back
-      to Search (`wire_groups`), so `block` states them whatever members it
-      binds. A row naming a set by those alone is carried when `block` binds,
-      on the set's role column, exactly the members `origin` binds there. A
-      switch that keeps the parties keeps every row; one that rebinds a side
-      drops that side's rows, and a set's name falls to its label.
-    - `origin`'s `_resolved_sources` are carried when `origin` states a
-      provenance and `block` states the same one, so a source confirmed for
-      one dataset is not read as confirmed for another, or for a block whose
-      dataset nobody confirmed.
-
-    A key `block` already states, or a block either side of which is not readable
-    as a source (`readable_source`), is left as it is.
+    A row of `_bound_refs` is copied only when it names the same parties on both, and
+    `_resolved_sources` only when both have the same provenance. A key `block` states is kept.
     """
     carried = dict(block)
     if carried.get("_bound_refs") and carried.get("_resolved_sources"):
@@ -267,23 +207,12 @@ def with_origin_showing_keys(
 
 
 def with_switched_names(block: Mapping[str, Any], *, origin: Mapping[str, Any]) -> dict[str, Any]:
-    """`block`, the spec block of the dataset a scope switch stored, with the names its
-    parties had on `origin`, the block of the dataset it was switched from.
+    """`block`, the dataset a scope switch stored, with the names its parties had on `origin`.
 
-    dfo-apis describes a stored dataset by the parties its definition binds, with no
-    words, so a set the question named ("Africa") is no name on it, whatever parties the
-    option moved the set to. The switch changed how the set is counted, not which set was
-    asked for, so for each set `origin` states that `block` does not (`paired_sets`),
-    where `block` binds a party no other set on the role column publishes as its total:
-
-    - the set is kept under `NAMED_SETS_BLOCK_KEY` (`_switched_set`), and names the
-      parties `block`'s own definition binds there, less those totals;
-    - a row of `origin`'s `_bound_refs` naming the set binds those parties, and so does a
-      row for the label `origin` gave it, where the switch changed the label.
-
-    A row naming other parties is kept where `block` binds them too (`_still_names`). A
-    column `block` leaves open keeps no set. A block either side of which is not readable
-    as a source (`readable_source`) is left as it is."""
+    dfo-apis describes a stored dataset with no words, and the switch changed only how a named set
+    is counted. So a set `block` does not state is kept under `NAMED_SETS_BLOCK_KEY`, with the
+    parties `block` binds there. A column `block` leaves open keeps no set.
+    """
     carried = dict(block)
     named, switched = readable_source(origin), readable_source(block)
     if named is None or switched is None:
@@ -324,12 +253,10 @@ def with_switched_names(block: Mapping[str, Any], *, origin: Mapping[str, Any]) 
 def paired_sets(
     before: Sequence[ResolvedGroup], after: Sequence[ResolvedGroup]
 ) -> list[tuple[ResolvedGroup, ResolvedGroup | None]]:
-    """Each set of `before`, a source's, with the set of `after`, a switched source's, that
-    is the same one, or `None` where `after` states none.
+    """Each set of `before` with the one of `after` that is the same, or `None`.
 
-    Two sets on one role column are the same where they share a ref, total or registry id.
-    Of the sets so left over, one of `before` and one of `after` alone on their column are
-    the set the switch moved. Several are not told apart, so none of them is paired."""
+    Sets share a ref, total or registry id, or each is the only one left over on its column.
+    """
     pairs = {
         at: next((new for new in after if _same_set(old, new)), None)
         for at, old in enumerate(before)
@@ -349,7 +276,6 @@ def paired_sets(
 
 
 def _set_ids(group: ResolvedGroup) -> set[str]:
-    """What names `group` itself: its ref, total and registry id."""
     return {one for one in (group.ref, group.total, group.group_id) if one is not None}
 
 
@@ -360,8 +286,6 @@ def _same_set(one: ResolvedGroup, other: ResolvedGroup) -> bool:
 def _own_parties(
     group: ResolvedGroup, source: SelectedSource, *, beside: SelectedSource
 ) -> tuple[str, ...]:
-    """The refs `source` binds on `group`'s role column, less the totals of the other sets
-    `source` and `beside` state there."""
     others = {
         one.total
         for one in (*source.groups, *beside.groups)
@@ -371,14 +295,11 @@ def _own_parties(
 
 
 def _parties_on(source: SelectedSource, role: str) -> tuple[str, ...]:
-    """The refs of the entities `source` binds on the role column `role`, in order."""
     return tuple(dict.fromkeys(one.ref for one in source.entities if one.role == role))
 
 
 def _names_set(row: BoundEntity, group: ResolvedGroup, source: SelectedSource) -> bool:
-    """Whether `row` names `group`, a set of `source`: by its ref, total or registry id,
-    or as exactly the parties `source` binds there, after the set's own ref if it leads.
-    A set read as its published total is named by no other party."""
+    """Whether `row` names `group`: by its ref, total or registry id, or as exactly its parties."""
     if _set_ids(group).intersection(row.refs):
         return True
     if group.total is not None:
@@ -390,13 +311,11 @@ def _names_set(row: BoundEntity, group: ResolvedGroup, source: SelectedSource) -
 def _switched_set(
     group: ResolvedGroup, origin: SelectedSource, switched: SelectedSource
 ) -> ResolvedGroup:
-    """`group`, a set `origin` states, as `switched` binds it. Over the same parties it is
-    the same set. Over others it keeps its identity, since what Search said of its
-    members and total was said of `origin`'s parties, and its members are the parties
-    `switched` binds. Its label may count those parties
-    ("the 54 countries in Africa"), so it is then labelled by the words of the row that
-    names it ("Africa"), where there is one. The one party `switched` binds is the set's
-    published total, unless it is a member `origin` read the set as."""
+    """`group`, a set `origin` states, as `switched` binds it.
+
+    Over other parties, its members or total are the parties `switched` binds. Its label may count
+    the old ones ("the 54 countries in Africa"), so the words of the row naming it replace it.
+    """
     before = _own_parties(group, origin, beside=origin)
     now = _own_parties(group, switched, beside=origin)
     if set(before) == set(now):
@@ -417,15 +336,7 @@ def _switched_set(
 
 
 def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource) -> bool:
-    """Whether `row`, a row of the search that served `origin`, names on `block`
-    what it names on `origin` (`with_origin_showing_keys`).
-
-    The entities it names are compared, `origin`'s and `block`'s own, each with
-    its role column: equal and not empty. A row naming none, only a set's ref, published total or registry
-    id, names each such set `origin` states: `block` has to state the set on the
-    same role column, and read it as the same published total or bind there exactly
-    the members `origin` binds, at least one.
-    """
+    """Whether `row` names on `block` what it names on `origin`."""
     named = _named_on_roles(origin, row)
     if named:
         return named == _named_on_roles(block, row)
@@ -438,14 +349,10 @@ def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource
 
 
 def _named_on_roles(source: SelectedSource, row: BoundEntity) -> set[tuple[str, str]]:
-    """The (role column, ref) pairs of `source`'s entities that `row` names."""
     return {(entity.role, entity.ref) for entity in source.entities if entity.ref in row.refs}
 
 
 def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedSource) -> bool:
-    """Whether `block` states `group`, a set of `origin`, on its role column, by
-    the same ref, total or registry id, and reads it as the same published total or
-    binds there exactly the entities `origin` binds, at least one."""
     same = [other for other in block.groups if _same_set(group, other)]
     if not same:
         return False

@@ -1,8 +1,5 @@
-"""Tests for `harness.cards.plan_card.display`: turning a `Plan` into wire-ready rows.
-
-Builds plans directly from `harness.plan.model.plan`, `harness.plan.terms.operations` and
-`harness.plan.terms.workflow` rather than through the planner or the compiler -- this module has no
-dependency on either, and neither do these tests.
+"""Turning a `Plan` into wire-ready rows, with plans built directly and not through the planner or
+compiler.
 """
 
 from __future__ import annotations
@@ -24,8 +21,8 @@ from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import populations, titles
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card import titles
 from harness.cards.plan_card.display import (
     _card_label,
     _concepts,
@@ -181,15 +178,8 @@ from ...support.plan.split_plan import SPEC_DEBT, SPEC_DEBT_HISTORY, split_draft
 _SPEC_B = "spec_" + "b" * 32
 
 
-# --- A plan stating one requirement of every kind, wired into a valid DAG -----
-#
-# Mirrors `tests/plan/model/test_plan.py::_every_kind_plan`: `dataset_a` feeds
-# `totals_a` (aggregate), which feeds `growth_a` (growth) and `rank_a` (rank);
-# `dataset_b` feeds `filtered_b` (filter); `joined` (join) reads `filtered_b`
-# and `dataset_a`; `share_a` (share_of), `quotient_a` (quotient_of),
-# `comparison_a` (comparison) and `sum_a` (sum_of) each read `totals_a` and
-# `filtered_b`. Every requirement id below is also its operation id and its
-# workflow step id, so the same id names one thing throughout a row.
+# One requirement of every kind in a valid DAG. Every requirement id is also its operation id and
+# its step id.
 
 _EVERY_KIND_REQUIREMENT_ID: dict[type, str] = {
     DatasetRequirement: "dataset_a",
@@ -291,7 +281,6 @@ def _every_kind_requirements() -> list[EvidenceRequirement]:
 
 
 def _every_kind_plan(decision: DecisionFactory) -> Plan:
-    """The DAG above, as a `DRAFT` plan -- enough for `requirement_rows`."""
     return Plan(
         question="How dependent is Kenya on Chinese lending?",
         decisions=[population_decision(decision)],
@@ -428,19 +417,13 @@ def _every_kind_workflow() -> Workflow:
 
 
 def _every_kind_compiled_plan(decision: DecisionFactory) -> Plan:
-    """The DAG above, compiled -- enough for `step_rows` and `operation_rows`."""
     return _every_kind_plan(decision).with_translation(
         translation=_every_kind_translation(), workflow=_every_kind_workflow()
     )
 
 
-# --- The union members, read at runtime ---------------------------------------
-#
-# `EvidenceRequirement` and `Operation` are each `Annotated[<union>, Field(...)]`;
-# `get_args` peels the annotation, then the union, to the classes themselves.
-# A kind added to either union and left out of `_EVERY_KIND_REQUIREMENT_ID`
-# above fails these tests with a `KeyError` rather than passing having never
-# been asked for a sentence.
+# The kinds are read from the unions, so one missing from `_EVERY_KIND_REQUIREMENT_ID` fails with a
+# `KeyError`.
 
 
 def _union_members(annotated: object) -> list[type]:
@@ -512,8 +495,6 @@ def _scope_decision(
     resolved_by: ResolvedBy = ResolvedBy.PLANNER_DEFAULT,
     other: typing.Literal["available", "unavailable"] = "available",
 ) -> Decision:
-    """The scope decision `propose_plan` writes for `axis` of a pin of `pin`:
-    two options, the first chosen, the other `other`."""
     ids = {
         "sector": ("sector:120+130", "sector:120"),
         "measure_basis": ("measure_basis:gross", "measure_basis:net"),
@@ -544,11 +525,9 @@ def _scope_decision(
 def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
     decision: DecisionFactory,
 ) -> None:
-    """Two pins whose sector choices are the same share one row, the user's;
-    basis choices whose options are not equally available keep a row each.
-    Each requirement cites the row standing for its own decision. A row's id
-    is the first requirement pinning one of its sources and the axis,
-    whichever decision of the row is listed, and names that decision."""
+    """Basis choices whose options are not equally available keep a row each. A row's id is that of
+    the first requirement pinning one of its sources, whichever decision is listed.
+    """
     sector_a = _scope_decision(SPEC_A, "sector")
     sector_b = _scope_decision(_SPEC_B, "sector", resolved_by=ResolvedBy.USER)
     basis_a = _scope_decision(SPEC_A, "measure_basis")
@@ -591,7 +570,6 @@ def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
         "aid_b:measure_basis",
     ]
     assert chosen_scope_decision(plan, "aid_a:sector") == sector_b
-    # A card sent before these ids names the listed row by Search's own id.
     assert chosen_scope_decision(plan, f"{_SPEC_B}:sector") == sector_b
     assert chosen_scope_decision(plan, f"{SPEC_A}:sector") is None
 
@@ -600,11 +578,9 @@ def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
 def test_a_share_sides_basis_rows_keep_their_ids_as_they_merge_and_split(
     decision: DecisionFactory, merged: bool
 ) -> None:
-    """The numerator's and the denominator's basis decisions on different
-    options are two rows, each with its own requirement's id. Switched to the
-    same option they become one row, which takes the first requirement's id
-    in plan order and stands for both, so a switch of it moves both; apart
-    again, each row has its own id back."""
+    """The merged row takes the first requirement's id in plan order, and a switch of it moves both
+    sides.
+    """
     numerator = _scope_decision(SPEC_A, "measure_basis")
     denominator = _scope_decision(_SPEC_B, "measure_basis")
     if not merged:
@@ -648,13 +624,6 @@ def _one_requirement_compiled_plan(
     breakdown: Breakdown | None = None,
     **source_fields: Any,
 ) -> Plan:
-    """A `DRAFT` plan reading one dataset requirement, compiled, whose source carries `definition`
-    and any other `source_fields`, and whose requirement states `breakdown`.
-
-    `totals_a` (an aggregate) reads `dataset_a`, so the plan carries a
-    calculation and its own source alongside the one requirement this test
-    cares about.
-    """
     dataset_a = DatasetRequirement(
         id="dataset_a",
         decision_ids=["measure"],
@@ -724,15 +693,13 @@ def _one_requirement_compiled_plan(
     return plan.with_translation(translation=translation, workflow=workflow)
 
 
-# What Search says the selected source holds, which the compiled card states.
 _SOURCE_SENTENCE = "External debt service paid by Kenya, 2015 to 2024"
 
 
 def test_a_selected_sources_definition_stays_out_of_the_dataset_sentence(
     decision: DecisionFactory,
 ) -> None:
-    """A StatVar's `describe` definition is its constraint encoding, which a
-    user cannot read, so the readback states Search's sentence for the source alone."""
+    """A `StatVar`'s `describe` definition is its constraint encoding, which a user cannot read."""
     plan = _one_requirement_compiled_plan(
         decision, definition="md=PerCapita,mq=Nominal,mp=amount,pt=EconomicActivity"
     )
@@ -756,14 +723,9 @@ def test_operation_rows_carries_id_kind_requirement_id_and_sentence(
     assert "external debt service paid" in totals_row["sentence"]
 
 
-# --- A minimal retrieve-then-aggregate plan ------------------------------------
-
-
 def test_steps_that_read_alike_are_numbered_in_the_order_the_plan_states_them(
     decision: DecisionFactory,
 ) -> None:
-    # The plan states `first_totals` first, so it takes "(1)", though the workflow
-    # runs `second_totals` first and the card lists it first.
     plan = retrieve_then_aggregate_plan(decision)
     assert plan.translation is not None and plan.workflow is not None
     dataset, totals = plan.evidence_requirements
@@ -845,7 +807,6 @@ def test_a_retrieve_then_aggregate_plan_produces_two_labelled_steps(
     assert labels[1] == label
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
     assert sentences["annual_totals"] == sentence
-    # Never a bare tool name.
     assert "get_data" not in labels[0]
     assert "aggregate" not in labels[1]
 
@@ -899,10 +860,6 @@ def test_a_sentence_says_a_reduction_word_its_input_opens_with_once(
 def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sentences(
     decision: DecisionFactory,
 ) -> None:
-    # "What share of total US ODA was US bilateral aid to Kenya", asked per year and
-    # over the window: two datasets, a share per year, a sum of each side, and a share
-    # of the sums. The two sums read alike and are numbered as their labels are; the two
-    # shares differ in their time shape.
     kenya = DatasetRequirement(
         id="bilat_kenya",
         decision_ids=["measure"],
@@ -967,8 +924,7 @@ def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sent
 def test_a_decision_names_the_steps_of_the_requirements_citing_it_and_their_readers(
     decision: DecisionFactory,
 ) -> None:
-    """`measure` is cited by the retrieval, which the total reads; `window` by
-    the total alone; `chart` by no requirement, so it applies to the whole plan."""
+    """`chart` is cited by no requirement, so it applies to the whole plan."""
     plan = retrieve_then_aggregate_plan(decision)
     dataset, totals = plan.evidence_requirements
     plan = plan.model_copy(
@@ -1003,13 +959,6 @@ def test_a_steps_args_are_the_workflow_steps_args_dict_unchanged(
     aggregate_row = next(row for row in rows if row["id"] == "annual_totals")
     assert retrieve_row["args"] == {"spec_id": SPEC_A}
     assert aggregate_row["args"] == {"aggregation": "sum", "group_by": ["time_period"]}
-
-
-# --- The four-step rank chain: retrieve -> rank -> filter -> growth -----------
-#
-# Mirrors `tests/plan/model/test_plan.py::test_a_growth_over_a_rank_needs_per_period_a_filter_and_absolute`.
-# A per-period rank with a limit cuts each period, so no growth may read it;
-# with `grow=False` the chain ends at the filter.
 
 
 def _rank_chain_plan(
@@ -1150,7 +1099,6 @@ def test_the_four_step_rank_chain_labels_distinguish_every_step(decision: Decisi
         "Narrow to Kenya",
         "Growth in external debt service paid, 2016-2020",
     ]
-    # Every label distinguishes the step it names: none repeats another.
     assert len(set(labels)) == len(labels)
 
 
@@ -1214,9 +1162,6 @@ def test_a_rank_sentence_states_no_limit_when_none_is_set(decision: DecisionFact
 
     assert "keeps" not in sentence
     assert "place is shared" not in sentence
-
-
-# --- Rank and share_of sentences state the population/series-shape claims -----
 
 
 def test_a_rank_sentence_states_its_population_and_whether_it_is_per_period(
@@ -1306,8 +1251,7 @@ def test_a_pooled_share_over_another_dataset_names_its_measure_not_the_shares_ax
     axis: str,
     expected: str,
 ) -> None:
-    # "Each donor's ODA to Kenya as a share of Kenya's GNI": the GNI dataset
-    # holds no donors, so a sentence pooling "across all donors" is false.
+    # The GNI dataset has no donors, so a sentence pooling "across all donors" is false.
     dataset_a = DatasetRequirement(
         id="dataset_a",
         decision_ids=["measure"],
@@ -1421,11 +1365,6 @@ def _pooled_recipient_share_sentence(
     *,
     denominator_entity: str | None = None,
 ) -> str:
-    """The card sentence for the UK's ODA per recipient, pooled over the last of `denominator_steps`.
-
-    The dataset names six recipients for the steps' filters to keep. A rank
-    over the population cites the `population` decision.
-    """
     dataset = DatasetRequirement(
         id="dataset",
         decision_ids=["measure"],
@@ -1491,9 +1430,6 @@ def _top(
         per_period=True,
         limit=limit,
     )
-
-
-# --- A rank names the value its input holds, after every transform --------------
 
 
 def _debt(id_: str = "debt", measure: str = "external debt service paid") -> DatasetRequirement:
@@ -1638,9 +1574,7 @@ def _per_debtor_share(numerator_id: str) -> ShareOfRequirement:
 def test_a_rank_names_the_value_its_input_holds(
     decision: DecisionFactory, requirements: list[EvidenceRequirement], value: str
 ) -> None:
-    """The card's label and sentence state what the rank orders by: the top
-    5 by growth are not the top 5 by the amount, and a share of a total is
-    not a share of the amount."""
+    """The top 5 by growth are not the top 5 by the amount."""
     plan = Plan(
         question="q",
         decisions=[
@@ -1776,7 +1710,6 @@ def test_a_pooled_share_names_the_last_step_before_its_denominator_that_drops_ro
 def _two_share_plan(
     decision: DecisionFactory, steps: list[EvidenceRequirement], denominators: tuple[str, str]
 ) -> Plan:
-    """ODA per recipient pooled twice, over `denominators[0]` (`share_a`) and `denominators[1]`."""
     dataset = DatasetRequirement(
         id="dataset",
         decision_ids=["measure"],
@@ -1813,8 +1746,6 @@ def _share_sentences(plan: Plan) -> list[str]:
 def test_a_total_over_the_top_five_and_a_total_over_all_are_told_apart(
     decision: DecisionFactory,
 ) -> None:
-    # "What share did each of the top five get, of their combined total and of
-    # all ODA?" Both totals read "Total ODA by year".
     plan = _two_share_plan(
         decision,
         [
@@ -1835,8 +1766,6 @@ def test_a_total_over_the_top_five_and_a_total_over_all_are_told_apart(
 def test_a_share_quotes_the_one_step_whose_label_it_shares_by_its_place(
     decision: DecisionFactory,
 ) -> None:
-    # Two top-5 ranks, one over every year and one over 2020 on, read alike;
-    # each share quotes its own rank's numbered label.
     plan = _two_share_plan(
         decision,
         [
@@ -1855,9 +1784,6 @@ def test_a_share_quotes_the_one_step_whose_label_it_shares_by_its_place(
     ]
 
 
-# --- A requirement covering every member of a party ---------------------------
-
-
 _DONORS = OpenEntityAxis(column="origin", member_count=55)
 
 
@@ -1869,9 +1795,8 @@ def test_an_open_axis_rank_states_the_party_it_covers_on_every_row(
     labels = [row["label"] for row in step_rows(plan)]
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
 
-    # The retrieval names no place, so it reads as every place with data. The
-    # rank states no axis, so its word is the level the filter keeps, and it
-    # states no count: the source's 193 counts every level of place.
+    # The rank states no axis, so its word is the level the filter keeps. It states no count, since
+    # the source's 193 counts every level of place.
     assert labels == [
         "Fetch health spending per person for every place with data",
         "Keep countries",
@@ -1916,9 +1841,6 @@ def test_the_card_names_the_level_of_place_a_filter_keeps(
 def test_a_pooled_share_names_the_level_its_denominator_keeps(
     decision: DecisionFactory,
 ) -> None:
-    """Nigeria's share of the GDP of every country: the denominator's retrieval names
-    no place, so the card's own "Keep countries" step sets its population, and the
-    share's sentence names the countries, as the rank's does."""
     nigeria = DatasetRequirement(
         id="nigeria",
         decision_ids=["measure"],
@@ -1961,8 +1883,6 @@ def test_a_pooled_share_names_the_level_its_denominator_keeps(
 def test_an_open_axis_rank_states_how_many_donors_the_source_holds(
     decision: DecisionFactory,
 ) -> None:
-    # "Top donors of education aid to Kenya": the source binds Kenya and
-    # leaves its 55 donors open on `origin`, and the card states the 55.
     dataset = DatasetRequirement(
         id="health_spending",
         decision_ids=["measure"],
@@ -1987,8 +1907,7 @@ def test_an_open_axis_rank_states_how_many_donors_the_source_holds(
     labels = [row["label"] for row in step_rows(plan)]
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
 
-    # The retrieval's label names the source's measure and its 55 donors, not
-    # the planner's "education aid for every donor".
+    # The label uses the source's measure and its 55 donors, not the planner's words.
     assert labels[0] == "Fetch gross disbursements (education) for Kenya and all 55 donors"
     assert sentences["ranked"] == (
         "Ranks by the total of education aid: ranks all 55 donors the source holds; "
@@ -2025,8 +1944,7 @@ def test_an_open_axis_rank_states_a_count_in_the_thousands_with_a_separator(
 def test_a_rank_over_one_of_two_open_parties_states_that_partys_count(
     decision: DecisionFactory,
 ) -> None:
-    # "Every donor by every recipient": the rank's axis is the donors, so the
-    # card states the 55 the source holds on `origin`, not the 140 recipients.
+    # The rank's axis is the donors, so the card states the 55 on `origin`, not the 140 recipients.
     dataset = DatasetRequirement(
         id="health_spending",
         decision_ids=["measure"],
@@ -2046,7 +1964,6 @@ def test_a_rank_over_one_of_two_open_parties_states_that_partys_count(
     labels = [row["label"] for row in step_rows(plan)]
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
 
-    # A source stating no measure label leaves the label the requirement's measure.
     assert labels[0] == "Fetch education aid for all 140 recipients and all 55 donors"
     assert "ranks all 55 donors the source holds" in sentences["ranked"]
 
@@ -2054,11 +1971,8 @@ def test_a_rank_over_one_of_two_open_parties_states_that_partys_count(
 def test_a_rank_option_written_as_its_value_reads_as_who_the_rank_compares(
     decision: DecisionFactory,
 ) -> None:
-    # The reported card: the planner wrote `among`'s values as the options and
-    # names no donor. The card names the donors DAC2a holds, and a named rank,
-    # which compiles only behind a filter naming its entities, as donors picked
-    # by name. A chosen text naming a value the decision does not fix keeps
-    # the planner's words.
+    # The planner wrote `among`'s values as the options and named no donor. A chosen text naming a
+    # value the decision does not fix keeps the planner's words.
     plan = donor_rank_plan(decision)
     (among,) = plan.decisions
     contradicted = among.model_copy(update={"chosen": "named"})
@@ -2072,9 +1986,6 @@ def test_a_rank_option_written_as_its_value_reads_as_who_the_rank_compares(
 
 
 def _two_donor_ranks(decision: DecisionFactory, among: RankAmong, *kept: list[str]) -> Plan:
-    """The top donors to Kenya in ODA and in private flows, both ranks citing
-    one `among` decision: over every donor, or, given `kept`, over the donors
-    each retrieval names, kept by a filter."""
     requirements: list[EvidenceRequirement] = []
     for index, flow in enumerate(("oda", "private")):
         requirements.append(
@@ -2114,8 +2025,6 @@ def _two_donor_ranks(decision: DecisionFactory, among: RankAmong, *kept: list[st
 
 
 def _compiled_donor_ranks(decision: DecisionFactory, sources: dict[str, tuple[str, int]]) -> Plan:
-    """`_two_donor_ranks` over every donor, compiled: each flow retrieved from
-    the source `sources` gives it, by its published tables and donor count."""
     draft = _two_donor_ranks(decision, RankAmong.POPULATION)
     specs = {"oda": SPEC_A, "private": _SPEC_B}
     operations: list[Operation] = []
@@ -2192,7 +2101,6 @@ def _compiled_donor_ranks(decision: DecisionFactory, sources: dict[str, tuple[st
 def test_ranks_citing_one_decision_are_named_by_what_they_all_share(
     decision: DecisionFactory, sources: dict[str, tuple[str, int]], population: str
 ) -> None:
-    # Ranks reading different sources are not named by the first one's.
     plan = _compiled_donor_ranks(decision, sources)
     (among,) = plan.decisions
 
@@ -2229,10 +2137,6 @@ def test_a_named_rank_option_names_the_donors_its_filter_keeps(
 
 
 def _gni_share(decision: DecisionFactory, *denominators: str, narrowed: bool = False) -> Plan:
-    """Each donor's ODA to Kenya over Kenya's GNI (and over Kenya's revenue
-    for a second denominator), by a decision written as
-    `denominator_scope`'s values. A `narrowed` denominator is read for Kenya
-    and Uganda and kept to Kenya by a filter."""
     requirements: list[EvidenceRequirement] = [
         DatasetRequirement(
             id="oda",
@@ -2316,10 +2220,8 @@ def _gni_share(decision: DecisionFactory, *denominators: str, narrowed: bool = F
 def test_a_share_option_written_as_its_scope_names_the_denominator(
     decision: DecisionFactory, denominators: tuple[str, ...], narrowed: bool, shown: list[str]
 ) -> None:
-    # A pooled share over Kenya's GNI divides by GNI, not by a total over the
-    # donors, and each option names that measure. Shares over different
-    # denominators, and a pooled total over the rows a filter keeps, which
-    # only a quoted step label names, read the value's fallback.
+    # A pooled share over Kenya's GNI divides by GNI, not by a total over the donors. Shares over
+    # different denominators, and a total over the rows a filter keeps, read the fallback.
     plan = _gni_share(decision, *denominators, narrowed=narrowed)
     (scope,) = plan.decisions
 
@@ -2331,8 +2233,6 @@ def test_a_share_option_written_as_its_scope_names_the_denominator(
 def _oda_to_kenya(
     *kenya: Entity, across: tuple[str, ...] = ("donor",), by_sector: bool = False
 ) -> DatasetRequirement:
-    """ODA from every donor (`across`) to `kenya`, broken down by sector when
-    `by_sector`, the input of a total grouped by entity."""
     return DatasetRequirement(
         id="debt",
         decision_ids=["measure"],
@@ -2378,10 +2278,8 @@ def _oda_to_kenya(
 def test_a_group_by_option_written_as_entity_names_the_party(
     decision: DecisionFactory, dataset: DatasetRequirement, shown: list[str]
 ) -> None:
-    # "entity" reads as what a total grouped by entity keeps: each party
-    # named, a breakdown by its dimension, and the places named with no role.
-    # An open `across` party is summed away, so it names nothing. Over a
-    # breakdown the other option is "breakdown", by the same dimension.
+    # A total grouped by entity keeps each party named. An open `across` party is summed away, so it
+    # names nothing.
     plan = Plan(
         question="q",
         decisions=[
@@ -2402,11 +2300,7 @@ def test_a_group_by_option_written_as_entity_names_the_party(
 
 
 def _values_in(annotation: object, name: str) -> dict[str, set[str]]:
-    """The values of every enum and `Literal` `annotation` names, through
-    unions, tuples and `Annotated`, by the field holding it: `name`, or
-    "<name>.<field>" for a field of a model `annotation` names. A model's
-    `kind` tag names the model, and a `Literal` of one value offers no
-    choice, so neither counts."""
+    """A model's `kind` tag and a `Literal` of one value offer no choice, so neither counts."""
     if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
         return {name: {member.value for member in annotation}}
     if typing.get_origin(annotation) is typing.Literal:
@@ -2428,11 +2322,8 @@ def _values_in(annotation: object, name: str) -> dict[str, set[str]]:
 
 
 def test_every_value_a_decision_can_fix_has_card_words() -> None:
-    # A new enum or `Literal` field on `DecisionFixes`, a new one nested in
-    # one of its fields (`PlaceLevel.level` or a threshold's `op` in
-    # `predicates`), or a new value of one, fails here until the card has
-    # words for it, with a fallback true in every plan that never reads as
-    # the raw value.
+    # A new enum or `Literal` value on `DecisionFixes` fails here until the card has words for it,
+    # with a fallback that is true in every plan.
     fixed = {
         held: values
         for name, field in DecisionFixes.model_fields.items()
@@ -2454,9 +2345,6 @@ def test_every_value_a_decision_can_fix_has_card_words() -> None:
 
 
 def _bilateral_donors_plan(decision: DecisionFactory) -> Plan:
-    """Kenya's donors in 2022, "now only bilateral aid": the planner narrows
-    the donors to countries by a filter whose decision's options name the
-    level's raw value."""
     countries = (PlaceLevel(level=PlaceType.COUNTRY, role="donor", strict=True),)
     return Plan(
         question="Rank Kenya's top 10 donors by ODA received in 2022, only bilateral aid",
@@ -2492,9 +2380,7 @@ def _bilateral_donors_plan(decision: DecisionFactory) -> Plan:
 def test_a_place_level_option_reads_as_the_level_kept_on_its_role(
     decision: DecisionFactory,
 ) -> None:
-    # The planner copied `PlaceLevel.level`'s value into the option. The card
-    # reads it as the level the filter keeps on the donors; the option naming
-    # no level keeps the planner's words.
+    # The planner copied `PlaceLevel.level`'s raw value into the option.
     plan = _bilateral_donors_plan(decision)
     _, narrowing = plan.decisions
     roleless = narrowing.model_copy(
@@ -2534,9 +2420,8 @@ def test_a_place_level_option_reads_as_the_level_kept_on_its_role(
 def test_an_option_written_as_a_literal_or_shared_value_reads_as_its_fields_words(
     decision: DecisionFactory, fixes: DecisionFixes, options: list[str], shown: list[str]
 ) -> None:
-    # A threshold's `op` and a price basis are `Literal` values, and "sum" is
-    # a value of both `stat_vars` and `reduction`: each reads as the words of
-    # the field the decision fixes.
+    # "sum" is a value of both `stat_vars` and `reduction`, so a value reads by the field the
+    # decision fixes.
     plan = _bilateral_donors_plan(decision)
     fixing = decision(options=options, chosen=options[0], fixes=fixes)
 
@@ -2546,9 +2431,7 @@ def test_an_option_written_as_a_literal_or_shared_value_reads_as_its_fields_word
 def test_a_rank_whose_source_does_not_answer_its_party_states_no_count(
     decision: DecisionFactory,
 ) -> None:
-    # The card states a count only where `open_axes_for` matches the party to
-    # an open axis of the selected source. A source leaving both its donors
-    # and its recipients open holds no one population of countries.
+    # A count is stated only for one open axis of the selected source. Countries here are on two.
     recipients = OpenEntityAxis(column="destination", member_count=140)
     plan = open_axis_rank_plan(decision, source={"open_entity_axes": (recipients, _DONORS)})
 
@@ -2559,8 +2442,6 @@ def test_a_rank_whose_source_does_not_answer_its_party_states_no_count(
 
 
 def test_a_named_entity_beside_an_open_party_reads_as_both(decision: DecisionFactory) -> None:
-    # "Top donors of education aid to Kenya": Kenya is named, every donor is
-    # not. The plan is a draft with no source selected, so no count is known.
     dataset = DatasetRequirement(
         id="aid_to_kenya",
         decision_ids=["measure"],
@@ -2596,8 +2477,6 @@ def test_a_named_entity_beside_an_open_party_reads_as_both(decision: DecisionFac
 def test_a_plural_party_reads_in_the_singular_after_every_and_for_one_kept(
     decision: DecisionFactory, axis: str | None
 ) -> None:
-    # The planner wrote the party in the plural, and the rank's axis repeats
-    # it or states nothing.
     dataset = DatasetRequirement(
         id="health_spending",
         decision_ids=["measure"],
@@ -2644,7 +2523,6 @@ def test_a_plural_party_reads_in_the_singular_after_every_and_for_one_kept(
 def test_a_rank_over_a_named_role_keeps_the_named_entities_as_its_focus(
     decision: DecisionFactory,
 ) -> None:
-    # The same dataset ranked over Kenya's own role: the axis is not `across`.
     dataset = DatasetRequirement(
         id="aid_to_kenya",
         decision_ids=["measure"],
@@ -2696,8 +2574,6 @@ def test_the_args_on_a_step_are_the_workflow_steps_args_dict_unchanged(
             },
             "summed over its 1,554 indicators by default",
         ),
-        # The US health share of Kenya in 2022: the family serves 288, and the
-        # answer sums the 13 that hold data.
         (
             {
                 "served_count": 288,
@@ -2707,8 +2583,7 @@ def test_the_args_on_a_step_are_the_workflow_steps_args_dict_unchanged(
             },
             "summed over its 13 indicators",
         ),
-        # With the donors left open, Search's count also covers group totals,
-        # which the retrieval leaves out.
+        # Search's count also covers group totals, which the retrieval leaves out.
         (
             {
                 "served_count": 288,
@@ -2792,8 +2667,6 @@ def test_the_dataset_sentence_states_how_a_family_is_read(
 def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
     decision: DecisionFactory, level: int, rolled_up_to: str
 ) -> None:
-    """ "Which sectors received the most aid in Kenya?": the card says the retrieval
-    keeps the sector, the total is taken per sector, and the rank orders sectors."""
     aid = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -2841,8 +2714,7 @@ def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
     assert _label(plan.requirement("ranked"), plan) == "Rank the top 10 sectors by the total of aid"
 
 
-# A source naming health (120) and population (130), which share social
-# infrastructure (100) at the top level.
+# Health (120) and population (130) share social infrastructure (100) at the top level.
 _HEALTH_AND_POPULATION: dict[str, Any] = {
     "identity": identity_v2.made(
         shape={
@@ -2868,8 +2740,9 @@ _HEALTH_AND_POPULATION: dict[str, Any] = {
 def test_a_breakdown_states_the_level_it_reads_and_no_reading_of_the_family(
     decision: DecisionFactory, named: dict[str, Any], rolled_up_to: str
 ) -> None:
-    """The plan states level 0; a source naming two sectors that share their top-level
-    parent reads them where they part, and the card says so."""
+    """The plan states level 0, but the source's two sectors share their top-level parent, so they
+    are read where they part.
+    """
     plan = _one_requirement_compiled_plan(
         decision,
         definition=None,
@@ -2891,8 +2764,6 @@ def test_a_breakdown_states_the_level_it_reads_and_no_reading_of_the_family(
 def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
     decision: DecisionFactory,
 ) -> None:
-    """The years stay as the plan read them, and each sentence says which of
-    them move: the whole span, one end of it, or a threshold's year."""
     latest = RelativePeriod(offset=0)
     plan = Plan(
         question="How has Kenya's debt service grown?",
@@ -2973,12 +2844,8 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
     assert card == "Keep the latest 5 years"
 
 
-# --- A plan whose dataset is read from its first year -------------------------------
-
-
 def test_the_card_shows_one_row_per_step_the_model_wrote(decision: DecisionFactory) -> None:
-    """`debt_history` is code's copy of `debt` for the rolling growth. The card names
-    `debt` once, and the growth reads `debt`'s source."""
+    """`debt_history` is code's copy of `debt` for the rolling growth."""
     plan = stored_split_plan(decision)
 
     steps = step_rows(plan)
@@ -2995,11 +2862,9 @@ def test_the_card_shows_one_row_per_step_the_model_wrote(decision: DecisionFacto
 def test_each_workflow_step_runs_for_a_step_the_card_shows(
     decision: DecisionFactory, name: str
 ) -> None:
-    """Every step `card_steps` names is a row of the card, so an Activity line
-    naming one links to a step the reader sees. Each row's step runs for
-    itself, and the rolling copy `debt_history`, which has no row, for `debt`,
-    the step it copies. The plans checked are the split plan and the three
-    plans a live harness proposed (`_recorded_plan`)."""
+    """An Activity line naming a step links to a row the reader sees, so the rolling copy, which has
+    no row, runs for the step it copies.
+    """
     plan = stored_split_plan(decision) if name == "split" else recorded_plan(name)
     assert plan.workflow is not None
 
@@ -3017,7 +2882,6 @@ def test_each_workflow_step_runs_for_a_step_the_card_shows(
 def test_the_card_states_a_series_answer_over_the_years_the_plan_states(
     decision: DecisionFactory,
 ) -> None:
-    """The copy reads from 2000. The total beside it keeps 2015-2024."""
     plan = stored_split_plan(decision)
 
     total = next(row for row in step_rows(plan) if row["id"] == "total")
@@ -3028,7 +2892,6 @@ def test_the_card_states_a_series_answer_over_the_years_the_plan_states(
 def test_the_shown_plan_is_the_authored_plan_with_the_compiled_parts_folded(
     decision: DecisionFactory,
 ) -> None:
-    """Sources and bindings of the copy go together, and a warning on the copy names its origin once."""
     plan = stored_split_plan(decision)
 
     shown = shown_plan(plan)
@@ -3049,10 +2912,9 @@ def test_the_shown_plan_is_the_authored_plan_with_the_compiled_parts_folded(
 def test_a_warning_on_a_copy_stands_in_for_its_origin_s_of_that_code(
     decision: DecisionFactory,
 ) -> None:
-    """`debt` and its copy both read short of 2015-2024, and the copy says its
-    retrieval asks for every year from 2000. The card shows one gap for
-    `debt`, the copy's, in the words of the plan the model wrote, beside the
-    origin's own warning of another code."""
+    """The copy's retrieval asks for every year from 2000, so its gap is restated for the plan the
+    model wrote.
+    """
     plan = stored_split_plan(decision)
     assert plan.workflow is not None
 
@@ -3099,10 +2961,7 @@ def test_a_warning_on_a_copy_stands_in_for_its_origin_s_of_that_code(
 def test_a_choice_row_names_its_input_as_the_card_labels_name_it(
     decision: DecisionFactory,
 ) -> None:
-    """`debt` and a health aid retrieval each pin a source whose basis choice offers
-    its options differently, so the card lists a Basis row for each, naming its
-    input. `debt`'s copy for the rolling growth is no row of the card, so `debt`
-    is named as its step label names it, with no party or number added."""
+    """The rolling copy of `debt` is no row, so `debt` is named with no party or number added."""
     stored = split_draft(decision)
     spec_health = "spec_" + "c" * 32
     debt_basis = _scope_decision(SPEC_DEBT, "measure_basis")
@@ -3161,12 +3020,9 @@ def test_a_step_reading_a_scoped_dataset_names_its_measure_as_search_counts_it(
     axes: tuple[typing.Literal["sector", "measure_basis"], ...],
     measure: str,
 ) -> None:
-    """The planner wrote "gross ODA disbursements to health" for the pin it
-    chose; a switch on the plan card re-pinned the dataset on net
-    disbursements. A step reading a dataset whose basis or sector a scope
-    decision settles names the source's measure and the sector chosen, so its
-    label and sentence follow the pin; with no such decision they keep the
-    planner's words."""
+    """The planner's words said gross, and a switch on the card re-pinned the dataset on net. With
+    no scope decision the planner's words stay.
+    """
     compiled = retrieve_then_aggregate_plan(decision)
     assert compiled.workflow is not None
     scoped = [_scope_decision(SPEC_A, axis) for axis in axes]
@@ -3206,17 +3062,12 @@ def test_a_step_reading_a_scoped_dataset_names_its_measure_as_search_counts_it(
     assert sentences["annual_totals"] == f"The total of {measure}, grouped by year."
 
 
-# --- The whole a share divides by ---------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("numerator", "whole", "wholes"),
     [
         (US_DONOR, DAC_DONORS, {"share": "from official donors (DAC)"}),
         (US_DONOR, ALL_DONORS, {"share": "from every donor"}),
-        # Official donors' share of every provider's ODA divides by every provider.
         (DAC_DONORS, ALL_DONORS, {"share": "from every donor"}),
-        # A share of official donors' ODA divides by the same donors, which it names.
         (DAC_DONORS, DAC_DONORS, {}),
     ],
     ids=["dac_donors", "all_donors", "dac_of_all", "same_donors"],
@@ -3227,13 +3078,32 @@ def test_a_share_names_the_population_its_denominator_holds_and_its_numerator_do
     whole: dict[str, Any],
     wholes: dict[str, str],
 ) -> None:
-    """The United States' share of ODA to Kenya divides by official donors
-    (DAC) over one source and by every provider over another, and the
-    source the denominator reads says which."""
     donor = "United States" if numerator is US_DONOR else "official donors (DAC)"
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=numerator, donor=donor)
 
     assert share_wholes(plan) == wholes
+
+
+def test_a_share_of_each_recipient_s_own_gdp_names_no_one_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The places are the axis the denominator is keyed by, so there is no total "in Africa"."""
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="gdp"),
+        axis="recipient",
+        denominator_scope=DenominatorScope.PER_AXIS,
+        denominator_axis="country",
+    )
+    africa = ("group", "undata-geo/G00000020")
+    held = {
+        "aid": {"destination": populations._Population("Africa", africa)},
+        "gdp": {"observationAbout": populations._Population("Africa", africa)},
+    }
+    monkeypatch.setattr(populations, "_side_populations", lambda side, _: held[side.input_id])
+
+    assert populations._divided_whole(share, typing.cast("Plan", None)) is None
 
 
 @pytest.mark.parametrize(
@@ -3244,9 +3114,6 @@ def test_a_share_names_the_population_its_denominator_holds_and_its_numerator_do
 def test_the_approved_plan_names_the_parties_a_shares_denominator_source_holds(
     decision: DecisionFactory, whole: dict[str, Any], parties: str
 ) -> None:
-    """The denominator asks for every donor; the plan says what its source
-    holds, the official donors (DAC) its group stands for or the count of
-    donors it leaves open, in the fetch step's label and the share's sentence."""
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=US_DONOR)
 
     rows = {row["id"]: row for row in step_rows(plan)}
@@ -3262,7 +3129,6 @@ def test_the_approved_plan_names_the_parties_a_shares_denominator_source_holds(
     ("whole_across", "label"),
     [
         (("donor",), "Fetch ODA gross disbursements for Kenya and official donors (DAC)"),
-        # A fetch naming no donor leaves the set its source binds unsaid, as it did.
         ((), "Fetch ODA gross disbursements for Kenya"),
     ],
     ids=["across_donors", "kenya_only"],
@@ -3282,9 +3148,7 @@ def test_a_bound_set_stands_only_for_an_across_word_on_its_side(
 @pytest.mark.parametrize(
     ("scope", "numerator_recipients", "whole"),
     [
-        # Each recipient divides by its own total, so the recipients are no part of the whole.
         (DenominatorScope.PER_AXIS, 120, "from official donors (DAC)"),
-        # Every recipient divides by one total across them, though the numerator holds as many.
         (DenominatorScope.POOLED, 150, "from every donor and to every recipient"),
     ],
     ids=["per_axis", "pooled"],
@@ -3381,7 +3245,6 @@ _POOLED_WHOLE = "from every donor and to every recipient"
 
 
 def _narrowed(requirement: FilterRequirement | RankRequirement) -> tuple[Any, Any]:
-    """`requirement` reading `all_oda`, beside the operation carrying it out."""
     if isinstance(requirement, FilterRequirement):
         operation: Operation = FilterOperation(
             id=requirement.id,
@@ -3415,7 +3278,6 @@ _TOP_TEN = RankRequirement(
     per_period=True,
     limit=10,
 )
-# The share's sentence over a denominator narrowed by the step `label` names.
 _OVER_ROWS = (
     "Share of ODA gross disbursements for each year, divided by each year's total of "
     'ODA gross disbursements over the rows "{label}" keeps.'
@@ -3425,7 +3287,6 @@ _OVER_ROWS = (
 @pytest.mark.parametrize(
     ("narrowing", "wholes", "sentence"),
     [
-        # Donors giving at least $1bn are not every donor, and nothing typed names them.
         (
             FilterRequirement(id="big", input_id="all_oda", predicates=_AT_LEAST_1BN),
             {},
@@ -3438,7 +3299,6 @@ _OVER_ROWS = (
                 label="Rank the top 10 donors by the total of ODA gross disbursements"
             ),
         ),
-        # Keeping some years keeps every donor.
         (
             FilterRequirement(id="later", input_id="all_oda", predicates=_LATER),
             {"share": "from every donor"},
@@ -3454,9 +3314,7 @@ def test_a_denominator_narrowed_below_its_sources_population_names_no_whole(
     wholes: dict[str, str],
     sentence: str,
 ) -> None:
-    """Neither the card nor the plan's sentence names every donor for a
-    total over the donors a filter or a limited rank keeps; the sentence
-    names that step, whose own line states what it keeps."""
+    """The sentence names the narrowing step, whose line states what it keeps."""
     plan = us_share_of_kenya_oda(
         decision, whole=ALL_DONORS, numerator=US_DONOR, narrowing=[_narrowed(narrowing)]
     )
@@ -3474,14 +3332,12 @@ _US_TO_TWO = {"entities": (*US_DONOR["entities"], UGANDA)}
     ("whole", "whole_donors", "options", "wholes"),
     [
         (NAMED_DONORS, _UK_AND_US, {}, {"share": "from United Kingdom and United States"}),
-        # The United States narrowed out of the same frame.
         (
             NAMED_DONORS,
             _UK_AND_US,
             {"narrowed_from": "all_oda"},
             {"share": "from United Kingdom and United States"},
         ),
-        # Narrowed out of the two donors' ODA to Kenya, it holds Kenya alone.
         (
             {"entities": (*NAMED_DONORS["entities"], UGANDA)},
             _UK_AND_US,
@@ -3493,16 +3349,12 @@ _US_TO_TWO = {"entities": (*US_DONOR["entities"], UGANDA)}
             },
             {"share": "from United Kingdom and United States and to Kenya and Uganda"},
         ),
-        # A frame holding the United States on both sides narrows to the donor
-        # its requirement names.
         (
             {"entities": (*NAMED_DONORS["entities"], USA_RECEIVING)},
             _UK_AND_US,
             {"narrowed_from": "all_oda"},
             {"share": "from United Kingdom and United States"},
         ),
-        # The denominator names the numerator's donor, by its words or by another
-        # name the graph resolves to the same ref, beside recipients it does not.
         (_US_TO_TWO, ("United States",), _TWO_RECIPIENTS, {"share": "to Kenya and Uganda"}),
         (
             {**_US_TO_TWO, "entity_refs": {"usa": "country/USA"}},
@@ -3510,7 +3362,6 @@ _US_TO_TWO = {"entities": (*US_DONOR["entities"], UGANDA)}
             _TWO_RECIPIENTS,
             {"share": "to Kenya and Uganda"},
         ),
-        # Donors giving at least $1bn of the two are not both of them.
         (
             NAMED_DONORS,
             _UK_AND_US,
@@ -3541,9 +3392,6 @@ def test_a_share_of_named_donors_names_them_where_the_numerator_holds_others(
     options: dict[str, Any],
     wholes: dict[str, str],
 ) -> None:
-    """The United States' share of the United Kingdom's and the United
-    States' ODA to Kenya divides by the two donors; Kenya, which both sides
-    name, is no part of the whole."""
     plan = us_share_of_kenya_oda(
         decision,
         whole=whole,
@@ -3576,9 +3424,6 @@ def test_a_denominator_reducing_by_no_total_names_no_whole(
 
 
 def test_a_denominator_narrowed_to_one_entity_names_that_entity(decision: DecisionFactory) -> None:
-    """The United States' ODA to Kenya as a share of the United Kingdom's ODA
-    to every recipient divides by the United Kingdom's row of a frame of two
-    donors to all 150 recipients, and names the United Kingdom alone."""
     donors = (
         ResolvedEntity(role="origin", ref="country/GBR", label="United Kingdom"),
         ResolvedEntity(role="origin", ref="country/USA", label="United States"),
@@ -3626,7 +3471,6 @@ def test_a_denominator_narrowed_to_one_entity_names_that_entity(decision: Decisi
 @pytest.mark.parametrize(
     ("limit", "wholes"),
     [
-        # Ranked each year with no limit, the values are each recipient's place.
         (None, {"share": _POOLED_WHOLE}),
         (5, {"share": _POOLED_WHOLE, "ranked": _POOLED_WHOLE}),
     ],
@@ -3669,9 +3513,6 @@ def test_a_rank_writing_positions_carries_no_share_whole(
 def _every_donor(
     count: int, *, dataset: str | None = "DAC2A", window: int = 2015
 ) -> dict[str, Any]:
-    """A source of ODA to Kenya leaving its donors open, holding `count` of
-    them, read from `dataset` over the years from `window`; `None` for a
-    source stating no identity."""
     return {
         "entities": ALL_DONORS["entities"],
         "open_entity_axes": (OpenEntityAxis(column="origin", member_count=count),),
@@ -3700,9 +3541,7 @@ def test_a_numerator_population_is_the_denominators_by_its_identity_not_its_word
     whole: dict[str, Any],
     whole_words: str | None,
 ) -> None:
-    """120 donors are not the 140 the denominator holds, though both read
-    "every donor", and 140 donors are the same 140 only in the same dataset,
-    over whatever years."""
+    """120 donors are not the denominator's 140, though both read "every donor"."""
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=numerator, every_donor=True)
 
     wholes = share_wholes(plan)
@@ -3710,8 +3549,6 @@ def test_a_numerator_population_is_the_denominators_by_its_identity_not_its_word
     assert wholes == ({} if whole_words is None else {"share": whole_words})
 
 
-# Search's parts and the wholes it derives from them, as dfo-apis answered the `whole`
-# request.
 _SEARCH_WHOLES: dict[str, Any] = json.loads(
     (
         Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
@@ -3720,9 +3557,7 @@ _SEARCH_WHOLES: dict[str, Any] = json.loads(
 
 
 _HEALTH = "health"
-# The sector option the recorded plans hold, as Search labelled it without its codes.
 _RECORDED_SECTOR = "health incl. population and reproductive health"
-# The option label Search gave the recorded plan's sector choice "sector:120+130".
 _RECORDED_SECTOR_LABEL = f"{_RECORDED_SECTOR} (CRS 120 + 130)"
 _LONG_LABELS = [
     f"Fetch {_HEALTH} for United States",
@@ -3765,11 +3600,6 @@ _LONG_LABELS = [
 def test_the_card_states_a_recorded_plan_once_in_short_labels(
     name: str, title: str, summary: str, labels: list[str]
 ) -> None:
-    """The card is titled by the ask and sums the plan up in one sentence;
-    each step label names what it fetches or computes in the reader's words,
-    leaving the basis and the sector codes to the summary and the choices,
-    so a one-year total says no "by year" and a switch to net leaves every
-    label as it was."""
     plan = recorded_plan(name)
 
     rows = card_rows(plan)
@@ -3796,10 +3626,9 @@ _POPULATION = "population policy, programme, and reproductive health"
 def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
     option: int, concept: str | None, named: str
 ) -> None:
-    """The recorded US health aid to Africa with its sector choice on ONE's health
-    grouping (CRS 120 and 130) or on CRS 130 alone: the card names the retrieval
-    by the concept Search states for the source, with no codes, and a source
-    stored before Search stated one by the sector option as Search labelled it."""
+    """A source stored before Search stated a concept is named by the sector option as Search
+    labelled it.
+    """
     payload = recorded_payload("short", search_labels=False)
     (sector,) = [d for d in payload["decisions"] if d["slot"].startswith("scope_sector_")]
     sector["chosen"] = sector["options"][option]
@@ -3817,7 +3646,6 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
     assert f"for {named}, from United States" in card_summary(plan)
 
 
-# A recorded `/v2` answer over education, health and population policy.
 _WIDENED_ANSWER = (
     Path(__file__).parents[2]
     / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
@@ -3828,9 +3656,7 @@ _WIDENED_ANSWER = (
 def test_the_summary_states_all_a_dataset_covers_whatever_the_plan_calls_it(
     scope_choice: bool,
 ) -> None:
-    """A dataset Search widened to three sectors: the summary names all three as the
-    answer's `slot` name does, where no sector decision governs the retrieval and the
-    ask names two, and where an active scope option states a narrower concept."""
+    """Search widened the dataset to three sectors, while the ask names two."""
     part = json.loads(_WIDENED_ANSWER.read_text())["parts"][0]
     covered = f"education, health, and {_POPULATION}"
     if scope_choice:
@@ -3858,7 +3684,6 @@ def test_the_summary_states_all_a_dataset_covers_whatever_the_plan_calls_it(
 
 
 def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None:
-    """A retrieval that serves two sources names both, in the order of their nodes."""
     served = [
         {"kind": "source", "label": label, "node": node, "origin": "served"}
         for label, node in (("OECD DAC2a", "provenance/B"), ("OECD DAC1", "provenance/A"))
@@ -3881,10 +3706,9 @@ def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None
 
 
 def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_composed() -> None:
-    """The recorded US health share as stored before Search sent `concept_label` and
-    `published_tables`: the health part is named by its sector option as Search
-    labelled it, codes and all, and the total by Search's measure label, each as
-    written; the summary names the dataset by its provenance label."""
+    """Such a plan has no `concept_label` or `published_tables`, so the sector option's label is
+    used, codes and all.
+    """
     plan = recorded_plan("long", search_labels=False)
 
     rows = card_rows(plan)
@@ -3906,9 +3730,6 @@ def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_comp
 
 
 def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
-    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
-    recorded version 1 spec block, with (`described`), naming the measure its shape
-    label states."""
     part = described(block)
     label = block["resolved"]["shape"]["label"]
     part["names"].append({"kind": "measure", "label": label, "origin": "served"})
@@ -3919,13 +3740,6 @@ def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
 def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure(
     decision: DecisionFactory, derived: bool
 ) -> None:
-    """The bilateral share of US ODA with its total declared the part's whole over
-    every provider, under the planner's measure "Total aid to the world", read from
-    Search's answer for it (`fixtures/turn/share_wholes_through_search.json`): the whole's
-    labels name the measure Search states its source serves, and never that measure,
-    and each side names its own source's measure, bilateral ODA or all ODA, so the
-    share never reads as a share of itself. The whole's source reads the same built from any
-    answer for its spec_id, which states no derived whole."""
     recorded = _SEARCH_WHOLES["us_bilateral"]
     whole = copy.deepcopy(recorded["whole"])
     if not derived:
@@ -3954,9 +3768,6 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
     )
 
 
-# The DAC2a sources of ODA to Kenya as Search's whole of the US part over every donor:
-# the published total of official donors (DAC), which leaves no axis open, and every
-# donor left open and summed over its members.
 _DAC_DONORS_WHOLE = {**DAC_DONORS, "open_entity_axes": ()}
 _ALL_DONORS_WHOLE = ALL_DONORS
 
@@ -3977,12 +3788,6 @@ def test_a_declared_donor_whole_is_named_by_its_parts_concept_and_the_donors_its
     divided_by: str,
     states_coverage: bool,
 ) -> None:
-    """The United States' share of ODA to Kenya with the total declared the US part
-    over every donor, under the planner's measure "Total aid to Kenya": the whole
-    counts the part's concept, so the card names it so, with the donors its source
-    holds, the total of official donors (DAC) or the 140 left open. A whole stating
-    no entities or `across`, as the planner writes one, covers its part's parties,
-    so its card reads the same as one a stored plan states them on."""
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=US_DONOR)
     coverage = {} if states_coverage else {"entities": (), "across": ()}
     plan = Plan.model_validate(
@@ -4026,12 +3831,6 @@ def test_a_declared_donor_whole_is_named_by_its_parts_concept_and_the_donors_its
 def test_the_sum_over_a_whole_s_open_side_is_a_card_row_of_its_own(
     decision: DecisionFactory, whole: dict[str, Any], population: str, summed: bool
 ) -> None:
-    """The United States' share of ODA to Kenya over every donor, the share reading
-    the whole. Where the whole's source leaves the donors open, the sum
-    `propose_plan` adds over them is a step with a row of its own, worded as a
-    total by year, which a stop names as itself, and the share divides by the
-    whole of every donor. Where the source binds the donors' total there is no
-    such row."""
     plan = us_share_of_kenya_oda(
         decision, whole=whole, numerator=US_DONOR, whole_of=True, group_by=None
     )
@@ -4055,7 +3854,6 @@ def test_the_sum_over_a_whole_s_open_side_is_a_card_row_of_its_own(
         "share": "from every donor" if summed else "from official donors (DAC)"
     }
     if summed:
-        # A stop in the sum is reported as the sum's own, and stops the share.
         assert _stop_causes(plan, "all_oda_sum") == {
             "all_oda_sum": "all_oda_sum",
             "share": "all_oda_sum",
@@ -4067,8 +3865,7 @@ def test_the_sum_over_a_whole_s_open_side_is_a_card_row_of_its_own(
     [
         (_DAC_DONORS_WHOLE, [("official donors (DAC)", "DACOfficialDonors")], ()),
         (_ALL_DONORS_WHOLE, [], ("donor",)),
-        # The donors bound with no entity stated for them. The whole names no donor
-        # and leaves no side open, so compile reads no open axis it cannot resolve.
+        # No entity is stated and no side is open, so compile reads no open axis it cannot resolve.
         (
             {
                 "entities": DAC_DONORS["entities"][:1],
@@ -4086,10 +3883,9 @@ def test_a_whole_covers_the_side_it_opens_as_its_compiled_source_serves_it(
     donors: list[tuple[str, str]],
     across: tuple[str, ...],
 ) -> None:
-    """The United States' share of ODA to Kenya over every donor, compiled. Where
-    the whole's source binds the donors' total, the whole covers that total by its
-    ref. Where it leaves the donors open, which the plan sums, it covers every
-    donor."""
+    """Where the source binds the donors' total the whole covers it by its ref, and where it leaves
+    them open the plan sums every donor.
+    """
     plan = us_share_of_kenya_oda(
         decision, whole=whole, numerator=US_DONOR, whole_of=True, group_by=None
     )
@@ -4105,9 +3901,6 @@ def test_a_whole_covers_the_side_it_opens_as_its_compiled_source_serves_it(
 def test_a_whole_keeps_apart_the_parties_its_part_names_several_of(
     decision: DecisionFactory,
 ) -> None:
-    """US ODA to Kenya and Uganda over every donor, each recipient's share of its own
-    total: the whole states no entity, as the planner writes one, and covers its
-    part's two recipients, so its result reads one figure per recipient."""
     period = Period(start=2015, end=2020)
     part = DatasetRequirement(
         id="us",
@@ -4150,10 +3943,9 @@ _ODA = "official development assistance"
 def test_a_donor_whole_counted_on_another_series_is_named_by_its_own_concept(
     decision: DecisionFactory,
 ) -> None:
-    """The United States' bilateral ODA to Kenya as a share of its whole over every
-    donor, which Search counted on total ODA, the bilateral series not being
-    published for official donors (DAC): the card names the whole by the
-    concept Search states for its own source, total ODA, and the part by its."""
+    """The bilateral series is not published for official donors (DAC), so Search counted the whole
+    on total ODA.
+    """
     plan = us_share_of_kenya_oda(
         decision,
         whole={**DAC_DONORS, "concept_label": _ODA},
@@ -4195,9 +3987,6 @@ def test_a_donor_whole_is_named_by_one_concept_on_the_card(
     numerator: dict[str, Any],
     concept: str,
 ) -> None:
-    """A donor whole of the United States' ODA to Kenya, its source and its
-    part's stating a concept or only a measure label: the card's fetch names it
-    by one concept, with or without `concept_label`."""
     plan = us_share_of_kenya_oda(
         decision, whole={**DAC_DONORS, **whole}, numerator={**US_DONOR, **numerator}
     )
@@ -4213,17 +4002,12 @@ def test_a_donor_whole_is_named_by_one_concept_on_the_card(
         }
     )
 
-    # The card adds the parties each reads only to retrievals named alike.
     assert str(card_rows(plan)[1]["label"]).startswith(f"Fetch {concept} f")
 
 
 def test_a_comparison_of_two_entities_of_one_retrieval_names_each_sides_entity(
     decision: DecisionFactory,
 ) -> None:
-    """US grant equivalents minus the UK's, both read from one DAC1 fetch of the
-    two donors: each side names the entity it narrows the fetch to, so the
-    card label, the step label, the sentence and the plan's words tell the two
-    sides apart."""
     plan = Plan(
         question="How much more grant-equivalent ODA did the US give than the UK in 2023?",
         decisions=[decision()],
@@ -4285,9 +4069,6 @@ def test_a_comparison_of_two_entities_of_one_retrieval_names_each_sides_entity(
 def test_retrievals_named_alike_name_their_parties_once(
     decision: DecisionFactory, donors: tuple[str, str], labels: list[str]
 ) -> None:
-    """Two retrievals of one concept, as "compare US and UK health aid" plans
-    them: the concept names each one's parties, so the retrieval's label
-    adds them no second time."""
     plan = Plan(
         question="Compare US and UK grant equivalents in 2023.",
         decisions=[decision()],
@@ -4323,8 +4104,6 @@ def test_a_card_answering_an_ask_of_only_whitespace_takes_the_plans_title() -> N
 
 @pytest.mark.parametrize("name", ["short", "long", "long_switched_to_net"])
 def test_the_one_step_answering_the_ask_gives_the_answer(name: str) -> None:
-    """Exactly one step gives the answer: the last step the ask's answer
-    names, whose description ends with the result's scope."""
     plan = recorded_plan(name)
 
     rows = card_rows(plan)
@@ -4362,10 +4141,9 @@ def test_a_choice_shows_no_planner_slug_or_option_id(text: str, shown: str) -> N
 
 
 def test_options_one_label_would_read_alike_keep_the_planners_words() -> None:
-    """Two options of one decision opening with the same scope option id would
-    both read as that option's label alone, so each keeps the planner's words
-    after the id, the chosen one included; an option no other reads alike
-    with still reads as the label alone."""
+    """Two options opening with the same scope option id would both read as that option's label
+    alone.
+    """
     plan = recorded_plan("long")
     numerator, total = (
         "sector:120+130 health for the numerator",
@@ -4402,9 +4180,6 @@ def test_options_one_label_would_read_alike_keep_the_planners_words() -> None:
     ],
 )
 def test_a_decisions_reason_keeps_its_words_after_the_option_id(text: str, shown: str) -> None:
-    """A reason, question or caveat opening with an option's id reads that id
-    as the option's label and keeps the planner's words after it as written,
-    including words that repeat the label."""
     payload = recorded_payload("long")
     for decision in payload["decisions"]:
         if (decision.get("scope") or {}).get("axis") == "sector":
@@ -4434,11 +4209,9 @@ _RELABELLED_NET = "net flows, current USD"
 def test_an_option_id_two_decisions_label_apart_never_shows_raw(
     rendered: str | None, label: str
 ) -> None:
-    """The recorded plan's two basis decisions, the second relabelling
-    "measure_basis:net": a reason opening with that id reads the label of the
-    decision it is of where that decision offers it, else of the first
-    decision offering it in plan order, so the id never shows, including in
-    the reason of the sector decision, which offers no basis option."""
+    """The second basis decision relabels "measure_basis:net", and the sector decision offers no
+    basis option at all.
+    """
     payload = recorded_payload("long")
     for held in payload["decisions"]:
         if held["slot"] == "scope_measure_basis_spec_a85874f71d3d96e35c368b9454e051ca":
@@ -4467,7 +4240,6 @@ def test_an_option_id_two_decisions_label_apart_never_shows_raw(
 def test_net_and_gross_aid_of_the_same_parties_are_told_apart_by_their_measure(
     decision: Callable[..., Decision],
 ) -> None:
-    """Search names both by one concept, so only a pair of one measure is numbered."""
     measures = {
         "net": "net disbursements",
         "gross": "gross disbursements",
@@ -4528,9 +4300,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
     kenya: tuple[str, int, int],
     names: tuple[str, str],
 ) -> None:
-    """Two retrievals named alike read as the card names them: with the
-    parties each reads, then the period where that differs, then a number
-    where nothing does. A calculation reads by the names it reads."""
+    """The parties come first, then the period, then a number where nothing differs."""
 
     def dataset(requirement_id: str, place: str, start: int, end: int) -> DatasetRequirement:
         return DatasetRequirement(
@@ -4568,7 +4338,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
     [
         (
             "health",
-            "provider",
+            "flow_scope",
             ("bilateral flows only", "bilateral plus imputed multilateral"),
             (
                 "health from United States to Kenya, bilateral flows only",
@@ -4590,16 +4360,13 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
 def test_namesakes_holding_different_scope_options_are_told_apart_by_the_option(
     decision: DecisionFactory,
     measure: str,
-    axis: typing.Literal["provider", "measure_basis"],
+    axis: typing.Literal["flow_scope", "measure_basis"],
     held: tuple[str, str],
     names: tuple[str, str],
 ) -> None:
-    """Two retrievals whose concept, parties and period match, pinned to
-    sources holding different options on the provider or measure-basis axis,
-    read by the option each holds, as the source labels it, before any
-    number. The card's plan and the caveats `propose_plan` writes
-    (`_card_names`) name them alike, and both report that each name states
-    the option on that axis (`PlanWords.options`)."""
+    """The card's plan and the caveats `propose_plan` writes (`_card_names`) have to name them
+    alike.
+    """
     pins = (SPEC_A, _SPEC_B)
     scopes = {
         pin: Decision(
@@ -4665,9 +4432,7 @@ def test_namesakes_holding_different_scope_options_are_told_apart_by_the_option(
 def test_a_revision_names_what_the_card_holds_by_the_cards_names(
     decision: Callable[..., Decision], measure: str, name: str
 ) -> None:
-    """A revision that did not compile names a retrieval the card shows by its
-    name there while its concept, parties and period are the card's, and
-    otherwise by its own, as it names a retrieval new to the revision."""
+    """A retrieval keeps its card name while its concept, parties and period are the card's."""
 
     def dataset(requirement_id: str, measure: str) -> DatasetRequirement:
         return DatasetRequirement(
@@ -4700,10 +4465,6 @@ def test_a_revision_names_what_the_card_holds_by_the_cards_names(
 def test_a_revisions_changed_retrieval_is_told_apart_from_a_name_the_card_holds(
     decision: Callable[..., Decision],
 ) -> None:
-    """A retrieval whose measure the revision changed to one the card already
-    names, and one new to the revision named alike, read apart from the name
-    the card holds, which its retrieval keeps, by numbers it does not hold."""
-
     def dataset(requirement_id: str, measure: str) -> DatasetRequirement:
         return DatasetRequirement(
             id=requirement_id,
@@ -4744,10 +4505,6 @@ def test_a_revisions_changed_retrieval_is_told_apart_from_a_name_the_card_holds(
 def test_a_revisions_retrieval_sharing_a_carried_retrievals_concept_keeps_its_parties(
     decision: Callable[..., Decision],
 ) -> None:
-    """A retrieval the revision changed shares its concept with one the card
-    holds by a name with parties added; it reads with its own parties too,
-    since the concept alone reads as either."""
-
     def dataset(requirement_id: str, donor: str, start: int) -> DatasetRequirement:
         return DatasetRequirement(
             id=requirement_id,
@@ -4785,17 +4542,15 @@ def test_a_revisions_retrieval_sharing_a_carried_retrievals_concept_keeps_its_pa
 def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered_carried_one(
     decision: DecisionFactory,
 ) -> None:
-    """The card numbers two retrievals alike in every naming facet, "(1)" and
-    "(2)"; a revision changes only the second's provider option. The first
-    keeps its card name, and the second, a namesake of it by concept,
-    parties and period whatever number the card's name holds, reads by the
-    option it now holds."""
+    """The carried retrieval keeps its card name "(1)", and the changed one reads by the option it
+    has in the revision.
+    """
     pins = (SPEC_A, _SPEC_B)
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
 
     def scope(pin: str, chosen: str) -> Decision:
         return Decision(
-            slot=scope_choice_slot(pin, "provider"),
+            slot=scope_choice_slot(pin, "flow_scope"),
             description="How provider is counted.",
             options=held,
             chosen=chosen,
@@ -4803,11 +4558,11 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
             rationale="Search's default for this question.",
             fixes=DecisionFixes(source_spec_id=pin),
             scope=DecisionScope(
-                choice_id=f"{pin}:provider",
-                axis="provider",
+                choice_id=f"{pin}:flow_scope",
+                axis="flow_scope",
                 options=(
-                    ScopeOptionState(option_id="provider:first", status="available"),
-                    ScopeOptionState(option_id="provider:second", status="available"),
+                    ScopeOptionState(option_id="flow_scope:first", status="available"),
+                    ScopeOptionState(option_id="flow_scope:second", status="available"),
                 ),
             ),
         )
@@ -4845,19 +4600,18 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
         "health from United States to Kenya (1)",
         "health from United States to Kenya, bilateral plus imputed multilateral",
     )
-    assert words.options == {"r0": frozenset(), "r1": {"provider"}}
+    assert words.options == {"r0": frozenset(), "r1": {"flow_scope"}}
 
 
 def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_keeps(
     decision: DecisionFactory,
 ) -> None:
-    """The card names health to Kenya, holding a provider option, apart from
-    health to Uganda by its parties. A revision drops Uganda and adds health
-    to Kenya with no provider decision. The carried retrieval keeps its card
-    name; the new one, whose own facets read as that name, takes a number."""
+    """The revision drops the retrieval the card's name told the carried one apart from, so the new
+    one would read as that name.
+    """
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
     provider = Decision(
-        slot=scope_choice_slot(SPEC_A, "provider"),
+        slot=scope_choice_slot(SPEC_A, "flow_scope"),
         description="How provider is counted.",
         options=held,
         chosen=held[0],
@@ -4865,11 +4619,11 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
         rationale="Search's default for this question.",
         fixes=DecisionFixes(source_spec_id=SPEC_A),
         scope=DecisionScope(
-            choice_id=f"{SPEC_A}:provider",
-            axis="provider",
+            choice_id=f"{SPEC_A}:flow_scope",
+            axis="flow_scope",
             options=(
-                ScopeOptionState(option_id="provider:first", status="available"),
-                ScopeOptionState(option_id="provider:second", status="available"),
+                ScopeOptionState(option_id="flow_scope:first", status="available"),
+                ScopeOptionState(option_id="flow_scope:second", status="available"),
             ),
         ),
     )
@@ -4909,10 +4663,6 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
 def test_a_revision_reads_each_retrievals_naming_once_per_plan(
     decision: Callable[..., Decision], monkeypatch: pytest.MonkeyPatch, helper: str
 ) -> None:
-    """Naming a revision around the card's names reads each retrieval's concept
-    and parties once for the card's plan and once for the revision, however
-    many of them share a name."""
-
     def dataset(requirement_id: str, measure: str) -> DatasetRequirement:
         return DatasetRequirement(
             id=requirement_id,
@@ -4949,10 +4699,9 @@ def test_a_revision_reads_each_retrievals_naming_once_per_plan(
 
 
 def test_a_revision_not_compiled_names_what_the_card_holds_by_the_cards_names() -> None:
-    """The recorded plan, compiled, and an amendment of it that did not compile
-    and so holds no workflow, here one rewording the question: each retrieval
-    it holds unchanged reads the source the card's was compiled from, so it
-    keeps the card's name."""
+    """The amendment has no workflow, so each unchanged retrieval reads the source the card's was
+    compiled from.
+    """
     prior = recorded_plan("long")
     revision = prior.amend(question=f"{prior.question} Show it as a share.")
     assert revision.workflow is None
@@ -4994,9 +4743,7 @@ _MOVED_PART = {
 def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
     pinned: SelectedSource, name: str
 ) -> None:
-    """A revision, not compiled, that pins the recorded plan's health retrieval
-    to another dataset is named by the concept the pinned source states, and with
-    none stated, as a `/v2` part states none, by the sector option's label."""
+    """A `/v2` part states no concept, so the sector option's label is used."""
     prior = recorded_plan("long")
     moved = _MOVED
     revision = prior.model_copy(
@@ -5018,14 +4765,9 @@ def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
 def test_namesakes_are_numbered_as_the_plan_states_them_before_and_after_compile(
     decision: DecisionFactory,
 ) -> None:
-    """Two retrievals named alike, stated `z_aid` then `m_aid`, against the order of
-    their ids. A rolling growth reads `z_aid` from its first year, so the split runs
-    a copy, `z_aid_history`, beside it, and the compiler, taking operations by
-    requirement id, runs `m_aid` before `z_aid`. The sentence a proposal writes over
-    the plan as stated (`harness.agents.planner.submit.chain._card_names`), a revision's sentence
-    over
-    the plan not compiled, and the compiled card each number them as the plan states
-    them."""
+    """The plan states `z_aid` then `m_aid`, and the compiler takes operations by id, so it runs
+    `m_aid` first.
+    """
     retrieval = DatasetRequirement(
         id="z_aid",
         decision_ids=["measure"],
@@ -5083,7 +4825,6 @@ def test_namesakes_are_numbered_as_the_plan_states_them_before_and_after_compile
         return Binding(from_step=step_id, output=ArtifactKind.FRAME_REF)
 
     workflow = Workflow(
-        # The compiler's order: requirements by id, each after the inputs it reads.
         steps=[
             retrieve("z_aid_history"),
             WorkflowStep(
@@ -5130,8 +4871,7 @@ def test_namesakes_are_numbered_as_the_plan_states_them_before_and_after_compile
     assert [card[rid] for rid in retrievals] == [caveat[rid] for rid in retrievals]
 
 
-# `_concepts` numbers the namesakes "aid" and "aid (1)" in card order, the "aid"
-# pair first, so the numbers it gives depend on no hash order.
+# `_concepts` numbers the "aid" pair first, in card order.
 _NAMESAKES_BY_CARD_ORDER = ["aid (2)", "aid (3)", "aid (1) (1)", "aid (1) (2)"]
 
 
@@ -5139,11 +4879,9 @@ _NAMESAKES_BY_CARD_ORDER = ["aid (2)", "aid (3)", "aid (1) (1)", "aid (1) (2)"]
 def test_namesakes_are_numbered_in_card_order_whatever_the_hash_order(
     decision: DecisionFactory, seed: str
 ) -> None:
-    """Two retrievals named "aid" and two named "aid (1)": numbering one pair
-    can take a name the other holds, so the names depend on which pair is
-    numbered first. Each pair is numbered in card order. Run in a fresh
-    interpreter per hash seed, since the two seeds order a set of the two
-    names each way. Each run takes about a second."""
+    """Numbering one pair can take a name the other has, so the order of pairs matters. Each hash
+    seed runs in a fresh interpreter, and the two seeds order the names each way.
+    """
     plan = Plan(
         question="Aid",
         decisions=[decision()],
@@ -5201,9 +4939,6 @@ def test_namesakes_are_numbered_in_card_order_whatever_the_hash_order(
     ids=["aggregate", "growth", "rank", "filter"],
 )
 def test_a_step_over_a_share_keeps_the_shares_summary(over: EvidenceRequirement) -> None:
-    """The answer is a total, growth, rank or filter over the recorded share: the
-    summary still says what the share divides, "as a share of" its denominator and
-    from which source."""
     plan = recorded_plan("long")
     plan = plan.model_copy(
         update={
@@ -5235,8 +4970,7 @@ def test_a_step_over_a_share_keeps_the_shares_summary(over: EvidenceRequirement)
     ids=["comparison", "sum"],
 )
 def test_a_calculation_over_two_shares_has_no_summary(over: EvidenceRequirement) -> None:
-    """The answer is a comparison or sum of two shares: naming either share's
-    numerator alone would read as a plain amount, so the card shows its title only."""
+    """Naming either share's numerator alone would read as a plain amount."""
     plan = recorded_plan("long")
     share = plan.requirement("health_share")
     plan = plan.model_copy(
@@ -5254,8 +4988,6 @@ def test_a_calculation_over_two_shares_has_no_summary(over: EvidenceRequirement)
 
 
 def test_a_share_whose_sides_read_one_retrieval_still_says_as_a_share_of() -> None:
-    """Both sides of the share total the same retrieval: the summary keeps
-    each side, joined by "as a share of", and does not read as one figure."""
     plan = recorded_plan("long")
     plan = plan.model_copy(
         update={
@@ -5276,7 +5008,6 @@ def test_a_share_whose_sides_read_one_retrieval_still_says_as_a_share_of() -> No
 
 
 def _planner_decision(**update: Any) -> Decision:
-    """A decision the planner wrote fixing the window's first year, with `update` set."""
     return Decision.model_validate(
         {
             "slot": "window",
@@ -5292,9 +5023,6 @@ def _planner_decision(**update: Any) -> Decision:
 
 
 def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decision:
-    """The decision `propose_plan` writes for `choice`, the prices the user
-    chose for a part, under `slot`, the part's prices slot unless given, as
-    `harness.pipeline.prices.prices_decisions` words it."""
     return Decision(
         slot=slot or prices_slot(SPEC_A),
         description="Which prices the figures are in.",
@@ -5356,17 +5084,14 @@ def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decisi
 def test_only_a_planner_decision_settling_fields_switches_on_the_card(
     decision: Decision, switchable: bool
 ) -> None:
-    """The decisions `propose_plan` writes switch through Search or qualify
-    the answer, and a rationale settles nothing a switch could change. The
-    prices the user chose for a part switch to the other prices, unless a
-    unit answer chose them as a whole unit, which the card shows read-only."""
+    """Scope decisions switch through Search, and a rationale settles nothing. Prices chosen through
+    a unit answer are read-only.
+    """
     assert switchable_decision(decision) is switchable
 
 
 def test_a_planner_decisions_row_id_never_names_a_scope_choice() -> None:
-    """A requirement may be called `decision`, and a planner decision's slot
-    may be a scope axis: the scope choice of that requirement on that axis
-    and the planner decision's row still take different ids."""
+    """A requirement may be called `decision`, and a planner decision's slot may be a scope axis."""
     dumped = scripted_plan("kenya life expectancy", spec_id=None).model_dump()
     for requirement in dumped["evidence_requirements"]:
         if requirement["id"] == "life_expectancy":
@@ -5381,9 +5106,9 @@ def test_a_planner_decisions_row_id_never_names_a_scope_choice() -> None:
 
 
 def test_a_switch_of_a_planner_decision_picks_the_option_as_the_plan_states_it() -> None:
-    """The row `decision/measure`'s option for a label picks that label, with
-    the decision as the plan states it. A row or option the card does not
-    offer picks nothing, and nor does the option the decision has chosen."""
+    """A row or option the card does not offer picks nothing, and nor does the option already
+    chosen.
+    """
     unfixed = scripted_plan("kenya life expectancy", spec_id=None)
     plan = fixing_measure(unfixed)
     (measure,) = plan.decisions
@@ -5425,12 +5150,7 @@ def test_a_switch_of_a_planner_decision_picks_the_option_as_the_plan_states_it()
 
 
 def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
-    """Germany's share of ODA to Ethiopia as admission wrote it, both pins
-    counted as gross disbursements beside net. Germany's pin is given the
-    counts a `/v2` part for health ODA to Kenya offers, gross beside net
-    disbursements and commitments, so the two pins still share one row,
-    which lists Germany's decision. That row offers gross and net only, the
-    counts both sources have, under one id that names both decisions."""
+    """Germany's pin also offers commitments, which the other source does not have."""
     recorded = json.loads(
         (
             Path(__file__).parents[2] / "fixtures/recorded_plans/share-germany-of-oda-ethiopia.json"

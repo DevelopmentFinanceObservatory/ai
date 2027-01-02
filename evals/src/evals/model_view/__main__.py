@@ -1,4 +1,4 @@
-"""`python -m evals.model_view capture|diff`; see the package docstring."""
+"""`python -m evals.model_view capture|diff`."""
 
 from __future__ import annotations
 

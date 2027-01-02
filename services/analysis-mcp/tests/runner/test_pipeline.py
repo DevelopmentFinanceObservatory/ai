@@ -1,6 +1,5 @@
-"""`build_op_spec_or_refusal`: a `pydantic.ValidationError` from a verb's own
-op-spec constructor reaches the caller as a plain, per-error detail --
-never pydantic's own class-name header or its `errors.pydantic.dev` link.
+"""A `ValidationError` from a verb's op-spec constructor reaches the caller without pydantic's
+class-name header or its `errors.pydantic.dev` link.
 """
 
 from __future__ import annotations
@@ -43,8 +42,9 @@ _PURPOSE = "CRSPurposeCode15220"
 async def test_a_code_label_that_answered_survives_a_place_batch_the_calls_deadline_cuts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The label read ends just inside the call's own deadline, so the batch that hangs
-    costs its own labels alone."""
+    """The label read ends just inside the call's deadline, so the batch that hangs costs its labels
+    alone.
+    """
 
     async def read(dcids: list[str]) -> list[dict[str, Any]]:
         if dcids != [_PURPOSE]:

@@ -1,5 +1,3 @@
-"""Tests for `harness.plan.shapes`: the frame-shape algebra's transforms and `rejects` rules."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -102,20 +100,14 @@ def _shape(
     )
 
 
-# A period with no end year.
 _END_OPEN = PeriodDrift(end=EndDrift.DATA)
-# Both ends on the anchor, and a start on it ahead of an end open to the data.
 _MOVING = PeriodDrift(start=StartDrift.ANCHOR, start_offset=0, end=EndDrift.ANCHOR, end_offset=0)
 _ROLLING_START = PeriodDrift(start=StartDrift.ANCHOR, start_offset=0, end=EndDrift.DATA)
 _NEWEST = RelativePeriod(offset=0)
 
 
-# --- retrieved ---------------------------------------------------------
-
-
 def test_retrieved_stamps_every_role_with_the_requirement_and_leaves_it_unnarrowed():
-    # A stale requirement id and a stale narrowed=True prove `retrieved` re-stamps
-    # both rather than trusting what the caller happened to pass in.
+    # A stale requirement id and narrowed=True prove that `retrieved` re-stamps both.
     stale = RoleDimension(role="donor", requirement_id="whatever-stale", narrowed=True)
     shape = retrieved(requirement_id="req_a", roles=(stale,), period=_PERIOD, measures=1)
     assert shape.roles == (_role(role="donor", requirement_id="req_a", narrowed=False),)
@@ -189,9 +181,6 @@ def test_a_country_filtered_branch_does_not_rewrite_the_shared_broad_branch() ->
     assert shared_broad.mixed_levels is True
 
 
-# --- aggregated ----------------------------------------------------------
-
-
 def test_aggregated_by_entity_and_period_keeps_roles_and_stays_observation():
     shape = _shape(roles=(_role(),))
     out = aggregated(shape, reduction=Reduction.SUM, by_entity=True, by_period=True, step_id=None)
@@ -205,8 +194,7 @@ def test_aggregated_by_entity_and_period_keeps_roles_and_stays_observation():
 
 
 def test_aggregated_by_entity_keeps_the_named_roles_and_sums_the_open_one():
-    # Aid to the DRC from every donor, grouped by period and entity, gives one
-    # total per year for the named recipient, with every donor summed.
+    # One total per year for the named recipient, with every donor summed.
     recipient, donors = _role(role="recipient"), _role(role="donor", open=True)
     shape = _shape(roles=(recipient, donors))
 
@@ -264,15 +252,11 @@ def test_aggregated_by_entity_keeps_the_named_roles_and_sums_the_open_one():
 def test_aggregated_without_period_collapses_a_sum_or_mean_and_picks_an_extreme_s_year(
     reduction: Reduction, by_entity: bool, shape: FrameShape, time: TimeLabel
 ):
-    # analysis-mcp labels a max or min row with the period its value came
-    # from: one year per entity over a series, the span itself over a span.
+    # analysis-mcp labels a max or min row with the period its value came from.
     out = aggregated(shape, reduction=reduction, by_entity=by_entity, by_period=False, step_id=None)
     assert out.time is time
     assert out.period == shape.period
     assert out.one_row_per_entity is True
-
-
-# --- grown ---------------------------------------------------------------
 
 
 def test_grown_relative_reads_a_dimensionless_ratio_labelled_the_window_span():
@@ -299,9 +283,6 @@ def test_grown_absolute_reads_a_difference_in_the_inputs_own_unit():
     assert out.one_row_per_entity is True
 
 
-# --- ranked ----------------------------------------------------------------
-
-
 def test_ranked_collapse_mode_carries_the_measured_value_as_a_span():
     shape = _shape(roles=(_role(role="recipient"),))
     out = ranked(shape, axis=None, window=None, per_period=False, limit=None, step_id=None)
@@ -317,7 +298,6 @@ def test_ranked_per_period_mode_carries_the_rank_position_as_an_ordinal_observat
     role = _role(role="recipient", narrowed=True)
     shape = _shape(roles=(role,))
     out = ranked(shape, axis="recipient", window=None, per_period=True, limit=None, step_id=None)
-    # The axis role's own narrowed flag travels forward unchanged.
     assert out.roles == (role,)
     assert out.measures == 1
     assert out.value is ValueKind.ORDINAL
@@ -334,15 +314,11 @@ def test_ranked_uses_the_lone_role_when_axis_is_none_and_carries_the_ranks_own_w
 
 
 def test_ranked_over_an_axis_naming_no_role_carries_no_role_forward():
-    # A defensive case: `rejects` is what turns an unknown axis into a
-    # refusal before a transform ever runs against it. The transform itself
-    # degrades to no role rather than raising.
+    # `rejects` refuses an unknown axis first, so the transform degrades to no role and does not
+    # raise.
     shape = _shape(roles=(_role(role="recipient"),))
     out = ranked(shape, axis="creditor", window=None, per_period=False, limit=None, step_id=None)
     assert out.roles == ()
-
-
-# --- filtered ----------------------------------------------------------------
 
 
 def test_filtered_marks_the_matched_role_narrowed_and_keeps_everything_else():
@@ -374,11 +350,8 @@ def test_filtered_with_no_narrowing_keeps_the_period_the_caller_passed_back():
 
 
 def test_filtered_with_an_unqualified_predicate_narrows_every_role():
-    # An `EntityIn` with no `role` stated -- the common case, since a
-    # requirement usually names its lone entity with no role phrase --
-    # carries `None` in `narrowed_roles`. The primitives here cannot tell
-    # which single dimension it resolved against, so it narrows every role
-    # the input carries rather than none of them.
+    # An `EntityIn` with no `role` puts `None` in `narrowed_roles`. Nothing here tells which
+    # dimension it resolved against, so it narrows every role.
     donor = _role(role="donor", narrowed=False)
     sector = _role(role="sector", requirement_id="req_b", narrowed=False)
     shape = _shape(roles=(donor, sector))
@@ -403,9 +376,6 @@ def test_filtered_with_an_unqualified_predicate_alongside_a_named_one_still_narr
     assert all(role.narrowed for role in out.roles)
 
 
-# --- shared ------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "one_row_per_entity",
     [
@@ -414,8 +384,7 @@ def test_filtered_with_an_unqualified_predicate_alongside_a_named_one_still_narr
     ],
 )
 def test_shared_keys_the_output_on_the_numerators_own_axis_role_alone(one_row_per_entity: bool):
-    # run_share_of writes one ratio per numerator key per period, so a share
-    # of each entity's total holds one row per entity, as its numerator does.
+    # run_share_of writes one ratio per numerator key per period.
     numerator = _shape(
         roles=(_role(role="donor", requirement_id="req_num"),),
         period=Period(start=2015, end=2020),
@@ -451,9 +420,6 @@ def test_shared_period_is_unbounded_when_either_side_is():
     assert out.period is None
 
 
-# --- quotiented ----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("axis", "denominator_axis", "keyed"),
     [
@@ -465,9 +431,8 @@ def test_shared_period_is_unbounded_when_either_side_is():
 def test_quotiented_keys_the_output_on_the_numerators_own_axis_role_alone(
     axis: str | None, denominator_axis: str | None, keyed: bool
 ):
-    # run_quotient_of writes one row per numerator key per period both sides
-    # report, under the numerator's column; the denominator's phrase names
-    # no column of the result.
+    # run_quotient_of writes one row per numerator key per period both sides report, so the
+    # denominator's phrase names no column of the result.
     numerator = _shape(
         roles=(_role(role="recipient", requirement_id="req_num"),),
         period=Period(start=2015, end=2020),
@@ -497,9 +462,6 @@ def test_quotiented_holds_one_row_per_entity_when_either_side_does():
     assert quotiented(series, totals, axis="donor", denominator_axis="donor").one_row_per_entity
 
 
-# --- compared ------------------------------------------------------------------
-
-
 def test_compared_shape_for_completeness():
     left = _shape(roots=("req_a",), period=Period(start=2015, end=2020))
     right = _shape(roots=("req_b",), period=Period(start=2016, end=2022))
@@ -510,9 +472,6 @@ def test_compared_shape_for_completeness():
     assert out.time is TimeLabel.OBSERVATION
     assert out.period == Period(start=2016, end=2020)
     assert out.roots == ("req_a", "req_b")
-
-
-# --- summed_sides -------------------------------------------------------------
 
 
 def test_summed_sides_is_one_series_with_no_role_over_the_years_both_cover():
@@ -552,9 +511,6 @@ def test_sum_of_adds_only_two_values_of_one_additive_kind(
     shape: FrameShape, other: FrameShape, refused: bool
 ):
     assert (rejects(ShapeVerb.SUM_OF, shape, other=other) is not None) is refused
-
-
-# --- joined ------------------------------------------------------------------
 
 
 def test_joined_keeps_only_the_shared_role_dimensions_from_the_left_side():
@@ -664,8 +620,8 @@ def test_a_join_refuses_a_breakdown_or_open_party_outside_its_pairs(
 
 
 def test_a_place_word_names_the_place_whichever_layer_marks_it():
-    # The plan marks an `across` of "countries" a place; the compiler keeps it
-    # unmarked when the word covers a flow axis.
+    # The plan marks an `across` of "countries" a place. The compiler leaves it unmarked when the
+    # word covers a flow axis.
     unmarked = _role(role="countries", open=True)
     assert [
         (one.role, other.role) for one, other in join_key_pairs((_PLACE,), (unmarked, _role()))
@@ -677,17 +633,8 @@ def test_joined_keeps_the_left_dimension_of_a_pair_on_different_roles():
     assert out.roles == (_PLACE,)
 
 
-# --- the narrow-lineage invariant ---------------------------------------------
-
-
 def test_every_non_terminal_transforms_output_roles_name_one_requirement():
-    """Every role dimension a non-terminal verb's output carries names one requirement.
-
-    `shared` is the case that matters: its output could plausibly mix the
-    numerator's and the denominator's requirements. The output names only
-    the numerator's, the narrow-lineage rule that keeps every non-terminal
-    verb's role dimensions tied to one requirement.
-    """
+    """`shared` could mix the numerator's and denominator's requirements, and names the numerator's."""
     numerator = _shape(roles=(_role(role="donor", requirement_id="req_num"),), roots=("req_num",))
     denominator = _shape(roles=(_role(role="donor", requirement_id="req_den"),), roots=("req_den",))
     share = shared(numerator, denominator, axis="donor", scope=DenominatorScope.PER_AXIS)
@@ -703,9 +650,6 @@ def test_every_non_terminal_transforms_output_roles_name_one_requirement():
 
     quotient = quotiented(numerator, denominator, axis="donor", denominator_axis="donor")
     assert {role.requirement_id for role in quotient.roles} == {"req_num"}
-
-
-# --- rejects: base rules -------------------------------------------------------
 
 
 def test_rejects_rank_with_no_roles():
@@ -748,9 +692,8 @@ def test_rejects_rank_with_no_roles():
 def test_rank_share_of_and_quotient_of_read_a_span_as_one_period(
     verb: ShapeVerb, shape: FrameShape
 ):
-    # analysis-mcp labels a collapsed frame with one interval, which a rank
-    # orders entities within and a share or a quotient matches on its other
-    # side's label.
+    # analysis-mcp labels a collapsed frame with one interval, which a rank, a share or a quotient
+    # can match.
     assert rejects(verb, shape, axis="donor") is None
 
 
@@ -821,9 +764,8 @@ _PICKED = _shape(roles=(_role(),), time=TimeLabel.PICKED, one_row_per_entity=Tru
     ],
 )
 def test_rejects_growth_over_a_span_or_a_picked_year_regardless_of_mode(shape: FrameShape):
-    # Every verb that reads a span keeps its label, so growth still finds no
-    # per-period series behind it; a max or min holds one year per entity,
-    # and analysis-mcp refuses growth_gap_year over it.
+    # A span has no per-period series behind it. A max or min has one year per entity, and
+    # analysis-mcp refuses growth_gap_year over it.
     assert rejects(ShapeVerb.GROWTH, shape, change=GrowthChange.RELATIVE) is not None
     assert rejects(ShapeVerb.GROWTH, shape, change=GrowthChange.ABSOLUTE) is not None
 
@@ -857,8 +799,8 @@ def test_rejects_aggregate_grouping_by_entity_with_no_roles():
 def test_an_aggregate_by_entity_over_a_frame_naming_no_entity_is_refused(
     roles: tuple[RoleDimension, ...],
 ) -> None:
-    # Each donor's total with no donor named. The group by entity keeps the
-    # named parties, of which there are none, so it would total everything.
+    # The group by entity keeps the named parties, of which there are none, so it would total
+    # everything.
     shape = _shape(roles=roles)
 
     reason = rejects(ShapeVerb.AGGREGATE, shape, by_entity=True, by_period=False)
@@ -952,9 +894,8 @@ def test_a_quotient_of_looks_each_side_up_under_its_own_axis(
 def test_a_quotient_of_divides_only_a_side_with_a_unit_of_its_own(
     value: ValueKind, composed: bool, refused: bool, as_numerator: bool
 ):
-    # analysis-mcp refuses quotient_of_side_unit_unsupported for a
-    # dimensionless or composed side and derived_input_ordinal for a rank
-    # position, on either side.
+    # analysis-mcp refuses quotient_of_side_unit_unsupported for a dimensionless or composed side
+    # and derived_input_ordinal for a rank position.
     side = _shape(roles=(_role(role="recipient"),), value=value, composed_unit=composed)
     options = (
         {"axis": "recipient", "other": _shape(roles=(_role(role="recipient"),))}
@@ -1025,9 +966,8 @@ def test_share_of_refuses_a_side_summing_per_unit_figures(
     refused: bool,
     composed: bool,
 ):
-    # analysis-mcp refuses composed_unit_sum_unsupported for a share_of side
-    # in a composed unit whose (key, period) cell holds several rows. Sides
-    # in a source's own unit sum, and the compiler counts named entities.
+    # analysis-mcp refuses composed_unit_sum_unsupported for a share_of side in a composed unit with
+    # several rows per (key, period) cell. Sides in a source's unit sum.
     reason = rejects(
         ShapeVerb.SHARE_OF,
         _shape(roles=numerator, composed_unit=composed),
@@ -1047,8 +987,8 @@ def test_a_growth_of_a_quotient_is_a_ratio_or_a_difference_in_its_unit():
 
 
 def test_every_transform_keeps_a_composed_unit_exactly_where_it_keeps_the_unit():
-    # A step computing in its input's unit keeps the composed unit; a share,
-    # a relative growth and a rank position have no unit to keep.
+    # A step computing in its input's unit keeps the composed unit. A share, a relative growth and a
+    # rank position have none.
     quotient = _shape(roles=(_role(),), composed_unit=True)
     plain = _shape(roles=(_role(),))
     kept = {
@@ -1086,9 +1026,8 @@ def test_every_transform_keeps_a_composed_unit_exactly_where_it_keeps_the_unit()
 
 
 def test_retrieved_carries_the_measure_count_it_is_given():
-    # A family read separately: counted from its source, several where the
-    # source's list is empty or capped at one, or uncounted (`None`) where the plan has no
-    # source to count from.
+    # `SEVERAL` is a source's list that is empty or capped at one, and `None` a plan with no source
+    # to count from.
     for measures in (3, SEVERAL, None):
         shape = retrieved(
             requirement_id="req_a", roles=(_role(),), period=_PERIOD, measures=measures
@@ -1111,8 +1050,8 @@ def test_retrieved_carries_the_measure_count_it_is_given():
 def test_filter_refuses_only_a_year_threshold_over_a_span(
     time: TimeLabel, period: Period, period_threshold: bool, refused: bool
 ):
-    # A span label such as 2018/2022 has no year a threshold orders against;
-    # a span over one year is labelled with that year's point.
+    # A span label such as 2018/2022 has no year a threshold orders against. A span over one year
+    # has that year's.
     shape = _shape(roles=(_role(),), measures=2, value=ValueKind.ORDINAL, time=time, period=period)
     reason = rejects(ShapeVerb.FILTER, shape, period_threshold=period_threshold)
     assert (reason is not None) is refused
@@ -1131,10 +1070,8 @@ _UNKNOWN_SPAN = _shape(roles=(_role(),), time=TimeLabel.SPAN, period=None)
 _PICKED_TOTAL = aggregated(
     _PICKED, reduction=Reduction.SUM, by_entity=True, by_period=False, step_id=None
 )
-# Spans over 2015-2020 whose labels move with newer data: a total of years
-# open to the data, a growth or rank whose last year follows the newest, one
-# whose first year follows too, one stopped at 2025, and two whose first
-# year follows the newest from behind 2015, six and eight years back.
+# Spans over 2015-2020 whose labels move with newer data. The last two follow the newest year from
+# behind 2015, six and eight years back.
 _SPAN_OPEN = _shape(roles=(_role(),), time=TimeLabel.SPAN, drift=_END_OPEN)
 _SPAN_END_FOLLOWS = _shape(
     roles=(_role(),), time=TimeLabel.SPAN, drift=PeriodDrift(end=EndDrift.ANCHOR, end_offset=0)
@@ -1153,8 +1090,7 @@ _SPAN_TRAILS, _SPAN_TRAILS_FURTHER = (
     )
     for offset in (-6, -8)
 )
-# Picked frames over 2015-2020 whose years move: open to the data, on the
-# anchor, and both ends on it, with series around them that move or not.
+# Picked frames over 2015-2020 whose years move, with series around them that move or not.
 _PICKED_OPEN = _shape(roles=(_role(),), time=TimeLabel.PICKED, drift=_END_OPEN)
 _PICKED_END_FOLLOWS = _shape(
     roles=(_role(),), time=TimeLabel.PICKED, drift=PeriodDrift(end=EndDrift.ANCHOR, end_offset=0)
@@ -1172,7 +1108,7 @@ _SERIES_END_STOPS = _shape(
     drift=PeriodDrift(end=EndDrift.ANCHOR, end_offset=0, until=2025),
 )
 _SERIES_FOLLOWS = _shape(roles=(_role(),), drift=_MOVING)
-# A series from 2015 whose first year a bound on the anchor will pass, open to the data.
+# A bound on the anchor will pass its first year, and its end is open to the data.
 _SERIES_TRAILS = _shape(
     roles=(_role(),), drift=PeriodDrift(start=StartDrift.TRAILS, start_offset=-6, end=EndDrift.DATA)
 )
@@ -1363,13 +1299,12 @@ def test_a_two_sided_verb_refuses_sides_whose_period_labels_cannot_match(
     other: FrameShape,
     refused: bool | frozenset[ShapeVerb],
 ):
-    # analysis-mcp matches the two sides on the time_period string, so a span
-    # matches only the same span: share_of refuses share_of_grain_mismatch,
-    # compare comparison_periods_disjoint, and a join matches no row. A
-    # picked year matches a series on each entity's own year in compare,
-    # quotient_of and join, so the series has to cover every picked year;
-    # share_of needs each key's years equal on both sides. A total of picked years is labelled
-    # with the years the data picked, which no stated span is known to match.
+    # analysis-mcp matches the two sides on the time_period string, so a span matches only the same
+    # span.
+    #
+    # A picked year matches a series on each entity's year in compare, quotient_of and join, so the
+    # series has to cover every picked year. share_of needs each key's years equal on both sides. A
+    # total of picked years matches no stated span.
     reason = rejects(verb, shape, other=other, **options)
     assert (reason is not None) is (refused if isinstance(refused, bool) else verb in refused)
 
@@ -1453,11 +1388,9 @@ def test_a_two_sided_verb_refuses_sides_whose_period_labels_cannot_match(
 def test_a_rank_window_must_keep_a_row_of_its_input(
     shape: FrameShape, window: Period | None, refused: bool, rolling: RollingWindow | None
 ):
-    # analysis-mcp keeps a span row only when the window holds both its start
-    # and end years. A window cutting the span leaves no row to rank, today
-    # or once newer data moves the span's years past the window's. A span
-    # whose years only the data decides fits no window known here. A window
-    # sharing no year with the input keeps no row, and run_rank refuses it.
+    # analysis-mcp keeps a span row only when the window has both its start and end years, today and
+    # once newer data moves the span. A span whose years only the data decides fits no window known
+    # here.
     reason = rejects(ShapeVerb.RANK, shape, axis="donor", window=window, rolling=rolling)
     assert (reason is not None) is refused
 
@@ -1486,10 +1419,8 @@ def test_a_rank_window_must_keep_a_row_of_its_input(
 def test_a_reader_within_one_year_refuses_a_picked_frame(
     verb: ShapeVerb, options: dict, refused: bool
 ):
-    # A picked frame holds each entity in the year its max or min fell in,
-    # so a per-year reader would set each entity only beside those that
-    # peaked in the same year, and a collapsing rank finds one year of each
-    # entity's window covered.
+    # A picked frame has each entity in the year its max or min fell in, so a per-year reader would
+    # set it only beside those that peaked in that year.
     reason = rejects(verb, _PICKED, **options)
     assert (reason is not None) is refused
 
@@ -1549,9 +1480,8 @@ def test_a_year_filter_over_a_picked_frame_leaves_one_year_as_an_observation(
 def test_a_rank_holds_the_years_of_its_input_its_window_keeps(
     shape: FrameShape, window: Period, per_period: bool, period: Period
 ):
-    # run_rank labels a collapsed row with the extent of the periods it
-    # ranked, so a 2010-2025 window over 2015-2020 labels it 2015/2020, the
-    # label a total over 2015-2020 carries.
+    # run_rank labels a collapsed row with the periods it ranked, so a 2010-2025 window over
+    # 2015-2020 gives 2015/2020.
     out = ranked(shape, axis=None, window=window, per_period=per_period, limit=None, step_id=None)
     assert out.period == period
 
@@ -1574,8 +1504,8 @@ _SINGLE_MEASURE_VERBS = pytest.mark.parametrize(
 def test_every_single_measure_verb_refuses_a_family_read_separately(
     verb: ShapeVerb, options: dict[str, object]
 ):
-    # analysis-mcp refuses each of these over a frame holding several StatVars
-    # (`require_single_stat_var`; compare's slice needs one row per period).
+    # analysis-mcp refuses each of these over several StatVars (`require_single_stat_var`; compare
+    # needs one row per period).
     shape = _shape(roles=(_role(),), measures=3)
     reason = rejects(verb, shape, **options)
     assert reason is not None
@@ -1588,8 +1518,8 @@ def test_every_single_measure_verb_refuses_a_family_read_separately(
 def test_no_single_measure_verb_refuses_an_uncounted_reading(
     verb: ShapeVerb, options: dict[str, object]
 ):
-    # A plan's separate reading, before any source counts it: a source binding
-    # one StatVar gives it one measure, so only the compiler can refuse it.
+    # A source binding one `StatVar` gives the reading one measure, so only the compiler can refuse
+    # it.
     shape = _shape(roles=(_role(),), measures=None)
     assert rejects(verb, shape, **options) is None
 
@@ -1669,8 +1599,7 @@ def test_a_family_with_an_unsummable_axis_is_told_to_name_one_value_for_it():
     ],
 )
 def test_a_family_s_repair_keeps_the_unstated_sum_repair(unsummable_axes, sum_unstated, repair):
-    # The `source_code` wording covers the summable-family repairs only. A family
-    # whose source states no sum keeps its own repair.
+    # The `source_code` wording covers the summable-family repairs only.
     shape = dataclasses.replace(
         _shape(roles=(_role(),), measures=2, unsummable_axes=unsummable_axes),
         sum_unstated=sum_unstated,
@@ -1702,9 +1631,6 @@ def test_every_shape_verb_has_a_rejects_branch():
         assert result is None or isinstance(result, str)
 
 
-# --- rejects: the per-period rank additions -------------------------------------
-
-
 def test_rejects_share_of_over_an_ordinal_side():
     ordinal = ranked(
         _shape(roles=(_role(role="recipient"),)),
@@ -1732,8 +1658,8 @@ def test_rejects_share_of_over_an_ordinal_side():
 def test_a_share_of_divides_only_a_side_holding_an_amount(
     value: ValueKind, refused: bool, as_numerator: bool
 ):
-    # share_of divides one amount by another, so the harness refuses a share or a
-    # relative growth as a side, as it does for quotient_of, and a rank position.
+    # share_of divides one amount by another, so a share, a relative growth or a rank position is no
+    # side.
     side = _shape(roles=(_role(role="recipient"),), value=value)
     options: dict[str, object] = (
         {"axis": "recipient", "other": _shape(roles=(_role(role="recipient"),))}
@@ -1744,8 +1670,7 @@ def test_a_share_of_divides_only_a_side_holding_an_amount(
 
 
 def test_a_limited_per_period_rank_carries_the_measured_value_and_share_of_reads_it():
-    """`run_rank` writes the measured value for a limited per-period rank, so
-    "the top 5 donors each year" plots amounts and a share over it is legal."""
+    """`run_rank` writes the measured value for a limited per-period rank, not the position."""
     limited = ranked(
         _shape(roles=(_role(role="recipient"),)),
         axis="recipient",
@@ -1804,11 +1729,7 @@ def test_absolute_growth_over_an_unnarrowed_per_period_rank_is_sent_back_to_the_
 
 
 def test_absolute_growth_over_a_narrowed_per_period_rank_is_accepted():
-    """A growth over a collapsing rank always refuses (span), and a growth over
-    a per-period rank refuses until a filter narrows it. Both refusals read
-    as plain error messages, the safe default that keeps an ambiguous
-    growth from producing a wrong number.
-    """
+    """The refusals before narrowing keep an ambiguous growth from producing a wrong number."""
     ordinal = ranked(
         _shape(roles=(_role(role="recipient", narrowed=True),)),
         axis="recipient",
@@ -1836,9 +1757,6 @@ def test_named_rank_over_a_narrowed_axis_is_not_refused_by_the_population_rule()
 def test_population_rank_over_an_unnarrowed_axis_is_not_refused():
     shape = _shape(roles=(_role(role="recipient", narrowed=False),))
     assert rejects(ShapeVerb.RANK, shape, axis="recipient", among=RankAmong.POPULATION) is None
-
-
-# --- a per-period rank with a limit leaves gaps by construction ------------------
 
 
 def _top_five_each_year(period: Period | None = _PERIOD) -> FrameShape:
@@ -1927,8 +1845,8 @@ def test_every_other_transform_clears_the_cut():
 
 
 def test_a_quotient_keeps_the_gaps_a_cut_side_leaves():
-    # run_quotient_of divides at the periods both sides report, so an entity
-    # a per-period limit kept in some years has a quotient in those alone.
+    # run_quotient_of divides at the periods both sides report, so an entity kept in some years has
+    # a quotient in those alone.
     cut = _top_five_each_year()
     whole = _shape(roles=(_role(role="donor"),))
     assert quotiented(cut, whole, axis="donor", denominator_axis="donor").cut_per_period
@@ -1937,9 +1855,7 @@ def test_a_quotient_keeps_the_gaps_a_cut_side_leaves():
 
 
 def test_growth_over_a_limited_per_period_rank_is_refused_even_when_narrowed():
-    """`run_growth` refuses an entity missing a year of its window, and the
-    limit removes the years an entity missed the cut, so no narrowing makes
-    the series whole."""
+    """No narrowing restores the years the limit removed."""
     cut = _top_five_each_year()
     narrowed = filtered(
         cut, narrowed_roles=("donor",), years=YearFilter(period=cut.period, leaves_one_year=False)
@@ -1959,31 +1875,29 @@ def test_a_share_of_per_entity_over_a_limited_per_period_rank_is_refused():
         ShapeVerb.SHARE_OF, cut, axis="donor", scope=DenominatorScope.POOLED, other=whole
     )
     bound = rejects(ShapeVerb.SHARE_OF, cut, axis=None, entity="Germany")
-    # A per-axis denominator divides each entity by its own series.
+    # A per-axis denominator divides each entity by its series.
     per_axis = rejects(
         ShapeVerb.SHARE_OF, whole, axis="donor", scope=DenominatorScope.PER_AXIS, other=cut
     )
     for reason in (keyed, per_axis):
         assert reason is not None
         assert order in reason
-    # A share narrowed to one entity carries no role for a rank to read, so
-    # its advice is the frame the rank reads.
+    # A share narrowed to one entity has no role to rank, so its advice is the frame the rank reads.
     assert bound is not None
     assert order not in bound
     assert "read the share_of's side from the frame that rank reads, keeping its entity" in bound
     assert rejects(ShapeVerb.SHARE_OF, whole, axis=None, entity="Germany") is None
     one_entity_share = shared(whole, whole, axis=None, scope=None)
     assert rejects(ShapeVerb.RANK, one_entity_share, axis=None) is not None
-    # Ranking per-axis shares keeps the top entities by share; ranking pooled
-    # ones keeps those the measure ranked first.
+    # Ranking per-axis shares keeps the top entities by share, and ranking pooled ones those the
+    # measure ranked first.
     by_share = "which keeps the top entities by share, not by the measure the limit ranked"
     assert keyed is not None and by_share not in keyed
     assert per_axis is not None and by_share in per_axis
 
 
 def test_a_share_of_reading_a_limited_per_period_rank_as_one_total_is_accepted():
-    """The top 5's share of the total each year sums each period's kept
-    rows, and every period keeps some."""
+    """The share sums each period's kept rows, and every period keeps some."""
     cut = _top_five_each_year()
     whole = _shape(roles=(_role(role="donor"),))
     assert rejects(ShapeVerb.SHARE_OF, cut, axis=None) is None
@@ -1995,7 +1909,6 @@ def test_a_share_of_reading_a_limited_per_period_rank_as_one_total_is_accepted()
 
 
 def test_an_aggregate_by_entity_alone_over_a_limited_per_period_rank_is_refused():
-    """Each entity's total would cover only the periods it made the cut."""
     cut = _top_five_each_year()
     reason = rejects(ShapeVerb.AGGREGATE, cut, by_entity=True, by_period=False)
     assert reason is not None
@@ -2019,16 +1932,12 @@ def test_an_aggregate_by_entity_alone_over_a_limited_per_period_rank_is_refused(
 
 
 def test_the_plan_the_aggregate_refusal_advises_is_one_rank_reads():
-    """A collapsing rank over the source holds each entity's whole series
-    reduced to one value, then the limit."""
+    """The rank reduces each entity's whole series to one value, then limits."""
     source = _shape(roles=(_role(role="donor"),))
     assert rejects(ShapeVerb.RANK, source, axis="donor", among=RankAmong.POPULATION) is None
     top = ranked(source, axis="donor", window=None, per_period=False, limit=5, step_id=None)
     assert top.one_row_per_entity is True
     assert top.cut_per_period is False
-
-
-# --- a rank limit keeps entities neither named nor the source's population ---------
 
 
 def test_a_limit_marks_the_frame_limited_in_either_mode_and_over_one_year():
@@ -2039,7 +1948,6 @@ def test_a_limit_marks_the_frame_limited_in_either_mode_and_over_one_year():
     assert _top_five_each_year().limited is True
     assert one_year.limited is True
     assert one_year.cut_per_period is False
-    # A span is one period, so a limit over it leaves no gap between periods.
     over_a_span = ranked(_SPAN, axis=None, window=None, per_period=True, limit=5, step_id=None)
     assert (over_a_span.limited, over_a_span.cut_per_period) == (True, False)
     assert collapsed.limited is True
@@ -2062,20 +1970,17 @@ def test_every_transform_that_keeps_the_kept_entities_carries_limited():
     ).limited
     assert grown(limited, change=GrowthChange.ABSOLUTE, window=window, step_id=None).limited
     assert shared(limited, whole, axis="donor", scope=DenominatorScope.POOLED).limited
-    # A pooled share keeps every numerator entity, so a limited denominator
-    # does not limit it.
+    # A pooled share keeps every numerator entity, so a limited denominator does not limit it.
     assert not shared(whole, limited, axis="donor", scope=DenominatorScope.POOLED).limited
     assert quotiented(limited, whole, axis="donor", denominator_axis=None).limited
-    # A quotient over one total keeps every numerator entity; one keyed on
-    # both sides drops each entity the limit left out of its denominator.
+    # A quotient over one total keeps every numerator entity. One keyed on both sides drops each the
+    # limit left out.
     assert not quotiented(whole, limited, axis="donor", denominator_axis=None).limited
     assert quotiented(whole, limited, axis="donor", denominator_axis="donor").limited
 
 
 def test_a_per_axis_share_of_over_a_limited_denominator_is_refused():
-    """`run_share_of` leaves out each numerator entity with no denominator
-    group in a per-axis call, and a limit drops some. One year proves the
-    refusal rests on the limit, not on the cut."""
+    """One year proves the refusal rests on the limit, not on the cut."""
     one_year = Period(start=2022, end=2022)
     top = _top_five_each_year(one_year)
     assert top.cut_per_period is False
@@ -2090,7 +1995,6 @@ def test_a_per_axis_share_of_over_a_limited_denominator_is_refused():
         )
         assert reason is not None
         assert order in reason
-    # A pooled total and a limited numerator over a whole denominator both hold.
     assert (
         rejects(ShapeVerb.SHARE_OF, whole, axis="donor", scope=DenominatorScope.POOLED, other=top)
         is None
@@ -2102,8 +2006,7 @@ def test_a_per_axis_share_of_over_a_limited_denominator_is_refused():
 
 
 def test_any_rank_over_a_limited_rank_is_refused():
-    """The review's case: among each year's top 10, which 3 received least.
-    The frame holds the 8th to 10th largest, so neither `among` is true of it."""
+    """The frame has the 8th to 10th largest of each year, so neither `among` is true of it."""
     source = _shape(roles=(_role(role="donor"),))
     top_ten = ranked(source, axis="donor", window=None, per_period=True, limit=10, step_id=None)
     single_year = ranked(
@@ -2137,10 +2040,7 @@ def test_any_rank_over_a_limited_rank_is_refused():
 
 
 def test_any_rank_over_rank_positions_is_refused():
-    """With ODA of 100 and 10, an unlimited per-period rank writes positions
-    1 and 2, and a highest-first rank over those keeps the donor at position
-    2 as "the top donor". A filter and a group that keeps both entity and
-    period carry the positions through."""
+    """A highest-first rank over positions 1 and 2 keeps the second donor as "the top donor"."""
     source = _shape(roles=(_role(role="donor"),))
     each_year = ranked(source, axis="donor", window=None, per_period=True, limit=None, step_id=None)
     assert each_year.value is ValueKind.ORDINAL
@@ -2171,9 +2071,7 @@ def test_any_rank_over_rank_positions_is_refused():
 
 
 def test_a_change_in_rank_position_stays_ordinal():
-    """analysis-mcp carries its ordinal marker through a growth, so `rank`,
-    `share_of` and a relative `growth` refuse a change in places as they
-    refuse the positions."""
+    """analysis-mcp's ordinal marker survives a growth, so the same refusals apply."""
     positions = ranked(
         _shape(roles=(_role(role="donor", narrowed=True),)),
         axis="donor",
@@ -2192,8 +2090,7 @@ def test_a_change_in_rank_position_stays_ordinal():
 
 
 def test_a_relative_growth_over_unnarrowed_rank_positions_names_both_corrections():
-    """`change='absolute'` alone meets the narrowing rule next, so the reason
-    states the filter with it."""
+    """`change='absolute'` alone meets the narrowing rule next, so the reason states both."""
     positions = ranked(
         _shape(roles=(_role(role="recipient"),)),
         axis="recipient",
@@ -2224,29 +2121,24 @@ def _years(*thresholds: tuple[str, int]) -> tuple[PeriodThreshold, ...]:
 @pytest.mark.parametrize(
     ("period", "predicates", "left"),
     [
-        # An exclusion that leaves one year.
         ((2020, 2021), _years(("ne", 2020)), (2021, 2021)),
         ((2020, 2021), _years(("ne", 2021)), (2020, 2020)),
         ((2020, 2022), _years(("ne", 2020), ("ne", 2022)), (2021, 2021)),
         ((2015, 2022), _years(("gte", 2021), ("ne", 2022)), (2021, 2021)),
         ((2020, 2020), _years(("ne", 2019)), (2020, 2020)),
-        # An exclusion that leaves several: an end moves, the middle does not.
+        # An end moves, the middle does not.
         ((2020, 2022), _years(("ne", 2020)), (2021, 2022)),
         ((2020, 2022), _years(("ne", 2022)), (2020, 2021)),
         ((2020, 2022), _years(("ne", 2021)), (2020, 2022)),
         ((2020, 2022), _years(("ne", 2019)), (2020, 2022)),
-        # Exclusions that remove every year.
         ((2020, 2020), _years(("ne", 2020)), None),
         ((2020, 2021), _years(("ne", 2020), ("ne", 2021)), None),
         ((2015, 2022), _years(("gt", 2020), ("ne", 2021), ("ne", 2022)), None),
-        # An exclusion beside an `eq`.
         ((2020, 2022), _years(("eq", 2021), ("ne", 2020)), (2021, 2021)),
         ((2020, 2022), _years(("eq", 2021), ("ne", 2021)), None),
-        # A bound that meets the period's own end.
         ((2015, 2022), _years(("gt", 2021)), (2022, 2022)),
         ((2015, 2022), _years(("lt", 2016)), (2015, 2015)),
         ((2015, 2022), _years(("gte", 2022)), (2022, 2022)),
-        # No exclusion.
         ((2020, 2022), _years(("eq", 2022)), (2022, 2022)),
         ((2015, 2022), _years(("gt", 2017), ("lt", 2019)), (2018, 2018)),
         ((2015, 2022), _years(("gt", 2017), ("lt", 2020)), (2018, 2019)),
@@ -2315,9 +2207,6 @@ def test_a_year_exclusion_leaving_one_year_of_a_limited_rank_clears_its_cut() ->
     assert rejects(ShapeVerb.AGGREGATE, one_year, by_entity=True, by_period=False) is None
 
 
-# --- place levels: a retrieval that names no place holds every level ------------------
-
-
 def _every_place() -> FrameShape:
     return retrieved(
         requirement_id="req_a",
@@ -2368,8 +2257,7 @@ def test_a_rank_a_total_a_share_and_a_quotient_over_mixed_levels_are_refused():
 
 
 def test_a_growth_keeps_each_place_apart_and_carries_mixed_levels():
-    # An aggregate keeps no place apart. A group by entity sums the open place
-    # axis, which names no place, and is refused.
+    # A group by entity sums the open place axis, which names no place.
     shape = _every_place()
 
     assert rejects(ShapeVerb.GROWTH, shape, change=GrowthChange.RELATIVE) is None
@@ -2407,8 +2295,8 @@ def test_a_level_filter_reads_only_a_frame_that_still_carries_place_types():
 
 
 def test_a_plan_states_exactly_the_levels_analysis_mcp_keeps():
-    # A PlaceLevel compiles to analysis-mcp's place_level predicate, whose level
-    # is one of dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS.
+    # A PlaceLevel compiles to analysis-mcp's place_level predicate, which takes one of
+    # PLACE_LEVELS.
     assert {level.value for level in PlaceType} == PLACE_LEVELS
 
 
@@ -2522,7 +2410,6 @@ def test_a_year_filter_says_how_newer_data_moves_the_years_it_leaves(
 
 
 def _without(*years: int) -> FrameShape:
-    """2020-2024 once a filter has removed each of `years`."""
     shape = _shape(roles=(_role(),), period=Period(start=2020, end=2024))
     kept = year_filter(shape.period, _years(*(("ne", year) for year in years)))
     assert isinstance(kept, YearFilter)
@@ -2569,9 +2456,7 @@ def test_a_later_filter_ending_on_a_year_a_fixed_exclusion_removed_ends_beyond_i
 def test_a_window_ending_on_years_a_fixed_exclusion_removed_ends_beyond_them_or_grows_not(
     removed: tuple[int, ...], window: tuple[int, int], left: tuple[int, int] | None, grows: bool
 ) -> None:
-    """A rank reads the years its window keeps, and a growth each entity's
-    values on its window's first and last years, which a removed year leaves
-    no entity."""
+    """A rank reads the years its window keeps, and a growth the window's first and last years."""
     shape = _without(*removed)
     years = Period(start=window[0], end=window[1])
 
@@ -2598,8 +2483,7 @@ def test_a_window_ending_on_years_a_fixed_exclusion_removed_ends_beyond_them_or_
 def test_a_two_sided_verb_holds_no_year_either_side_removed(
     years: tuple[int, int], held: tuple[int, int] | None
 ) -> None:
-    """Sides sharing no year today, or only years a filter removed, match no
-    period, so `sum_of` writes no row and the step is refused."""
+    """With no year in common, `sum_of` writes no row."""
     other = _shape(roles=(_role(),), period=Period(start=years[0], end=years[1]))
 
     for left, right in ((_without(2022), other), (other, _without(2022))):
@@ -2620,8 +2504,7 @@ def test_a_two_sided_verb_holds_no_year_either_side_removed(
 def test_only_a_join_of_different_years_is_told_to_leave_the_results_apart(
     time: TimeLabel, first: int, years: tuple[int, int]
 ) -> None:
-    """A join over the years both sides hold loses the rows of the others, as the 2018 places
-    of a ranking joined with that of 2022. A comparison needs the same years."""
+    """A join loses the rows of unshared years. A comparison needs the same years."""
     left = _shape(roles=(_role(),), time=time, period=Period(start=first, end=2022))
     right = _shape(roles=(_role(),), time=time, period=Period(start=years[0], end=years[1]))
 
@@ -2660,7 +2543,6 @@ def test_a_rank_window_says_how_newer_data_moves_the_years_it_keeps(
     years: tuple[int, int],
     drift_left: PeriodDrift,
 ) -> None:
-    """A window over years open to the data from `first` to 2024."""
     shape = _shape(period=Period(start=first, end=2024), drift=_END_OPEN)
     window = Period(start=years[0], end=2024)
 
@@ -2668,8 +2550,9 @@ def test_a_rank_window_says_how_newer_data_moves_the_years_it_keeps(
 
 
 def test_a_two_sided_verb_holds_the_years_both_sides_hold_as_newer_data_moves_them() -> None:
-    """A whole history from 1990 holds the other side's later start, and a
-    fixed end stops an open one."""
+    """A whole history from 1990 has the other side's later start, and a fixed end stops an open
+    one.
+    """
     history = _shape(period=Period(start=1990, end=2024), drift=_END_OPEN)
     closed = _shape(period=Period(start=2020, end=2026))
 
@@ -2680,10 +2563,7 @@ def test_a_two_sided_verb_holds_the_years_both_sides_hold_as_newer_data_moves_th
 
 
 def _whole_history(first: int, start: str) -> FrameShape:
-    """A dataset read from its first year on record, `first`, to 2024 with no end year,
-    once a bound sets its start as `start` says: none, one following the newest data, or
-    a fixed year with a bound on the anchor trailing it.
-    """
+    """`start` fixes the first year, makes it follow the newest data, or leaves it open."""
     if start == "fixed":
         return _shape(period=Period(start=first, end=2024), drift=_END_OPEN)
     offset = first - 2000 - 10
@@ -2702,10 +2582,7 @@ _STARTS = ("fixed", "anchor", "trails")
 def test_two_whole_histories_with_different_first_years_pair_alike_in_either_side_order(
     earlier: str, later: str
 ) -> None:
-    """One side read whole from 1990, the other from 2000, each with its start
-    set as `earlier` and `later` say. A whole history starts at its first year
-    like any other frame, so the pair holds the same years, moving the same
-    way, whichever side comes first."""
+    """A whole history starts at its first year like any other frame."""
     from_1990, from_2000 = _whole_history(1990, earlier), _whole_history(2000, later)
 
     stated, swapped = summed_sides(from_1990, from_2000), summed_sides(from_2000, from_1990)
@@ -2729,9 +2606,6 @@ def test_two_whole_histories_with_different_first_years_pair_alike_in_either_sid
 def test_a_two_sided_verb_keeps_the_later_first_year_as_it_moves_in_either_side_order(
     start: PeriodDrift,
 ) -> None:
-    """2020-2024 ending on the anchor, beside 2024 whose first year moves as
-    `start` says. The pair holds 2024, moving as that side does, whichever
-    side comes first."""
     earlier = _shape(
         period=Period(start=2020, end=2024), drift=PeriodDrift(end=EndDrift.ANCHOR, end_offset=0)
     )
@@ -2744,8 +2618,7 @@ def test_a_two_sided_verb_keeps_the_later_first_year_as_it_moves_in_either_side_
 
 
 def test_a_two_sided_verb_ends_before_the_years_its_fixed_side_removed() -> None:
-    """An open end against fixed 2020-2025 less 2024 holds 2020-2023 today,
-    and 2025 with them once the open side reaches it."""
+    """Fixed 2020-2025 less 2024 gives 2020-2023 today, and 2025 too once the open side reaches it."""
     open_end = _shape(roles=(_role(),), period=Period(start=2020, end=2024), drift=_END_OPEN)
     to_2025 = _shape(roles=(_role(),), period=Period(start=2020, end=2025))
     kept = year_filter(to_2025.period, _years(("ne", 2024)))

@@ -1,26 +1,3 @@
-"""`ConversationState` and `StudioStore`.
-
-The turn's `studio.turn` line and outcome observation, which a Studio write
-writes once it commits a close and the turn's cursor write once it commits a
-pause (`harness.turn.conversation.store.turn_lines.write_pause_line`), are pinned against Postgres
-near the bottom of the file, with `common.telemetry.tracing.record_turn_outcome`
-faked to prove the wiring; its own backend handling is covered by
-`packages/common/tests/telemetry/test_telemetry.py`.
-
-The canvas and conversation digests the models read carry a stated maximum
-size (`CANVAS_LISTING_MAX_BYTES`, `CONVERSATION_DIGEST_MAX_BYTES`); the tests
-below feed each one oversized input and assert the maximum holds.
-
-The canvas digest entry is pinned here too: what a card shows (its entities
-and span) travels in the digest the models read, from the names the
-component's own fact summary and stored intent carry.
-
-The store (`StudioStore.create`/`load`/`save`/`close_segment`) and
-the segment lease (`claim_segment`/`renew`/`request_cancel`) are exercised
-at the bottom of this file against Postgres (the `pg_engine` fixture), each
-test in a schema of its own.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -159,8 +136,8 @@ _UNIT_OFFER = UnitOffer.model_validate(
     }
 )
 
-# A unit question as `/interrupt` keeps it: its input, the offer an answer must lie
-# inside, and its whole units, which a page sent it as a pick answers with.
+# A unit question as `/interrupt` keeps it, with its whole units, one of which a page sent it as a
+# pick answers with.
 _UNIT_QUESTION = PendingQuestion(
     id="q2",
     question="In which prices?",
@@ -171,8 +148,8 @@ _UNIT_QUESTION = PendingQuestion(
 )
 
 
-# The same question sent to a client that renders no unit question: a pick
-# among the offer's whole units, which keeps the offer and its own form.
+# The same question sent to a client that renders no unit question: a pick among the offer's whole
+# units.
 _UNIT_AS_PICK = dataclasses.replace(
     _UNIT_QUESTION,
     input=ElicitationInput.SINGLE_SELECT,
@@ -185,8 +162,6 @@ _VISITOR = "ip:" + "b" * 32
 
 
 def _spy_outcomes(monkeypatch) -> list[dict[str, Any]]:
-    """Fake `record_turn_outcome` in `harness.turn.conversation.store.turn_lines` and return the
-    arguments of every outcome written."""
     written: list[dict[str, Any]] = []
     monkeypatch.setattr(
         turn_lines,
@@ -198,9 +173,9 @@ def _spy_outcomes(monkeypatch) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("recorded", [None, _VISITOR], ids=["no-one", "visitor"])
 def test_a_turn_that_recorded_no_one_takes_the_resuming_users_identity(recorded) -> None:
-    """`take_identity` fills in a turn that recorded no one, which its later
-    segments and its outcome then name as their user. A turn that recorded a
-    visitor keeps it, and takes the caller and surface it recorded none of."""
+    """A turn that recorded a visitor keeps it, and takes the caller and surface it recorded none
+    of.
+    """
     state = ConversationState(conversation_id=CONVERSATION)
     state.begin_turn(TurnUsage(visitor=recorded))
 
@@ -213,15 +188,7 @@ def test_a_turn_that_recorded_no_one_takes_the_resuming_users_identity(recorded)
     assert state.turn.usage.surface == "studio"
 
 
-# --- land_component: the one place a card lands on the canvas -------------
-
-
 def _component(component_id: str, *, revision: int = 1, kind: str = "line_chart") -> dict[str, Any]:
-    """A minimal `write_component` result: just what `land_component` and
-    `harness.turn.conversation.digest.digest_entry` read (`component_id`, `type`, `revision`) --
-    the rest
-    of a real platform payload is exercised in `test_studio_translate.py`'s
-    `_written_component`."""
     return {"component_id": component_id, "revision": revision, "type": kind}
 
 
@@ -235,9 +202,7 @@ def test_land_component_appends_a_block() -> None:
 
 
 def test_land_component_held_when_auto_add_is_off() -> None:
-    """`auto_add=False` means there is no block to append: the digest entry still gets written (the card is still
-    findable by `recall`), but the composition itself is untouched and the
-    return is `"held"`."""
+    """The digest entry is still written, so `recall` can find the card."""
     state = ConversationState(conversation_id=CONVERSATION)
     state.auto_add = False
 
@@ -249,7 +214,6 @@ def test_land_component_held_when_auto_add_is_off() -> None:
 
 
 def _titled(component_id: str, title: str | None) -> dict[str, Any]:
-    """`_component` titled `title`, where given, as a chart's payload titles it."""
     payload = {"payload": {"component": {"title": {"text": title}}}} if title else {}
     return {**_component(component_id), **payload}
 
@@ -312,10 +276,6 @@ def test_a_cards_answer_names_by_title_the_cards_the_user_still_sees(
     named: list[str],
     unnamed: list[str],
 ) -> None:
-    """The answer kept for a turn its cards answered names, for a later turn's model,
-    the cards the turn drew that the user still sees, within the digest's bounds on a
-    turn's cards. A card the turn took off again is left out, a card held off the
-    canvas stays, and no component id is named."""
     state = ConversationState(conversation_id=CONVERSATION)
     state.auto_add = auto_add
     for n, title in enumerate(titles):
@@ -329,12 +289,7 @@ def test_a_cards_answer_names_by_title_the_cards_the_user_still_sees(
     assert not any(name in answer for name in unnamed), answer
 
 
-# --- the canvas digest entry: what each card shows ---------------------------
-
-
 def _two_entity_component() -> dict:
-    """A platform-shaped two-country card. Its fact summary names both
-    entities."""
     series = [
         {
             "id": code.rsplit("/", 1)[-1].lower(),
@@ -378,9 +333,9 @@ def test_digest_entry_carries_the_entities_and_span_the_card_shows() -> None:
 
 
 def test_digest_entry_takes_nothing_but_the_title_from_the_resolved_revision() -> None:
-    """The digest's names come from the wire fact summary alone. A summary
-    without labels leaves `entities` and `time` out, although
-    the resolved revision in `payload` names its own series and window."""
+    """The resolved revision in `payload` names its series and window, and the entry must not use
+    them.
+    """
     component = _two_entity_component()
     component["fact_summary"] = {
         "component_id": "cmp_two",
@@ -397,9 +352,10 @@ def test_digest_entry_takes_nothing_but_the_title_from_the_resolved_revision() -
     assert "time" not in entry
 
 
-def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> None:
-    """The digest is model context: an entry's size stays capped no matter
-    how many series the frame holds."""
+def test_a_block_stays_bounded_however_many_names_its_entry_holds() -> None:
+    """The digest is model context, so a block names a few entities, each cut, and says out of how
+    many.
+    """
     component = _two_entity_component()
     many = [
         {
@@ -414,7 +370,7 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
 
     entry = digest_entry(component)
 
-    assert len(entry["entities"]) == digest_.DIGEST_SHOW_CAP
+    assert len(entry["entities"]) == 200
     state = _canvas({"cmp_two": entry})
     digest = state.canvas_listing_state()
     assert digest is not None
@@ -429,9 +385,6 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
 
 
 def test_digest_entry_omits_what_a_component_does_not_show() -> None:
-    """A note card names no entity and no span: it keeps neither key
-    rather than carrying empty lists. It carries no title
-    either, so its type stands in."""
     entry = digest_entry(
         {
             "type": "note_narration",
@@ -447,13 +400,10 @@ def test_digest_entry_omits_what_a_component_does_not_show() -> None:
 
 
 BIG = 100_000
-# A code point outside the basic plane: `json.dumps` escapes it as a surrogate
-# pair, twelve bytes per character.
 ASTRAL = "\U0001f600"
 
 
 def _fact_summary(series: int = 1) -> dict[str, Any]:
-    """A fact summary shaped like `harness.studio.clients.summaries.wire_fact_summary`'s output."""
     return {
         "component_id": "cmp_01j9zc3aqw",
         "revision": 1,
@@ -490,10 +440,7 @@ def _entry(
 
 
 def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
-    """A stored entry holds the id of every series its card draws, past the
-    twelve the platform's fact summary lists. No canvas view, recall or
-    manifest states them, nor the card's plan link, readable arguments or record,
-    and a revised card's ids follow its new payload."""
+    """The stored entry has every series, past the twelve the platform's fact summary lists."""
     codes = [f"country/P{number:02d}" for number in range(24)]
     series = {code: {"2024": 1.0} for code in codes}
     card = drawn_cards.write_reply(
@@ -545,9 +492,6 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
 
 
 def test_a_drawn_card_is_listed_while_the_canvas_holds_the_revision_it_was_drawn_as() -> None:
-    """A card taken off the canvas is not listed, and listed again once the
-    user adds it back unchanged; one the canvas holds at a later revision is
-    not listed."""
     state = ConversationState(conversation_id=CONVERSATION)
     for card_id in ("cmp_one", "cmp_two"):
         card = {"component_id": card_id, "type": "line_chart", "revision": 1}
@@ -575,8 +519,6 @@ def test_a_drawn_card_is_listed_while_the_canvas_holds_the_revision_it_was_drawn
 
 
 def test_an_entry_stored_without_series_ids_gives_those_its_fact_summary_lists() -> None:
-    """An entry a conversation stored before entries held series ids loads
-    as it is, and the canvas's series are then the ones its summary lists."""
     entry = digest_entry(_two_entity_component())
     stored = {key: value for key, value in entry.items() if key != "series_ids"}
     assert stored != entry
@@ -586,14 +528,10 @@ def test_an_entry_stored_without_series_ids_gives_those_its_fact_summary_lists()
 
 
 def _shows(name: str, time: str, *, count: int = digest_.DIGEST_SHOW_CAP) -> dict[str, Any]:
-    """The `entities` / `time` keys `_digest_shows` adds to an entry."""
     return {"entities": [name] * count, "time": time}
 
 
 def _canvas(entries: dict[str, dict[str, Any]], *, turn: int | None = None) -> ConversationState:
-    """A conversation whose composition holds every entry, in order, each drawn
-    by the open turn, or with `turn` by that closed turn (1-based) after
-    `turn - 1` turns that drew nothing."""
     state = ConversationState(conversation_id=CONVERSATION)
     state.components.update(entries)
     cards = [{"component_id": component_id, "action": "created"} for component_id in entries]
@@ -620,9 +558,6 @@ def _serialised(value: Any) -> int:
 
 
 def test_a_realistic_canvas_block_states_its_shared_coordinates_once():
-    """Every series of the four-series block holds the same coordinates, so
-    the block states them once and no series repeats them. The fact
-    summary's component id and revision, which the block carries, go."""
     entries = {
         "cmp_01j9zc3aqw": _entry("Life expectancy in Kenya (1960-2023)", _fact_summary(1)),
         "cmp_01j9zc3aqx": _entry("Aid to five East African countries, 2000-2023", _fact_summary(4)),
@@ -657,10 +592,9 @@ def test_a_realistic_canvas_block_states_its_shared_coordinates_once():
 
 
 def test_a_coordinate_one_series_differs_in_stays_on_every_series():
-    """Only a coordinate every series holds at the same value is factored.
-    `provenance` differs on one series and `financingProvider` on all, so
-    each series keeps its own value of both; a coordinate one series lacks
-    stays with the series that hold it."""
+    """`provenance` differs on one series and `financingProvider` on all. A coordinate one series
+    lacks stays with the others.
+    """
     summary = _fact_summary(3)
     providers = ["country/USA", "country/ESP", "country/FRA"]
     for series, provider in zip(summary["series"], providers, strict=True):
@@ -714,9 +648,6 @@ def test_a_title_of_escaped_characters_is_cut_by_its_serialised_size():
 
 
 def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subset():
-    """A summary over its cap keeps the series that fit from the front, in
-    display order, and states how many of the card's series it shows and by
-    which rule."""
     series = _fact_summary(BIG // 500)["series"]
     for index, item in enumerate(series):
         item["coordinates"] = {"unit": "Year", "observationAbout": f"country/C{index:03d}"}
@@ -752,9 +683,9 @@ def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subse
 def test_a_unit_object_is_shed_only_when_it_is_over_its_cap_and_the_summary_is_over_the_cap(
     recipe_bytes: int, series: int, kept: bool, cut: bool
 ):
-    """A unit object the wire forwarded whole becomes `_CUT_MARKER` only when it
-    is over its cap and the summary is over the cap with it, and then before any
-    series is cut."""
+    """A unit object the wire forwarded whole is cut only when it and the summary are both over
+    their caps, and before any series is.
+    """
     unit = {"currency": "USD", "recipe": "r" * recipe_bytes}
     summary = {**_fact_summary(series), "unit": unit}
     state = _canvas({"cmp_01": _entry("Aid", summary)})
@@ -770,8 +701,6 @@ def test_a_unit_object_is_shed_only_when_it_is_over_its_cap_and_the_summary_is_o
 
 @pytest.mark.parametrize("oversized", [False, True], ids=["fits", "oversized"])
 def test_a_summary_the_platform_cut_states_the_platforms_total(oversized: bool):
-    """The platform's `series_truncated` (its series cap) reaches the digest
-    with the platform's total, whether or not the harness cuts further."""
     count = BIG // 500 if oversized else 2
     summary = {
         **_fact_summary(count),
@@ -790,8 +719,6 @@ def test_a_summary_the_platform_cut_states_the_platforms_total(oversized: bool):
 
 
 def test_an_oversized_fact_summary_becomes_a_stub_that_says_it_was_cut():
-    """A summary that does not fit even with no series, or that is not a
-    summary at all, becomes a stub."""
     no_series_fit = {
         **_fact_summary(),
         "attribution": {**_fact_summary()["attribution"], "label": "s" * BIG},
@@ -824,10 +751,6 @@ def test_a_fact_summary_at_its_cap_is_kept_and_one_byte_over_is_cut():
 
 
 def _largest_canvas() -> ConversationState:
-    """A conversation with the canvas listing at its caps: every field of
-    every card just inside its cap, and past their caps this turn's cards, the
-    pinned cards of an earlier turn, the cards still on the canvas of another,
-    and turns of cards off the canvas."""
     title = "t" * (digest_.TITLE_BYTE_CAP - 2)
     summary = "s" * (digest_.FACT_SUMMARY_BYTE_CAP - 2)
     shows = _shows(
@@ -835,9 +758,8 @@ def _largest_canvas() -> ConversationState:
         "y" * (digest_.DIGEST_TIME_BYTE_CAP - 2),
     )
     group = studio_state._DIGEST_BLOCK_CAP + studio_state._LISTING_COMPACT_CAP + 2
-    # Oldest first: the pinned cards' turn, turns of one card off the canvas,
-    # a turn whose cards fill the off-canvas places, a turn whose cards stay
-    # on the canvas, and the open turn.
+    # Oldest first: the pinned cards' turn, turns of one card off the canvas, a turn whose cards
+    # fill the off-canvas places, a turn whose cards stay on the canvas, and the open turn.
     sizes = [
         group,
         *[1] * (studio_state._EARLIER_TURN_CAP + 2),
@@ -899,7 +821,6 @@ def test_the_canvas_summary_stays_under_its_maximum_with_every_field_at_its_cap(
 
 
 def test_one_turns_cards_fit_the_places_a_view_names_them_in():
-    """Every card a turn can draw is named, in full or compactly."""
     most = BUDGETS["make_charts"] * MAX_CHARTS_PER_CALL
 
     assert most <= studio_state._DIGEST_BLOCK_CAP + studio_state._LISTING_COMPACT_CAP
@@ -925,9 +846,6 @@ def test_the_canvas_listing_stays_under_its_maximum_however_large_the_inputs():
 
 
 def test_a_card_taken_off_the_canvas_this_turn_is_named_off_it_and_says_so():
-    """A card this turn drew and then lost from the canvas is still named,
-    after the cards on the canvas and flagged, so the model does not read it
-    as on the canvas."""
     state = _canvas({"cmp_01": _entry("Aid", _fact_summary()), "cmp_02": _entry("Debt", None)})
     assert state.composition is not None
     state.composition = next_manifest(
@@ -985,9 +903,9 @@ def _turns_of_cards(
     *groups: tuple[int, bool, bool],
     order: Callable[[list[str]], list[str]] = list,
 ) -> ConversationState:
-    """One turn per group, oldest first, the last the open turn: each group is
-    `(cards, pinned, on_canvas)`. Card ids are `cmp_<turn>_<n>`, and the
-    composition holds the on-canvas cards in `order`."""
+    """One turn per `(cards, pinned, on_canvas)` group, oldest first, the last the open turn. Card
+    ids are `cmp_<turn>_<n>`.
+    """
     state = ConversationState(conversation_id=CONVERSATION)
     held: list[str] = []
     pinned: set[str] = set()
@@ -1026,8 +944,6 @@ def _named_ids(view: dict[str, Any]) -> list[str]:
 
 
 def test_every_card_drawn_this_turn_and_every_pinned_card_is_named():
-    """With forty cards drawn this turn and twenty pinned ones, the listing
-    names each, in full or compactly, then the earlier cards still on the canvas."""
     state = _turns_of_cards((20, True, True), (2, False, True), (40, False, True))
     drawn = [f"cmp_3_{n:02d}" for n in range(40)]
     pinned = [f"cmp_1_{n:02d}" for n in range(20)]
@@ -1043,8 +959,6 @@ def test_every_card_drawn_this_turn_and_every_pinned_card_is_named():
 
 
 def test_a_follow_up_turn_lists_the_earlier_cards_on_the_canvas_in_full():
-    """A new turn has drawn nothing yet, so the cards still on the canvas
-    from earlier turns take the full places, newest turn first."""
     state = _turns_of_cards((1, False, True), (3, False, True), (0, False, True))
 
     listing = state.canvas_listing_state()
@@ -1059,9 +973,9 @@ def test_a_follow_up_turn_lists_the_earlier_cards_on_the_canvas_in_full():
 
 
 def test_a_card_left_on_the_canvas_is_named_ahead_of_removed_cards():
-    """Turn 2's card stays on the canvas while turn 3's forty cards were taken
-    off. The next turn names the card in full, so `remove_cards` can take it
-    by id, and the removed ones after it."""
+    """Turn 3's forty cards were taken off. The next turn names turn 2's card in full, so
+    `remove_cards` can take it by id.
+    """
     state = _turns_of_cards(
         (1, False, True), (1, False, True), (40, False, False), (0, False, True)
     )
@@ -1077,11 +991,9 @@ def test_a_card_left_on_the_canvas_is_named_ahead_of_removed_cards():
 
 @pytest.mark.parametrize("order", ["reversed", "pinned-last", "interleaved"])
 def test_the_canvas_views_are_the_same_however_the_manifest_orders_the_cards(order: str):
-    """Studio places cards on a free board and keeps drag positions and its
-    own text cards on the client, so the manifest's block order is not the
-    order the user sees. The views rank by the turn that drew each card and
-    state no place on the canvas: the same cards in any manifest order give
-    the same views."""
+    """Studio keeps drag positions on the client, so the manifest's block order is not the order the
+    user sees.
+    """
     reorder: dict[str, Callable[[list[str]], list[str]]] = {
         "reversed": lambda ids: ids[::-1],
         "pinned-last": lambda ids: sorted(ids, key=lambda cid: cid.startswith("cmp_1_")),
@@ -1108,9 +1020,6 @@ def test_pinned_cards_past_the_compact_cap_are_counted():
 
 
 def test_earlier_cards_past_the_caps_are_counted_by_turn():
-    """Cards still on the canvas past the compact cap, and the turns of cards
-    off it past the one that fills the off-canvas places, are counted by the
-    turn that drew them, the newest turns apart and the rest in one count."""
     full, compact = studio_state._DIGEST_BLOCK_CAP, studio_state._LISTING_COMPACT_CAP
     cap = studio_state._EARLIER_TURN_CAP
     state = _turns_of_cards(
@@ -1148,8 +1057,6 @@ def test_cards_this_turn_took_off_rank_behind_the_pinned_ones():
 
 
 def test_turns_of_cards_off_the_canvas_are_named_whole_or_counted():
-    """The off-canvas cards are named a whole turn at a time, newest first,
-    until a turn does not fit. That turn and the older turns are counted."""
     compact = studio_state._LISTING_COMPACT_CAP
     state = _turns_of_cards(
         (5, False, False), (compact - 3, False, False), (2, False, False), (0, False, True)
@@ -1178,7 +1085,6 @@ def test_recall_without_a_component_lists_the_canvas():
 
 
 def test_the_orchestrators_canvas_summary_counts_the_cards_and_names_none():
-    """The always-on summary holds counts only. The listing is a recall away."""
     state = _canvas({"cmp_01": _entry("Aid", _fact_summary()), "cmp_02": _entry("Debt", None)})
     state.components["cmp_old"] = _entry("Old", None)
 
@@ -1187,7 +1093,6 @@ def test_the_orchestrators_canvas_summary_counts_the_cards_and_names_none():
 
 
 def test_the_canvas_summary_keeps_a_focus_card_in_full():
-    """#348: a card's "Ask follow up" names the card and carries it whole."""
     state = _canvas({"cmp_01": _entry("Aid", _fact_summary()), "cmp_02": _entry("Debt", None)})
 
     summary = state.canvas_summary_state(focus="cmp_01")
@@ -1217,7 +1122,6 @@ def test_removing_cards_takes_the_named_blocks_off_and_reports_the_rest():
     assert [b.component_id for b in state.composition.blocks] == ["cmp_01", "cmp_03"]
     assert state.composition.revision == before.revision + 1
     assert state.composition.actor == CompositionActor.MODEL
-    # The stream owes one update for it, once.
     assert state.take_unreported_removal() is True
     assert state.take_unreported_removal() is False
 
@@ -1228,8 +1132,7 @@ def test_removing_cards_takes_the_named_blocks_off_and_reports_the_rest():
     ids=["named", "all-cards"],
 )
 def test_removing_cards_leaves_pinned_ones_and_names_them(named: list[str], all_cards: bool):
-    """Only the user unpins a card, so a pinned block stays whether the call
-    names it or takes every card, and the call says which stayed."""
+    """Only the user unpins a card."""
     state = _canvas({f"cmp_0{n}": _entry("Aid", None) for n in (1, 2, 3)})
     assert state.composition is not None
     state.composition.blocks[0].pinned = True
@@ -1282,8 +1185,7 @@ def test_a_focus_that_names_no_stored_component_stays_out_of_the_summary():
 
 
 def test_a_focus_card_off_the_canvas_comes_whole_and_says_it_is_hidden():
-    """#348 keeps the focus card whatever its state. A hidden one stays
-    hidden, so the model does not read it as on the user's canvas."""
+    """The model must not read a hidden card as on the user's canvas."""
     state = _canvas({"cmp_01": _entry("Aid", None)})
     state.components["cmp_off"] = _entry("Off the canvas", None)
 
@@ -1296,11 +1198,8 @@ def test_a_focus_card_off_the_canvas_comes_whole_and_says_it_is_hidden():
 
 
 def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
-    """The digest's maximum holds for every field of a block.
-
-    The id and the type come from the platform and the title from an edit the
-    model wrote (`harness.studio.edit.decide.record_revision` stores `patch["title"]` as given),
-    so none of the three can be assumed short.
+    """The id and type come from the platform and the title from an edit the model wrote, so none
+    can be assumed short.
     """
     huge_id = "cmp_" + "i" * BIG
     state = _canvas({"cmp_01": _entry("Aid", None), "cmp_02": _entry("Debt", None)})
@@ -1338,6 +1237,44 @@ def test_every_component_type_fits_the_type_cap_so_a_real_type_is_never_cut():
     assert all(_serialised(kind.value) <= digest_.BLOCK_TYPE_BYTES for kind in ComponentType)
 
 
+@pytest.mark.parametrize("stored_names", [12, 8], ids=["whole", "cut-when-stored"])
+def test_recall_says_how_many_a_card_draws_past_the_names_its_entry_holds(stored_names: int):
+    names = [f"Donor {number}" for number in range(12)]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": name, "label": name, "coordinates": {}} for name in names],
+        "series_truncated": {"showing": 12, "total": 20},
+    }
+    entry = digest_entry(component)
+    entry["entities"] = entry["entities"][:stored_names]
+
+    served = _canvas({"cmp_01": entry}).recall_part(part="canvas", component_id="cmp_01")
+
+    assert served["entities"] == names[:stored_names]
+    assert served["entities_truncated"] == {
+        "showing": stored_names,
+        "total": 20,
+        "rule": "display order",
+    }
+
+
+def test_a_card_of_places_under_several_measures_names_every_place_and_no_more():
+    """The platform counts series, so three places under five measures count as fifteen."""
+    names = ["Kenya", "Uganda", "Ghana"]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": str(n), "label": names[n % 3], "coordinates": {}} for n in range(12)],
+        "series_truncated": {"showing": 12, "total": 15},
+    }
+
+    served = _canvas({"cmp_01": digest_entry(component)}).recall_part(
+        part="canvas", component_id="cmp_01"
+    )
+
+    assert served["entities"] == names
+    assert "entities_truncated" not in served
+
+
 def test_recall_serves_the_uncut_canvas_entries():
     title, summary = "t" * BIG, {"series": ["x" * BIG]}
     state = _canvas({"cmp_01": _entry(title, summary)})
@@ -1372,7 +1309,6 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
 
     (record,) = state.turns
     assert record["plans"] == [_PLAN_JSON]
-    # Only the block of a source the turn's plan used is kept.
     assert record["specs"] == {used: {"spec_id": used}}
     searched, translated = (SearchReading.model_validate(r) for r in record["readings"])
     assert searched == SearchReading.model_validate(_READING_JSON)
@@ -1384,8 +1320,9 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
 
 
 def test_a_turn_that_ended_without_a_plan_keeps_the_blocks_its_programs_read():
-    """The next turn's planner reads the block of a series a refused program read; a
-    series only searched keeps none."""
+    """The next turn's planner reads the block of a series a refused program read. A series only
+    searched keeps none.
+    """
     searched = "spec_" + "b" * 32
     block = _FAMILY_BLOCK
     planned = block["spec_id"]
@@ -1413,14 +1350,9 @@ def test_a_turn_that_ended_without_a_plan_keeps_the_blocks_its_programs_read():
 
 
 def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
-    """Three turns closed as dev recorded them before turn records kept
-    `price_decisions`: a plan whose prices row holds German ODA to Kenya to
-    the user's choice, a card unit change that drew a retrieval, and a turn
-    that read "US ODA" again under another spec_id. No decision is read off
-    such a record, so the next turn's ledger decides none of these parts,
-    nor another window of the plan row's part a later search answers. A
-    record that kept `price_decisions` is read for that alone, a default keyed
-    through the dataset dfo-apis imports the plan row's part to."""
+    """Three turns closed before turn records kept `price_decisions`. No decision may be read off
+    them, and a record that kept `price_decisions` is read for that alone.
+    """
     part = _FAMILY_BLOCK["spec_id"]
     window = _V1_CONVERSATION_BLOCKS["germany_oda_to_kenya_from_2015"]
     used = _PLAN.sources[0].spec_id
@@ -1467,11 +1399,8 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
     state.turns[0]["price_decisions"] = {part: user}
     assert state.price_decision(part) == {**user, "after": [0, 0]}
-    # A pick stored with no place among the user's words comes after its own turn's.
     state.turns[0]["user_words"] = "German ODA to Kenya"
     assert state.price_decision(part) == {**user, "after": [1, 0]}
-    # A default under the part's identity yields to the user's pick under
-    # its spec_id, as `harness.turn.slots.units.price_decision` reads them.
     default = {**user, "route": "unit_request", "source": "default"}
     imported = recorded_import(_FAMILY_BLOCK["definition"]["identity"])
     assert isinstance(imported, StubDataset)
@@ -1483,7 +1412,6 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
 
 
 _CURRENT_USD = {"currency": "USD", "prices": "current"}
-# dev Search's block for US total ODA in current US dollars.
 _US_TOTAL = json.loads(
     (
         Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
@@ -1492,11 +1420,9 @@ _US_TOTAL = json.loads(
 
 
 def test_a_conversation_with_a_turn_recorded_before_price_decisions_is_marked_for_good():
-    """A conversation whose first turn was recorded before turn records kept
-    `price_decisions`, its user answering a unit question, then a turn
-    recorded since: no unit is read off the old turn's answer, and every
-    later turn's ledger marks the conversation, so none of its parts takes
-    a default. A conversation of new records alone carries no mark."""
+    """No unit is read off the old turn's answer, and every later turn's ledger marks the
+    conversation, so none of its parts takes a default.
+    """
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.readings = [
         SearchReading.from_part(
@@ -1540,16 +1466,12 @@ def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate(
     assert state.earlier_block(candidate) is None
 
 
-# The definitions apis served for Guatemala's nominal GDP over every year
-# (turn 0's orchestrator search) and over 1960 to 2024 (turn 2's translator
-# discovery) in a recorded Studio session. They differ only in
-# `requested_window`.
+# Guatemala's nominal GDP over every year and over 1960 to 2024, from a recorded Studio session.
+# They differ only in `requested_window`.
 _GDP_ALL_YEARS, _GDP_1960_2024 = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "turn" / "gdp_guatemala_definitions.json").read_text()
 )
 _GDP_STAT_VAR = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-# Recorded `search` spec blocks: Kenya's population serves one StatVar,
-# German ODA to Kenya is a family.
 _SPEC_BLOCKS = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "turn" / "family_spec_blocks.json").read_text()
 )
@@ -1564,14 +1486,11 @@ _V1_CONVERSATION_BLOCKS = json.loads(
 
 
 def _v2_block(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
-    recorded version 1 spec block, with (`described`)."""
     part = described(block)
     return entry_block(part)
 
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
-    """The record of `_PLAN`'s plan retrieving `source` in place of its own."""
     plan = top_donors_plan()[0]
     assert plan.workflow is not None
     (binding,) = plan.workflow.evidence_bindings
@@ -1586,8 +1505,6 @@ def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
 
 
 def _gdp_plan_json() -> dict[str, Any]:
-    """`_PLAN`'s plan retrieving instead the 1960 to 2024 GDP definition its
-    translator found, which serves one StatVar, the family's root."""
     (source,) = top_donors_plan()[0].workflow.sources
     return _plan_json_retrieving(
         source.model_copy(
@@ -1618,9 +1535,6 @@ def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_tur
 
 
 def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
-    """A plan retrieving a copy of a searched source over another window keeps
-    the searched source's block, the turn holding its identity, so the next turn can
-    pin or fetch it."""
     origin, copy_spec = _GDP_ALL_YEARS["spec_id"], _GDP_1960_2024["spec_id"]
     origin_block = {"spec_id": origin, "definition": {"identity": _GDP_ALL_YEARS["identity"]}}
     state = ConversationState(conversation_id=CONVERSATION)
@@ -1646,8 +1560,7 @@ def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
 
 
 def test_a_windowed_copy_is_matched_to_a_version_1_origin_and_skips_a_version_2_candidate():
-    """`copied_sources` finds the candidate a copy was windowed from. A version 2
-    candidate has no local copy, so it is skipped and never raises."""
+    """A version 2 candidate has no local copy, so it is skipped and never raises."""
     origin, copy_ = _GDP_ALL_YEARS, _GDP_1960_2024
     version_2 = identity_v2.vector("no-family")
     source = types.SimpleNamespace(spec_id=copy_["spec_id"], identity=copy_["identity"])
@@ -1742,7 +1655,6 @@ def test_the_digest_keeps_asks_and_the_previous_answer_whole_and_states_each_pla
     assert older["user"] == "top donors to guatemala since 2020"
     assert older["plans"] == [_PLAN.digest_line()]
     assert "readings" not in older
-    # The older answer keeps its leading sentences, cut where one ends.
     assert older["assistant"] == (
         "The United States gave the most, followed by the European Union institutions. "
         "Germany came third and Japan fourth." + digest_._CUT_MARKER
@@ -1751,16 +1663,14 @@ def test_the_digest_keeps_asks_and_the_previous_answer_whole_and_states_each_pla
     assert len(json.dumps(digest)) <= CONVERSATION_DIGEST_MAX_BYTES
 
 
-# A plan record loads past keys it does not declare, so its malformed one has a
-# status this release does not know.
+# A plan record loads past keys it does not declare, so the malformed one has an unknown status.
 _MALFORMED_PLAN = {"status": "superseded"}
 
 
 def test_the_digest_skips_a_stored_plan_record_that_no_longer_validates(
     caplog: pytest.LogCaptureFixture,
 ):
-    """A record whose status this release does not know is skipped; one
-    carrying a key a later release added loads."""
+    """A record with a key a later release added loads."""
     state = ConversationState(conversation_id=CONVERSATION)
     malformed = {**_PLAN_JSON, **_MALFORMED_PLAN}
     later = {**_PLAN_JSON, "from_a_later_release": 1}
@@ -1813,8 +1723,6 @@ def test_every_reader_of_stored_turn_records_skips_one_that_no_longer_validates(
 
 
 def test_the_prior_ledger_describes_the_skills_its_readings_name():
-    """A closed turn keeps the description of each skill its readings name, and the
-    ledger carries those of the readings it keeps, the newest turn's deciding."""
     named = {**_READING_JSON, "skills": ["dac-oda"]}
     state = ConversationState(conversation_id=CONVERSATION)
     state.begin_turn()
@@ -1866,18 +1774,16 @@ def test_the_prior_ledger_keeps_each_spec_ids_newest_reading_and_its_turns_block
     assert ledger["readings"] == [latest, newer]
     assert ledger["spec_ids"] == [_READING_JSON["spec_id"]]
     assert set(ledger["warnings"]) == {_READING_JSON["spec_id"], latest["spec_id"]}
-    # The ledger a turn's session is seeded with carries no block; a pin or
-    # a fetch reads the newest one through `earlier_block`. Its turns were
-    # recorded before turn records kept `price_decisions`, which it marks.
+    # The ledger has no block: a pin or a fetch reads the newest one through `earlier_block`.
     assert set(ledger) == {"readings", "warnings", "spec_ids", "prices_before_decisions"}
     assert state.earlier_block(_READING_JSON["spec_id"]) == {"turn": 3}
     assert state.earlier_block(latest["spec_id"]) is None
 
 
 def test_a_series_a_later_turn_linked_reads_no_block_its_newest_reading_withholds():
-    """A reading of the latest year contributes no block. A later turn's
-    fetch linked the same spec_id as a default's series and kept a block for
-    it: `earlier_block` still reads none, as the newest reading decides."""
+    """A reading of the latest year contributes no block. A later fetch linked the same spec_id as a
+    default's series and kept a block, but the newest reading decides.
+    """
     latest = SearchReading(
         text="latest aid",
         status="definite",
@@ -1900,10 +1806,6 @@ def test_a_series_a_later_turn_linked_reads_no_block_its_newest_reading_withhold
 
 
 def test_a_ledger_turn_holding_keys_this_release_does_not_declare_still_loads():
-    """A conversation's ledger holds turns stored when Search listed each source's
-    members, where every plan source and recorded identity carries `stat_vars`,
-    and turns a later release wrote with fields this one lacks. The turn still
-    reads as its plan and its identities, the extra keys left behind."""
     plan = copy.deepcopy(_PLAN_JSON)
     for source in plan["sources"]:
         source["stat_vars"] = [] if source["members"] else [_GDP_STAT_VAR]
@@ -2000,10 +1902,6 @@ async def test_recall_reads_an_executing_plans_status_from_its_run(
     new_store,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A plan recorded executing states its run's status in the run ledger
-    once the run has settled; one recorded with no run, or whose run is still
-    unfinished, keeps its recorded status. The ledger is read only while a
-    record awaits a run."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -2158,19 +2056,13 @@ def test_the_conversation_digest_holds_its_cap_for_any_size_of_a_single_id():
     assert _serialised(digest) <= CONVERSATION_DIGEST_MAX_BYTES
 
 
-# --- awaiting_answer / drop_resuming: a pending interrupt marked resuming ---
-# --- reads as no longer awaiting a client answer -----------------------------
-
-
 def _pending(*, resuming_segment: str | None = None) -> PendingInterrupt:
     return PendingInterrupt(adk_id="adk_1", kind="plan", resuming_segment=resuming_segment)
 
 
 @pytest.mark.parametrize("new_plan", [True, False])
 def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) -> None:
-    """The member marks the emitted frame. An instance rolled back to a model
-    without it cannot load a stored card that holds it, so it is stored beside the
-    card and restored on load, and the card's own entry leaves it out."""
+    """An instance rolled back to a model without the member cannot load a card that has it."""
     raw = json.loads(
         (
             Path(__file__).parents[2] / "wire_fixtures" / "studio" / "event-03-plan-proposed.json"
@@ -2187,17 +2079,15 @@ def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) ->
     assert bool(restored.card.new_plan) is new_plan
 
 
-# The keys of a pending entry, and of its questions, a release whose `UnitOffer` refuses
-# `base_years` reads an offer under. It fails to load a question that holds one there,
-# and drops such a card, so this release stores none.
+# A release whose `UnitOffer` refuses `base_years` reads an offer under these keys and fails to load
+# the question, so this release stores none.
 _OLD_OFFER_KEYS = frozenset({"unit", "card_units", "frames_units", "frames_unit_questions"})
 
 
 def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_frames() -> None:
-    """A unit row's offer marks the emitted frame. An instance rolled back to a
-    model without it cannot load a stored card or frame that holds it, so the
-    card and every frame are stored without it, the offers beside them under keys
-    such an instance does not read, and restored on load."""
+    """An instance rolled back to a model without the offer cannot load a card or frame that has it,
+    so the offers go under keys it does not read.
+    """
     raw = json.loads(
         (
             Path(__file__).parents[2]
@@ -2220,9 +2110,6 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
 
 
 def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -> None:
-    """A pending entry a later release stored, its card and one frame holding a
-    member this release does not know, loads with neither, and the frames it
-    can read."""
     raw = json.loads(
         (
             Path(__file__).parents[2] / "wire_fixtures" / "studio" / "event-03-plan-proposed.json"
@@ -2241,12 +2128,9 @@ def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -
     assert (restored.card, restored.frames) == (None, (note,))
 
 
-# The members each model of a stored pause or approved plan has on two releases
-# this one can be rolled back to, each of which refuses any other, with the layers
-# of `harness.turn.conversation.store.serialize.ADDED_MEMBERS` whose keys that release reads back. The base,
-# `feat/studio-prototype`, reads none; `3b2996ad` reads `added`, and puts back
-# every member stored under its keys. Each set is the model's `model_fields` in
-# `git show <release>:services/harness/src/harness/wire/frames.py`.
+# The members each stored model has on two releases this one can be rolled back to, each of which
+# refuses any other, with the layers of `ADDED_MEMBERS` it reads back. Each set is the model's
+# `model_fields` in `git show <release>:services/harness/src/harness/wire/frames.py`.
 _BASE_MEMBERS: dict[str, frozenset[str]] = {
     name: frozenset(members.split())
     for name, members in {
@@ -2287,8 +2171,6 @@ _ROLLBACK_RELEASES: dict[str, tuple[dict[str, frozenset[str]], tuple[str, ...]]]
 
 
 def _put_back(frame: dict[str, Any], lists: Any) -> dict[str, Any]:
-    """`frame` with every member `lists` holds, by list and item index, put back,
-    as a release reading that layer does, whatever the members are."""
     return {
         **frame,
         **{
@@ -2303,9 +2185,6 @@ def _put_back(frame: dict[str, Any], lists: Any) -> dict[str, Any]:
 def _rollback_refusals(
     release: dict[str, frozenset[str]], model: type[BaseModel], stored: Any, where: str = ""
 ) -> list[str]:
-    """Each member of `stored`, a value of `model` as stored, that `model` lacks on
-    `release`, by its path. Nested models are found through this release's field
-    types."""
     known = release[model.__name__]
     refused = [f"{where}/{member}" for member in stored if member not in known]
     for name, value in stored.items():
@@ -2325,7 +2204,6 @@ def _rollback_refusals(
 
 
 def _annotation_types(annotation: Any) -> list[Any]:
-    """`annotation` and every type its arguments name, at any depth."""
     found = [annotation]
     for argument in typing.get_args(annotation):
         found += _annotation_types(argument)
@@ -2336,11 +2214,9 @@ def _annotation_types(annotation: Any) -> list[Any]:
 def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_them(
     release: str,
 ) -> None:
-    """A plan card's `decisions[].step_ids` and `kind` and a `plan.approved`'s
-    `steps[].id` and `choices[].step_ids` and `kind` are members a rolled-back
-    release refuses, so the pause's card and frames, the turn's approved plans and
-    the turn record holding them are stored without them, the members beside them,
-    and restored on load. Each release reads back only the layers it knows."""
+    """A rolled-back release refuses the newer members, so they are stored beside the card, frames
+    and plans. Each release reads back only the layers it knows.
+    """
     members, layers = _ROLLBACK_RELEASES[release]
     fixtures = Path(__file__).parents[2] / "wire_fixtures" / "studio"
     raw = json.loads((fixtures / "event-03-plan-proposed.json").read_text())
@@ -2375,8 +2251,6 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     record = stored["turn:0"]
 
     def read(frame: dict[str, Any], beside: Mapping[str, Any], key: str, at: str) -> Any:
-        """`frame` as `release` loads it: each layer it knows put back from
-        `beside[<key>_<layer>][at]`."""
         for layer in layers:
             frame = _put_back(frame, (beside.get(f"{key}_{layer}") or {}).get(at))
         return frame
@@ -2410,8 +2284,7 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     assert (pause.card, pause.frames) == (unit_card, (note, proposed, unit_card))
     assert reloaded.turn.approved == state.turn.approved
     assert reloaded.turns == state.turns
-    # A save that changes only the members kept beside the approved plans carries
-    # those alone, and the load puts them back on the plans it holds.
+    # A save that changes only the members kept beside the approved plans writes those alone.
     first = state.turn.approved[0]
     state.turn.approved = [
         {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
@@ -2421,8 +2294,8 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     )
     serialize.apply_delta(reloaded, changed)
     assert reloaded.turn.approved == state.turn.approved
-    # A rolled-back release that approves another plan rewrites the approved
-    # plans and leaves the members kept beside them, which stay off its plan.
+    # A rolled-back release that approves another plan leaves the members kept beside the old one,
+    # which must stay off the new plan.
     other = {**stored["turn_approved"][0], "revision": "rev_other"}
     after_rollback = ConversationState(conversation_id=CONVERSATION)
     serialize.apply_delta(after_rollback, {**stored, "turn_approved": [other]})
@@ -2430,8 +2303,6 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
 
 
 def _durable_entry(key: str, **changes: Any) -> Any:
-    """A `TurnDraft` field's durable entry stored under `key`, as one added to
-    `serialize._DURABLE` would be, with `changes` applied."""
     return dataclasses.replace(serialize._DURABLE[-1], key=key, name="turn.synthetic", **changes)
 
 
@@ -2442,9 +2313,7 @@ def _durable_entry(key: str, **changes: Any) -> Any:
 def test_a_durable_key_the_delta_write_does_not_route_is_refused_at_import(
     monkeypatch: pytest.MonkeyPatch, stored_in: str, refused: list[str]
 ) -> None:
-    """The check `writes` runs at import names a durable entry placed in a
-    column of its own that `_delta_write` writes no such key to; an entry in
-    `turn_state` is routed there with no declaration of its own."""
+    """The entry is in a separate column that `_delta_write` writes no such key to."""
     assert writes._misrouted_keys() == []
     added = _durable_entry("turn_synthetic", stored_in=stored_in)
     monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, added))
@@ -2455,8 +2324,9 @@ def test_a_durable_key_the_delta_write_does_not_route_is_refused_at_import(
 def test_a_column_the_table_stops_declaring_is_refused_at_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_delta_write` writes `seq` to `seq_next`; a table that places it in
-    `turn_state` would write it to both, so the import check names it."""
+    """`_delta_write` writes `seq` to `seq_next`, so a table that places it in `turn_state` would
+    write it to both.
+    """
     monkeypatch.setattr(
         serialize,
         "_DURABLE",
@@ -2483,8 +2353,6 @@ def test_a_column_the_table_stops_declaring_is_refused_at_import(
 def test_a_durable_key_stored_for_two_fields_is_refused_at_import(
     monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
-    """The check `serialize` runs at import names a key the durable table
-    holds twice, or one the store also uses apart from the table."""
     assert serialize._clashing_keys() == []
     monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, _durable_entry(key)))
     assert serialize._clashing_keys() == [key]
@@ -2494,8 +2362,6 @@ def test_a_durable_key_stored_for_two_fields_is_refused_at_import(
 def test_a_per_item_prefix_without_its_table_is_refused_at_import(
     monkeypatch: pytest.MonkeyPatch, side: str
 ) -> None:
-    """The check `writes` runs at import names a per-item prefix with no
-    `ITEM_TABLES` row, and a row whose prefix `serialize` does not export."""
     assert writes._unmatched_item_prefixes() == []
     if side == "prefix":
         monkeypatch.setattr(writes, "ITEM_PREFIXES", (*writes.ITEM_PREFIXES, "synthetic:"))
@@ -2506,12 +2372,10 @@ def test_a_per_item_prefix_without_its_table_is_refused_at_import(
 
 
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
-    """A unit question marks the emitted frame with the `unit` input and its offer. An
-    instance rolled back to a model without them, or to one that adds `decisions` to
-    each frame holding units, must still load the stored frame and answer the question.
-    So the frame and the pending question are kept in the form a client that renders
-    no unit question is asked it, a `single_select` over the offer's whole units, the
-    offer under a key of its own, and both are restored on load."""
+    """An instance rolled back to a model without unit questions must still load the stored frame
+    and answer it. So it is kept as a `single_select` over the offer's whole units, the offer
+    under a separate key, and restored on load.
+    """
     raw = json.loads(
         (
             Path(__file__).parents[2]
@@ -2551,8 +2415,7 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     assert _OLD_OFFER_KEYS.isdisjoint([*entry, *kept])
     assert restored.frames == (note, asked)
     assert restored.questions == (question,)
-    # A page sent the stored form, as a release with no unit question serves it,
-    # answers with a pick, which reads as that whole unit.
+    # A page sent the stored form answers with a pick, which reads as that whole unit.
     pick = OptionAnswer(kind="option", option_id=whole[-1])
     assert _answers_refusal(restored.questions, {"q1": pick}) is None
     unit = whole_units(asked.questions[0].unit)[whole[-1]]
@@ -2588,15 +2451,11 @@ def test_drop_resuming_removes_only_entries_under_the_named_segment() -> None:
     assert set(state.pending) == {"int_2", "int_3"}
 
 
-# --- the ledger-backed store: create / load / save / close_segment ---------
-# --- and the segment lease: claim_segment / renew / request_cancel ----------
-
-
 @pytest.fixture
 def new_store(pg_engine: AsyncEngine) -> Callable[..., StudioStore]:
-    """A fresh `StudioStore` over the test's Postgres schema: each call
-    stands for another instance. With `clock`, the
-    store reads its leases' time from that clock instead of the database's."""
+    """A fresh `StudioStore` over the test's schema, standing for another instance. Its leases' time
+    comes from `clock` when given, otherwise the database.
+    """
 
     def build(*, clock: StoreClock | None = None) -> StudioStore:
         return StudioStore(pg_engine, **(clock.store_kwargs if clock is not None else {}))
@@ -2606,7 +2465,6 @@ def new_store(pg_engine: AsyncEngine) -> Callable[..., StudioStore]:
 
 @pytest.fixture
 async def clock(pg_engine: AsyncEngine) -> StoreClock:
-    """A clock both a store's lease time and instance time read, at 1000."""
     return await StoreClock.start(pg_engine)
 
 
@@ -2628,10 +2486,6 @@ def _approval(**overrides: Any) -> ApprovalRecord:
 async def test_the_ledger_stores_a_turns_blocks_only_when_the_turn_closes(
     new_store, pg_engine
 ) -> None:
-    """A save after a search writes no spec block to the conversation's rows;
-    closing the turn on another instance stores the block of the source its
-    plan used, given the blocks as the studio reads them from the turn's
-    cursor (`harness.turn.store.TurnStore.specs`)."""
     used = _PLAN.sources[0].spec_id
     candidate = "spec_" + "d" * 32
     blocks = {used: {"spec_id": used, "note": "used block"}, candidate: {"note": "unused block"}}
@@ -2657,7 +2511,6 @@ async def test_the_ledger_stores_a_turns_blocks_only_when_the_turn_closes(
 
 
 async def _stored_rows_text(engine: Any) -> str:
-    """Every row the conversation tables hold, as one JSON text."""
     tables = (
         "conversations",
         "conversation_turns",
@@ -2675,8 +2528,6 @@ async def _stored_rows_text(engine: Any) -> str:
 async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
     new_store,
 ) -> None:
-    """A later turn on another instance reads the scope choices a search stored,
-    which its searches carry."""
     scoped = SearchReading.from_part(scoped_part())
     store_a = new_store()
     state = await store_a.create("principal", CONVERSATION)
@@ -2696,9 +2547,9 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
 
 
 def test_a_stored_link_naming_a_sibling_reading_is_dropped_and_an_empty_one_loads() -> None:
-    """A turn record's unit defaults may hold links with a `sibling` member: a link
-    naming a constant reading Search offered beside the part is dropped, since its
-    series is no re-read of the part, and an empty `sibling` loads without it."""
+    """A link naming a constant reading Search offered beside the part is no re-read of the part, so
+    it is dropped.
+    """
     unit = {"currency": "USD", "prices": "constant", "base_year": 2022}
     stored = {
         "spec_series": [
@@ -2713,9 +2564,6 @@ def test_a_stored_link_naming_a_sibling_reading_is_dropped_and_an_empty_one_load
 
 
 async def test_round_trip_of_every_durable_field(new_store) -> None:
-    """Every durable field survives a save on one store and a load on a
-    SECOND store over the same ledger -- the actual cross-instance case,
-    not just a read of the same in-process object."""
     store_a = new_store()
     state = await store_a.create("principal", CONVERSATION)
     state.turn_index = 3
@@ -2763,7 +2611,6 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     )
     state.segment = Segment(id="seg_1", owner="owner_a", expires_at=1_700_000_045.0)
     state.components["cmp_1"] = {"type": "line_chart", "title": "Aid to Kenya", "revision": 1}
-    # A record stored before turns held plans and readings, and one that holds them.
     state.turns.append({"user": "q1", "assistant": "a1"})
     state.turns.append({"user": "q2", "assistant": "a2", "plans": [_PLAN_JSON]})
     state.approvals.append(_approval())
@@ -2839,7 +2686,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.approvals[0].decision == ApprovalDecision.APPROVED
     assert loaded.composition is not None
     assert loaded.composition.model_dump(mode="json") == state.composition.model_dump(mode="json")
-    # process-local fields are never touched by the ledger
+    # Process-local fields are never touched by the ledger.
     assert loaded.lock is not state.lock
     assert loaded.renew_now is None
 
@@ -2879,7 +2726,6 @@ async def test_save_appends_only_the_keys_that_changed(new_store) -> None:
     assert len(calls) == 2
     assert calls[1] == {serialize.KEY_TURN_INDEX: 2}
 
-    # a save with nothing changed appends no event at all
     await store.save("principal", CONVERSATION)
     assert len(calls) == 2
 
@@ -2894,10 +2740,6 @@ async def test_a_non_json_value_raises_rather_than_being_silently_coerced(new_st
 
 
 async def test_second_claim_over_one_database_service_raises_stale(new_store) -> None:
-    """Two `StudioStore`s over one database. Both load the same brand-new
-    conversation. The first to save its claimed `turn_index` wins, and the
-    second, which still holds its pre-claim snapshot, raises
-    `ConversationStale` instead of overwriting the first claim."""
     store_a = new_store()
     store_b = new_store()
     await store_a.create("principal", CONVERSATION)
@@ -2914,9 +2756,7 @@ async def test_second_claim_over_one_database_service_raises_stale(new_store) ->
 async def test_a_lease_less_save_during_another_instances_live_lease_is_refused(
     new_store, clock
 ) -> None:
-    """B saves with no lease of its own while A streams. The save is refused,
-    since A's stream alone writes the turn state. Once A's lease lapses, the
-    same save lands."""
+    """A's stream alone writes the turn state while its lease is live."""
     store_a = new_store(clock=clock)
     store_b = new_store(clock=clock)
     await store_a.create("principal", CONVERSATION)
@@ -2950,8 +2790,6 @@ async def test_the_lease_holders_own_save_is_not_refused(new_store) -> None:
 async def test_instances_whose_clocks_disagree_agree_on_a_lease_by_the_databases_clock(
     pg_engine,
 ) -> None:
-    """B's own clock runs a day ahead of A's. A's lease is live by the
-    database's clock, so B can neither claim it nor miss it when cancelling."""
     store_a = StudioStore(pg_engine)
     store_b = StudioStore(pg_engine, clock=lambda: time.time() + 86_400)
     await store_a.create("principal", CONVERSATION)
@@ -2967,10 +2805,9 @@ async def test_instances_whose_clocks_disagree_agree_on_a_lease_by_the_databases
 async def test_each_claim_numbers_its_frames_past_every_number_reserved_before(
     new_store, clock
 ) -> None:
-    """A turn's first claim numbers from 0. A resume on another instance
-    starts at the end of everything reserved before, however few numbers the
-    earlier segment used, and so does a takeover of a segment that died. A
-    new turn numbers from 0 again."""
+    """A resume on another instance, or a takeover of a segment that died, starts after everything
+    reserved before. A new turn numbers from 0.
+    """
     store_a = new_store(clock=clock)
     state_a = await store_a.create("principal", CONVERSATION)
     state_a.begin_turn()
@@ -3007,9 +2844,7 @@ async def test_each_claim_numbers_its_frames_past_every_number_reserved_before(
 async def test_a_takeover_numbers_past_every_frame_a_segment_sent_without_reserving_more(
     new_store, clock
 ) -> None:
-    """The claim reserves more numbers than a segment sends, so a stream
-    that sent ten thousand frames, reserving none, and died leaves a
-    takeover starting past all of them."""
+    """The dead stream sent ten thousand frames and reserved none beyond its claim."""
     store_a = new_store(clock=clock)
     state_a = await store_a.create("principal", CONVERSATION)
     state_a.begin_turn()
@@ -3025,9 +2860,6 @@ async def test_a_takeover_numbers_past_every_frame_a_segment_sent_without_reserv
     await store_b.save("principal", CONVERSATION)
 
     assert state_b.seq > 10_000
-
-
-# --- the segment lease: claim_segment / renew / request_cancel --------------
 
 
 async def test_claim_segment_raises_segment_busy_while_a_live_segment_exists(
@@ -3051,9 +2883,7 @@ async def test_claim_segment_raises_segment_busy_while_a_live_segment_exists(
 
 @pytest.mark.parametrize("gap", [0, segment.SEGMENT_TTL_S + 5], ids=["at-once", "past-ttl"])
 async def test_a_claim_save_starts_the_lease_at_the_write(new_store, clock, gap) -> None:
-    """A claim save (`/interrupt`'s, Edit Card's) may come long after its
-    claim. The lease runs `SEGMENT_TTL_S` from the save however long that
-    took."""
+    """A claim save may come long after its claim, and the lease runs `SEGMENT_TTL_S` from the save."""
     store_a = new_store(clock=clock)
     store_b = new_store(clock=clock)
     await store_a.create("principal", CONVERSATION)
@@ -3135,10 +2965,9 @@ async def test_renew_reports_ok_and_pushes_the_ttl_forward(new_store, clock, pg_
 async def test_renew_reports_cancelled_and_still_pushes_the_ttl_forward(
     new_store, clock, pg_engine
 ) -> None:
-    """`request_cancel`, from another instance, records a Stop request on
-    the segment; the owner's renewals report it while no party has acted on
-    it, and still renew, so a renewal whose acknowledgement is lost cannot
-    drop it. A later request has a new id."""
+    """The renewals go on reporting the Stop until a party acts on it, so a renewal whose
+    acknowledgement is lost cannot drop it.
+    """
     store_a = new_store(clock=clock)
     store_b = new_store(clock=clock)
     await store_a.create("principal", CONVERSATION)
@@ -3176,9 +3005,9 @@ async def _stop_columns(engine: AsyncEngine) -> tuple[bool, str | None]:
 
 
 async def test_a_stop_set_only_as_the_flag_reaches_a_renewal(new_store, clock, pg_engine) -> None:
-    """A writer that knows only the `lease_cancel` flag requests a Stop by
-    setting it. A renewal reports it under an id, clears the flag, and
-    reports the same id again, so a lost acknowledgement drops nothing."""
+    """A writer that knows only the `lease_cancel` flag requests a Stop by setting it. The same id
+    is reported again, so a lost acknowledgement drops nothing.
+    """
     store = new_store(clock=clock)
     await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -3198,9 +3027,7 @@ async def test_a_stop_set_only_as_the_flag_reaches_a_renewal(new_store, clock, p
 async def test_a_stop_request_sets_only_the_flag_and_the_renewal_records_its_id(
     new_store, clock, pg_engine
 ) -> None:
-    """`request_cancel` sets `lease_cancel` and leaves the id to the
-    renewal, so a reader of the flag alone sees the Stop and the id a
-    renewal reported is the one that stays stored."""
+    """A reader of the flag alone sees the Stop, and the id a renewal reported is the one stored."""
     store = new_store(clock=clock)
     await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -3216,12 +3043,9 @@ async def test_a_stop_request_sets_only_the_flag_and_the_renewal_records_its_id(
 async def test_a_stop_naming_its_turn_is_live_for_that_turn_alone(
     new_store, clock, pg_engine
 ) -> None:
-    """`request_cancel` given the turn a Stop is for records the Stop naming
-    that turn at once, with no flag, while a live lease holds it, and the
-    holder's renewal reports it. For another turn it raises `TurnMoved`
-    naming the row's turn and records nothing. A turn the holder begins
-    after the Stop, under the same lease, runs on: a flag stamped by a
-    later lease write would name the new turn."""
+    """The Stop is recorded at once with no flag, since a flag stamped by a later lease write would
+    name the new turn. For another turn `request_cancel` raises `TurnMoved`.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3246,10 +3070,6 @@ async def test_a_stop_naming_its_turn_is_live_for_that_turn_alone(
 
 
 class _ClaimAfterFirstStatement:
-    """A connection that runs `claim` once its first statement returns, so a
-    claim from another instance commits between that statement and the
-    next."""
-
     def __init__(self, conn: Any, claim: Callable[[], Awaitable[None]]) -> None:
         self._conn = conn
         self._claim: Callable[[], Awaitable[None]] | None = claim
@@ -3265,12 +3085,9 @@ class _ClaimAfterFirstStatement:
 async def test_a_stop_racing_a_claim_of_its_own_turn_is_recorded_for_it(
     new_store, clock, pg_engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Turn 1 is open with no lease, as a turn whose client left is, when a
-    Stop names it. Another instance's resume claims turn 1 after the Stop's
-    guarded update found no live lease and before it reads the row again.
-    The Stop finds turn 1 held, so it records itself naming turn 1, and the
-    holder's renewal reports it, with no `TurnMoved` naming the turn the
-    Stop named."""
+    """Another instance's resume claims turn 1 after the Stop's guarded update found no live lease
+    and before it reads the row again.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3302,7 +3119,6 @@ async def test_a_stop_racing_a_claim_of_its_own_turn_is_recorded_for_it(
 
 
 async def _stop_row(engine: AsyncEngine) -> tuple[bool, str | None, int | None]:
-    """The conversation's `lease_cancel`, `stop_id` and `stop_turn`."""
     async with engine.connect() as conn:
         row = (
             await conn.execute(text("SELECT lease_cancel, stop_id, stop_turn FROM conversations"))
@@ -3313,10 +3129,10 @@ async def _stop_row(engine: AsyncEngine) -> tuple[bool, str | None, int | None]:
 async def _streaming_turn(
     new_store: Callable[..., StudioStore], clock: StoreClock, pg_engine: AsyncEngine, cursor: str
 ) -> tuple[StudioStore, str]:
-    """A store streaming turn 1 under a claimed lease, with a Stop requested
-    and not yet stamped. `cursor` is the turn's cursor: `none` before it
-    opens, else `running`, `paused`, `taken` (paused by a pause write that
-    answered a Stop) or `done`."""
+    """A store streaming turn 1, with a Stop requested and not yet stamped. `cursor` is the turn's
+    cursor: `none`, `running`, `paused`, `taken` (paused by a write that answered a Stop) or
+    `done`.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3362,10 +3178,6 @@ async def _streaming_turn(
 async def test_the_next_lease_write_stamps_a_stop_with_the_turn_index_it_found(
     new_store, clock, pg_engine, write: str
 ) -> None:
-    """A Stop is a flag until the next write of the lease columns, which
-    records it as a fresh id naming the row's turn index as stored before
-    that write, and clears the flag. A claim that begins the next turn
-    stamps the turn it moves past."""
     store, segment_id = await _streaming_turn(new_store, clock, pg_engine, "none")
     assert await _stop_row(pg_engine) == (True, None, None)
 
@@ -3391,7 +3203,6 @@ async def test_the_next_lease_write_stamps_a_stop_with_the_turn_index_it_found(
 
 
 async def _admit_run(engine: AsyncEngine) -> None:
-    """An admitted run on the conversation, which a close `cancelled` ends."""
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -3426,11 +3237,6 @@ async def _computing_runs(engine: AsyncEngine) -> int:
 async def test_a_closing_write_saves_the_segment_and_closes_a_turn_a_stop_is_live_for(
     new_store, clock, pg_engine, cursor: str, closed: SegmentClose
 ) -> None:
-    """The closing write stores the live state and clears the lease in one
-    transaction. When a Stop is live for the open turn, that transaction
-    also closes the cursor and the record `cancelled`, clears the pending
-    interrupts and ends the conversation's runs. Either way no Stop is left
-    live and the live state equals the row."""
     store, segment_id = await _streaming_turn(new_store, clock, pg_engine, cursor)
     await _admit_run(pg_engine)
     state = store.current("principal", CONVERSATION)
@@ -3473,12 +3279,6 @@ async def test_a_closing_write_saves_the_segment_and_closes_a_turn_a_stop_is_liv
 async def test_a_closing_write_that_does_not_commit_stores_nothing_and_holds_the_lease_no_longer(
     new_store, clock, pg_engine, monkeypatch, fault: str, closed: SegmentClose
 ) -> None:
-    """A closing write fenced out by a takeover, refused by the database,
-    failing to close the turn on a live Stop, or past its timeout raises
-    nothing and stores nothing: the cursor stays open, the record and the
-    live fields unsaved. The live state keeps what was not stored, and the
-    instance gives the lease up, so a later save that claims nothing is
-    fenced out."""
     store, segment_id = await _streaming_turn(new_store, clock, pg_engine, "running")
     state = store.current("principal", CONVERSATION)
     assert state is not None
@@ -3535,9 +3335,7 @@ async def test_a_closing_write_that_does_not_commit_stores_nothing_and_holds_the
 
 
 async def test_an_evicted_conversation_is_read_afresh_by_the_next_load(new_store) -> None:
-    """An instance whose live state holds what its closing write did not
-    store forgets it. The next load reads the row into a fresh state that
-    keeps the conversation's lock."""
+    """The fresh state keeps the conversation's lock."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.turn.final_text = "never stored"
@@ -3582,15 +3380,10 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
     recorded: str,
     lease: str,
 ) -> None:
-    """The turn's cursor closes, then the stream's closing write fails, and
-    the record stays open with no line. Once the lease has lapsed, the next
-    load records the turn with the error the stream told the client, with no
-    reply: a Stop's `cancelled`, a failed turn's own code, and otherwise
-    `state_not_saved`, and writes its one `studio.turn` line. It keeps the
-    plans and readings the cursor's state holds, and the next turn claims
-    and opens with no second line. While the lease is live its holder
-    records the turn, so a load leaves the record open and writes no
-    line."""
+    """Once the lease has lapsed, the next load records the turn with the error the stream told the
+    client, and writes its one `studio.turn` line. While the lease is live its holder records the
+    turn, so a load writes nothing.
+    """
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
@@ -3669,9 +3462,6 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
 async def test_a_claim_that_starts_work_refuses_a_live_stop_and_one_that_acts_on_it_lands(
     new_store, clock, pg_engine, claim: str
 ) -> None:
-    """With a Stop live for the open turn whose lease lapsed, a claim that
-    begins the next turn or resumes this one refuses, and leaves the row as
-    it was. A claim that acts on the Stop lands and names the open turn."""
     await _streaming_turn(new_store, clock, pg_engine, "running")
     await clock.advance(segment.SEGMENT_TTL_S + 1)
     other = new_store(clock=clock)
@@ -3711,9 +3501,6 @@ async def test_request_cancel_returns_false_once_the_segment_has_expired(new_sto
     assert await store.request_cancel("principal", CONVERSATION) is False
 
 
-# --- closing write: fencing on the segment ---------------------------------
-
-
 async def test_the_closing_write_is_lost_after_a_takeover_and_writes_nothing(
     new_store,
     clock,
@@ -3739,10 +3526,6 @@ async def test_the_closing_write_is_lost_after_a_takeover_and_writes_nothing(
 
 
 async def test_an_evicted_instance_holds_no_lease_it_did_not_close(new_store) -> None:
-    """A stream ended with no closing write (a lost lease) evicts its state.
-    The lease it claimed is still stored and live, and a later load on the
-    same instance does not count it as held, so a save without a claim of
-    its own is refused as it would be on any other instance."""
     store = new_store()
     await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -3766,9 +3549,6 @@ async def test_the_closing_write_is_lost_when_the_ledger_is_gone(new_store, pg_e
 
     store.current("principal", CONVERSATION).turn.final_text = "an answer with no ledger"
     assert await store.close_segment("principal", CONVERSATION, segment_id) is SegmentClose.LOST
-
-
-# --- canvas writes: change_canvas and mutate_composition ------------------
 
 
 def _one_block_manifest(
@@ -3804,9 +3584,7 @@ _CARD = {"component_id": "cmp_two", "type": "table", "revision": 1}
 
 
 async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_store) -> None:
-    """A streams a turn holding a canvas it read before B pinned a card on
-    another instance. A's card lands on the canvas as stored, so B's pin is
-    kept, and A's live canvas is the one written."""
+    """A read the canvas before B pinned a card on another instance, and B's pin must be kept."""
     store_a = new_store()
     store_b = new_store()
     state_a = await store_a.create("principal", CONVERSATION)
@@ -3823,7 +3601,6 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
     await store_b.mutate_composition("principal", CONVERSATION, pin)
 
     def land(work: ConversationState) -> str:
-        # The create's write token lands with its card (`Translator._land`).
         work.write_tokens = {**work.write_tokens, "cmp_two": "token-two"}
         return land_component(work, _CARD)
 
@@ -3835,15 +3612,12 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
     assert reloaded.composition.blocks[0].pinned is True
     assert state_a.composition == reloaded.composition
     assert "cmp_two" in state_a.components
-    # The card's digest entry, write token and turn line commit with its block.
     assert reloaded.components == state_a.components
     assert reloaded.write_tokens == {"cmp_two": "token-two"}
     assert reloaded.turn.components == state_a.turn.components
 
 
 def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
-    """A card drawn on frame `ops_f` resting on two retrievals, asked for as
-    `ops_asked`, whose step raised `reporters_summed`."""
     return CardLineage(
         component_id=component_id,
         frame=("ops_f", "ocv_f"),
@@ -3868,10 +3642,9 @@ def _landing(component_id: str) -> Callable[[ConversationState], Any]:
 
 
 async def test_a_cards_lineage_commits_with_it_once_and_any_instance_reads_it(new_store) -> None:
-    """The lineage of a card's frame commits in the card's own write. Another
-    instance reads it by the card, by the frame it was drawn from and by the
-    frame its write named. A later write of the same card, a revise or a
-    retried commit, leaves the first lineage stored."""
+    """Another instance reads it by the card, by its frame and by the frame its write named. A
+    revise or a retried commit leaves the first lineage stored.
+    """
     store_a = new_store()
     await _claimed(store_a)
     first = _card_lineage("cmp_two", count=1)
@@ -3900,8 +3673,7 @@ async def test_a_cards_lineage_commits_with_it_once_and_any_instance_reads_it(ne
 async def test_a_card_write_stores_its_lineage_only_when_it_wrote_the_cards_block(
     new_store, wrote_block: bool
 ) -> None:
-    """A revise whose card's block is gone from the canvas writes no block,
-    so its lineage is not stored; one that wrote the block stores it."""
+    """The card's block may be gone from the canvas by the time of a revise."""
     store = new_store()
     await _claimed(store)
     lineage = _card_lineage("cmp_two", count=1)
@@ -3918,8 +3690,9 @@ async def test_a_card_write_stores_its_lineage_only_when_it_wrote_the_cards_bloc
 async def test_a_card_lineage_read_prefers_the_cards_own_row_then_its_frame_then_the_latest(
     new_store,
 ) -> None:
-    """One read: the card's own row over a row on the frame, a row drawn from
-    the frame over one whose write named it, and the latest of equals."""
+    """One read: the card's row, then a row drawn from the frame, then one whose write named it, and
+    the latest of equals.
+    """
     store = new_store()
     await _claimed(store)
     frame, other, named = ("ops_f", "ocv_f"), ("ops_o", "ocv_o"), ("ops_n", "ocv_n")
@@ -3927,7 +3700,6 @@ async def test_a_card_lineage_read_prefers_the_cards_own_row_then_its_frame_then
         dataclasses.replace(_card_lineage("cmp_own", count=1), frame=other, requested=named),
         dataclasses.replace(_card_lineage("cmp_drawn", count=2), requested=None),
         dataclasses.replace(_card_lineage("cmp_later", count=3), requested=None),
-        # Written last, and only named the frame.
         dataclasses.replace(_card_lineage("cmp_named", count=4), frame=other, requested=frame),
     ]
     for lineage in rows:
@@ -3949,10 +3721,6 @@ async def test_a_card_lineage_read_prefers_the_cards_own_row_then_its_frame_then
 async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
     new_store, monkeypatch, caplog, fault: str
 ) -> None:
-    """A manifest holding a NaN cannot be stored as JSON, and an insert the
-    database refuses for good fails its savepoint alone. Either way the card
-    lands with its block, entry and turn line, without a lineage row, and
-    the failure is logged at error."""
     store = new_store()
     await _claimed(store)
     lineage = _card_lineage("cmp_two", count=1)
@@ -3993,9 +3761,6 @@ async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
 async def test_a_card_lineage_row_that_does_not_decode_leaves_the_next_match_to_serve(
     new_store, pg_engine
 ) -> None:
-    """The card's own row comes first and does not decode, so the row of
-    another card drawn from its frame serves; with that one broken too, none
-    serves."""
     store = new_store()
     await _claimed(store)
     for component_id in ("cmp_one", "cmp_two"):
@@ -4028,10 +3793,9 @@ async def test_a_card_lineage_row_that_does_not_decode_leaves_the_next_match_to_
 
 
 async def test_a_card_write_commits_only_the_fields_its_change_made(new_store) -> None:
-    """The turn's drive removes a card (`remove_cards`) while the stream's
-    owner holds a pending interrupt it has not saved. The removal commits
-    the canvas and the fields its change made, and leaves the pending
-    interrupt for the owner's own write."""
+    """The stream's owner has a pending interrupt it has not saved, which the removal must leave for
+    the owner's write.
+    """
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4056,8 +3820,6 @@ async def test_a_card_write_commits_only_the_fields_its_change_made(new_store) -
 
 
 async def test_a_stream_whose_segment_was_taken_over_lands_no_card(new_store, clock) -> None:
-    """A's lease lapsed and B claimed the conversation. A's stream, still
-    running, cannot land a card on the canvas B now owns."""
     store_a = new_store(clock=clock)
     state_a = await store_a.create("principal", CONVERSATION)
     store_a.claim_segment("principal", CONVERSATION)
@@ -4080,9 +3842,7 @@ async def test_a_stream_whose_segment_was_taken_over_lands_no_card(new_store, cl
 
 
 async def test_a_canvas_write_that_fails_leaves_the_live_state_as_it_was(new_store) -> None:
-    """The card's digest entry, turn record and block reach the live state
-    only once the canvas write commits, so a later closing write never
-    stores a card the canvas does not hold."""
+    """Otherwise a later closing write would store a card the canvas does not have."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4104,9 +3864,6 @@ async def test_a_canvas_write_that_fails_leaves_the_live_state_as_it_was(new_sto
 
 
 def _dropping_connection(store: StudioStore, *, acknowledged: bool) -> list[int]:
-    """Make the next transaction `store` opens fail as a dropped connection
-    does: before its commit, or after it with the acknowledgement lost.
-    Returns a list counting the faults raised."""
     real_transaction = store._transaction
     faults: list[int] = []
 
@@ -4131,9 +3888,7 @@ def _dropping_connection(store: StudioStore, *, acknowledged: bool) -> list[int]
 async def test_a_card_write_that_meets_a_dropped_connection_lands_the_card_once(
     new_store, monkeypatch, acknowledged: bool
 ) -> None:
-    """A dropped connection during a card's write is retried. A retry after a
-    commit whose acknowledgement was lost reads the block that commit wrote,
-    so the card still has one block and one turn line."""
+    """A retry after a commit whose acknowledgement was lost reads the block that commit wrote."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4157,11 +3912,9 @@ async def test_a_card_write_that_meets_a_dropped_connection_lands_the_card_once(
 async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database_unavailable(
     new_store, clock
 ) -> None:
-    """A write that keeps failing stops retrying at the lease's deadline, ten
-    seconds before the lease dated from the claim's load would lapse: past
-    it, another instance may claim the conversation. No instance has, so
-    the write reports the database unavailable, raised from the last fault,
-    in place of a takeover."""
+    """Retrying stops ten seconds before the lease would lapse, since another instance may then
+    claim the conversation. None has, so this is no takeover.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4230,9 +3983,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
 async def test_a_card_write_retries_a_lost_connection_alone(
     new_store, monkeypatch, fault: Exception, retried: bool
 ) -> None:
-    """A write retries a fault the harness's classifier calls transient (a
-    connection ended or invalidated, a network that cannot reach the
-    database), and raises anything else at once."""
+    """Anything the harness's classifier does not call transient raises at once."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     await store.create("principal", CONVERSATION)
@@ -4264,9 +4015,6 @@ async def test_a_card_write_retries_a_lost_connection_alone(
 
 
 class _FailingCheckout:
-    """An engine whose next `begin()` fails to check a connection out with
-    `fault`; everything else goes to `engine`."""
-
     def __init__(self, engine: Any, fault: BaseException) -> None:
         self._engine = engine
         self.fault: BaseException | None = fault
@@ -4302,8 +4050,7 @@ class _FailingCheckout:
 async def test_a_write_retries_a_connection_checkout_that_failed_alone(
     new_store, monkeypatch, fault: Exception, retried: bool
 ) -> None:
-    """The connection checkout sits inside the retried attempt: a transient
-    fault there is retried, and a permanent one raises at once."""
+    """The connection checkout is inside the retried attempt."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     await store.create("principal", CONVERSATION)
@@ -4329,9 +4076,6 @@ async def test_a_write_retries_a_connection_checkout_that_failed_alone(
 async def test_a_card_lineage_read_makes_one_attempt_and_leaves_the_lease_alone(
     new_store, monkeypatch
 ) -> None:
-    """The read a write makes before it is sent is best effort: a transient
-    fault raises at once, with no retry and no early lease renewal, and the
-    caller goes on without the lineage."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4356,9 +4100,9 @@ async def test_a_card_lineage_read_makes_one_attempt_and_leaves_the_lease_alone(
 async def test_a_lineage_read_on_a_stalled_statement_gives_the_one_connection_back(
     pg_database_url: str, monkeypatch
 ) -> None:
-    """Read A stalls in its statement on the lineage engine's one connection
-    and nobody waits for it. The statement bound ends A, so read B, waiting
-    for the connection, gets it and reads the card's lineage."""
+    """Nobody waits for stalled read A, so the statement bound must end it for read B to get the
+    lineage engine's one connection.
+    """
     monkeypatch.setattr(engine_module, "_LINEAGE_COMMAND_TIMEOUT_S", 0.3)
     stalling = writes.SELECT_CARD_LINEAGE.text.replace(
         "SELECT component_id",
@@ -4398,9 +4142,6 @@ async def test_a_lineage_read_on_a_stalled_statement_gives_the_one_connection_ba
 
 
 class _NoCheckout:
-    """An engine that refuses every connection, standing for a session-store
-    pool no lineage read may take one from."""
-
     def begin(self) -> Any:
         raise AssertionError("a lineage read took a session-store connection")
 
@@ -4410,8 +4151,7 @@ class _NoCheckout:
 async def test_a_card_lineage_read_takes_no_connection_from_the_session_store_pool(
     pg_engine,
 ) -> None:
-    """Lineage reads run over the lineage engine alone, so the lease renewals
-    and card writes keep every connection of the session-store pool."""
+    """Lease renewals and card writes keep every connection of the session-store pool."""
     store = StudioStore(pg_engine, lineage_engine=pg_engine)
     await _claimed(store)
     lineage = _card_lineage("cmp_two", count=1)
@@ -4424,8 +4164,9 @@ async def test_a_card_lineage_read_takes_no_connection_from_the_session_store_po
 async def test_a_removal_whose_commit_lost_its_acknowledgement_reports_the_cards_it_removed(
     new_store, monkeypatch
 ) -> None:
-    """The retry reads a canvas the card is already off. It still reports the
-    card removed, and the stream still owes its `composition.updated`."""
+    """The retry reads a canvas the card is already off. The stream still owes its
+    `composition.updated`.
+    """
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4485,10 +4226,9 @@ async def _remove_all(store: StudioStore) -> tuple[list[str], list[str]]:
 async def test_a_retried_removal_of_every_card_keeps_a_card_the_user_added_meanwhile(
     new_store, monkeypatch
 ) -> None:
-    """The removal commits and its acknowledgement is lost. Before the retry,
-    the user adds a card through another instance. The retry finds its own
-    write recorded, takes nothing more off, and reports what the commit
-    removed."""
+    """The user adds the card through another instance before the retry, which must find the first
+    write recorded.
+    """
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store_a, store_b = new_store(), new_store()
     state = await store_a.create("principal", CONVERSATION)
@@ -4535,10 +4275,7 @@ async def test_a_retried_removal_of_every_card_keeps_a_card_the_user_added_meanw
 async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its_acknowledgement(
     new_store, pg_engine, monkeypatch
 ) -> None:
-    """Two of a turn's canvas changes run at once. A's removal commits and
-    its acknowledgement is lost; B lands a card before A retries. A's retry
-    finds its own write recorded beside B's and takes B's card off no
-    second time."""
+    """B lands a card before A's removal retries, and the retry must not take B's card off."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4555,7 +4292,6 @@ async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its
             yield conn
         if not faults:
             faults.append(1)
-            # B is queued on the write lock A holds, so it writes before A's retry.
             landing.append(
                 asyncio.create_task(
                     store.change_canvas(
@@ -4582,14 +4318,11 @@ async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its
 
 
 def _revise_card(work: ConversationState) -> bool:
-    """The Edit Card route's revise of `_CARD` to revision 2."""
     record_revision(work, component_id="cmp_two", component=_CARD, revision=2, title="Renamed")
     return refresh_block(work, component_id="cmp_two", revision=2, title="Renamed")
 
 
 def _land_cards(*component_ids: str) -> Callable[[ConversationState], None]:
-    """One canvas change landing each of `component_ids` in turn."""
-
     def land(work: ConversationState) -> None:
         for component_id in component_ids:
             land_component(work, _component(component_id))
@@ -4621,10 +4354,6 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
     first: Callable[[Any], Any],
     first_lines: list[tuple[str, str]],
 ) -> None:
-    """A's canvas change commits and its acknowledgement is lost. B lands a
-    card before A retries. B builds on A's commit, so the row and the live
-    state each hold both changes' digest entries and turn lines, and the
-    baseline equals the row."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4641,7 +4370,6 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
             yield conn
         if not faults:
             faults.append(1)
-            # B is queued on the write lock A holds, so it writes before A's retry.
             landing.append(
                 asyncio.create_task(
                     store.change_canvas(
@@ -4683,10 +4411,7 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
 async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
     new_store, pg_engine, monkeypatch
 ) -> None:
-    """A's card lands and its acknowledgement is lost. The retry's read of
-    the row's items, which settles the landed write, meets a dropped
-    connection too. The next retry settles it: the card has one turn line,
-    and its write id is recorded once."""
+    """The retry's read that settles the landed write meets a dropped connection too."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4716,11 +4441,9 @@ async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
 async def test_a_closing_write_keeps_the_line_of_a_card_whose_write_gave_up_after_it_landed(
     new_store, monkeypatch
 ) -> None:
-    """A card lands and its acknowledgement is lost, and the write gives up
-    without a retry. The stream's failure close records the turn from a live
-    state missing the card's line. The closing write settles the landed
-    write first, so the stored record and the live state hold the line
-    once."""
+    """The live state lacks the landed card's line, so the closing write must settle that write
+    first.
+    """
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -4754,8 +4477,7 @@ async def test_a_closing_write_keeps_the_line_of_a_card_whose_write_gave_up_afte
 async def test_a_claim_empties_the_canvas_writes_of_earlier_leases(
     new_store, pg_engine, turn_lease
 ) -> None:
-    """Each canvas change records its write id; the next claim clears them,
-    whether a claim save (`claim_segment`) or `/turn`'s `claim_turn_lease`."""
+    """Both a claim save and `/turn`'s `claim_turn_lease` clear the recorded write ids."""
     store = new_store()
     await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -4778,8 +4500,6 @@ async def test_a_claim_empties_the_canvas_writes_of_earlier_leases(
 async def test_a_block_refresh_whose_commit_lost_its_acknowledgement_mints_one_revision(
     new_store, monkeypatch
 ) -> None:
-    """The retry finds the block already at the revision and title, and
-    leaves the canvas as the lost commit wrote it."""
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -4808,9 +4528,9 @@ async def test_a_block_refresh_whose_commit_lost_its_acknowledgement_mints_one_r
 async def test_a_removal_that_cannot_reach_the_database_ends_the_stream_as_lost(
     new_store, clock
 ) -> None:
-    """No close could be saved while the database is down. The removal wakes
-    the stream's heartbeat (`renew_lease_now`), whose renewal past the
-    lease's deadline ends the stream as lost, with the turn as stored."""
+    """No close can be saved while the database is down, so the removal wakes the stream's
+    heartbeat, whose renewal ends the stream as lost.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4835,10 +4555,9 @@ async def test_a_removal_that_cannot_reach_the_database_ends_the_stream_as_lost(
 
 
 async def test_a_removal_fenced_out_by_a_takeover_ends_the_stream(new_store, clock) -> None:
-    """`remove_cards` runs inside a model's tool call, where a raise would
-    reach the model as a failed call. A removal another instance's claim
-    fenced out wakes the stream's heartbeat (`renew_lease_now`), whose
-    renewal finds the lease lost and ends the stream, before it propagates."""
+    """A raise inside a model's tool call would reach the model as a failed call, so the removal
+    wakes the stream's heartbeat before it propagates.
+    """
     store_a = new_store(clock=clock)
     state_a = await store_a.create("principal", CONVERSATION)
     store_a.claim_segment("principal", CONVERSATION)
@@ -4862,8 +4581,7 @@ async def test_a_removal_fenced_out_by_a_takeover_ends_the_stream(new_store, clo
 
 
 async def test_a_composition_edit_reads_the_digest_entries_its_adds_name_alone(new_store) -> None:
-    """A pin, move or remove reads no digest entry under the row lock, and an
-    add reads the entries of the cards it names."""
+    """A pin, move or remove reads no digest entry under the row lock."""
     store = new_store()
     await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4926,19 +4644,13 @@ async def test_mutate_composition_refusal_returns_it_without_appending(new_store
     assert result is refusal
 
 
-# --- writes that run to the end under cancellation ---------------------------
-
-
 @pytest.mark.parametrize("method", ["drop_lease", "renew"])
 async def test_a_cancelled_segment_write_still_lands_then_reraises_the_cancel(
     new_store,
     method: str,
     clock,
 ) -> None:
-    """A request's cancellation cancels the task running `drop_lease`, and
-    the stream's end cancels the heartbeat running `renew`, while the write
-    is opening its transaction. The write runs to the end and the caller's cancellation is
-    raised once it has."""
+    """The cancel arrives while the write is opening its transaction."""
     store = new_store(clock=clock)
     await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -4971,9 +4683,7 @@ async def test_a_cancelled_segment_write_still_lands_then_reraises_the_cancel(
 
 
 async def test_a_write_whose_caller_is_cancelled_ends_in_the_cancellation_whatever_it_raises():
-    """The heartbeat is cancelled while its renewal is still running, and
-    the renewal then fails: the caller still gets its cancellation, so the
-    heartbeat stops and the stream finishes unwinding."""
+    """Otherwise the heartbeat would not stop, and the stream would not finish unwinding."""
     started, proceed = asyncio.Event(), asyncio.Event()
 
     async def failing() -> None:
@@ -5002,8 +4712,6 @@ def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> 
 
 
 def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
-    """The labels `plan.approved` names as `changed_from` are durable, so an
-    approve answered on another instance states them."""
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.choice_baseline = {"aid:sector": "health (CRS 120)"}
     reloaded = ConversationState(conversation_id=CONVERSATION)
@@ -5014,9 +4722,6 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
 
 
 def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
-    """A plan whose source binds Africa's countries keeps Africa on its plan record
-    (`PlanSource.groups`) and on the identity a later turn's pin resolves, through
-    the turn's close."""
     block = json.loads(
         (
             Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
@@ -5049,9 +4754,6 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
 
 
 def _offering_sibling(block: dict[str, Any], *, corrupt: bool) -> SelectedSource:
-    """The source of `block`, a recorded version 1 spec block, recording beside its own
-    measure the definition of the first measure the block offers, emptied when
-    `corrupt`, as a plan records it, and the sources the block confirmed."""
     sibling = block["resolved"]["alternative_measures"][0]["definition"]
     view = _v2_block(block)
     if "_resolved_sources" in block:
@@ -5080,9 +4782,7 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
             / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )["parts"][0]["spec"]
-    """A plan source recording the definition of a measure it offers beside its own
-    (`MeasureAlternative.identity`) keeps it into the next turn where it hashes to the
-    alternative's spec_id, and drops it where it does not."""
+    """The definition is kept only where it hashes to the alternative's spec_id."""
     sibling = block["resolved"]["alternative_measures"][0]["definition"]
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.plans = [_plan_json_retrieving(_offering_sibling(block, corrupt=corrupt))]
@@ -5114,9 +4814,6 @@ def test_source_constraints_survive_a_saved_alternative_definition():
     assert state.recorded_identity(sibling).resolved_sources == source.resolved_sources
 
 
-# --- the `studio.turn` line and outcome of each turn close ------------------
-
-
 def _budget() -> TurnBudget:
     return TurnBudget(
         model_time_s=60.0,
@@ -5128,8 +4825,6 @@ def _budget() -> TurnBudget:
 
 
 def _cut_on_fallback() -> TurnBudget:
-    """A request's budget that switched to the fallback model, then closed a
-    call on its model time."""
     budget = _budget()
     budget.switch(waited_s=10.0)
     budget.close(StopCode.TURN_MODEL_TIME_SPENT)
@@ -5138,8 +4833,6 @@ def _cut_on_fallback() -> TurnBudget:
 
 @contextmanager
 def _request(budget: TurnBudget | None) -> Iterator[None]:
-    """Run the block as a request whose budget is `budget`
-    (`harness.turn.budget.current_turn_budget`)."""
     token = current_turn_budget.set(budget)
     try:
         yield
@@ -5148,8 +4841,6 @@ def _request(budget: TurnBudget | None) -> Iterator[None]:
 
 
 def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any]]:
-    """The JSON fields of every `studio.turn` line logged with `status`, a
-    close's by default and every line with `None`."""
     return [
         fields
         for record in caplog.records
@@ -5160,9 +4851,6 @@ def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any
 
 
 def _slow_commit(store: StudioStore) -> tuple[asyncio.Event, asyncio.Event]:
-    """Make the next transaction `store` opens wait, once its statements
-    ran, until the second event is set before it commits. The first event is
-    set when it starts waiting."""
     real_transaction = store._transaction
     committing, proceed = asyncio.Event(), asyncio.Event()
 
@@ -5182,10 +4870,9 @@ def _slow_commit(store: StudioStore) -> tuple[asyncio.Event, asyncio.Event]:
 async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
     new_store, monkeypatch, write
 ) -> None:
-    """`close_turn` writes nothing. The write that commits the record, a
-    save or a segment's closing write, writes one outcome and starts its
-    export, however many paths closed the turn and however many saves
-    follow, carrying the turn's question and answer and no error."""
+    """`close_turn` writes nothing, and the outcome is written once however many paths close the
+    turn.
+    """
     written = _spy_outcomes(monkeypatch)
     flushes: list[str] = []
     monkeypatch.setattr(turn_lines, "start_telemetry_flush", lambda: flushes.append("flush"))
@@ -5228,8 +4915,7 @@ async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
 
 
 def test_a_closed_line_s_reply_joins_only_the_parts_its_record_holds() -> None:
-    """A record with no answer gives the code's notes alone as the reply,
-    with no blank paragraph before them."""
+    """With no answer, the code's notes alone are the reply, with no blank paragraph before them."""
     line = turn_lines._closed_line(
         {
             "trace_id": "tr_1",
@@ -5245,10 +4931,6 @@ def test_a_closed_line_s_reply_joins_only_the_parts_its_record_holds() -> None:
 async def test_an_abandoned_turn_writes_its_outcome_on_its_own_trace(
     new_store, monkeypatch
 ) -> None:
-    """A turn that never reached a terminal frame is closed by the next
-    turn's `begin_turn`, whose claim save writes its outcome on the old
-    turn's trace id although it mints the new one, at the level a newer
-    turn's close takes."""
     written = _spy_outcomes(monkeypatch)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -5267,13 +4949,9 @@ async def test_an_abandoned_turn_writes_its_outcome_on_its_own_trace(
 async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     new_store, monkeypatch, caplog, closed_by
 ):
-    """A record build that raises, in `close_turn` or in the next
-    `begin_turn`'s abandoned close, keeps a minimal record naming no sources
-    and the turn's trace id, whose save writes its line and outcome, and
-    leaves nothing open, so the turn is built once and the conversation goes
-    on. The record keeps the close's own code: none for a clean close,
-    `abandoned` for the abandoned one, and the turn's decisions on prices
-    with the series it defaulted, so a later turn still reads them."""
+    """The turn is built once and the conversation goes on. The record keeps the close's code and
+    the turn's price decisions, which a later turn reads.
+    """
     written = _spy_outcomes(monkeypatch)
     builds: list[str] = []
 
@@ -5289,8 +4967,8 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     link = {"part": "spec_part", "unit": _CURRENT_USD, "facets": None}
     state.turn.unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
-    # The record build fails from here; the user's pick above keys its parts through
-    # the same identity read (`ConversationState.held_definition`).
+    # The record build fails from here. The user's pick above keys its parts through the same
+    # identity read.
     monkeypatch.setattr(studio_state, "turn_identities", fail)
 
     with caplog.at_level(logging.INFO):
@@ -5343,11 +5021,6 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
 async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_commits(
     new_store, monkeypatch, caplog
 ) -> None:
-    """Closing a turn logs nothing. The closing write that commits its record
-    writes one `studio.turn` line, however many paths close the turn and
-    however many saves follow, a save rewriting the stored record included,
-    naming who asked, when the turn began, the deployed revision and each
-    spec used once."""
     monkeypatch.setenv("K_REVISION", "dfo-dev-ai-00042-abc")
     caller = "conversation:" + "c" * 32
     store = new_store()
@@ -5367,7 +5040,6 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
         assert _turn_log_lines(caplog, status=None) == []
         await store.close_segment("principal", CONVERSATION, segment_id)
         await store.save("principal", CONVERSATION)
-        # A write that rewrites a record the row already holds closes nothing.
         state.turns[-1] = {**state.turns[-1], "assistant": "rewritten"}
         assert await store.save("principal", CONVERSATION) is False
 
@@ -5420,13 +5092,9 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
 async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_writes_its_own(
     new_store, monkeypatch, caplog, close, error, response
 ) -> None:
-    """A Studio write that stores an interrupt the turn waits on writes no
-    `paused` line: the turn's cursor write does, through
-    `write_pause_line`, with the text streamed so far. The closing write of
-    a turn that closes with an interrupt stored writes the close's line
-    alone. Each line names the stop and fallback of the request that wrote
-    it, here a pause cut on its model time after a switch and a next request
-    that ran clean, whichever path closes the turn."""
+    """The turn's cursor write logs the pause, through `write_pause_line`. Each line names the stop
+    and fallback of the request that wrote it, not of an earlier one.
+    """
     written = _spy_outcomes(monkeypatch)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -5463,9 +5131,9 @@ async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_wri
 
 
 def test_a_close_with_no_budget_keeps_the_stop_and_fallback_an_earlier_request_set() -> None:
-    """A close that ran no model call (a stored record, an abandoned claim) has
-    no budget and leaves both as they were. A request with a budget overwrites
-    both, clean or not."""
+    """A close that ran no model call has no budget. A request with one overwrites both, clean or
+    not.
+    """
     usage = TurnUsage()
     usage.note_budget(_cut_on_fallback())
     usage.note_budget(None)
@@ -5478,8 +5146,6 @@ def test_a_close_with_no_budget_keeps_the_stop_and_fallback_an_earlier_request_s
 
 
 async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, caplog) -> None:
-    """A save whose write raises before it commits commits nothing, so the
-    turn it closes logs no line and writes no outcome."""
     written = _spy_outcomes(monkeypatch)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -5505,11 +5171,9 @@ async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, ca
 async def test_a_write_cancelled_during_its_commit_still_logs_the_record_it_commits(
     new_store, caplog, monkeypatch, cancelled_by
 ) -> None:
-    """A request cancelled while its save commits, and a closing write whose
-    timeout fires while it commits, still land the record and write its one
-    line in the task that commits it. The request then ends in the
-    cancellation, and the closing write returns as saved. The row holds the
-    record the line names."""
+    """The line is written in the task that commits the record, so the request's cancellation cannot
+    separate them.
+    """
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5529,8 +5193,8 @@ async def test_a_write_cancelled_during_its_commit_still_logs_the_record_it_comm
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(task, timeout=5)
         else:
-            # A budget no clock reaches, pulled in once the write waits at its
-            # COMMIT, so the timeout fires there however slow the statements.
+            # A budget no clock reaches, pulled in once the write waits at its COMMIT, so the
+            # timeout fires there however slow the statements.
             budget = 3600.0
             real_timeout = asyncio.timeout
             scopes: list[asyncio.Timeout] = []
@@ -5567,13 +5231,10 @@ async def test_a_write_cancelled_during_its_commit_still_logs_the_record_it_comm
 async def test_a_closing_write_that_meets_a_dropped_connection_logs_its_close_once(
     new_store, clock, caplog, acknowledged
 ) -> None:
-    """A closing write that meets a dropped connection is not retried.
-    Before its commit, it logs no line and the row holds the turn open, and
-    the next turn on another instance closes it `abandoned` with the one
-    line. With the commit's acknowledgement lost, the read back finds the
-    write's transaction committed (`pg_xact_status`), so the close logs its
-    one line then, with no second write, and the next turn finds the turn
-    recorded and logs no `abandoned` line."""
+    """The write is not retried. Before its commit, the next turn closes the turn `abandoned` with
+    the one line. With the acknowledgement lost, the read back (`pg_xact_status`) finds it
+    committed.
+    """
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5609,12 +5270,9 @@ async def test_a_closing_write_that_meets_a_dropped_connection_logs_its_close_on
 async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_it_saved(
     new_store, monkeypatch, caplog
 ) -> None:
-    """A closing write whose COMMIT landed and whose bookkeeping then raised
-    returns as saved, with the close's one line: the row and the line both
-    hold the close, so the stream does not end it unsaved. The live state no
-    longer matches the row, so it is dropped and the next request loads the
-    row. The dropped state the stream holds keeps the canvas the write
-    committed, which its ending frame sends."""
+    """The live state no longer matches the row, so it is dropped. The stream's copy keeps the
+    canvas the write committed, which its ending frame sends.
+    """
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5622,7 +5280,7 @@ async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_
     await store.save("principal", CONVERSATION)
     await store.change_canvas("principal", CONVERSATION, lambda work: land_component(work, _CARD))
     committed_canvas = state.composition
-    # The stream's copy lags the canvas the row holds.
+    # The stream's copy lags the row's canvas.
     state.composition = None
     state.close_turn(final_text="done")
 
@@ -5655,14 +5313,10 @@ async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_
 async def test_a_closing_write_is_read_back_by_its_own_transaction(
     new_store, pg_engine, monkeypatch, caplog, acknowledged, between, result
 ) -> None:
-    """The read back of a closing write whose COMMIT raised asks Postgres
-    whether the write's own transaction committed. A write by another
-    instance that moves the row to the version the close would have set
-    does not make a rolled-back close count as landed, nor one past it a
-    landed close as lost. A COMMIT the server is still finishing is read
-    again until it settles, and so is one whose status reads fail at first,
-    as in the outage that broke the COMMIT. A close that landed logs its one
-    line, and one that did not logs none."""
+    """Asking Postgres about the write's transaction keeps another instance's later write from
+    making a rolled-back close look landed, or a landed one lost. A COMMIT still finishing, or a
+    failed status read, is read again.
+    """
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5719,12 +5373,10 @@ class _StatusReadEscaped(BaseException):
 async def test_a_status_read_back_that_cannot_tell_returns_false_and_logs_it(
     caplog, read: str
 ) -> None:
-    """A status read back returns `False`, with one ERROR record naming the
-    write, when it cannot tell whether the COMMIT landed. A read cancelled
-    at its bound that raises another error in place of the cancellation, as
-    a driver rolling back a broken connection does, counts as unknown, and
-    the read back still ends at its limit: every read is bounded, so none
-    runs past it. A status too old to read (`None`) ends it at once."""
+    """A read cancelled at its bound may raise another error in place of the cancellation, as a
+    driver rolling back a broken connection does, and counts as unknown. A status too old to read
+    ends the read back at once.
+    """
     loop = asyncio.get_running_loop()
     started = loop.time()
 
@@ -5747,9 +5399,6 @@ async def test_a_status_read_back_that_cannot_tell_returns_false_and_logs_it(
 
 
 class _LostAck:
-    """An engine whose next `begin` commits and then raises as a lost
-    acknowledgement does. Everything else is `engine`'s."""
-
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
         self._first = True
@@ -5773,12 +5422,6 @@ class _LostAck:
 async def test_a_close_and_a_pause_read_a_raised_commit_back_for_their_own_limits(
     new_store, pg_engine, monkeypatch, caplog
 ) -> None:
-    """A pause's read back of a COMMIT that raised gives up sooner than a
-    closing write's (`PAUSE_READ_BACK_LIMIT_S`, `COMMIT_READ_BACK_LIMIT_S`,
-    here 0.1 s and 1 s). Both COMMITs land with their acknowledgement lost
-    and their status reads `in progress` for 0.4 s: the pause raises and
-    runs no `committed`, and the close logs its one line and returns as
-    saved."""
     monkeypatch.setattr(turn_store_module, "PAUSE_READ_BACK_LIMIT_S", 0.1)
     monkeypatch.setattr(studio_store, "COMMIT_READ_BACK_LIMIT_S", 1.0)
     store = new_store()
@@ -5843,12 +5486,9 @@ async def test_a_close_and_a_pause_read_a_raised_commit_back_for_their_own_limit
 async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it_once(
     new_store, clock, pg_engine, caplog, write
 ) -> None:
-    """A write that records a turn closed, whose COMMIT lands with its
-    acknowledgement lost, is confirmed by its transaction's status: a claim
-    save that closes the open turn `abandoned`, a `/cancel` save that closes
-    it `cancelled`, and `load`'s record of a turn whose cursor closed. The
-    call returns as for a COMMIT that returned, with the turn's one line,
-    and a fresh instance's load finds the turn recorded and writes none."""
+    """Its transaction's status confirms it, so the call returns as for a COMMIT that returned, with
+    one line.
+    """
     caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
@@ -5906,9 +5546,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
 async def test_a_closing_write_whose_commit_raises_after_its_timeout_still_reads_back(
     new_store, caplog
 ) -> None:
-    """A closing write whose COMMIT lands and then raises after the caller's
-    timeout fired is still read back, in the COMMIT's own task, so the
-    landed close logs its one line and returns as saved."""
+    """The read back runs in the COMMIT's task, so the landed close still logs its line."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5936,9 +5574,9 @@ async def test_a_closing_write_whose_commit_raises_after_its_timeout_still_reads
 async def test_a_load_that_read_before_a_lease_claim_committed_keeps_the_claim(
     new_store, monkeypatch
 ) -> None:
-    """A load whose read of the row began before this instance's lease claim
-    committed copies the row into the live state before the claim commits,
-    so the live state ends naming the lease the instance holds."""
+    """The load's copy of the row reaches the live state before the claim commits, and must not
+    replace the lease it names.
+    """
     store = new_store()
     await store.create("principal", CONVERSATION)
     await store.save("principal", CONVERSATION)
@@ -5965,7 +5603,7 @@ async def test_a_load_that_read_before_a_lease_claim_committed_keeps_the_claim(
 
     monkeypatch.setattr(lock, "acquire", acquire)
     claiming = asyncio.ensure_future(store.claim_turn_lease("principal", CONVERSATION))
-    # The claim waits on the write lock the load holds.
+    # The claim waits on the write lock the load has.
     await asked.wait()
     resume.set()
     await loading
@@ -5978,9 +5616,6 @@ async def test_a_load_that_read_before_a_lease_claim_committed_keeps_the_claim(
 
 
 async def test_a_cancelled_write_that_commits_keeps_its_bookkeeping(new_store) -> None:
-    """A cancel of a save while it commits lets the commit land with the
-    bookkeeping of what it committed, so the next save writes nothing it
-    already wrote."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -6016,10 +5651,7 @@ async def test_a_cancelled_write_that_commits_keeps_its_bookkeeping(new_store) -
 async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_its_trace_id(
     new_store, clock, monkeypatch, caplog, failure
 ) -> None:
-    """A close whose closing write fails, on a write error or because another
-    instance took the segment over, logs no line, and the row still holds
-    the turn open. The next turn, on another instance, closes it as
-    abandoned, writing the one line under the turn's trace id and caller."""
+    """The next turn closes it on another instance, under the turn's trace id and caller."""
     store_a = new_store(clock=clock)
     store_b = new_store(clock=clock)
     first, second = "conversation:" + "1" * 32, "conversation:" + "2" * 32
@@ -6060,10 +5692,6 @@ async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_it
 
 
 async def test_two_claims_over_an_open_turn_log_one_abandoned_line(new_store, caplog) -> None:
-    """Two instances load a conversation whose turn is open and both claim
-    the next turn, each closing the open one as abandoned. The claim whose
-    save lands writes the one line. The stale one commits nothing and writes
-    none."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -6090,9 +5718,9 @@ async def test_two_claims_over_an_open_turn_log_one_abandoned_line(new_store, ca
 async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_takes(
     new_store, pg_engine, caplog
 ) -> None:
-    """A paused turn whose row stores no `turn_usage` holds a usage of its
-    own once loaded, so the account `take_identity` fills in survives the
-    claim save and reaches the turn's line."""
+    """A loaded turn with no stored usage has a separate usage, so the account `take_identity` fills
+    in reaches its line.
+    """
     store = new_store()
     paused = await store.create("principal", CONVERSATION)
     paused.begin_turn()
@@ -6116,7 +5744,6 @@ async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_take
     ]
 
 
-# Keys a stored `turn_usage` holds that `TurnUsage` has no field for.
 _UNKNOWN_USAGE_KEYS = {
     "model_calls": 3,
     "input_tokens": 3_000,
@@ -6143,8 +5770,7 @@ _UNKNOWN_USAGE_KEYS = {
 def test_a_stored_usage_reads_only_for_the_turn_it_names(
     stored_trace_id, caller, started_at, unknown
 ) -> None:
-    """A row whose usage names another turn's trace id reads as unset. A row
-    holding keys `TurnUsage` has no field for reads without them."""
+    """A usage that names another turn's trace id reads as unset, and unknown keys are left out."""
     stored = {
         "trace_id": "tr_current",
         "turn_usage": {
@@ -6166,8 +5792,6 @@ def test_a_stored_usage_reads_only_for_the_turn_it_names(
 async def test_a_reload_keeps_the_specs_a_turn_this_instance_holds_noted_since_its_save(
     new_store,
 ) -> None:
-    """Specs the open turn noted after its last save, during a pause, survive
-    a reload of the same turn, after the ones the row holds."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn(TurnUsage(fetched_specs=["spec_a"]))
@@ -6185,9 +5809,7 @@ async def test_a_reload_keeps_the_specs_a_turn_this_instance_holds_noted_since_i
 async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_its_save_commits(
     new_store,
 ) -> None:
-    """A working copy (`draft`) holds a usage of its own, so what a request
-    notes on it before its claim save leaves the live state as loaded until
-    the save commits."""
+    """A working copy (`draft`) has a separate usage."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -6206,9 +5828,9 @@ async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_it
 
 
 def test_a_turns_record_keeps_the_users_words_apart_from_the_digest() -> None:
-    """The last turns holding the user's own words are read past a card change and a
-    record stored without the field, and the digest the models read is the same with
-    the field as without it."""
+    """They are read past a card change and a record stored without the field, and never reach the
+    digest the models read.
+    """
     state = ConversationState(conversation_id="c1")
     state.turns = [{"user": "Stored before the field", "assistant": "Yes."}]
     for line, words in [

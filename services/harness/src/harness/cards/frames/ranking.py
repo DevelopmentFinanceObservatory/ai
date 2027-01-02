@@ -1,11 +1,8 @@
-"""The ranking a chart of a derived dataset follows: the one `rank` step of the plan behind
-its frame.
+"""The ranking a chart of a derived dataset follows: the one `rank` step of the plan behind its
+frame.
 
-A derived dataset's definition states its steps, and the version of it a frame was read from
-states which version of each input it was built from, so an input that is a derived dataset
-has steps of its own (`plan_ranking`). A ranking orders the members of one column. The steps
-after it can rename that column or drop it (`_carried`), and can change the values it ranked,
-which the version that holds them still states (`PlanRanking.ranked_frame`).
+Later steps can rename or drop the ranked column, and can change the values it ranked, which the
+version that has them still states.
 """
 
 from __future__ import annotations
@@ -34,17 +31,15 @@ from dfo_analysis_engine.definition.lines import (
 
 logger = logging.getLogger(__name__)
 
-# The order by value members are ranked and drawn in.
 type Direction = Literal["ascending", "descending"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class PlanRanking:
-    """The one ranking behind a derived dataset. `column` is the word of the dataset's column
-    that holds the members it ranks (`dfo_analysis_engine.definition.lines.column_word`), and
-    `direction` the order by value it ranks them in. `ranked_frame` is the version that holds
-    the values it ranked, under `ranked_column`. It is None where the dataset holds them
-    itself, and where no version does."""
+    """The one ranking behind a derived dataset. `ranked_frame` is the version with the values it
+    ranked, under `ranked_column`. It is None where the dataset has them itself, and where no
+    version does.
+    """
 
     column: str
     direction: Direction
@@ -54,11 +49,10 @@ class PlanRanking:
 
 @dataclass(frozen=True, kw_only=True)
 class _Rank:
-    """One `rank` step on one path of steps to a dataset. `step` names it, by its dataset and
-    its own name. `ranked_column` holds the members it ranks, None for a step that ranks
-    anything but the members of one column in one order, and `column` is the column that holds
-    them now, None once a step drops it. `kept` says the values are still those it ranked, and
-    `ranked_frame` is the version that holds those."""
+    """`ranked_column` is None for a step that ranks anything but the members of one column in one
+    order, and `column` is where they are now, None once a step drops it. `kept` says the values
+    are still those ranked.
+    """
 
     step: tuple[str, str]
     direction: Direction
@@ -69,16 +63,11 @@ class _Rank:
 
 
 async def plan_ranking(frame: FrameRef) -> PlanRanking | None:
-    """The ranking the dataset of `frame` follows: the one `rank` step behind it, when that step
-    places the members of one column in one order and the dataset still has that column. None
-    for a frame of no derived dataset, for a plan with no `rank` step or with several, for one
-    that ranks each period or each group apart or ranks lines of several columns, and for one
-    whose column a later step drops.
+    """The ranking the dataset of `frame` follows, None unless exactly one `rank` step places the
+    members of one column the dataset still has in one order.
 
-    A frame the store holds with a trace that names no derivation costs no call.
-
-    Raises:
-        ApisCallError: dfo-apis did not serve a dataset or a version the ranking is read from.
+    A stored frame whose trace names no derivation costs no call. Raises `ApisCallError` when
+    dfo-apis did not serve a dataset or version it reads.
     """
     dataset = await _dataset_of(frame)
     client = record_lookup_client()
@@ -113,8 +102,6 @@ def _one_ranking(ranks: Iterable[_Rank]) -> PlanRanking | None:
 
 
 async def _dataset_of(frame: FrameRef) -> FrameRef | None:
-    """The `/v2` version behind `frame`: itself, or for a saved calculation the version it is
-    certified as (`read_saved_frame`)."""
     if not OPS_ID.fullmatch(frame.spec_id):
         return frame
     client = data_client()
@@ -123,8 +110,7 @@ async def _dataset_of(frame: FrameRef) -> FrameRef | None:
 
 
 async def _held_derivation(frame: FrameRef) -> Mapping[str, Any] | None:
-    """What the store states of how the version `frame` was made: empty for one of no derived
-    dataset, and None where the store does not say."""
+    """How the version `frame` was made: empty for no derivation, None where the store does not say."""
     try:
         trace = await get_store().get_trace(frame)
     except Exception:
@@ -137,9 +123,9 @@ async def _held_derivation(frame: FrameRef) -> Mapping[str, Any] | None:
 async def _dataset_ranks(
     client: LiveApisClient, dataset: FrameRef, *, built: Mapping[str, Any] | None = None
 ) -> tuple[Lines | None, list[_Rank]]:
-    """The lines of `dataset` as an input, None where dfo-apis states none, and every rank
-    behind it, once for each path of steps to it. `built` names the version of each input its
-    version was built from, read from dfo-apis where it is not given."""
+    """The lines of `dataset` as an input, and every rank behind it, once for each path of steps to
+    it.
+    """
     document = await client.read_dataset(dataset_id=dataset.spec_id)
     stated = document.get("as_input")
     lines = None if stated is None else read_as_input(stated)
@@ -148,7 +134,6 @@ async def _dataset_ranks(
     if not steps:
         return lines, []
     if stated is not None and stated["depth"] == 1 and not _ranks_any(steps):
-        # Every input is a base dataset, which has no steps.
         return lines, []
     if built is None:
         facts = await client.read_dataset_version(
@@ -170,7 +155,7 @@ async def _dataset_ranks(
         ranks={name: behind for name, (_, behind) in inputs.items()},
         dataset=dataset.spec_id,
     )
-    # A version whose values are still those ranked is the one that holds them.
+    # A version whose values are still those ranked is the one that has them.
     return lines, [
         replace(rank, ranked_frame=dataset) if rank.kept and rank.ranked_frame is None else rank
         for rank in ranks
@@ -178,8 +163,7 @@ async def _dataset_ranks(
 
 
 def _input_version(source: Any, built: Any) -> FrameRef:
-    """The version of an input a derived version was built from: the one its definition fixes,
-    else the one the version states it read (`built`)."""
+    """The version its definition fixes, else the one the derived version states it read (`built`)."""
     fixed = source if isinstance(source, Mapping) else {"dataset": source, "version": built}
     return FrameRef(spec_id=fixed["dataset"], content_version=fixed["version"])
 
@@ -195,7 +179,6 @@ def _followed(
     ranks: Mapping[str, list[_Rank]],
     dataset: str,
 ) -> list[_Rank]:
-    """The ranks behind the last of `steps`, from those behind each input."""
     behind = dict(ranks)
     last: list[_Rank] = []
     for step in steps:
@@ -224,8 +207,7 @@ def _followed(
 
 
 def _ranked_column(step: Mapping[str, Any], source: Lines) -> str | None:
-    """The one column whose members the `rank` step places in one order, None for a step that
-    ranks each period or each group apart, or lines that several columns tell apart."""
+    """None when the step ranks each period or group apart."""
     if step.get("per_period") or step.get("partition_by"):
         return None
     told_apart = source.keys - source.one_member
@@ -235,9 +217,9 @@ def _ranked_column(step: Mapping[str, Any], source: Lines) -> str | None:
 def _carried(
     step: Mapping[str, Any], side: str, column: str, lines: Mapping[str, Lines]
 ) -> str | None:
-    """The column of `step` that holds the members of `column` on its `side`, `input` or `of`,
-    None when it keeps none. A step over two datasets pairs their columns and names each pair
-    as its `input` does."""
+    """The column of `step` with the members of `column`, None when it keeps none. A step over two
+    datasets names each pair of columns as its `input` does.
+    """
     match step["op"]:
         case "filter" | "growth" | "rank":
             return column

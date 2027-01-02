@@ -1,10 +1,7 @@
-"""dfo-apis' copy of a `/v2` dataset under other places, facets or years, stored by route 5.
+"""dfo-apis' copy of a `/v2` dataset under other places, facets or years.
 
-On `/v2` a dataset's roles, facets and window are part of its definition, so a read
-over other places, facets or years reads another dataset: the one route 5 stores for
-an edit of it (`common.apis.edit.DatasetEdit`). The planner's window copies
-(`harness.agents.planner.reads.source_reads.mint_window`) and Studio's `fetch` and
-card changes (`harness.tools.fetch`, through `read_as_stored`) all take it here.
+On `/v2` these are part of a dataset's definition, so a read over others reads another dataset: the
+one route 5 stores for an edit of it.
 """
 
 from __future__ import annotations
@@ -37,35 +34,28 @@ from harness.plan.state.plan_slots import WindowedPin
 
 logger = logging.getLogger(__name__)
 
-# The codes a copy fails under where the deployment, not the data, is at fault: the
-# process holds no dfo-apis client, or dfo-apis mounts no `/v2` route the copy needs.
+# The codes a copy fails under where the deployment, not the data, is at fault.
 CONFIGURATION_FAULTS: Final = frozenset({APIS_UNAVAILABLE, ROUTE_GROUP_ABSENT})
 
-# The codes route 5 refuses an edit with that a fetch under another edit, or under
-# none, can mend: a value it does not read, or one the dataset does not offer.
+# The codes route 5 refuses an edit with that a fetch under another edit, or under none, can mend.
 _EDIT_REFUSALS: Final = frozenset(
     {ToolErrorCode.REQUEST_INVALID.value, "requested_option_unavailable"}
 )
 
-# The code route 5 refuses an edit with when a role member is no graph node, or a node
-# of a kind the role cannot take. The refusal carries `action: fix` and a `pointer` at
-# that member.
+# A role member is no graph node, or one of a kind the role cannot take. The refusal has a `pointer`
+# at that member.
 INVALID_ROLE_REF: Final = "invalid_role_ref"
-# Where a `get_data` call holds its edit. A refusal's pointer into the route 5 body is
-# cited under it.
+# A refusal's pointer into the route 5 body is cited under this member of the `get_data` call.
 _EDIT_POINTER: Final = "/edit"
 
-# The member of a `get_data` call that carries the edit of the dataset it reads under.
 # Its content is route 5's `set` and `clear`, and the call's `spec_id` is its base.
 EDIT_ARG: Final = "edit"
 
 
 class WindowNotCopiedError(Exception):
-    """dfo-apis stored no readable copy. It refused the edit or the route 6 definition of
-    the copy, or its route 4 answer states no spec block (`code` is `response_invalid`).
-    `code` is dfo-apis' code and `retryable` says whether the same ask can succeed later.
-    `configuration_fault` says whether the deployment is at fault
-    (`CONFIGURATION_FAULTS`)."""
+    """dfo-apis stored no readable copy. `code` is its code, or `response_invalid` for an answer
+    with no spec block. `configuration_fault` says whether the deployment is at fault.
+    """
 
     def __init__(self, detail: str, *, code: str, retryable: bool = False) -> None:
         super().__init__(detail)
@@ -84,14 +74,12 @@ async def window_copy(
     party_totals: str | None = None,
     open_roles: Sequence[str] = (),
 ) -> WindowedPin:
-    """The dataset route 5 stores for `{base: spec_id, set: {window}}`, `window` a `/v2`
-    definition's window, which replaces the dataset's window whole and keeps every
-    other choice, with `party_totals` and `open_roles` in the `set` where given
-    (`set_copy`). `open_roles` replaces the dataset's list of open roles whole.
+    """The dataset route 5 stores for `spec_id` over `window`. `window` and `open_roles` each
+    replace the dataset's whole.
 
     Raises:
-        WindowNotCopiedError: If the window is not a definition's, dfo-apis refused the
-            edit, or the copy's answer or definition could not be read.
+        WindowNotCopiedError: If the window is not a definition's, dfo-apis refused the edit, or
+            the copy could not be read.
     """
     edit_set: dict[str, Any] = {"window": dict(window)}
     if party_totals is not None:
@@ -109,13 +97,10 @@ async def window_copy(
 
 
 async def set_copy(edit: DatasetEdit) -> WindowedPin:
-    """The dataset route 5 stores for `edit`, held as a copy of its base with the spec
-    block of the route 4 answer describing it (`WindowedPin.block`) and the definition
-    dfo-apis stores for it (`WindowedPin.identity`).
+    """The dataset route 5 stores for `edit`, held as a copy of its base.
 
     Raises:
-        WindowNotCopiedError: If dfo-apis refused the edit, or the copy's answer or
-            definition could not be read.
+        WindowNotCopiedError: If dfo-apis refused the edit, or the copy could not be read.
     """
     spec_id = edit.base
     try:
@@ -156,9 +141,9 @@ async def set_copy(edit: DatasetEdit) -> WindowedPin:
 
 
 def _member_named(body: Mapping[str, Any], pointer: str | None) -> str:
-    """The member of `body`, a route 5 edit, that `pointer`, a refusal's JSON pointer
-    into it, names, as a refusal's message cites it (`: /edit/set/roles/recipient/0 is
-    'Togo'`); empty where it names none."""
+    """The member of a route 5 edit that a refusal's JSON `pointer` names, as its message cites it
+    (`: /edit/set/roles/recipient/0 is 'Togo'`).
+    """
     if not pointer or not pointer.startswith("/"):
         return ""
     value: Any = body
@@ -179,17 +164,12 @@ type GetData = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 async def read_as_stored(
     sent: Mapping[str, Any], get_data: GetData
 ) -> tuple[dict[str, Any], WindowedPin | None]:
-    """`get_data`'s answer to `sent`, a `get_data` call that may carry an edit of its
-    dataset (`EDIT_ARG`: route 5's `set` and `clear`, the call's `spec_id` its base), and
-    the copy it read, with the definition dfo-apis stores for it
-    (`WindowedPin.identity`), `None` for none. `get_data` reads a dataset as stored, so
-    the edit is never sent: the call reads the dataset route 5 stores for it
-    (`set_copy`) with the rest of the call unchanged.
+    """`get_data`'s answer to `sent`, a call that may have an edit of its dataset, and the copy it
+    read. `get_data` reads a dataset as stored, so the edit is never sent: the call reads the
+    dataset route 5 stores for it.
 
-    A refusal of the copy names the dataset `sent` asked for, as a refusal of it would.
-    An edit outside route 5's contract is refused `request_invalid`, to correct and
-    retry. Where dfo-apis stores no readable copy, the answer is a refusal, as
-    `get_data` states one (`uncopied`).
+    A refusal of the copy names the dataset `sent` asked for. An edit outside route 5's contract is
+    refused `request_invalid`, to correct and retry.
     """
     spec_id = str(sent["spec_id"])
     stated = sent.get(EDIT_ARG)
@@ -209,15 +189,13 @@ async def read_as_stored(
 
 
 def edit_arg(edit: DatasetEdit) -> dict[str, Any]:
-    """`edit` as a `get_data` call's `EDIT_ARG`: its body less `base`, which the call's
-    `spec_id` names."""
     return {key: value for key, value in edit.body().items() if key != "base"}
 
 
 def _refusal_named_as_asked(data: dict[str, Any], copied: str, spec_id: str) -> dict[str, Any]:
-    """`data`, a `get_data` answer read from `copied`, its refusal, where it is one,
-    naming `spec_id`, the dataset the call asked for, at every mention of `copied`.
-    Frame refs keep the copy's id, which the store holds the frames under."""
+    """A `get_data` answer read from `copied`, its refusal naming `spec_id`, the dataset the call
+    asked for. Frame refs keep the copy's id, which the store has the frames under.
+    """
     refusal = data.get("refusal")
     if refusal is None:
         return data
@@ -225,7 +203,6 @@ def _refusal_named_as_asked(data: dict[str, Any], copied: str, spec_id: str) -> 
 
 
 def _renamed(value: Any, old: str, new: str) -> Any:
-    """`value` with every mention of `old` in its strings naming `new`."""
     if isinstance(value, str):
         return value.replace(old, new)
     if isinstance(value, Mapping):
@@ -236,12 +213,9 @@ def _renamed(value: Any, old: str, new: str) -> Any:
 
 
 def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
-    """The refusal a read answers where dfo-apis stored no readable copy:
-    `transient_unavailable` where the same call can succeed later,
-    `tool_not_configured` where the deployment is at fault (logged as an error), and
-    otherwise dfo-apis' own code, `correct_and_retry` for an edit route 5 refused
-    (`_EDIT_REFUSALS`) or one naming a node it cannot resolve (`INVALID_ROLE_REF`,
-    the member cited), else `do_not_retry`."""
+    """The refusal a read answers where dfo-apis stored no readable copy. An edit route 5 refused,
+    or one naming a node it cannot resolve, is `correct_and_retry`.
+    """
     if exc.retryable:
         return _refused(
             HarnessCode.TRANSIENT_UNAVAILABLE.value,
@@ -282,8 +256,6 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
 
 
 def _invalid_edit(exc: ValidationError) -> dict[str, Any]:
-    """The refusal `read_as_stored` answers for an edit outside route 5's contract,
-    naming each member at fault."""
     faults = "; ".join(
         f"/edit/{'/'.join(str(part) for part in error['loc'])}: {error['msg']}"
         for error in exc.errors(include_url=False, include_input=False)
@@ -296,7 +268,6 @@ def _invalid_edit(exc: ValidationError) -> dict[str, Any]:
 
 
 def _refused(code: str, message: str, retry_mode: RetryMode) -> dict[str, Any]:
-    """`get_data`'s refusal under `code`, saying `message`."""
     return {
         "outcome": "refusal",
         "refusal": {"code": code, "message": message, "retry_mode": retry_mode.value},

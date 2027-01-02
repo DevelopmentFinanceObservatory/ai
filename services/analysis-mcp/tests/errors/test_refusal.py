@@ -1,7 +1,3 @@
-"""The refusal grammar: every code has exactly one retry mode, every factory
-builds a well-shaped `ToolRefusal`, and `to_tool_result` renders it correctly.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
@@ -28,8 +24,6 @@ def test_internal_error_is_do_not_retry() -> None:
 
 
 def test_frame_integrity_failed_is_do_not_retry() -> None:
-    """Names a corrupted or tampered stored object, not a bad argument --
-    retrying the identical frame_ref reaches the identical corrupted bytes."""
     refusal = ToolRefusal.frame_integrity_failed(
         spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32, reason="sha256 mismatch"
     )
@@ -101,12 +95,7 @@ def test_to_tool_result_preamble_prefixes_content_but_not_structured_content() -
     }
 
 
-# A refusal's text is its message in prose; the envelope rides in `_meta`. -------------
-
-
 def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta() -> None:
-    """This module carries no `retry_after_s` at all (see the module docstring), so the
-    envelope never includes one. data-mcp's equivalent does."""
     refusal = ToolRefusal.frame_not_held(
         spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32
     )
@@ -133,20 +122,15 @@ def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta() -> 
     ids=["internal_error", "frame_not_held"],
 )
 def test_the_envelope_never_carries_a_retry_after_s_key(refusal: ToolRefusal) -> None:
-    """This module carries no `retry_after_s` at all (see the module docstring), so the
-    envelope never includes one, whatever the code. data-mcp's equivalent does."""
     result = to_tool_result(refusal)
 
     assert result.meta is not None
     assert "retry_after_s" not in result.meta[REFUSAL_META_KEY]
 
 
-# The fix contract: a fix names only arguments, and values, its tool accepts -------
-
 _SPEC = "spec_" + "1" * 32
 _CV = "cv_" + "2" * 32
 
-# One refusal of each factory, and a registered tool that refuses with it.
 _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "op_spec_invalid": ("rank", {"detail": "the op spec is malformed"}),
     "frame_not_held": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
@@ -183,7 +167,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "internal_error": ("aggregate", {"tool": "aggregate"}),
 }
 
-# The fix keys whose value names an argument of the tool.
 _NAMING_KEYS = ("parameter", "argument")
 
 
@@ -198,9 +181,7 @@ def test_every_factory_has_a_fix_sample() -> None:
     "factory", [factory for factory, (tool, _) in _FIX_SAMPLES.items() if tool != "resolve_anchor"]
 )
 async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: str) -> None:
-    """A fix key that is an argument of any registered tool is one of this tool's,
-    with a value its schema accepts, and a key that names an argument names one of
-    this tool's."""
+    """A fix key that is an argument of any registered tool must be one of this tool's."""
     await _assert_fix_matches_tool(factory)
 
 
@@ -219,21 +200,16 @@ async def _assert_fix_matches_tool(factory: str) -> None:
             assert value in properties, (factory, tool, key, value)
 
 
-# The fix keys whose values a model never sends: classifications, the tool's own
-# name, and internal ids a message counts and leaves unnamed.
+# Fix keys whose values a model never sends.
 _UNSENT_FIX_KEYS = frozenset(
     {"kind", "next_step", "tool", "service", "retryable", "accepted", "operations"}
 )
-# The refusals whose fix carries an account kept for diagnosis, which the message words for
-# its reader instead.
 _DIAGNOSTIC_KEYS = {
     "calculation_too_long": frozenset({"reason"}),
 }
 
 
 def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:
-    """Each string or number in `node`, a fix, with the key it sits under, but under
-    `_UNSENT_FIX_KEYS`."""
     if key in _UNSENT_FIX_KEYS:
         return
     if isinstance(node, Mapping):
@@ -248,8 +224,6 @@ def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None,
 
 @pytest.mark.parametrize("factory", _FIX_SAMPLES)
 def test_a_refusal_message_states_every_value_its_fix_holds(factory: str) -> None:
-    """A model that reads only a refusal's text still has every id and value its fix
-    gives to copy into the next call."""
     _, kwargs = _FIX_SAMPLES[factory]
     refusal = getattr(ToolRefusal, factory)(**kwargs)
     diagnostic = _DIAGNOSTIC_KEYS.get(factory, frozenset())

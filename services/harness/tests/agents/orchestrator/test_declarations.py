@@ -1,10 +1,5 @@
-"""The orchestrator's `ask_user` and `get_skill` declarations, against the
-planner's.
-
-`tests/fixtures/agents/orchestrator_requests/shared_tool_declarations.json` pins both
-declarations byte for byte, as `tool_declaration` builds them, and a text
-`harness.tools.shared` states reaches the orchestrator's and the planner's
-alike.
+"""`shared_tool_declarations.json` pins both declarations byte for byte. A text
+`harness.tools.shared` states reaches the orchestrator's and the planner's alike.
 """
 
 from __future__ import annotations
@@ -34,7 +29,6 @@ async def _unused(**kwargs: Any) -> Any:
 
 
 def _bytes(value: Any) -> str:
-    """JSON in key order, so a reordered schema is a difference."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -52,8 +46,6 @@ def _shared_declarations() -> dict[str, dict[str, Any]]:
 
 
 def test_ask_user_and_get_skill_declarations_are_pinned() -> None:
-    """`shared_tool_declarations.json` holds the declarations of `ask_user` and
-    `get_skill`, byte for byte."""
     recorded = (_RECORDED / "shared_tool_declarations.json").read_text()
 
     assert _bytes(_shared_declarations()) == _bytes(json.loads(recorded))
@@ -64,7 +56,6 @@ def test_the_shared_tool_names_are_the_orchestrators() -> None:
 
 
 def _planner_side(name: str) -> dict[str, Any]:
-    """The declaration another agent builds from the shared object alone."""
     if name == ASK_USER_NAME:
         fields = ask_user_fields()
         description, texts = ASK_USER_DESCRIPTION, ASK_USER_PARAM_DESCRIPTIONS

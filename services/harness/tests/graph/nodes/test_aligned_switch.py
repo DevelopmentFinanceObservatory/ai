@@ -1,10 +1,7 @@
-"""A plan-card switch of a plan holding an input alignment moved onto another's pin.
+"""A plan-card switch of a plan whose average alignment moved from net onto the total's gross pin.
 
-The plan compares US total ODA the user stated gross with its average Search left on
-net (`tests.planner.test_aligned_identity`). Alignment moved the average onto
-gross, so both inputs read the gross pin's spec_id, each under its own basis row:
-the total's the user's, the average's the planner's. A switch of either row moves
-the input that row is for alone.
+Both inputs read one spec_id, each under its basis row, and a switch moves only the input its row is
+for.
 """
 
 from __future__ import annotations
@@ -110,23 +107,13 @@ _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 
 
 def _show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:
-    """Hold each of `blocks`' datasets in `ctx` as a settled `/v2` part the planner was
-    shown this entry (`held_part`)."""
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
-# What a route 5 options edit stores: the block of the dataset the edit of `base`
-# onto `options` is, `None` where dfo-apis refuses it.
 type _Compile = Callable[[str, tuple[str, ...]], Mapping[str, Any] | None]
 
 
 class _Route5:
-    """dfo-apis' route 5 and route 4 for a switch: an options edit (`{base, options}`)
-    stores the dataset `compile` answers for it, which route 4 describes and route 6
-    reads, and is refused `requested_option_unavailable` where `compile` answers
-    none; every other request is `Route5Wholes`' over `surface` and `state`. `edits`
-    holds each options edit as posted."""
-
     def __init__(self, compile: _Compile, surface: Any, state: SessionState) -> None:
         self.compile = compile
         self.served = Route5Wholes(surface, state)
@@ -148,8 +135,6 @@ class _Route5:
 
 @asynccontextmanager
 async def _serving(compile: _Compile, surface: Any, state: SessionState) -> AsyncIterator[_Route5]:
-    """`_Route5` over `compile`, `surface` and `state` as the process's dfo-apis
-    client inside the block."""
     route5 = _Route5(compile, surface, state)
     set_record_lookup(
         LiveApisClient(
@@ -165,8 +150,6 @@ async def _serving(compile: _Compile, surface: Any, state: SessionState) -> Asyn
 
 
 def _counted_on_grant_equivalents() -> dict[str, Any]:
-    """`_GROSS`'s part counted in grant equivalents, the user's choice on the card,
-    under the spec_id `_GRANT_EQUIVALENT`."""
     text = json.dumps(_GROSS).replace(_GROSS["spec_id"], _GRANT_EQUIVALENT)
     block = json.loads(text)
     scope = block["resolved"]["scope_choices"]
@@ -184,8 +167,6 @@ def _counted_on_grant_equivalents() -> dict[str, Any]:
 
 
 def _counted_net() -> dict[str, Any]:
-    """`_left_on_net`'s part with net disbursements chosen on the card: the spec_id
-    `_NET`, as spec_ids are canonical over the identity, its basis the user's."""
     block = _left_on_net()
     scope = block["resolved"]["scope_choices"]
     (basis,) = [c for c in scope["choices"] if c["axis"] == "measure_basis"]
@@ -203,13 +184,6 @@ def _counted_net() -> dict[str, Any]:
 
 
 class _Resubmits:
-    """data-mcp's `resolve_definition` and dfo-apis' route 5 over the DAC1 part, by the
-    basis an edit counts: gross as `_GROSS`, grant equivalents as
-    `_counted_on_grant_equivalents`, net as `_counted_net`. A call posting no options
-    describes the pin it names as it stands; one posting options, and route 5's options
-    edit (`compile`), answer the part on the basis posted, recorded in `posted`. Every
-    other tool is unreachable."""
-
     def __init__(self) -> None:
         self.posted: list[str] = []
         self.definitions: dict[str, dict[str, Any]] = {}
@@ -246,10 +220,6 @@ class _Resubmits:
 
 
 class _RevisingPlanner:
-    """A `harness.graph.interfaces.PlannerModel` whose revision runs the served planner's `revise`
-    over `surface` and records its arguments in `revisions` and the plan admission
-    recorded in `admitted`, before translation answers."""
-
     def __init__(self, surface: ToolSurface) -> None:
         self._adapter = served_planner(ScriptedGenai([]), surface=surface)
         self.revisions: list[dict[str, Any]] = []
@@ -265,17 +235,12 @@ class _RevisingPlanner:
 
 
 def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The turn's search reading of the dataset of `block`, as `search` stores it: the
-    digest of the `/v2` part describing it (`described`), asked for the US total
-    with the donor role."""
     part = {**described(block), "question": "US total ODA"}
     (summary,) = answer_digest({"parts": [part]}, skill_descriptions={})["part_digests"]
     return SearchReading.from_part({**summary, "asked_roles": ["donor"]}).model_dump(mode="json")
 
 
 async def _aligned_plan(decision: DecisionFactory) -> tuple[_FakeToolContext, Plan]:
-    """The session of a turn that searched the gross and the net total and proposed
-    the comparison, and the plan it holds."""
     ctx = _FakeToolContext()
     plan = await gross_and_net_average_parts(ctx, decision)
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [_searched(_GROSS), _searched(_left_on_net())]
@@ -283,7 +248,6 @@ async def _aligned_plan(decision: DecisionFactory) -> tuple[_FakeToolContext, Pl
 
 
 def _basis_row(plan: Plan, requirement_id: str) -> Decision:
-    """The measure-basis decision `requirement_id` cites."""
     (row,) = [
         d
         for d in plan.decisions
@@ -297,12 +261,10 @@ def _basis_row(plan: Plan, requirement_id: str) -> Decision:
 async def _switch(
     ctx: _FakeToolContext, plan: Plan, row: Decision, option_id: str
 ) -> tuple[_RevisingPlanner, _Route5]:
-    """Switch `row` of `plan` on the card to `option_id`, as the switch node does.
-    Returns the planner the revision ran through and the route 5 it posted to."""
     surface = _Resubmits()
     planner = _RevisingPlanner(cast(ToolSurface, surface))
-    # The revision's translation has no Search to discover through, so the switch
-    # ends refused; what admission recorded is what these tests read.
+    # The revision's translation has no Search to discover through, so the switch ends refused, and
+    # these tests read what admission recorded.
     async with _serving(surface.compile, surface, ctx.state) as route5:
         with suppress(SwitchFailedError):
             await switch_module._switched_plan(
@@ -322,12 +284,9 @@ async def _switch(
 async def test_a_switch_moves_only_the_requirements_its_row_is_for(
     decision: DecisionFactory, row: str, *, realigned: bool
 ) -> None:
-    """The total pins the gross source as the user's own, and the average was moved
-    onto the same spec_id by alignment, each with its own basis row. A switch of
-    either row to grant equivalents posts the ready edit of the gross part onto grant
-    equivalents and re-pins the requirement that row is for alone. Where the row is
-    the total's, the average, its basis still the planner's, follows the total:
-    admission aligns it from its own net pin onto grant equivalents, a second edit."""
+    """Where the total's row is switched, the average, whose basis is still the planner's, is
+    aligned to it by a second edit.
+    """
     ctx, plan = await _aligned_plan(decision)
 
     planner, route5 = await _switch(
@@ -355,10 +314,7 @@ async def test_a_switch_moves_only_the_requirements_its_row_is_for(
 async def test_a_switch_of_the_aligned_row_makes_the_input_the_users_own(
     decision: DecisionFactory,
 ) -> None:
-    """The user switches the average's basis, which alignment moved to gross, to grant
-    equivalents. The average becomes the user's own pin on grant equivalents, its
-    basis row the user's, and the comparison keeps the contrast the user chose: the
-    total stays on its gross pin under its own row."""
+    """The comparison keeps the contrast the user chose, so the total stays on gross."""
     ctx, plan = await _aligned_plan(decision)
 
     planner, _ = await _switch(
@@ -389,10 +345,7 @@ async def test_a_switch_of_the_aligned_row_makes_the_input_the_users_own(
 async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input_there(
     decision: DecisionFactory,
 ) -> None:
-    """The user switches the average's basis, which alignment moved to gross, back to
-    the net basis its own pin counts. The user's pick states net for the average, so
-    alignment does not move it again: the average pins its own net source, its basis
-    row the user's, and the comparison keeps the contrast the user chose."""
+    """The user's pick states net for the average, so alignment does not move it again."""
     ctx, plan = await _aligned_plan(decision)
 
     planner, _ = await _switch(ctx, plan, _basis_row(plan, "second"), "measure_basis:net")
@@ -413,11 +366,9 @@ async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input
 async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_stated_source(
     decision: DecisionFactory,
 ) -> None:
-    """The plan also reads the net average on its own, pinning the net source the
-    average states directly, and the definitions held beside both sources' parts are
-    over 2023.
-    The average's moved row still fixes the net pin the average states, and a switch
-    of that row posts from the net reading and re-pins the average alone."""
+    """The plan also reads the net average on its own. The switch posts from the net reading and
+    re-pins the aligned average alone.
+    """
     ctx = _FakeToolContext()
     window = dataset_window(period_window(Period(start=2023, end=2023)))
     PIN_SOURCES_SLOT.write(
@@ -482,21 +433,12 @@ _HEALTH_INCLUSIVE = f"spec_{'7' * 32}"
 
 
 class _ProviderResubmits:
-    """dfo-apis' route 5 options edit (`compile`) onto a provider scope, each posted
-    axis explicit, and data-mcp's `resolve_definition` over the datasets `state` holds:
-    a call posting no options describes the dataset it names as `state` holds it, and
-    one posting options answers as the edit does. An edit of US health aid, which
-    Search counts gross, onto a provider scope stores `_HEALTH_INCLUSIVE`; an edit of
-    the US total or a compile of it onto a provider scope stores
-    `_TOTAL_GROSS_INCLUSIVE`, counted gross. An edit posting no provider scope is
-    refused, as is every other tool."""
-
     def __init__(self, state: SessionState) -> None:
         self.state = state
         self.definitions: dict[str, dict[str, Any]] = {}
 
     def compile(self, base: str, options: tuple[str, ...]) -> dict[str, Any] | None:
-        provider = [o for o in options if option_axis(o) == "provider"]
+        provider = [o for o in options if option_axis(o) == "flow_scope"]
         if len(provider) != 1:
             return None
         health = base == HEALTH
@@ -532,36 +474,25 @@ class _ProviderResubmits:
 
 
 def _held_block(state: SessionState, spec_id: str) -> dict[str, Any] | None:
-    """A copy of the block of `spec_id` `state` holds, `None` where it holds none."""
     source = held_sources(state).get(spec_id)
     block = source.spec_block(spec_id) if source is not None else None
     return json.loads(json.dumps(block)) if isinstance(block, Mapping) else None
 
 
-# The dataset route 5 stores for an edit chain from `TOTAL`, by the provider and the
-# basis it counts once every edit is applied (`_ProviderEdits`).
 _TOTAL_EDITED = {
-    ("provider:bilateral", "measure_basis:grant_equivalent"): TOTAL_BILATERAL,
-    ("provider:inclusive", "measure_basis:gross"): TOTAL_GROSS,
-    ("provider:bilateral", "measure_basis:gross"): TOTAL_GROSS_BILATERAL,
+    ("flow_scope:bilateral", "measure_basis:grant_equivalent"): TOTAL_BILATERAL,
+    ("flow_scope:inclusive", "measure_basis:gross"): TOTAL_GROSS,
+    ("flow_scope:bilateral", "measure_basis:gross"): TOTAL_GROSS_BILATERAL,
 }
 
 
 class _ProviderEdits:
-    """data-mcp's `resolve_definition` over the US donor total, as `Route5Wholes`
-    forwards each route 5 options edit (`{base, options}`, one option per edit): an
-    edit of `TOTAL`, inclusive and in grant equivalents, or of a dataset an earlier
-    edit stored, answers the total counted on every option posted along the chain,
-    each posted axis explicit, under the id `_TOTAL_EDITED` gives it, with its stored
-    definition in `definitions` (`compiled_answer`). Each call's arguments are
-    recorded in `calls`."""
-
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
         self.definitions: dict[str, dict[str, Any]] = {}
         self._counted: dict[str, dict[str, str]] = {
             TOTAL: {
-                "provider": "provider:inclusive",
+                "flow_scope": "flow_scope:inclusive",
                 "measure_basis": "measure_basis:grant_equivalent",
             }
         }
@@ -582,10 +513,10 @@ class _ProviderEdits:
         for option in arguments["scope_options"]:
             counted[option_axis(option)] = option
             posted.add(option_axis(option))
-        spec_id = _TOTAL_EDITED[(counted["provider"], counted["measure_basis"])]
+        spec_id = _TOTAL_EDITED[(counted["flow_scope"], counted["measure_basis"])]
         self._counted[spec_id], self._posted[spec_id] = counted, posted
         block = provider_block(
-            spec_id, narrow=False, active=counted["provider"], basis=counted["measure_basis"]
+            spec_id, narrow=False, active=counted["flow_scope"], basis=counted["measure_basis"]
         )
         for choice in block["resolved"]["scope_choices"]["choices"]:
             if choice["axis"] in posted:
@@ -594,7 +525,6 @@ class _ProviderEdits:
 
 
 def _us_dataset(requirement_id: str, measure: str, pin: str) -> DatasetRequirement:
-    """`measure` of the United States over 2015-2024, pinning `pin`."""
     return DatasetRequirement(
         id=requirement_id,
         decision_ids=["measure"],
@@ -606,15 +536,16 @@ def _us_dataset(requirement_id: str, measure: str, pin: str) -> DatasetRequireme
 
 
 async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
-    """Propose US health aid, which the user asked for bilateral, as a share of the
-    US total, which Search counts in grant equivalents with imputed multilateral
-    flows, and return the plan. Alignment compiles the total on gross and
-    bilateral with one route 5 edit per option (`TOTAL_GROSS_BILATERAL`, through
-    `_ProviderEdits`). The turn's searches are
-    the two shown sources."""
-    health = provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit")
+    """US health aid, which the user asked for bilateral, as a share of the US total, which Search
+    counts in grant equivalents with imputed multilateral flows.
+
+    Alignment compiles the total on gross and bilateral with one edit per option.
+    """
+    health = provider_block(
+        HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"
+    )
     total = provider_block(
-        TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
+        TOTAL, narrow=False, active="flow_scope:inclusive", basis="measure_basis:grant_equivalent"
     )
     _show_parts(ctx, health, total)
     question = "What share of US bilateral aid goes to health?"
@@ -647,13 +578,12 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
 
 
 def _provider_row(plan: Plan, requirement_id: str) -> Decision:
-    """The provider decision `requirement_id` cites."""
     (row,) = [
         d
         for d in plan.decisions
         if d.slot in plan.requirement(requirement_id).decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     return row
 
@@ -661,8 +591,6 @@ def _provider_row(plan: Plan, requirement_id: str) -> Decision:
 async def _switch_provider(
     ctx: _FakeToolContext, plan: Plan, row: Decision, surface: _ProviderResubmits
 ) -> _RevisingPlanner:
-    """Switch `row` of `plan` on the card to imputed multilateral flows, Search and
-    route 5 answering through `surface`. Returns the planner the revision ran through."""
     planner = _RevisingPlanner(cast(ToolSurface, surface))
     async with _serving(surface.compile, surface, ctx.state):
         with suppress(SwitchFailedError):
@@ -670,7 +598,7 @@ async def _switch_provider(
                 node_ctx(state=ctx.state),
                 plan,
                 choice_id=choice_id(plan, row),
-                option_id="provider:inclusive",
+                option_id="flow_scope:inclusive",
                 planner=cast(Any, planner),
                 surface=cast(ToolSurface, surface),
             )
@@ -680,9 +608,7 @@ async def _switch_provider(
 async def test_a_switch_of_one_axis_a_compile_moved_leaves_the_other_the_planners(
     decision: DecisionFactory,
 ) -> None:
-    """The user switches the total's provider row, which alignment moved to
-    bilateral, back to imputed multilateral flows: the total's provider is now the
-    user's, and its basis, which the user never stated, stays the planner's."""
+    """The user never stated the total's basis, so it stays the planner's."""
     ctx = _FakeToolContext()
     plan = await _bilateral_share(ctx, decision)
 
@@ -702,15 +628,11 @@ async def test_a_switch_of_one_axis_a_compile_moved_leaves_the_other_the_planner
     }
     assert by_axis == {
         "measure_basis": ResolvedBy.PLANNER_DEFAULT,
-        "provider": ResolvedBy.USER,
+        "flow_scope": ResolvedBy.USER,
     }
 
 
 class _AcceptingPlanner:
-    """A `harness.graph.interfaces.PlannerModel` whose revision records its arguments in
-    `revisions` and offers the plan it was given back, so the switch completes
-    and stores what it switched."""
-
     def __init__(self) -> None:
         self.revisions: list[dict[str, Any]] = []
 
@@ -722,10 +644,6 @@ class _AcceptingPlanner:
 async def _pinning_the_compile(
     ctx: _FakeToolContext, decision: DecisionFactory, *measures: str
 ) -> Plan:
-    """`_bilateral_share` amended with health's share of each of `measures`, a
-    requirement `bilateral<i>` pinning `TOTAL_GROSS_BILATERAL`, the compile
-    alignment made for the share's total, which the planner was never shown.
-    Returns the plan on record."""
     plan = await _bilateral_share(ctx, decision)
     ids = [f"bilateral{index}" if index else "bilateral" for index in range(len(measures))]
     amended = await call_planner_tool(
@@ -765,10 +683,9 @@ async def _pinning_the_compile(
 async def test_a_compile_two_requirements_pin_switches_only_under_words_they_share(
     decision: DecisionFactory, measures: tuple[str, str], stored: str | None
 ) -> None:
-    """Two requirements pin the compile directly, and the switch re-pins both and
-    stores one reading of the switched dataset. Worded alike, it is stored under
-    their words. Worded apart, the switch is refused before any edit: one
-    reading would name one of them wrongly."""
+    """One reading of the switched dataset is stored, which would name one of the two wrongly where
+    they are worded apart.
+    """
     ctx = _FakeToolContext()
     plan = await _pinning_the_compile(ctx, decision, *measures)
     surface = _ProviderResubmits(ctx.state)
@@ -779,7 +696,7 @@ async def test_a_compile_two_requirements_pin_switches_only_under_words_they_sha
             node_ctx(state=ctx.state),
             plan,
             choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=cast(ToolSurface, surface),
         )
@@ -805,14 +722,9 @@ async def test_a_compile_two_requirements_pin_switches_only_under_words_they_sha
 async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_compile(
     decision: DecisionFactory, unread: tuple[str, ...]
 ) -> None:
-    """An amendment adds health's share of the gross bilateral total, pinning the compile
-    alignment made for the share's total, which the planner was never shown. The card
-    lists that requirement's provider row, read from the compile's block, with
-    health's. A switch of the row posts the compile's scope, whether or not the total
-    it was compiled from has a stored reading, and health's from the block it was
-    shown with when it has none, re-pins each requirement onto its own
-    edit, and holds the switched compile under the words and parties of the
-    requirement pinning it, with none of the total's provenance."""
+    """The planner was never shown the compile, so the switch posts from its block and stores it
+    under the words of the requirement pinning it, with none of the total's provenance.
+    """
     ctx = _FakeToolContext()
     plan = await _pinning_the_compile(ctx, decision, "US bilateral ODA")
     shown = PIN_SOURCES_SLOT.read(ctx.state)
@@ -829,14 +741,14 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
             node_ctx(state=ctx.state),
             plan,
             choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=cast(ToolSurface, surface),
         )
 
     assert sorted(route5.edits, key=lambda edit: edit["base"]) == [
-        {"base": HEALTH, "options": ["provider:inclusive"]},
-        {"base": TOTAL_GROSS_BILATERAL, "options": ["provider:inclusive"]},
+        {"base": HEALTH, "options": ["flow_scope:inclusive"]},
+        {"base": TOTAL_GROSS_BILATERAL, "options": ["flow_scope:inclusive"]},
     ]
     (revision,) = planner.revisions
     assert {r["id"]: r["source_spec_id"] for r in revision["evidence_requirements"]} == {
@@ -858,19 +770,6 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
 
 
 class _Resolves:
-    """dfo-apis' route 5 options edit (`compile`) and data-mcp's `resolve_definition`
-    over `blocks`, the blocks of the datasets Search found, and the datasets the
-    session holds.
-
-    An edit of one of `blocks`, or of a dataset an earlier edit stored, onto scope
-    options answers the found block counted on every option posted so far, each
-    active and explicit, under the id route 5 stores its definition under (`minted_id`). A
-    `resolve_definition` call posting options answers the same, and one posting none
-    describes the dataset it names as `state` holds it. Each edit and compile is
-    recorded in `calls` as the base it was posted from and the options it posts. With
-    `searched`, its `search` answers that part, its `/v2` part carrying the part's
-    `warnings`."""
-
     def __init__(
         self,
         *blocks: Mapping[str, Any],
@@ -903,7 +802,6 @@ class _Resolves:
         del on_progress
         if op == "search" and self.searched is not None:
             answer = searched_answer(json.loads(json.dumps(self.searched)), self.definitions)
-            # The `/v2` part carries the warnings Search gave its words.
             (part,) = (answer.meta or {})[SEARCH_ANSWER_META_KEY]["parts"]
             part["warnings"] = list(self.searched.get("warnings") or ())
             return answer
@@ -921,8 +819,6 @@ class _Resolves:
 
 
 def _counted_block(block: Mapping[str, Any], counted: Mapping[str, str]) -> dict[str, Any]:
-    """`block` counted on the option `counted` names for each axis, each active and
-    explicit, under the id route 5 stores its definition under (`minted_id`)."""
     copied = json.loads(json.dumps(block))
     for choice in copied["resolved"]["scope_choices"]["choices"]:
         if choice["axis"] in counted:
@@ -933,10 +829,6 @@ def _counted_block(block: Mapping[str, Any], counted: Mapping[str, str]) -> dict
 
 @dataclass(frozen=True)
 class _ClosedShare:
-    """A share over one year whose inputs Search found over another window, and
-    the session that proposed it: `aligned` is the input admission compiled, through
-    `surface`, from the dataset Search found."""
-
     ctx: _FakeToolContext
     surface: _Resolves | WholeCompiles
     period: Period
@@ -946,24 +838,16 @@ class _ClosedShare:
 
 
 def _over_latest(*blocks: dict[str, Any]) -> None:
-    """Set each of `blocks`' identity over the latest year, as Search answers a question
-    naming none, so the definition route 6 stores for its dataset (`definition_of`),
-    held beside its shown part, is over the latest year; no search records one."""
     for block in blocks:
         block["definition"]["identity"]["requested_window"] = {"kind": "latest"}
 
 
 def _closed_share(kind: str) -> _ClosedShare:
-    """The closed share `kind` names. `provider-and-basis`: US bilateral health aid
-    over the US total, inclusive and in grant equivalents, both over the latest year
-    and read over 2024; alignment compiles the total gross, then bilateral, one route 5
-    edit each. `basis`: US health aid counted gross over the total in grant
-    equivalents, compiled gross. `searched-total`: `basis` with the total pinned to
-    nothing, which `propose_plan` searches for
-    (`harness.agents.planner.reads.source_reads.pin_by_search`) and
-    Search answers with the total. `whole`: US health aid Search found over 2023, read
-    over 2022, as a share of its whole over every donor, compiled from it
-    (`harness.agents.planner.reads.source_reads.compile_whole`)."""
+    """The closed share `kind` names, its inputs found over another year than it reads.
+
+    `searched-total` pins no total, so `propose_plan` searches for it. `whole` compiles the total
+    from the health part.
+    """
     ctx = _FakeToolContext()
     if kind == "whole":
         part = us_2023_block("health")
@@ -999,10 +883,13 @@ def _closed_share(kind: str) -> _ClosedShare:
         total = basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent")
     else:
         health = provider_block(
-            HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"
+            HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"
         )
         total = provider_block(
-            TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
+            TOTAL,
+            narrow=False,
+            active="flow_scope:inclusive",
+            basis="measure_basis:grant_equivalent",
         )
     _over_latest(health, total)
     searched = kind == "searched-total"
@@ -1034,7 +921,6 @@ def _closed_share(kind: str) -> _ClosedShare:
 
 
 def _share_of(denominator: str) -> ShareOfRequirement:
-    """Health's share of `denominator`."""
     return ShareOfRequirement(
         id="share",
         decision_ids=["measure"],
@@ -1047,8 +933,6 @@ def _share_of(denominator: str) -> ShareOfRequirement:
 async def _propose(
     share: _ClosedShare, decision: DecisionFactory, *, amends: Plan | None = None
 ) -> Plan:
-    """Propose `share`'s requirements, as an amendment of `amends` when given, and
-    return the plan admission recorded."""
     share.ctx.state[ASKS_STATE_KEY] = [share.question]
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=cast(ToolSurface, share.surface))[PROPOSE_PLAN]
@@ -1075,7 +959,6 @@ async def _propose(
 
 
 def _dataset_pins(plan: Plan) -> dict[str, str | None]:
-    """Each dataset requirement of `plan` with its pin."""
     return {
         r.id: r.source_spec_id
         for r in plan.evidence_requirements
@@ -1087,14 +970,6 @@ def _dataset_pins(plan: Plan) -> dict[str, str | None]:
 async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_was_over_another(
     decision: DecisionFactory, kind: str
 ) -> None:
-    """Search found both inputs of a share over another window than the one the
-    share reads. Alignment compiles one input from the pin Search gave, with one route 5
-    edit per option it moves, each from the dataset the last stored, which keeps
-    Search's window; the compile is held in the session and in no search record. Every dataset the admitted plan pins is moved to the dataset
-    route 5 stores for the edit setting its window to the share's period
-    (`harness.agents.planner.submit.chain._window_pins`): the compiled input's copy
-    is the compile's stored definition, its bindings kept, over that period, and
-    holds the describe of the copy."""
     share = _closed_share(kind)
 
     plan = await _propose(share, decision)
@@ -1106,7 +981,7 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
         gross = {"base": TOTAL, "options": ["measure_basis:gross"]}
         surface = cast(_Resolves, share.surface)
         compiled = _counted_block(surface.blocks[TOTAL], {"measure_basis": "measure_basis:gross"})
-        bilateral = {"base": compiled["spec_id"], "options": ["provider:bilateral"]}
+        bilateral = {"base": compiled["spec_id"], "options": ["flow_scope:bilateral"]}
         assert share.surface.calls == (
             [gross, bilateral] if kind == "provider-and-basis" else [gross]
         )
@@ -1128,10 +1003,6 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
 
 
 class _ResolvesCopies:
-    """data-mcp's `resolve_definition` describing a dataset `ctx` holds as it stands
-    (`_held_block`), recording each tool it is asked in `tools`. Every other call is
-    refused."""
-
     def __init__(self, ctx: _FakeToolContext) -> None:
         self._ctx = ctx
         self.tools: list[str] = []
@@ -1154,10 +1025,6 @@ class _ResolvesCopies:
 async def _pinning_the_basis_compile(
     share: _ClosedShare, decision: DecisionFactory, *, shown: bool = False
 ) -> Plan:
-    """`share`, the `basis` share, proposed and amended with health's share of a
-    requirement `direct` pinning the total's compile, which the planner was never
-    shown, or, with `shown`, was shown from a search of its own with no warning, its
-    part and the definition route 6 stores for it. Returns the plan on record."""
     plan = await _propose(share, decision)
     (compiled,) = aligned_pins(share.ctx.state)
     if shown:
@@ -1238,25 +1105,12 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
     warnings: tuple[str, ...],
     admitted_clean: bool,
 ) -> None:
-    """Admission moves each input of a share over 2024 to a copy over that year:
-    the total compiled gross from the total Search found, the health aid Search
-    found, the whole compiled from that health aid, a requirement pinning the
-    total's compile directly, and the total compiled from the one `propose_plan`
-    searched for itself. Where the search part a pin was made from dropped the
-    roles it was asked (`role_text_not_recognised`), admission leaves the pin
-    unwindowed, and discovery does not honour it and searches, but for the whole,
-    which is never searched and is referred back. A part that only
-    dropped the question's years (`time_text_not_parsed`) blocks no pin retrieved
-    over the requirement's period: a copy over it, or health's own identity when
-    that is already over 2024 (`covered`), is honoured with no search, as a
-    clean part's is.
+    """A search part that dropped the roles asked leaves its pin unwindowed, and discovery searches
+    again, except for a whole, whose compile is its only source. A part that only dropped the
+    question's years blocks nothing.
 
-    Each pin is judged by what was recorded when it was made: a compile by the
-    part it was compiled from then, and every pin by the verdict admission
-    recorded with the plan, so a warning a part gains after admission blocks
-    nothing the translator reads. A dataset shown from a clean search of its
-    own is honoured though a compile from a warned part shares its spec_id
-    (`shown-compile`)."""
+    Each pin is judged by the warnings recorded when it was made.
+    """
     share = _closed_share("basis" if kind in {"covered", "shown-compile"} else kind)
     if kind == "covered":
         shown = PIN_SOURCES_SLOT.read(share.ctx.state)
@@ -1297,12 +1151,9 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
     )
 
     if not role or record == "clean" or admitted_clean:
-        # A copy is the dataset route 5 stored over the period, read from its
-        # describe with no call; a pin already over it is described through Search.
         assert surface.tools == ([] if copied else ["resolve_definition"])
         assert found["status"] == "definite", found
     elif kind == "whole":
-        # A whole is never searched, since its compile is its only source.
         assert "search" not in surface.tools
         assert found["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, found
     else:
@@ -1318,11 +1169,6 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
 async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_its_origin(
     decision: DecisionFactory, warnings: tuple[str, ...], honoured: bool
 ) -> None:
-    """The share's total is compiled gross from the total Search found and moved to a
-    copy over 2024, and the session holds the compiles and the plan as a build that
-    recorded no compile's warnings and no verdict stored them. The compiles load, and discovery judges the
-    compile by the part its origin was shown from: from a clean part the copy is
-    honoured with no search, and from one that dropped the roles asked it searches."""
     share = _closed_share("basis")
     plan = await _propose(share, decision)
     assert _dataset_pins(plan)["total"] in WINDOWED_PINS_SLOT.read(share.ctx.state)
@@ -1338,7 +1184,6 @@ async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_i
     )
 
     if honoured:
-        # The copy is the dataset route 5 stored over 2024, read from its describe.
         assert surface.tools == []
         assert found["status"] == "definite", found
     else:
@@ -1350,7 +1195,7 @@ async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_i
 @pytest.mark.parametrize(
     ("kind", "requirement_id", "stated", "row", "option_id"),
     [
-        ("provider-and-basis", "health", HEALTH, "provider", "provider:inclusive"),
+        ("provider-and-basis", "health", HEALTH, "flow_scope", "flow_scope:inclusive"),
         ("basis", "total", TOTAL, "measure_basis", "measure_basis:net"),
     ],
     ids=["switched", "switched-compile"],
@@ -1364,12 +1209,9 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
     option_id: str,
     warnings: tuple[str, ...],
 ) -> None:
-    """The user switches the provider row of the 2024 share's health input, a
-    dataset Search found, or the basis row of its total, compiled gross from the
-    total Search found. The switched dataset is the one the card shows the user
-    picked, so the revision admits it over a copy over 2024 for discovery to
-    honour, whatever warning the search part of the dataset it replaces
-    carried."""
+    """The user picked the switched dataset on the card, so the warnings of the one it replaces do
+    not count.
+    """
     share = _closed_share(kind)
     shown = PIN_SOURCES_SLOT.read(share.ctx.state)
     shown[stated] = shown[stated].model_copy(update={"warnings": warnings})
@@ -1383,8 +1225,6 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
 
     surface = cast(_Resolves, share.surface)
 
-    # The revision's translation has no Search to discover through, so the
-    # switch ends refused; what admission recorded is what this test reads.
     async with _serving(surface.compile, surface, share.ctx.state):
         with suppress(SwitchFailedError):
             await switch_module._switched_plan(
@@ -1393,7 +1233,7 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
                 choice_id=choice_id(
                     plan,
                     _provider_row(plan, requirement_id)
-                    if row == "provider"
+                    if row == "flow_scope"
                     else _basis_row(plan, requirement_id),
                 ),
                 option_id=option_id,
@@ -1410,10 +1250,7 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
 async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
     decision: DecisionFactory,
 ) -> None:
-    """The planner restates the share the first proposal admitted, pinning the
-    datasets it was shown. The plan as the planner states it reads those pins;
-    admission takes the same compile with no edit beyond the first proposal's, pins the
-    same copies over 2024, and records the same copies and alignment."""
+    """Restating the plan costs no edit beyond the first proposal's."""
     share = _closed_share("provider-and-basis")
     first = await _propose(share, decision)
     copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
@@ -1439,12 +1276,9 @@ async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
 async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_period(
     decision: DecisionFactory,
 ) -> None:
-    """The user switches health's provider row of the 2024 share to imputed
-    multilateral flows. The switch posts health's route 5 options edit from the dataset
-    Search found over the latest year, and the revision compiles the total gross again
-    from the total Search found, inclusive as health now is, with one edit, so neither
-    has a search record.
-    Both requirements the revision admits read route 5's copies over 2024."""
+    """The total is compiled again from the one Search found, so neither switched dataset has a
+    search record.
+    """
     share = _closed_share("provider-and-basis")
     plan = await _propose(share, decision)
     shown = PIN_SOURCES_SLOT.read(share.ctx.state)
@@ -1461,13 +1295,13 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
                 node_ctx(state=share.ctx.state),
                 plan,
                 choice_id=choice_id(plan, _provider_row(plan, "health")),
-                option_id="provider:inclusive",
+                option_id="flow_scope:inclusive",
                 planner=cast(Any, planner),
                 surface=cast(ToolSurface, surface),
             )
 
     assert surface.calls[2:] == [
-        {"base": HEALTH, "options": ["provider:inclusive"]},
+        {"base": HEALTH, "options": ["flow_scope:inclusive"]},
         {"base": TOTAL, "options": ["measure_basis:gross"]},
     ]
     (admitted,) = planner.admitted
@@ -1480,16 +1314,12 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
     } == dict.fromkeys(pins, window)
 
 
-# Dev Search's answers for the share of Kenya's ODA that goes to health, by name:
-# the CRS health part counted gross, the DAC2a total counted net, both over the
-# latest year, and the total compiled gross (the fixture's `comment` key says where
-# the data came from).
+# Dev Search's answers for the share of Kenya's ODA that goes to health, both over the latest year:
+# the health part counted gross, the total net, and the total compiled gross.
 _KENYA = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "graph" / "share_kenya_health_2024.json").read_text()
 )
 
-# The plan for that question as `propose_plan` receives it: health aid summed over
-# providers as a share of the net total, both over 2024.
 _KENYA_PLAN: dict[str, Any] = {
     "question": (
         "What share of the ODA Kenya receives goes to health in the latest year with data "
@@ -1554,12 +1384,6 @@ _KENYA_PLAN: dict[str, Any] = {
 
 
 class _KenyaCompiles:
-    """data-mcp's `resolve_definition` answering the compile of `_KENYA`'s total
-    counted gross (route 5's `{base, options}`) with the route 4 part describing the
-    compile dev Search gave, its stored definition held in `definitions`
-    (`compiled_answer`), recording each call's arguments in `calls`. Every other call
-    is refused."""
-
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
         self.definitions: dict[str, dict[str, Any]] = {}
@@ -1581,12 +1405,7 @@ class _KenyaCompiles:
 
 
 async def test_the_kenya_share_reads_its_compiled_total_over_the_year_it_asks_for() -> None:
-    """Dev Search found Kenya's health aid counted gross and its ODA total counted
-    net, both over the latest year, and the planner proposed health's share of the
-    total over 2024. Admission compiles the total gross with one route 5 edit, and
-    Search's compile keeps the latest-year window. The admitted plan pins the dataset
-    route 5 stores for the edit setting the compile's window to 2024, and no dataset
-    it pins is refused by the compiler for a window short of the year."""
+    """Search's compile keeps the latest-year window, which the compiler refuses as short of 2024."""
     blocks = {name: _KENYA[name]["spec"] for name in ("health", "total")}
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = ["Share of ODA received by Kenya that goes to health"]

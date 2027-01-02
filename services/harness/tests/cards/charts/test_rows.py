@@ -1,6 +1,3 @@
-"""`harness.cards.charts.rows`: one read of a frame gives a chart's placement facts,
-and every read runs inside a span stating what it read."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -29,9 +26,9 @@ _REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
 
 
 def _frame(providers: int, *, earlier: int = 0) -> Frame:
-    """`providers` providers' aid to Kenya, each provider's 2024 value its
-    number and 2023 value its reverse, and `earlier` providers more holding
-    only a 2015 value."""
+    """Each provider's 2024 value is its number and its 2023 value the reverse. `earlier` more
+    providers have only a 2015 value.
+    """
     held = [(number, period) for number in range(providers) for period in ("2023", "2024")]
     held += [(number, "2015") for number in range(providers, providers + earlier)]
     return Frame.build(
@@ -51,7 +48,6 @@ def _frame(providers: int, *, earlier: int = 0) -> Frame:
     )
 
 
-# A view counting thirty providers; a bar chart draws 24 of them.
 _VIEW: dict[str, Any] = {
     "dimensions": [
         {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
@@ -69,9 +65,6 @@ _VIEW: dict[str, Any] = {
 
 
 class _Store:
-    """The frame store, holding `frame` under every pair when `held`, with a
-    row count unless `uncounted`, and counting its opens."""
-
     def __init__(self, frame: Frame, *, held: bool = True, uncounted: bool = False) -> None:
         self.frame = frame
         self.held = held
@@ -98,16 +91,12 @@ class _Store:
 async def test_one_read_gives_the_covering_select_the_cut_and_each_written_period(
     monkeypatch: pytest.MonkeyPatch, providers: int, cuts: bool, whole: bool
 ) -> None:
-    """An empty select's covering select, its cut to the bars a bar chart
-    draws and the period of each select it may write uncut at one period come
-    from one open of the frame, as the passes give them over the same rows.
-    Thirty providers are counted, over the 24 bars: the whole cut's frame holds
-    ten of them only in 2015, before the window of 2023 to 2024, so a cut
-    inside the window lists every provider it holds, twenty, states no cut,
-    and its select's period is read; a cut that leaves members out states its
-    own. The covering select, which lists no dimension, so a bar chart draws
-    it at every period, has none read. A chart whose period moves with the
-    data is not cut."""
+    """Ten of the thirty providers have only a 2015 value, before the window, so a cut inside the
+    window lists all twenty others and states no cut.
+
+    The covering select lists no dimension, so no period is read for it. A chart whose period moves
+    is not cut.
+    """
     frame = _frame(providers, earlier=30 - providers)
     store = _Store(frame)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
@@ -189,8 +178,6 @@ async def test_a_frame_read_is_one_span_stating_its_kind_rows_and_outcome(
 async def test_a_pair_left_unread_is_skipped_inside_its_own_span(
     monkeypatch: pytest.MonkeyPatch, exported_spans: InMemorySpanExporter
 ) -> None:
-    """A frame stating no row count is left unread for the block, so a second
-    read opens nothing and its span says it was skipped."""
     store = _Store(_frame(30), uncounted=True)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
 
@@ -207,8 +194,6 @@ async def test_a_pair_left_unread_is_skipped_inside_its_own_span(
 
 
 def _by_period(values: dict[str, dict[str, float]], *, unvalued: bool = False) -> Frame:
-    """Each provider's aid to Kenya at each period `values` gives it; with `unvalued`,
-    a second unit's row beside each, holding no value, as a stored frame may."""
     rows: list[dict[str, Any]] = [
         {
             "stat_var": "dcid:aid",
@@ -221,7 +206,6 @@ def _by_period(values: dict[str, dict[str, float]], *, unvalued: bool = False) -
         }
         for provider, by_period in values.items()
         for period, value in by_period.items()
-        # The unvalued unit's rows sort after the valued ones, as a repeat is met.
         for unit in (("EUR", "USDollar") if unvalued else ("USDollar",))
     ]
     frame = Frame.build(role_keys=[_PROVIDER, "financingRecipient", _KIND], rows=rows)
@@ -257,10 +241,9 @@ _MONTHS = [f"{year}-{month:02d}" for year in (2023, 2024) for month in range(1, 
 def test_a_window_of_years_or_quarters_holds_every_period_of_its_ends(
     periods: list[str], within: tuple[str, str], at: str
 ) -> None:
-    """A window is read at its own grain: a year window holds each month or day of its
-    years, so the drawn period and the cut are the latest inside it, at the frame's own
-    grain. Ten providers hold every period; the later a provider's number, the larger
-    its value inside the window, and the smaller outside it."""
+    """A provider's value is larger for a later number inside the window and for an earlier one
+    outside it.
+    """
     inside = [period for period in periods if period <= at and period >= periods[0]]
     values = {
         f"donor/{number:02d}": {
@@ -289,9 +272,27 @@ def test_a_window_of_years_or_quarters_holds_every_period_of_its_ends(
     assert sorted(cut.select[_PROVIDER]) == [f"donor/{number:02d}" for number in range(2, 10)]
 
 
+@pytest.mark.parametrize(
+    ("within", "span"),
+    [
+        (None, ("2008", "2017")),
+        (("2010", "2025"), ("2010", "2017")),
+        (("2018", "2025"), None),
+    ],
+)
+def test_a_series_spans_the_periods_it_holds_inside_the_window(
+    within: tuple[str, str] | None, span: tuple[str, str] | None
+) -> None:
+    values = {
+        "donor/01": {str(year): 1.0 for year in range(2008, 2018)},
+        "donor/02": {str(year): 1.0 for year in range(2018, 2026)},
+    }
+    held = FrameRows(frame=FrameColumns(_by_period(values)), rank_positions=False)
+
+    assert frame_rows.drawn_span(held, select={_PROVIDER: "donor/01"}, within=within) == span
+
+
 def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> None:
-    """A row with no value at a period, beside the series' valued row there, leaves the
-    series' values whole: only two valued rows at one period give no series."""
     held = FrameRows(
         frame=FrameColumns(_by_period({"donor/01": {"2023": 4.0, "2024": 5.0}}, unvalued=True)),
         rank_positions=False,
@@ -317,11 +318,9 @@ def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> Non
 def test_a_stat_cards_read_rows_carry_the_unit_they_hold(
     unvalued: bool, select: dict[str, Any], unit: str | None, reads_values: bool
 ) -> None:
-    """A placement that reads a stat card's rows reads the unit cell its valued rows
-    hold, whether or not it reads the values, so the change is judged in the unit of
-    the series it binds, not the view's list of units, a basis counted from the latest
-    included; a row of another unit holding no value is left out, as `series_values`
-    leaves it out."""
+    """The unit is read whether or not the values are, so the change is judged in the unit of the
+    series it binds. A row of another unit with no value is left out.
+    """
     values = {"donor/01": {"2023": 4.0, "2024": 5.0}, "donor/02": {"2024": 1.0}}
     held = FrameRows(
         frame=FrameColumns(_by_period(values, unvalued=unvalued)), rank_positions=False
@@ -342,9 +341,7 @@ def test_a_stat_cards_read_rows_carry_the_unit_they_hold(
 
 
 def test_a_fiscal_span_no_grain_reads_is_placed_in_its_window_as_text() -> None:
-    """A fiscal span such as `2019/20` spells no period `period_days` reads, so it is
-    compared with the window's ends as text, as apis orders labels, and kept inside a
-    window of fiscal spans."""
+    """`period_days` reads no fiscal span such as `2019/20`, and apis orders such labels as text."""
     frame = _by_period({"donor/01": {"2019": 1.0, "2020": 2.0, "2021": 3.0}})
     table = frame.table
     index = table.schema.get_field_index("time_period")
@@ -361,13 +358,9 @@ def test_a_fiscal_span_no_grain_reads_is_placed_in_its_window_as_text() -> None:
 
 
 def test_a_cut_is_tried_along_the_one_dimension_the_rows_count_multiplying() -> None:
-    """Thirty StatVars, each of one of three recipients, on a trend, which the view
-    counts as two plural dimensions. Each StatVar determines its recipient, so the
-    rows count the StatVars as the one dimension multiplying the series: with the
-    compare named the read cuts along it, and with none the count names it. The
-    ranking leaves the recipient out of its key, as the count leaves it out of the
-    dimensions the series multiply over, and both cuts list the eight largest
-    StatVars."""
+    """Each StatVar determines its recipient, so the view's two plural dimensions are one in the
+    rows, and the ranking leaves the recipient out of its key.
+    """
     stat_vars = [f"dcid:Var{n:02d}" for n in range(30)]
     frame = Frame.build(
         role_keys=[_PROVIDER, "financingRecipient"],
@@ -411,7 +404,6 @@ def test_a_cut_is_tried_along_the_one_dimension_the_rows_count_multiplying() -> 
 
 
 def _rows_frame(rows: list[dict[str, Any]]) -> FrameRows:
-    """A frame of `rows`, whose provider cell may be None, read column by column."""
     sample = Frame.build(
         role_keys=[_PROVIDER, "financingRecipient"],
         rows=[
@@ -453,8 +445,6 @@ def _aid(provider: str | None, period: str, unit: str, organisation: str) -> dic
     }
 
 
-# donor/01 reports in two units, donor/02 under two reporting organisations,
-# donor/03 only before the window, and one row names no provider.
 _COUNTED_ROWS = [
     _aid("donor/01", "2023", "dcid:USDollar", "OECD"),
     _aid("donor/01", "2024", "dcid:USDollar", "OECD"),
@@ -469,9 +459,7 @@ _COUNTED_ROWS = [
 @pytest.mark.parametrize(
     ("units", "series", "dimensions"),
     [
-        # The unit is left unbound: it keys no series.
         (None, 4, {_PROVIDER: 4}),
-        # A unit list keys a series for each unit a provider holds.
         (["dcid:USDollar", "dcid:EUR"], 5, {_PROVIDER: 4, "unit": 2}),
     ],
     ids=["unit-unbound", "unit-listed"],
@@ -479,11 +467,9 @@ _COUNTED_ROWS = [
 def test_series_are_counted_as_dfo_apis_resolves_them(
     units: list[str] | None, series: int, dimensions: dict[str, int]
 ) -> None:
-    """A select's series are its rows' distinct keys, as dfo-apis resolves them:
-    every row matching its coordinates counts, inside the window or not, a null
-    provider is a series of its own, a facet keys a series only when the select
-    binds it, and a reporting organisation keys none. A table's rows are its
-    series times the periods its window draws."""
+    """Every row matching the select counts, inside the window or not. A null provider is a series.
+    A facet keys one only when the select binds it, and a reporting organisation never does.
+    """
     held = _rows_frame(_COUNTED_ROWS)
     select: dict[str, Any] = {"financingRecipient": "country/KEN"}
     if units is not None:
@@ -516,7 +502,6 @@ _THIRTY = [f"donor/{number:02d}" for number in range(30)]
 
 
 _PARTIES = dict.fromkeys(_THIRTY, "party")
-# The largest provider, which the dataset did not type.
 _LARGEST_UNTYPED = {**_PARTIES, "donor/29": "untyped"}
 
 
@@ -551,12 +536,9 @@ def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
     early: bool,
     outcome: tuple[str, int] | str,
 ) -> None:
-    """A cut of thirty providers to a bar chart's 24 in 2024 ranks by their kinds: the
-    rows' own cells, and the kinds read for the members those hold no cell for. An
-    `untyped` member, the largest here, is of another kind: it is left out and counted.
-    A member neither gives a cell for is refused `kinds_needed`. Only the members of
-    the rows ranked count: one holding a value only in 2015, outside the window, needs
-    no kind."""
+    """An `untyped` member, the largest here, is left out and counted. One with no kind from either
+    source is refused `kinds_needed`, unless its only value is outside the window.
+    """
     held = [(number, member, "2024") for number, member in enumerate(_THIRTY)]
     if early:
         held.append((99, "donor/99", "2015"))
@@ -575,7 +557,7 @@ def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
         ],
     )
     if own:
-        # A member with no cell holds a null one, which `Frame.build` refuses.
+        # A member with no cell has a null one, which `Frame.build` refuses.
         table = frame.table
         index = table.schema.get_field_index(_KIND)
         cells = [None if cell == "-" else cell for cell in table.column(_KIND).to_pylist()]
@@ -605,7 +587,6 @@ def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
 
 
 def _kinds_frame(kinds: dict[str, str]) -> Frame:
-    """Aid to Kenya in 2024 from each provider of `kinds`, its party kind beside it."""
     return Frame.build(
         role_keys=[_PROVIDER, "financingRecipient", _KIND],
         rows=[
@@ -624,8 +605,6 @@ def _kinds_frame(kinds: dict[str, str]) -> Frame:
 
 
 class _PairStore:
-    """The frame store, holding each frame of `frames` under its `content_version`."""
-
     def __init__(self, frames: dict[str, Frame]) -> None:
         self.frames = frames
 
@@ -665,11 +644,9 @@ async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
     sent: list[str],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """A dataset frame's kinds are read from the version it holds, with the places'
-    types, and the served frame's cells: by the frame's own pair, or for a rendering
-    (`common.materialisation.frame_name.frame_ref_for`) by the pair of the version the
-    store's trace names it read from. A derived frame sends nothing; a refused read
-    gives no kinds."""
+    """A rendering's kinds are read by the pair of the version the store's trace names. A derived
+    frame sends nothing, and a refused read gives no kinds.
+    """
     frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
 
@@ -699,8 +676,6 @@ async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
 async def test_a_kinds_read_whose_version_the_store_cannot_tell_for_now_is_unread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed read of the store's trace (`StoreUnread`) is a kinds read to repeat."""
-
     async def stored_dataset(spec_id: str, content_version: str, *, logger: Any) -> StoreUnread:
         return StoreUnread()
 

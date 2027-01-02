@@ -1,4 +1,4 @@
-"""`chart`'s timed reads: the deadline wrappers and the withheld-card refusals."""
+"""`chart`'s timed reads and its withheld-card refusals."""
 
 from __future__ import annotations
 
@@ -26,9 +26,10 @@ WRITE = "write_component"
 
 
 class ReadOnce:
-    """An executor that answers a second `describe_frame` of a frame from the first read.
-    A frame the public profile rebuilt as it was read is not rebuilt again by the read a
-    rolling card's rules make. A refused read is not kept."""
+    """Answers a second `describe_frame` of a frame from the first, so a lost frame is rebuilt once.
+
+    A refused read is not kept.
+    """
 
     def __init__(self, inner: OpExecutor) -> None:
         self._inner = inner
@@ -46,9 +47,8 @@ class ReadOnce:
         return self._read[key]
 
 
-# The retry mode `/mcp` states for each refusal of `RollingCards.admit`: a pending latest
-# period is repeated after a delay, a title or a frame the caller can change is corrected,
-# and the rest repeat as they are.
+# A pending latest period is repeated after a delay, a title or frame the caller can change is
+# corrected, and the rest repeat as they are.
 _WITHHELD_RETRY = {
     HarnessCode.ROLLING_REPLAY_PENDING: RetryMode.RETRY_AFTER_DELAY,
     HarnessCode.ROLLING_REPLAY_REFUSED: RetryMode.CORRECT_AND_RETRY,
@@ -57,7 +57,6 @@ _WITHHELD_RETRY = {
 }
 
 
-# The chart argument each refusal of `RollingCards.admit` concerns, where one does.
 _WITHHELD_ARGUMENT = {
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: "title",
     HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW: "frame_ref",
@@ -65,11 +64,7 @@ _WITHHELD_ARGUMENT = {
 
 
 def withheld(withheld: CardWithheld) -> OpResult:
-    """`withheld`, a refusal of `RollingCards.admit`, as `write_component`'s refusal,
-    which `public_refusal` words for `/mcp`: with the retry mode `/mcp` states
-    (`_WITHHELD_RETRY`), the wait a pending latest period is held for as `retry_after_s`,
-    the period a title names, the year a window ends at (`ClosedWindow.end_year`), and
-    the chart argument it concerns."""
+    """A refusal of `RollingCards.admit` as `write_component`'s, for `public_refusal` to word."""
     if isinstance(withheld, SavedFrameWithheld):
         child = narrowed(WRITE, withheld.refusal, upstream_code=None)
         return OpResult(op=WRITE, content=[], child=child)
@@ -96,22 +91,18 @@ def _read_ended(task: asyncio.Future[Any]) -> None:
 
 
 async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None = None) -> T:
-    """`read`'s answer, waited on no later than the call's deadline less
-    `WRITE_RESERVE_S`, so every read before the write leaves the write its time.
+    """`read`'s answer, waited on until `WRITE_RESERVE_S` before the deadline, so the write has
+    time.
 
-    The read is shielded, as `harness.cards.rolling.cards` shields the work it shares: a read
-    still running then goes on to its end, so a retry that joins work in flight, such as
-    the recipe read `RollingCards.frame` shares, finds it going or done.
+    The read is shielded, so it goes on to its end and a retry finds it going or done.
 
     Raises:
-        ChartRefusalError: `service_unavailable`, to repeat after `READS_RETRY_S`, for
-            a read still running then, unless `late` gives the read's own refusal, and
-            for a read the process's shutdown ended while the chart waited on it.
+        ChartRefusalError: `service_unavailable` for a read still running then, unless
+            `late` gives another refusal, or for one the process's shutdown ended.
     """
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
-    # Kept by the process lifecycle until it ends, whether the chart waited on it to
-    # the end, ran out of time, or was cancelled; the shutdown ends it.
+    # Kept by the process lifecycle, which ends it at shutdown, even when the chart stops waiting.
     task = LIFECYCLE.keep(asyncio.ensure_future(read))
     task.add_done_callback(_read_ended)
     try:
@@ -129,8 +120,6 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
 
 
 def reads_out_of_time(retry_after_s: float = READS_RETRY_S) -> ChartRefusalError:
-    """The refusal of a chart whose reads did not end before the write, to repeat
-    after `retry_after_s`."""
     return ChartRefusalError(
         "service_unavailable",
         "The chart's reads of its frame did not end before the write. "
@@ -142,9 +131,7 @@ def reads_out_of_time(retry_after_s: float = READS_RETRY_S) -> ChartRefusalError
 
 
 def retry_after(read: OpResult) -> float | None:
-    """The seconds after which a child call refused for now may be repeated: its
-    `retry_after_s`, else `READS_RETRY_S`. None for a call that answered or was
-    refused for good."""
+    """The seconds to wait before repeating a refused read, `None` if it answered or is final."""
     if read.child is not None:
         mode, after = read.child.retry_mode, read.child.retry_after_s
     elif read.refusal is not None:
@@ -157,8 +144,7 @@ def retry_after(read: OpResult) -> float | None:
 
 
 async def within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
-    """`read`'s answer, None for a frame left unread or a read still running at the
-    call's deadline less `WRITE_RESERVE_S`."""
+    """`in_time`, with `None` for a frame left unread or a read still running."""
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
     try:

@@ -1,5 +1,3 @@
-"""Tests for `common.mcp.warning_audience`: which warnings a model reads."""
-
 from __future__ import annotations
 
 import logging
@@ -25,7 +23,7 @@ def _fresh_unknown_log(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         pytest.param("time_window_defaulted", False, True, id="model"),
         pytest.param("retrieval_score_weak", False, False, id="harness"),
-        pytest.param("default_not_declared", True, True, id="model-on-refusal"),
+        pytest.param("role_text_not_recognised", True, True, id="model-on-refusal"),
         pytest.param("time_window_defaulted", True, False, id="model-off-refusal"),
         pytest.param("retrieval_score_weak", True, False, id="harness-on-refusal"),
         pytest.param("a_code_dfo_apis_added", False, True, id="unknown"),
@@ -51,11 +49,11 @@ def test_an_unknown_or_missing_code_logs_once(
 def test_for_model_reads_mappings_and_attributes_in_order() -> None:
     warnings = [
         {"code": "slot_defaulted"},
-        _Coded("skills_index_incomplete"),
+        _Coded("retrieval_score_weak"),
         _Coded("reporters_summed"),
-        {"code": "observations_omitted"},
+        {"code": "facet_default_selected"},
         {"message": "a warning with no code"},
     ]
 
     assert for_model(warnings) == [warnings[0], warnings[2], warnings[4]]
-    assert withheld_codes(warnings) == ["skills_index_incomplete", "observations_omitted"]
+    assert withheld_codes(warnings) == ["retrieval_score_weak", "facet_default_selected"]

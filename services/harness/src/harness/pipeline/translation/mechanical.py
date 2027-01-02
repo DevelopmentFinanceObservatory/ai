@@ -1,43 +1,11 @@
-"""Run the translator's discover-then-compile loop as code, for `propose_plan` to call.
+"""Run the translator's discover-then-compile loop as code, spending no model turn.
 
-Finding each dataset requirement's source, reading the `action` a
-non-`definite` answer carries and following it, building a `Translation`
-that repeats each requirement's own calculation fields, and following
-`propose_operations`'s own `action` when a proposal does not compile are
-each a function of data the process already holds -- the plan's own
-requirements, the discovered sources, `_compile_failure_action`'s
-issue-to-action table. `run_translate` drives the translator's core
-functions directly, in that order, spending no model turn on any of it.
+Each step is a function of data the process already has. An operation's id is the id of the
+requirement it carries out, so every input field, which names a requirement, names the right
+operation too. Several candidate sources close the call on a referral: this loop must not pick one.
 
-`build_translation` is the piece that reads as if it needed judgement -- "a
-`retrieve` naming each dataset requirement's discovered spec_id, and for
-each derived requirement the operation of the same kind, naming that
-requirement in `requirement_id` and repeating its calculation fields
-exactly" -- and is not: `harness.plan.model.proof.mismatches` already proves an
-operation and its requirement agree field for field, so building the
-operation *from* the requirement is the inverse of that same
-correspondence, not a fresh choice. Setting each operation's own `id` to
-the requirement id it carries out is what makes every `input`/`left`/
-`right`/`numerator.input`/`denominator.input` resolve without a lookup:
-those fields already name the *requirement* they read
-(`AggregateRequirement.input_id`, `RequirementSide.input_id`,
-`JoinRequirement.left_id`/`right_id`), which equals the upstream
-operation's id under this scheme.
-
-Several candidate sources for one requirement close the call on a
-`source_ambiguous` referral carrying the candidates as the discovery log
-recorded them. The planner records the choice as a decision or puts it to
-the user, and `discover_source`'s own answer forbids this loop from picking
-one.
-
-Every stop is a typed referral, whose `outcome` is one of the closed
-set `harness.pipeline.translation.referral.OUTCOME_OF` names: a requirement of a kind no
-operation builder covers is unsupported, every compile issue resolves
-through `harness.agents.planner.translate.repairs.issue_resolution`, a service that did not answer
-is transient, and a shape this loop was not taught is an internal failure.
-A translation that fails with the same issues it failed with before in the
-session (`_failure_fingerprint`) is referred again marked `repeated`, so the
-planner learns the plan did not change where it failed.
+Every stop is a typed referral. A translation that fails again with the issues it failed with before
+is marked `repeated`, so the planner learns the plan did not change where it failed.
 """
 
 from __future__ import annotations
@@ -87,19 +55,10 @@ from harness.plan.terms.operations import (
     Translation,
 )
 
-# How many propose-then-fix rounds this loop tries before it gives up and
-# escalates. `harness.pipeline.translation.discovery.discover_source.DISCOVERY_CALL_BUDGET` bounds how many
-# *discovery* calls one plan revision may spend; this bounds this loop's own
-# rounds of `propose_operations`, a different and much smaller resource,
-# since a determinate fix from `_compile_failure_action` is applied at most
-# once per issue class before either compiling or hitting an issue the table
-# does not cover.
+# A determinate fix is applied at most once per issue class, so few rounds suffice. This bounds
+# `propose_operations`, not searches.
 MAX_ROUNDS = 4
 
-# The translator's core: the functions this loop drives directly, bypassing
-# any model turn. `discover_source`, `propose_operations` and
-# `list_tools` are async (they call the tool surface); `return_to_planner`
-# is not.
 DiscoverSource = Callable[..., Awaitable[dict[str, object]]]
 ProposeOperations = Callable[..., Awaitable[dict[str, object]]]
 ReturnToPlanner = Callable[..., dict[str, object]]
@@ -108,55 +67,27 @@ ListTools = Callable[[], Awaitable[list[ToolSchema]]]
 
 @dataclass(frozen=True)
 class TranslatorCore:
-    """The translator's core functions, and the listing of the surface they call.
-
-    Built once by `harness.agents.planner.translate.tool` and closed over by the translation
-    `propose_plan` runs (`harness.agents.planner.translate.tool.build_translate`).
-    """
-
     discover_source: DiscoverSource
     propose_operations: ProposeOperations
     return_to_planner: ReturnToPlanner
     list_tools: ListTools
 
 
-# The session-state slot holding `_failure_fingerprint` of every translation
-# that failed to compile with no fix this loop applies itself, in the
-# planner's current entry. `harness.agents.host.adapter` clears it when an entry
-# starts (`clear_compile_failures`), so an ask-the-user resume keeps it.
+# The fingerprint of every translation that failed to compile with no fix this loop applies itself,
+# in the planner's current entry. An entry's start clears it, so an ask-the-user resume keeps it.
 COMPILE_FAILURES_STATE_KEY = "translator:compile_failures"
 COMPILE_FAILURES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     COMPILE_FAILURES_STATE_KEY, load=tuple_of
 )
 
 
-# --- build_translation: a pure function of the plan, never a fresh choice --
-
-
 def build_translation(plan: Plan, discovered: Mapping[str, str]) -> Translation:
-    """Build the `Translation` every dataset requirement's discovered source owes the plan.
+    """Build the `Translation` of a plan from each dataset requirement's discovered `spec_id`.
 
-    Every operation's calculation fields are copied verbatim from the
-    requirement it carries out, and its `id` is set to that requirement's
-    own `id` -- so any other requirement's `input_id`/`left_id`/`right_id`
-    (or a `RequirementSide.input_id`) already names the right operation,
-    with no id remapping needed. The terminal operations are the
-    requirements `inputs_of` names as nobody's input, then every other
-    requirement `plan.answered` names. An ask answered by a result another
-    requirement reads still gets that result.
+    The terminal operations are the requirements nothing reads, then every other one `plan.answered`
+    names. `run_translate` checks first that every requirement's type has a builder.
 
-    Args:
-        plan: The plan whose requirements to build operations for. Every
-            requirement's own type must be one `_BUILDERS` covers --
-            `run_translate` checks this before calling here, so a plan
-            reaching this function never names an unsupported kind.
-        discovered: `requirement_id` -> `spec_id`, for every dataset
-            requirement discovery has resolved definitely (or whose pin it
-            honoured). Call this only once every dataset requirement is in
-            `discovered`; a requirement missing from it raises `KeyError`.
-
-    Returns:
-        The mechanically-built translation.
+    Raises `KeyError` when a dataset requirement is missing from `discovered`.
     """
     operations: list[Operation] = [
         _operation_for(requirement, discovered) for requirement in plan.evidence_requirements
@@ -212,10 +143,8 @@ def _growth(requirement: GrowthRequirement, discovered: Mapping[str, str]) -> Op
 
 
 def _compare(requirement: ComparisonRequirement, discovered: Mapping[str, str]) -> Operation:
-    """The comparison as `CompareOperation`, whose result is its `right` side minus its `left`.
-
-    analysis-mcp's `compare` subtracts the left slice from the right, so the
-    subtrahend goes on the left and the minuend on the right.
+    """analysis-mcp's `compare` subtracts the left slice from the right, so the subtrahend goes on
+    the left and the minuend on the right.
     """
     del discovered
     return CompareOperation(
@@ -263,6 +192,7 @@ def _share_of(requirement: ShareOfRequirement, discovered: Mapping[str, str]) ->
         denominator=_side(requirement.denominator.input_id, requirement.denominator.entity),
         axis=requirement.axis,
         denominator_scope=requirement.denominator_scope,
+        denominator_axis=requirement.denominator_axis,
     )
 
 
@@ -298,12 +228,8 @@ def _filter(requirement: FilterRequirement, discovered: Mapping[str, str]) -> Op
     )
 
 
-# One builder per requirement type, each copying that type's own calculation
-# fields verbatim into the operation kind `harness.plan.model.proof.KIND_OF_REQUIREMENT`
-# says carries it out. Keyed by type rather than `kind` because a dataset
-# requirement's `kind` is a plain `Literal`, not a member of the
-# `EvidenceRequirement` discriminated union's own tag space this dict would
-# otherwise have to duplicate.
+# Keyed by type rather than `kind`, because a dataset requirement's `kind` is a plain `Literal` and
+# no member of the union's tag space.
 _BUILDERS: dict[type, Callable[[Any, Mapping[str, str]], Operation]] = {
     DatasetRequirement: _retrieve,
     AggregateRequirement: _aggregate,
@@ -319,19 +245,11 @@ _BUILDERS: dict[type, Callable[[Any, Mapping[str, str]], Operation]] = {
 
 
 def _operation_for(requirement: EvidenceRequirement, discovered: Mapping[str, str]) -> Operation:
-    """The one operation `requirement`'s own fields determine, verbatim.
-
-    `run_translate`'s own pre-flight check (`_unsupported_requirement`)
-    refuses a plan naming a requirement type outside `_BUILDERS` before this
-    is ever called, so the lookup here is never missing a builder in
-    practice.
-    """
     builder = _BUILDERS[type(requirement)]
     return builder(requirement, discovered)
 
 
 def _unsupported_requirement(plan: Plan) -> EvidenceRequirement | None:
-    """The first requirement of a plan whose type no builder covers, if any."""
     for requirement in plan.evidence_requirements:
         if type(requirement) not in _BUILDERS:
             return requirement
@@ -346,12 +264,8 @@ def _action_of(payload: Mapping[str, object]) -> Action | None:
     return Action.model_validate(raw) if raw else None
 
 
-# The referral each of `discover_source`'s own problem codes for a search that
-# gave no data answer becomes, where it carries no `action`: a transient one
-# for a service that did not answer, and one the planner acts on for a refusal. An answer that carries
-# an `action` follows it instead: a `SURFACE_UNAVAILABLE` for a call never
-# issued carries a `return_to_planner` action marked `not_issued`
-# (`harness.pipeline.translation.discovery.discover_source._unavailable`).
+# The referral each problem code becomes where the answer has no `action`. An answer with one
+# follows it instead.
 _NAMED_FAILURES: Mapping[object, ReferralKind] = {
     ProblemCode.SURFACE_UNAVAILABLE.value: ReferralKind.DISCOVERY_UNAVAILABLE,
     ProblemCode.SEARCH_REFUSED.value: ReferralKind.SEARCH_REFUSED,
@@ -359,7 +273,6 @@ _NAMED_FAILURES: Mapping[object, ReferralKind] = {
 
 
 def _spec_id_of(answer: Mapping[str, object]) -> str | None:
-    """The one source's `spec_id` a `definite` (or honoured-pin) answer names, if any."""
     if answer.get("outcome") != "ok":
         return None
     sources = answer.get("sources")
@@ -370,21 +283,17 @@ def _spec_id_of(answer: Mapping[str, object]) -> str | None:
         for s in sources
         if isinstance(s, dict) and isinstance(spec_id := s.get("spec_id"), str)
     ]
-    # A `definite` answer, or a pin honoured out of a wider one, names
-    # exactly one selectable source; anything else with no action attached
-    # is not a shape this loop expects, and escalates rather than guessing.
+    # Anything but one selectable source with no action is not a shape this loop expects, and
+    # escalates rather than guessing.
     return spec_ids[0] if len(spec_ids) == 1 else None
 
 
 @dataclass
 class _Stopped:
-    """A `_settle_discovery` call's own reason to stop the whole loop here."""
-
     result: dict[str, object]
 
 
 def _internal_failure(core: TranslatorCore, state: SessionState, reason: str) -> dict[str, object]:
-    """Refer a step this loop was not taught to resolve as an internal failure."""
     return core.return_to_planner(state=state, kind=ReferralKind.INTERNAL_FAILURE, reason=reason)
 
 
@@ -394,16 +303,7 @@ async def _discover_answer(
     *,
     arguments: dict[str, object],
 ) -> dict[str, object]:
-    """Call `discover_source` once, settling nothing.
-
-    Safe to run alongside its siblings for other requirements:
-    `discovery_lock` guards only the budget check inside `discover_source`,
-    and the log records each requirement under its own key.
-    `_resolve_dataset_sources` gathers several of these calls concurrently,
-    then settles each answer in requirement order, one at a time
-    (`_settle_discovery`) -- settling is the part that is not safe to run
-    for two requirements at once.
-    """
+    """Call `discover_source` once, settling nothing, so it is safe to run alongside its siblings."""
     return await core.discover_source(**arguments, state=state)
 
 
@@ -414,32 +314,20 @@ def _settle_discovery(
     requirement_id: str,
     answer: dict[str, object],
 ) -> str | _Stopped:
-    """Settle one `discover_source` answer, following its action or naming a stop.
+    """Settle one `discover_source` answer: the `spec_id` to continue with, or the result the whole
+    translation ends on.
 
-    Returns the discovered `spec_id` to continue with, or a `_Stopped`
-    naming the result the whole translation ends on: the referral a
-    complete `return_to_planner` action names, a `source_ambiguous` one
-    included; a `discovery_unavailable` or `search_refused` referral,
-    raised here rather than by an `action`, when a search that did not
-    answer or was refused is what stopped it (`_NAMED_FAILURES`); or an internal failure for
-    anything else the answer does not resolve to a single source with no
-    action attached.
-
-    Writes the single-slot referral state when it stops, so a
-    caller settling more than one requirement's answer must do it one call at a time, checking each
-    result for a `_Stopped` before settling the next: two settlements in
-    flight together would let the later one's write clobber the earlier
-    one's, even though both `discover_source` calls that produced their
-    answers were free to run concurrently.
+    It writes the single-slot referral state when it stops, so settle one answer at a time and check
+    for a `_Stopped` before the next: the later of two in flight would clobber the earlier one's
+    referral.
     """
     action = _action_of(answer)
     if action is not None:
         if action.call == "return_to_planner" and not action.needs:
             referral = core.return_to_planner(state=state, **(action.arguments or {}))
             return _Stopped(referral)
-        # An incomplete action (`needs` set), or one naming a call this loop
-        # does not know how to drive itself: `discover_source` names no such
-        # shape, and a future one is a fault until this loop is taught it.
+        # An incomplete action, or one naming a call this loop cannot drive: a fault until the loop
+        # is taught it.
         return _Stopped(
             _internal_failure(
                 core,
@@ -452,8 +340,7 @@ def _settle_discovery(
     if spec_id is not None:
         return spec_id
     if (failure := _NAMED_FAILURES.get(answer.get("code"))) is not None:
-        # The search gave no answer about the data, so `requirement_unmeetable`
-        # would claim one.
+        # The search gave no answer about the data, so `requirement_unmeetable` would claim one.
         reason = str(answer.get("message") or "discover_source could not reach the data service")
         return _Stopped(
             core.return_to_planner(
@@ -479,12 +366,8 @@ async def _discover_one(
     *,
     arguments: dict[str, object],
 ) -> str | _Stopped:
-    """Call `discover_source` once and settle its answer immediately.
-
-    For `_propose_until_settled`'s discover-again retry, where one
-    requirement's discovery is in flight at a time, so calling and settling
-    together is safe. `_resolve_dataset_sources` keeps the two apart for its
-    own concurrent calls.
+    """Call `discover_source` and settle its answer at once, which is safe only where no other
+    requirement's discovery is in flight.
     """
     requirement_id = cast(str, arguments["requirement_id"])
     answer = await _discover_answer(core, state, arguments=arguments)
@@ -496,29 +379,11 @@ async def _resolve_dataset_sources(
 ) -> dict[str, str] | _Stopped:
     """Discover every dataset requirement's source, or the result the loop stops with.
 
-    A requirement whose own searched content (`requirement_revision`) and pin
-    already have a settled `DiscoveryLog` record -- from an earlier
-    translation run, an earlier round of this loop, or a plan amendment
-    that left this requirement untouched -- takes that record's source
-    directly, the same way `propose_operations` does
-    (`requirement_keys`/`pinned`/`log.selectable`), rather than spending a
-    fresh `discover_source` call to re-learn what discovery already settled.
-    A requirement stating `across` whose source was recorded without its
-    open entity axes is not settled, and is discovered again.
-
-    Every requirement still unsettled starts its `discover_source` call
-    together, gathered with `return_exceptions=True`, since the call itself
-    is already safe to run alongside its siblings -- `discovery_lock` guards
-    only the budget check, and the log records each requirement under its
-    own key. Settling what each call answered (`_settle_discovery`) is not:
-    it is what writes the referral to the
-    single-slot state, so the answers are walked back in requirement order
-    and settled one at a time -- the first genuine exception is re-raised,
-    the first settlement that yields a `_Stopped` is returned at once, and
-    no later answer is settled. Every sibling's `discover_source` call has
-    already run and written its own record and sources to the log by the
-    time this returns, so a re-entry after the returned referral still finds
-    the untouched requirements `selectable` and spends no fresh call on them.
+    A requirement with a settled record takes its source without a fresh call, except one stating
+    `across` whose source was recorded without its open entity axes. The others are called together,
+    but settled one at a time in requirement order, since settling writes the single-slot referral.
+    The first stop ends the loop, and its siblings' answers are already in the log, so a re-entry
+    spends no call on them.
     """
     dataset_requirements = [
         requirement
@@ -556,16 +421,10 @@ async def _resolve_dataset_sources(
     return discovered
 
 
-# --- propose-then-fix, following `_compile_failure_action` up to MAX_ROUNDS --
-
-
 def _failure_fingerprint(translation: Translation, result: Mapping[str, object]) -> str:
-    """The canonical hash of `translation` plus every issue it failed to compile with.
-
-    Each issue counts whole, its `reason` included, so a failure that moved
-    within one code (no entity named "G7", then none named "United States")
-    is a new failure, not a repeat. A refusal raised before the compile
-    (`detail.refusal`, `harness.agents.planner.translate.repairs.unit_not_served`) counts whole too.
+    """The hash of `translation` plus every issue it failed to compile with. Each issue counts
+    whole, its `reason` included, so a failure that moved within one code (no entity named "G7",
+    then none named "United States") is a new failure.
     """
     detail = result.get("detail")
     issues = detail.get("issues") if isinstance(detail, dict) else None
@@ -586,7 +445,6 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
 
 
 def clear_compile_failures(state: Any) -> None:
-    """Forget the compile-failure fingerprints, as a new planner entry starts."""
     COMPILE_FAILURES_SLOT.write(state, [])
 
 
@@ -602,15 +460,9 @@ def _seen_before(state: Any, fingerprint: str) -> bool:
 def _uncompiled(
     core: TranslatorCore, state: SessionState, result: Mapping[str, object]
 ) -> dict[str, object]:
-    """Refer a `propose_operations` answer that is not a compile failure.
-
-    A tool surface that could not be listed is transient; one a call could
-    not reach closes on the referral its `action` names when it names one
-    (`harness.agents.planner.translate.repairs.unit_not_served`). A read of the newest year that
-    stopped where the run would closes on the referral its `action` names.
-    Anything else -- a translation `build_translation` built in a shape
-    `propose_operations` refuses, or a plan that stopped being a translatable
-    draft mid-run -- is a fault in this loop.
+    """Refer a `propose_operations` answer that is not a compile failure. A surface that could not
+    be listed is transient, an answer with an `action` closes on its referral, and anything else
+    is a fault in this loop.
     """
     message = str(result.get("message") or "")
     action = _action_of(result)
@@ -637,15 +489,12 @@ async def _propose_until_settled(
     discovered: dict[str, str],
     schemas: list[ToolSchema],
 ) -> dict[str, object]:
-    """Build and propose a translation, following `_compile_failure_action` up to `MAX_ROUNDS`.
+    """Build and propose a translation, up to `MAX_ROUNDS`. A source to discover again is the one
+    fix this loop applies itself; any other compile failure closes on the referral its action
+    names.
 
-    A source to discover again is the one fix this loop applies itself. Any
-    other compile failure closes on the referral its action names; one whose
-    `_failure_fingerprint` failed before in this session closes marked
-    `repeated`. Only a compile failure counts towards the guard: a transient
-    failure repeats legitimately.
-    Every round compiles against `schemas`, the surface as `run_translate`
-    listed it.
+    Only a compile failure counts towards the repeat guard, since a transient failure repeats
+    legitimately. Every round compiles against `schemas`.
     """
     for _round in range(MAX_ROUNDS):
         translation = build_translation(plan, discovered)
@@ -679,24 +528,12 @@ async def _propose_until_settled(
     )
 
 
-# --- the public entry point --------------------------------------------------
-
-
 async def run_translate(state: SessionState, *, core: TranslatorCore) -> dict[str, object]:
     """Run the translator's whole discover-then-compile loop without a model turn.
 
-    Drives `discover_source` for every dataset requirement, then
-    `propose_operations`, following each step's own `action`, every round
-    against one listing of the surface (`TranslatorCore.list_tools`). It runs on
-    a plan with no referral pending, since `propose_plan` clears the last one
-    when it records the plan it translates.
-
-    Returns:
-        `{"outcome": "ok", ...}` once `propose_operations` succeeds;
-        `{"outcome": "referred", "referral": {...}}` the moment any step
-        stops short of compiling, the referral's own `outcome` one of
-        `harness.pipeline.translation.referral.OUTCOME_OF`'s; or the typed problem that stops
-        a call on a plan that is not a translatable draft.
+    Returns `{"outcome": "ok", ...}` once the plan compiles, `{"outcome": "referred", "referral":
+    {...}}` the moment any step stops short of it, or the typed problem that stops a call on a plan
+    that is not a translatable draft.
     """
     plan = current_draft(state)
     if isinstance(plan, dict):
@@ -718,9 +555,7 @@ async def run_translate(state: SessionState, *, core: TranslatorCore) -> dict[st
     if isinstance(resolved, _Stopped):
         return resolved.result
 
-    # Listed once for every proposal round. A surface that cannot be listed
-    # refers the plan as `propose_operations` refers it, as an internal
-    # failure when the error says no retry helps.
+    # Listed once for every proposal round.
     try:
         schemas = await core.list_tools()
     except ToolSurfaceUnavailableError as exc:

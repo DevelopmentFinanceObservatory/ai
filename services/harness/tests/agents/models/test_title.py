@@ -1,6 +1,3 @@
-"""The title's model call: what it sends, how its reply is cleaned, and how it
-ends. The genai client is faked throughout."""
-
 from __future__ import annotations
 
 import asyncio
@@ -155,8 +152,6 @@ async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
 
 
 def _replies(client: Any, monkeypatch: pytest.MonkeyPatch, first: dict[str, Any]) -> list[str]:
-    """Have `client` answer the model `first` with a response built from the fields
-    in `first` and any other model as before, and return the models asked, in order."""
     answers, asked = client.aio.models.generate_content, []
 
     async def generate(*, model: str, **kwargs: Any) -> Any:
@@ -224,7 +219,6 @@ async def test_first_calls_at_once_build_one_client_off_the_loop_and_aclose_clos
     await writer.aclose()
     assert closed == []
 
-    # A call cut while the client is built leaves it to the others.
     cut = asyncio.create_task(writer(QUESTION, [], None))
     await asyncio.sleep(0.005)
     cut.cancel()

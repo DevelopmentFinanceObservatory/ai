@@ -1,5 +1,3 @@
-"""Tests for `common.mcp.declaration`: the five rules a declared input schema follows."""
-
 from __future__ import annotations
 
 import re
@@ -103,7 +101,6 @@ def test_only_a_stated_null_default_drops_the_null_branch() -> None:
         "set": {"anyOf": [{"type": "integer"}, _NULL], "default": 3},
         # No default: omission keeps a stored value and null clears it.
         "patch": {"type": "object", "properties": nested},
-        # Required: null is a value the caller must be able to send.
         "kept": {"anyOf": [{"type": "string"}, _NULL]},
     }
 

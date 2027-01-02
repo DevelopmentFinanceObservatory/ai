@@ -1,6 +1,3 @@
-"""Tests for `common.service.row_budget`: claims, release, refusal, work that outlives its
-caller, and consistency under threads and coroutines."""
-
 from __future__ import annotations
 
 import asyncio
@@ -101,8 +98,7 @@ def test_a_second_release_gives_back_nothing() -> None:
 
 
 async def test_work_held_through_a_claim_keeps_its_rows_after_its_deadline_passes() -> None:
-    """A store write in a worker thread keeps running after the deadline stops the
-    coroutine awaiting it; the rows stay claimed until the thread returns."""
+    """The write keeps running after the deadline stops the coroutine awaiting it."""
     budget = RowBudget(max_rows=10)
     finish = threading.Event()
     try:
@@ -167,7 +163,7 @@ async def test_work_that_fails_after_its_caller_is_cancelled_logs_its_exception(
             while budget.in_flight:
                 await asyncio.sleep(0)
 
-    # One record, this module's: asyncio's "exception was never retrieved" is not it.
+    # asyncio's "exception was never retrieved" would be a second record.
     assert [record.name for record in caplog.records] == ["common.service.row_budget"]
     [record] = caplog.records
     assert "upload" in record.getMessage()
@@ -295,8 +291,6 @@ def test_an_installed_budget_replaces_the_process_budget() -> None:
 
 
 async def test_the_shutdown_leaves_thread_work_held_through_a_claim_holding_its_rows() -> None:
-    """The process's shutdown cannot end work on a worker thread, so a claim's rows stay
-    held until the thread returns, after the lifecycle's drain as before it."""
     budget = RowBudget(max_rows=10)
     entered, finish = threading.Event(), threading.Event()
 

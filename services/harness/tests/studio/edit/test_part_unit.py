@@ -1,12 +1,6 @@
-"""One answer for a part's unit, read by fetches and card changes alike.
+"""One answer for a part's unit, read by fetches and card changes through `part_unit`.
 
-`harness.turn.price_gate.part_unit` resolves a part once, reads its decision by
-the one read rule (`harness.cards.units.price_decisions.read_decision`), and judges its
-first read once (`harness.turn.price_gate.first_read`). A fetch (`serve_part`)
-and a card change (`studio_edit`) read the part through it, so the block a
-part is keyed by is the block it is read by, a decision written under a
-spec_id is read by every reader, and a fetch that loses the write to
-another reader is read by the decision that won.
+The block a part is keyed by is the block it is read by.
 """
 
 from __future__ import annotations
@@ -47,7 +41,6 @@ from ...support.tools.orchestrator_tools import (
     window_edits,
 )
 
-# The definition dfo-apis stores for France's gross aid to Kenya (route 6).
 _FRANCE_KENYA_DEFINITION = identity_v2.made(
     family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
     roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
@@ -66,7 +59,6 @@ _FRANCE_KENYA_DEFINITION = identity_v2.made(
 )
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
 _PART = us_total_part(_US_TOTAL_ID)
-# US total ODA's `/v2` part as the readers that read blocks hold it.
 _US_TOTAL = entry_block(_PART)
 _KEY = part_key(
     _US_TOTAL_ID, block=_US_TOTAL, definition_of={_US_TOTAL_ID: US_TOTAL_DEFINITION}.get
@@ -74,9 +66,7 @@ _KEY = part_key(
 
 
 def _shown_us_total() -> dict[str, Any]:
-    """A session whose planner was shown US total ODA as a `/v2` part: its block and the
-    definition route 6 stores for it are on record
-    (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), and no search of this turn holds it."""
+    """No search of this turn has the part."""
     state: dict[str, Any] = {"surface": "studio"}
     PIN_SOURCES_SLOT.write(
         state,
@@ -93,8 +83,6 @@ def _shown_us_total() -> dict[str, Any]:
 
 
 class _Reads:
-    """`get_data`, answering every call, recording what it was asked."""
-
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
@@ -104,10 +92,7 @@ class _Reads:
 
 
 async def test_a_decided_part_fetched_with_no_block_in_hand_reads_its_block_on_record() -> None:
-    """The fetch's caller holds no block of US total ODA, decided in constant
-    2024 US dollars, but the block the planner was shown is on record. The
-    part is keyed and read by that block, so the fetch reads the series in
-    the decided unit."""
+    """The planner was shown the block, so it is on record."""
     state = _shown_us_total()
     constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
     state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {_KEY: decided(constant_2024, source="default")}
@@ -130,10 +115,7 @@ async def test_a_decided_part_fetched_with_no_block_in_hand_reads_its_block_on_r
 
 
 async def test_a_users_pick_held_under_a_spec_id_is_read_by_a_fetch() -> None:
-    """An earlier turn holds the user's pick of current US dollars for US
-    total ODA under its spec_id, written when no block of it was in reach.
-    A trend fetch of the part reads that pick, as searched, and decides
-    nothing new."""
+    """The pick was written under the spec_id when no block was in reach."""
     state = _shown_us_total()
     user = decided(_CURRENT, source="user")
     state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"price_decisions": {_US_TOTAL_ID: user}}
@@ -156,10 +138,7 @@ async def test_a_users_pick_held_under_a_spec_id_is_read_by_a_fetch() -> None:
 
 
 async def test_a_fetch_that_loses_the_write_is_read_by_the_decision_that_won() -> None:
-    """A trend fetch of US total ODA, undecided, reads its series in constant
-    prices; while it reads, another reader records the user's pick of current
-    US dollars. The fetch is read by the pick, as searched, and the record
-    holds the pick."""
+    """Another reader records current US dollars while the fetch reads in constant prices."""
     state = _shown_us_total()
     user = decided(_CURRENT, source="user")
     search = _UnitSearch()
@@ -188,11 +167,7 @@ async def test_a_fetch_that_loses_the_write_is_read_by_the_decision_that_won() -
 
 
 async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None:
-    """A card drawn on France's aid to Kenya in current US dollars widens
-    its years; an earlier turn holds the user's pick of constant 2023 US
-    dollars under the part's spec_id. The change posts route 5 the part's
-    dataset with that unit set, and fetches the series route 5 stored, read over the
-    card's new years as its copy over them."""
+    """The pick is constant 2023 US dollars, and the card is in current ones."""
     part = spec_block()
     conversation = ConversationState(conversation_id="c1")
     decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="user")
@@ -235,10 +210,7 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
 
 
 async def test_a_card_change_over_another_window_reads_route_5_s_copy_over_it() -> None:
-    """A card drawn on France's aid to Kenya, a dataset over every year, the user's
-    pick of current US dollars held, moves to 2010 to 2022. The change posts route 5
-    one edit copying the dataset over those years, and `get_data` reads that copy as
-    stored, sent no window."""
+    """One edit copies the dataset over the card's new years, so `get_data` is sent no window."""
     part = spec_block()
     conversation = ConversationState(conversation_id="c1")
     conversation.turns = [
@@ -281,9 +253,7 @@ async def test_a_card_change_over_another_window_reads_route_5_s_copy_over_it() 
 
 
 async def test_a_part_with_no_definition_on_record_is_decided_under_its_spec_id() -> None:
-    """No definition of US total ODA is on record, so the part is keyed by
-    its spec_id; its prices are still the harness's to choose, so a trend
-    fetch decides it, under the spec_id."""
+    """The part's prices are still the harness's to choose."""
     state: dict[str, Any] = {"surface": "studio"}
 
     await serve_part(

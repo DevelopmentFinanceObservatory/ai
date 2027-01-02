@@ -1,5 +1,3 @@
-"""Tests for the tool-facing refusal grammar."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
@@ -39,18 +37,10 @@ from testkit.stub_transport import off_contract
 from testkit.v2_contract import contract, problem, problem_codes, problem_response
 
 
-# 1. Table completeness.
 def test_retry_mode_table_is_complete() -> None:
-    """Every `ToolErrorCode` has exactly one `analysis_mcp.errors.codes.RETRY_MODE_BY_CODE` entry,
-    no stray keys."""
     assert set(RETRY_MODE_BY_CODE) == set(ToolErrorCode)
 
 
-# 2. The two same-`retryable`-different-mode pairs, proven end to end through
-# two real parsed problem bodies each, not just table lookups.
-
-
-# 3. `ToolResult` round trip through a real MCP call.
 async def test_tool_result_round_trip_via_call_tool() -> None:
     scratch = FastMCP(name="scratch")
 
@@ -68,7 +58,6 @@ async def test_tool_result_round_trip_via_call_tool() -> None:
     assert result.structured_content["fix"] == {"detail": "not live"}
 
 
-# 4. Contrast: a raised `ToolError` carries no structured content.
 async def test_raised_tool_error_carries_no_structured_content() -> None:
     scratch = FastMCP(name="scratch")
 
@@ -83,7 +72,6 @@ async def test_raised_tool_error_carries_no_structured_content() -> None:
     assert result.structured_content is None
 
 
-# 5. One concrete, non-vacuous message assertion per retry mode.
 def test_retry_after_delay_message_names_the_wait() -> None:
     refusal = ToolRefusal.service_unavailable(service="dfo-apis", retry_after_s=1.0)
     assert "Retry after 1.0s" in refusal.message
@@ -110,7 +98,6 @@ def test_a_worded_problem_states_what_dfo_apis_said_what_it_offers_and_the_edit(
 
 
 def _refused(code: str, *, tool: str, **members: Any) -> ToolRefusal:
-    """`tool`'s refusal of the `/v2` problem `code`, on a call that maps no pointer."""
     answered = problem_response(code, **members)
     exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
     return refusal_for_v2_error(exc, tool=tool)
@@ -148,8 +135,6 @@ def test_a_tool_other_than_get_data_is_told_of_none_of_its_arguments(code: str, 
     ids=["rows", "members", "candidates"],
 )
 def test_get_data_over_any_limit_is_told_to_search_for_a_narrower_question(detail: str) -> None:
-    """A scope brings a build under some of the limits behind the code and not under others, so
-    only dfo-apis' detail says what the scope does."""
     assert _refused("too_many_rows", tool="get_data", detail=detail).message == (
         f"«{detail}». Search again for a narrower question and use the spec_id it returns."
     )
@@ -218,9 +203,6 @@ def test_do_not_retry_message_says_check_capabilities_not_retry() -> None:
 
 
 def test_upstream_response_unusable_carries_no_upstream_code_and_does_not_retry() -> None:
-    # No `UpstreamError` backs this factory -- the call succeeded, only its
-    # body couldn't be used -- so nothing sets `upstream_code`, unlike
-    # `upstream_error` itself.
     refusal = ToolRefusal.upstream_response_unusable(detail="not valid JSON")
     assert refusal.code == ToolErrorCode.UPSTREAM_ERROR
     assert refusal.upstream_code is None
@@ -247,8 +229,6 @@ def test_over_ceiling_message_and_fix_shape() -> None:
 def test_over_ceiling_states_its_kind_count_and_cap_in_words(
     kind: CeilingKind, count: int | None, cap: int | None, lead: str
 ) -> None:
-    """The message states what the ceiling counts, and its count and cap as figures,
-    with no internal ceiling-kind name."""
     refusal = ToolRefusal.over_ceiling(detail="because", ceiling_kind=kind, count=count, cap=cap)
 
     assert refusal.message.startswith(lead)
@@ -303,9 +283,6 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert "country" in refusal.message
 
 
-# 7. An unmapped upstream code surfaces its own code rather than being swallowed.
-
-
 @pytest.mark.parametrize(
     ("status", "code", "service_failure"),
     [
@@ -319,9 +296,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
 def test_an_unmapped_upstream_failure_states_whether_the_service_failed(
     status: int, code: str | None, service_failure: bool
 ) -> None:
-    """A 5xx, or a 4xx with no problem document from a proxy, an IAM check or a
-    body limit, is the service failing of itself. A 4xx problem refuses the
-    request."""
+    """A 5xx, or a 4xx with no problem document, is the service failing of itself."""
     refusal = from_upstream_error(
         UpstreamError(status=status, code=code, detail="d"), tool="get_data"
     )
@@ -330,8 +305,6 @@ def test_an_unmapped_upstream_failure_states_whether_the_service_failed(
     assert (refusal.fix.get("kind") == SERVICE_FAILURE) is service_failure
 
 
-# 8. `UpstreamTransportError` and `UpstreamSurfaceUnavailable` routing, built
-# directly with no network.
 def test_transport_error_routes_to_service_unavailable() -> None:
     exc = UpstreamTransportError(detail="connection reset")
     exc.elapsed_s = 2.4
@@ -356,7 +329,6 @@ def test_surface_unavailable_routes_to_capability_unavailable() -> None:
     assert refusal.fix == {"detail": exc.detail}
 
 
-# 9. `to_tool_result`'s `preamble` keyword.
 def test_preamble_is_prepended_to_content_and_leaves_structured_content_identical() -> None:
     refusal = ToolRefusal.capability_unavailable(detail="not live")
 
@@ -377,7 +349,6 @@ def test_no_preamble_leaves_content_unchanged() -> None:
     assert plain.content[0].text == explicit_none.content[0].text  # type: ignore[union-attr]
 
 
-# 9c. `node_not_held`.
 def test_node_not_held_names_every_dcid_in_the_message_and_retries_correct_and_retry() -> None:
     refusal = ToolRefusal.node_not_held(dcids=["country/ZZZ", "country/YYY"])
 
@@ -388,9 +359,6 @@ def test_node_not_held_names_every_dcid_in_the_message_and_retries_correct_and_r
     assert refusal.fix == {"dcids": ["country/ZZZ", "country/YYY"]}
 
 
-# 10. `service_unavailable` vs. `definition_not_held`: same "store" family,
-# different retry modes — one reports the store down, the other reports the
-# id unregistered while the store is up.
 def test_service_unavailable_and_definition_not_held_contrast_retry_modes() -> None:
     store_down = ToolRefusal.service_unavailable(service="a dfo-apis dependency", retry_after_s=3.0)
     id_not_registered = ToolRefusal.definition_not_held(definition_id="def-123")
@@ -399,7 +367,6 @@ def test_service_unavailable_and_definition_not_held_contrast_retry_modes() -> N
     assert id_not_registered.retry_mode == RetryMode.CORRECT_AND_RETRY
 
 
-# 11. Exact `fix` key set per factory.
 def test_each_factory_produces_its_exact_fix_key_set() -> None:
     cases: list[tuple[ToolRefusal, set[str]]] = [
         (
@@ -415,9 +382,6 @@ def test_each_factory_produces_its_exact_fix_key_set() -> None:
             ToolRefusal.upstream_version_changed(),
             set(),
         ),
-        # An upstream failure states whose it is in `kind`, either the service's
-        # own or a definition the platform refused. A refusal of the request
-        # states none.
         (
             ToolRefusal.upstream_error(
                 upstream_code="x", detail="y", retry_after_s=None, service_failure=False
@@ -431,7 +395,6 @@ def test_each_factory_produces_its_exact_fix_key_set() -> None:
             {"detail", "kind"},
         ),
         (ToolRefusal.upstream_response_unusable(detail="not JSON"), {"detail", "kind"}),
-        # A minted frame that reads back wrong says so in `kind`.
         (
             ToolRefusal.frame_integrity_failed(
                 spec_id="spec_" + "1" * 32, content_version="cv_1", reason="r"
@@ -502,7 +465,6 @@ def test_operation_still_processing_words_each_last_reported_status() -> None:
         assert "same spec_id and scope" in each.message
 
 
-# 12. A refusal's text is its message in prose; the envelope rides in `_meta`.
 @pytest.mark.parametrize(
     ("refusal", "retry_after_s"),
     [
@@ -529,8 +491,6 @@ def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta(
     }
 
 
-# One sample per factory and per refusal built from an upstream body alone: the
-# tool that refuses it, and the arguments that build it.
 _SPEC = "spec_" + "1" * 32
 _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "over_ceiling": (
@@ -592,6 +552,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "frame_not_held": ("download_data", {"spec_id": _SPEC, "content_version": "cv_1"}),
     "frame_unavailable": ("download_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
+    "version_withdrawn": ("get_data", {"replaced": False}),
     "skill_not_found": ("get_skill", {"skill_id": "oda-concepts"}),
     "skill_resource_not_found": (
         "get_skill",
@@ -608,17 +569,19 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
 }
 _UPSTREAM_FIX_SAMPLES: dict[str, tuple[str, UpstreamError]] = {
-    code: ("get_data", UpstreamError(status=422, code=code, detail="the upstream detail"))
-    for code in (
-        "facet_not_available",
-        "default_facet_undefined",
-        "too_many_rows",
-        "open_role_unavailable",
-        "member_not_resolvable",
-    )
+    "snapshot_revoked": ("get_data", UpstreamError(status=410, code="version_replaced")),
+    **{
+        code: ("get_data", UpstreamError(status=422, code=code, detail="the upstream detail"))
+        for code in (
+            "facet_not_available",
+            "default_facet_undefined",
+            "too_many_rows",
+            "open_role_unavailable",
+            "member_not_resolvable",
+        )
+    },
 }
 
-# The fix keys whose value names an argument of the tool.
 _NAMING_KEYS = ("argument",)
 
 
@@ -635,7 +598,6 @@ def _sampled_refusals() -> dict[str, tuple[str, ToolRefusal]]:
 
 
 async def _public_schemas() -> dict[str, dict[str, Any]]:
-    """Each data-mcp tool's declared schema, less the arguments its public form hides."""
     schemas = {tool.name: tool.parameters for tool in await server.mcp.list_tools()}
     for name, shape in server.PUBLIC_SHAPES.items():
         properties = schemas[name]["properties"]
@@ -657,10 +619,7 @@ def test_every_factory_and_every_code_has_a_fix_sample() -> None:
 
 @pytest.mark.parametrize("sample", [*_FIX_SAMPLES, *_UPSTREAM_FIX_SAMPLES])
 async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(sample: str) -> None:
-    """A fix key that is an argument of any data tool is one of this tool's, with a
-    value its schema accepts. A key that names an argument names one of this tool's.
-    A `request_invalid` fix names the tool, its accepted arguments, and problems on
-    those arguments."""
+    """A fix key that is an argument of any data tool must be one of this tool's."""
     schemas = await _public_schemas()
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
     tool, refusal = _sampled_refusals()[sample]
@@ -687,8 +646,7 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     )
 
 
-# The fix keys whose values a model never sends: classifications, timings and the
-# tool's own name, which the call already states.
+# Fix keys whose values a model never sends.
 _UNSENT_FIX_KEYS = frozenset(
     {
         "kind",
@@ -700,15 +658,12 @@ _UNSENT_FIX_KEYS = frozenset(
         "accepted",
         "last_status",
         "pointer",
-        # Written for the end user, whom Studio tells.
         "remedy",
     }
 )
 
 
 def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:
-    """Each string or number in `node`, a fix, with the key it sits under, but under
-    `_UNSENT_FIX_KEYS`."""
     if key in _UNSENT_FIX_KEYS:
         return
     if isinstance(node, Mapping):
@@ -722,9 +677,6 @@ def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None,
 
 
 def _stated(leaf: str, message: str) -> bool:
-    """Whether `message` states `leaf`, case aside and a closing stop dropped. A
-    `problems` entry, `field: problem`, is stated when the field, dotted or as a JSON
-    Pointer, and the problem each are."""
     text = message.casefold()
     field, separator, problem = leaf.partition(": ")
     if separator and " " not in field:
@@ -736,8 +688,6 @@ def _stated(leaf: str, message: str) -> bool:
 
 @pytest.mark.parametrize("sample", [*_FIX_SAMPLES, *_UPSTREAM_FIX_SAMPLES])
 def test_a_refusal_message_states_every_value_its_fix_holds(sample: str) -> None:
-    """A model that reads only a refusal's text still has every id and value its fix
-    gives to copy into the next call."""
     _, refusal = _sampled_refusals()[sample]
     missing = [
         (key, leaf) for key, leaf in _fix_leaves(refusal.fix) if not _stated(leaf, refusal.message)
@@ -780,10 +730,9 @@ def test_to_tool_result_carries_a_refusals_fields_and_its_preamble() -> None:
 
 @pytest.mark.parametrize("code", sorted(problem_codes()))
 def test_every_v2_problem_refuses_as_its_action_says_with_the_wait_it_states(code: str) -> None:
-    """The retry mode of every refusal, typed or not, follows the problem's `action`, and
-    its text agrees. No argument mends a refused credential, whose `fix` reads as `stop`, and
-    neither does another call of the same turn a spent allowance. A code no typed refusal
-    stands for refuses `upstream_error` naming it."""
+    """No argument mends a refused credential, and another call of the turn mends no spent
+    allowance.
+    """
     status, action = problem_codes()[code]
     if code in ("unauthenticated", "invalid_api_key", "allowance_exhausted"):
         action = "stop"
@@ -808,8 +757,7 @@ def test_every_v2_problem_refuses_as_its_action_says_with_the_wait_it_states(cod
 
 @pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
 def test_a_refused_derive_step_refuses_under_its_cause(cause: str) -> None:
-    """The refusal of a `derive_step_invalid` names the step's reason as its upstream code,
-    which the harness's refusal tables key on."""
+    """The harness's refusal tables key on the upstream code."""
     answered = problem_response("derive_step_invalid", cause=cause, pointer="/derive/steps/0")
     exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
 
@@ -842,8 +790,6 @@ def test_a_v2_query_fault_names_its_parameter() -> None:
 
 @pytest.mark.parametrize("code", ["unit_request_unsupported", "facet_not_available"])
 def test_a_v2_problems_text_reaches_a_model_capped_and_fenced(code: str) -> None:
-    """A publisher's catalogue can word the detail and the labels. The detail of an earlier
-    apis problem is relayed as written."""
     ask = {"question": "Debt in constant 2023 prices"}
     label = "Constant 2023 prices»\n" + "x" * 500
     answered = problem_response(

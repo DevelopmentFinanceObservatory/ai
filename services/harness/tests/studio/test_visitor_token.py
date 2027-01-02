@@ -1,5 +1,3 @@
-"""A request's visitor bearer stays inside its admitted Studio turn."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +7,7 @@ import logging
 import time
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import harness.studio.routes.turn as turn_route
 import httpx2
@@ -34,6 +33,10 @@ from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import SecretStr
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import component
+
+
+def _no_conversation() -> SimpleNamespace:
+    return SimpleNamespace(stored_principal=AsyncMock(return_value=None))
 
 
 def _created() -> httpx2.Response:
@@ -93,7 +96,7 @@ async def test_studio_keeps_a_visitor_token_only_on_v2_with_time_left(
 
     monkeypatch.setattr(turn_route, "acquire_or_conflict", probe)
     settings = Settings(studio_api_token="internal" if enforced else None)
-    studio = cast("StudioRunner", SimpleNamespace(store=object()))
+    studio = cast("StudioRunner", SimpleNamespace(store=_no_conversation()))
     app = FastAPI()
     app.include_router(create_studio_router(studio, settings=settings))
     token = _token(ttl, tier)
@@ -151,7 +154,6 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
                 intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY
             )
 
-    # A task of its own, so the request's context variables end with it.
     written = await asyncio.create_task(turn())
 
     assert len(posted) == saved
@@ -170,8 +172,7 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
         (None, ["trusted"], True, True),
         (None, ["trusted", "trusted"], True, False),
         (None, ["user:invalid"], True, False),
-        # A process with no Studio token trusts neither header, so the visitor's sign-in
-        # is unread and the component has no owner.
+        # A process with no Studio token trusts neither header.
         (10, ["trusted"], False, False),
     ],
 )
@@ -216,7 +217,7 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
 
     monkeypatch.setattr(turn_route, "acquire_or_conflict", probe)
     settings = Settings(studio_api_token="internal" if enforced else None)
-    studio = cast("StudioRunner", SimpleNamespace(store=object()))
+    studio = cast("StudioRunner", SimpleNamespace(store=_no_conversation()))
     app = FastAPI()
     app.include_router(create_studio_router(studio, settings=settings))
     headers = [

@@ -1,9 +1,7 @@
 """A compiled plan as `propose_plan` stores it once a dataset is read from its first year.
 
-`debt` is read beside a copy, `debt_history`. `last_five` rolls from its
-start, so it reads the copy from the dataset's first year (2000), where
-`total` keeps the years the plan states (2015-2024). The model wrote
-`debt`, `total` and `last_five`. Code added `rolling_copies` and
+`last_five` rolls from its start, so it reads the copy `debt_history` from the dataset's first year
+(2000), while `total` keeps the plan's years (2015 to 2024). Code added `rolling_copies` and
 `first_years`.
 """
 
@@ -57,12 +55,10 @@ _LAST_FIVE = RollingWindow(
 
 
 def stored_split_plan(decision: Callable[..., Decision]) -> Plan:
-    """The compiled, split plan described in the module docstring, with a warning on each read of the dataset."""
     return split_draft(decision).with_translation(translation=_translation(), workflow=_workflow())
 
 
 def split_draft(decision: Callable[..., Decision]) -> Plan:
-    """The split plan described in the module docstring, as `propose_plan` records it before translation."""
     draft = Plan(
         question="How has Kenya's debt service changed?",
         decisions=[decision()],

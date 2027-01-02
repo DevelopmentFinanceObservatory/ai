@@ -1,6 +1,4 @@
-"""Tests for `harness.plan.terms.operations` (the closed set the translator may propose)
-and `harness.plan.model.proof.mismatches` (whether an operation carries out a requirement).
-"""
+"""The closed set of operations the translator may propose."""
 
 from __future__ import annotations
 
@@ -135,8 +133,7 @@ def test_operations_are_told_apart_by_kind() -> None:
 
 
 def test_an_operation_of_an_unknown_kind_is_rejected() -> None:
-    # The set is closed: what the compiler cannot map, the translator cannot
-    # propose.
+    # What the compiler cannot map, the translator cannot propose.
     with pytest.raises(ValidationError, match="kind"):
         OPERATIONS.validate_python(
             [{"kind": "deflate", "id": "real", "requirement_id": "r", "input": "debt"}]
@@ -144,8 +141,7 @@ def test_an_operation_of_an_unknown_kind_is_rejected() -> None:
 
 
 def test_an_operation_carries_no_tool_argument() -> None:
-    # Column names, frame references and tool arguments are the compiler's to
-    # write; a proposal that carries one is rejected, not passed through.
+    # Column names, frame references and tool arguments are the compiler's to write.
     with pytest.raises(ValidationError, match="frame_ref"):
         AggregateOperation(
             id="totals",
@@ -158,8 +154,7 @@ def test_an_operation_carries_no_tool_argument() -> None:
 
 
 def test_an_aggregate_states_its_own_group_by() -> None:
-    # Mirrors `AggregateRequirement`, which also has no default: the
-    # translator has to say what it groups by, not inherit a guess.
+    # The translator has to say what it groups by, not inherit a guess.
     with pytest.raises(ValidationError, match="Field required"):
         AggregateOperation(
             id="totals", requirement_id="annual_totals", input="debt", reduction=Reduction.SUM
@@ -254,6 +249,19 @@ def test_a_quotient_of_states_a_denominator_axis_only_with_an_axis() -> None:
         )
 
 
+def test_a_share_of_one_total_states_no_denominator_axis() -> None:
+    with pytest.raises(ValidationError, match="denominator_axis"):
+        ShareOfOperation(
+            id="share",
+            requirement_id="share",
+            numerator=Side(input="debt"),
+            denominator=Side(input="gdp"),
+            axis="recipient",
+            denominator_scope=DenominatorScope.POOLED,
+            denominator_axis="country",
+        )
+
+
 def test_a_join_sides_must_differ() -> None:
     with pytest.raises(ValidationError, match="left and right must differ"):
         JoinOperation(id="joined", requirement_id="joined", left="debt", right="debt")
@@ -290,14 +298,12 @@ def test_a_translation_names_at_least_one_operation_and_one_terminal() -> None:
     ids=lambda cls: cls.__name__,
 )
 def test_the_json_schema_advertises_kind_as_required(tagged: type[TaggedModel]) -> None:
-    # `kind` has a default so code constructing one need not state it, but the
-    # translator proposing from the schema has to: the union picks a member
-    # by it, and a proposal without one is `union_tag_not_found`.
+    # The union picks a member by `kind`, so a model's proposal has to state it, although it has a
+    # default.
     assert tagged.model_json_schema()["required"][0] == "kind"
 
 
 def test_the_translation_schema_advertises_kind_as_required_for_every_tagged_part() -> None:
-    # Ten operations, and the six predicates a filter carries.
     definitions = Translation.model_json_schema()["$defs"]
     tagged = {
         name: schema
@@ -309,12 +315,8 @@ def test_the_translation_schema_advertises_kind_as_required_for_every_tagged_par
     assert all(schema["required"][0] == "kind" for schema in tagged.values())
 
 
-# --- harness.plan.model.proof.mismatches --------------------------------------------------------
-#
-# `satisfied_by` maps a requirement id to the id of the operation
-# `harness.pipeline.compilation.compile` established carries it out. Every case below assumes
-# "annual_debt_service" is carried out by the retrieval "debt", so a side or
-# input naming "debt" resolves.
+# By requirement id, the operation that carries it out. Every case below assumes
+# "annual_debt_service" is carried out by the retrieval "debt".
 
 SATISFIED_BY = {"annual_debt_service": "debt", "annual_gdp": "gdp"}
 
@@ -491,6 +493,9 @@ def test_mismatches_checks_a_share_ofs_sides() -> None:
         update={"denominator": Side(input="debt", entity="Kenya")}
     )
     assert mismatches(requirement, wrong_denominator, SATISFIED_BY) == ["denominator"]
+
+    of_another_place = matching.model_copy(update={"denominator_axis": "country"})
+    assert mismatches(requirement, of_another_place, SATISFIED_BY) == ["denominator_axis"]
 
 
 @pytest.mark.parametrize(

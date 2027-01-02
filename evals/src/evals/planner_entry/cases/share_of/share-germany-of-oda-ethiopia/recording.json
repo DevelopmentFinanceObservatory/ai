@@ -3,10 +3,10 @@
     "196b3a80338af19e",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
-    "38cbd3949adf2e91",
     "41e355b334fb38dc",
     "41f4a42766ed094c",
     "61599b1d1d919754",
+    "72b0136c224fbd07",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -208,8 +208,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -217,22 +217,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_a9a2c9a024af585a93a693fa88a0e3f0",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17375,7 +17375,7 @@
   "translation": {
     "answers": [
       "8d0f94c2c01dd53c",
-      "aab6d0d10fec7ff5"
+      "e1fd840e5828cef0"
     ],
     "resolved": {}
   }

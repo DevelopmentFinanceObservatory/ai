@@ -1,7 +1,4 @@
-"""Tests for reading a `search` answer into selectable sources
-(`harness.plan.search.answer.outcome_from_answer`) and a held spec block back into one
-(`harness.plan.search.envelope`), and for the named sets a source states
-(`harness.plan.search.groups`)."""
+"""A `search` answer and a stored spec block read into selectable sources and named sets."""
 
 from __future__ import annotations
 
@@ -69,8 +66,7 @@ SPEC_OTHER = "spec_" + "b" * 32
 
 
 def _v1_spec(spec_id: str = SPEC_KENYA, **resolved: Any) -> dict[str, Any]:
-    """A version 1 spec block a stored conversation holds, read only once converted
-    (`converted_block`)."""
+    """A stored conversation has such blocks, which are read only once converted."""
     fields: dict[str, Any] = {
         "rendered_sentence": "external debt service paid by Kenya, 2015 to 2024",
         "coverage": {
@@ -90,7 +86,6 @@ def _v1_spec(spec_id: str = SPEC_KENYA, **resolved: Any) -> dict[str, Any]:
 
 
 def _part(status: str, **fields: Any) -> dict[str, Any]:
-    """A route 4 part of `status`, with `fields`."""
     return {"index": 0, "status": status, "names": [], "alternatives": [], **fields}
 
 
@@ -104,7 +99,6 @@ def _definite(spec_id: str = SPEC_KENYA, **fields: Any) -> dict[str, Any]:
 
 
 def _answer(*parts: dict[str, Any], **fields: Any) -> dict[str, Any]:
-    """A route 4 answer holding `parts`, the shape one `discover_source` call gets back."""
     return {"parts": list(parts), **fields}
 
 
@@ -136,7 +130,7 @@ def test_an_unrecognised_status_is_refused() -> None:
 
 
 def test_an_answer_with_other_than_one_part_is_refused() -> None:
-    # Discovery asks one part per call; a compound answer has no single status.
+    # A compound answer has no single status.
     with pytest.raises(ValueError, match="2 parts"):
         outcome_from_answer(_answer(_definite(), _part("no_data")))
     with pytest.raises(ValueError, match="0 parts"):
@@ -170,8 +164,7 @@ def test_a_warning_with_an_unknown_code_or_severity_is_carried_not_refused() -> 
 def test_a_readable_source_is_none_with_a_warning_for_an_unusable_block(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A caller naming by the source reads an unusable block, one keeping no `/v2`
-    part, as none, logged once, and a usable one as `source_from_spec_block` reads it."""
+    """An unusable block has no `/v2` part, and is logged once."""
     part = _definite()
     block = entry_block(part)
     assert readable_source(block) == source_from_spec_block(block)
@@ -226,8 +219,7 @@ def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:
 def test_a_source_is_one_statvar_exactly_when_search_states_it_serves_one(
     members: dict[str, int], family: bool, counted: int
 ) -> None:
-    """Search states how many members a build serves only once the membership settled,
-    so an unsettled membership reads as a family whatever it confirmed."""
+    """Search states a count only once the membership settled. An unsettled one reads as a family."""
     source = outcome_from_answer(_answer(_definite(members=members))).sources[0]
 
     assert is_family(source) is family
@@ -251,8 +243,7 @@ def test_only_a_pinned_identity_names_its_statvar(
     assert pinned_stat_var(identity) == pinned
 
 
-# A part's `expanded_to_children` assumption, as route 4 states the codes the code
-# index widened a slot's named codes to.
+# The codes the code index widened a slot's named codes to, as route 4 states them.
 _HEALTH_WIDENED = {
     "code": "expanded_to_children",
     "about": "how:crsPurpose",
@@ -333,9 +324,7 @@ def test_only_a_described_definition_states_slot_codes(definition: dict[str, Any
 
 
 def test_a_slot_bound_in_a_form_no_reader_reads_is_refused() -> None:
-    """A slot bound in a form dfo-apis refuses admits codes no reader knows: the family
-    reads refuse it, so one family over it holds no narrower one, where a slot left out
-    would admit every code."""
+    """Its codes are unknown, and a slot left out would admit every code."""
     health = identity_v2.edited(
         "absent",
         shape={**identity_v2.vector("absent")["shape"], "slots": {"sector": "Health"}},
@@ -355,9 +344,7 @@ def test_a_slot_bound_in_a_form_no_reader_reads_is_refused() -> None:
 
 
 def test_every_reader_of_an_unread_slot_binding_answers_it_as_unknown() -> None:
-    """Each caller of the slot reads turns a slot bound in a form no reader reads into
-    its own unknown: no breakdown level, every summable slot's codes unknown (which
-    keeps two parts' flows together), and a part no source reads from."""
+    """The unknown keeps two parts' flows together, and gives no breakdown level and no source."""
     health = identity_v2.edited(
         "absent",
         shape={
@@ -380,8 +367,7 @@ def test_every_reader_of_an_unread_slot_binding_answers_it_as_unknown() -> None:
 
 
 def test_a_resubmit_posts_each_set_without_its_total() -> None:
-    """A set read as its published total and one read as its members are each posted
-    by label and ref, with no total."""
+    """A set read as its published total and one read as its members post alike."""
     names = [
         {
             "kind": "recipient",
@@ -419,8 +405,8 @@ def test_a_resubmit_posts_each_set_without_its_total() -> None:
     }
 
 
-# "the DAC" bound to the set's registry id alone, "DAC countries" bound to the
-# set's published total and its members, and "Kenya".
+# "the DAC" bound to its registry id alone, "DAC countries" to its published total and members, and
+# "Kenya".
 _DAC_ROWS = [
     BoundEntity(identity="the DAC", text="the DAC", refs=("groups/OECD.DAC",)),
     BoundEntity(
@@ -440,9 +426,7 @@ def _dac_block(
     provenance: str | None,
     member_role: str = "origin",
 ) -> dict[str, Any]:
-    """Aid from `members` of the DAC, on the `member_role` column, to Kenya, published
-    by `provenance`, or by a dataset the block does not state, as a converted
-    conversation holds it (`converted_block`)."""
+    """Aid from DAC `members` to Kenya. With no `provenance`, the block states no dataset."""
     facets = {"provenance": {"basis": "bound", "ref": provenance, "label": provenance}}
     return converted_block(
         _v1_spec(
@@ -477,8 +461,7 @@ _BOTH = ("country/DEU", "country/FRA")
             "origin",
             id="same-parties",
         ),
-        # The same members on the recipient column are other parties: neither
-        # set row names them there.
+        # The same members on the recipient column are other parties.
         pytest.param(
             "oecd/dac/crs",
             _BOTH,
@@ -488,9 +471,8 @@ _BOTH = ("country/DEU", "country/FRA")
             "destination",
             id="same-members-on-another-role",
         ),
-        # Germany is gone from the donor side, so neither set row names what the
-        # compiled block binds, though the block states the set's registry id the
-        # switch posted, and the set's name falls to its label.
+        # Germany is gone from the donor side, so neither set row names what the block binds, though
+        # it states the registry id the switch posted.
         pytest.param(
             "oecd/dac/crs",
             ("country/FRA",),
@@ -509,7 +491,6 @@ _BOTH = ("country/DEU", "country/FRA")
             "origin",
             id="other-source",
         ),
-        # Neither block states a dataset, so no source is confirmed for either.
         pytest.param(
             None,
             _BOTH,
@@ -552,8 +533,7 @@ _G7 = tuple(f"country/{code}" for code in ("CAN", "DEU", "FRA", "GBR", "ITA", "J
 
 
 def _g7_block(spec_id: str, members: tuple[str, ...]) -> dict[str, Any]:
-    """Aid from `members` of the G7, read as its members, to Kenya, as a converted
-    conversation holds it (`converted_block`)."""
+    """Aid from G7 `members` to Kenya, as a converted conversation has it."""
     return converted_block(
         _v1_spec(
             spec_id,
@@ -570,8 +550,8 @@ def _g7_block(spec_id: str, members: tuple[str, ...]) -> dict[str, Any]:
     ("members", "named"),
     [
         pytest.param(_G7, _G7, id="same-members"),
-        # Search restores the set the switch posted over the one member left, so
-        # the block states the set's ref; "G7" is not that member.
+        # Search restores the posted set over the one member left, so the block states the set's
+        # ref, but "G7" is not that member.
         pytest.param(("country/DEU",), (), id="narrowed"),
     ],
 )
@@ -663,9 +643,9 @@ def test_a_switched_dataset_keeps_the_names_its_origins_parties_had(
     members: bool,
     named: tuple[str, ...],
 ) -> None:
-    """A stored dataset is described by its parties alone. The set asked for names what
-    the switched dataset's definition binds in its place; a party asked for by itself
-    names only itself. A second switch, from the block the first left, does the same."""
+    """The set asked for names what the definition binds in its place. A lone party names only
+    itself.
+    """
     asked = FlowDataset(SPEC_KENYA, "Aid", **origin).pin().block
     # A described part names its parties as asked, whatever words the search had.
     stored = entry_block(FlowDataset(SPEC_OTHER, "Aid", entities=bound).part)
@@ -683,7 +663,7 @@ def test_a_switched_dataset_keeps_the_names_its_origins_parties_had(
             assert tuple(one.ref for one in own_parties(entity, source)) == named
 
 
-# A recorded flow to Africa and to developing countries, each read as its published total.
+# Recorded: a flow to Africa and to developing countries, each read as its published total.
 _TWO_SETS = json.loads(
     (
         Path(__file__).parents[4]
@@ -694,16 +674,13 @@ _TWO_SETS = json.loads(
 
 
 def _to_africa_and(africa: list[dict[str, Any]]) -> dict[str, Any]:
-    """The block of `_TWO_SETS` with `africa`, names of recipients, for Africa's total."""
     names = [name for name in _TWO_SETS["names"] if name.get("node") != "DACAfrica"]
     recipients = [{"kind": "recipient", "origin": "asked"} | name for name in africa]
     return entry_block({**_TWO_SETS, "names": [*recipients, *names]})
 
 
 def test_a_switch_tells_two_sets_on_one_side_apart() -> None:
-    """With Africa and the developing countries both on the recipient side, a switch of the
-    measure renames neither. A switch of Africa's reading keeps Africa for the parties the
-    option binds, and leaves the developing countries' total as it is."""
+    """A switch of Africa's reading leaves the developing countries' total as it is."""
     stated = entry_block(_TWO_SETS)
     measured = with_switched_names(copy.deepcopy(stated), origin=stated)
     assert paired_labels(stated, measured) == {
@@ -751,12 +728,10 @@ def test_a_switch_tells_two_sets_on_one_side_apart() -> None:
 
 
 def paired_labels(before: dict[str, Any], after: dict[str, Any]) -> dict[str, str | None]:
-    """The label of each set `before` states, with the one `after` states the same set by."""
     pairs = paired_sets(source_from_spec_block(before).groups, source_from_spec_block(after).groups)
     return {old.label: new.label if new is not None else None for old, new in pairs}
 
 
-# Asia's and Africa's published totals, each listing its member countries.
 _ASIA = WholeSide(
     bound=("DACAsia",),
     group=ResolvedGroup(
@@ -804,10 +779,10 @@ _AFRICA = WholeSide(
 def test_a_whole_holds_a_party_one_of_its_datasets_holds(
     whole: list[WholeSide], exact: bool, held: Containment
 ) -> None:
-    """Kenya against a whole read on one or several datasets: the whole holds Kenya
-    where one of them does, and shows Kenya outside only where every one does. A
-    dataset binding a party with no named set shows nothing unless what it binds is
-    all it holds."""
+    """The whole shows Kenya outside only where every one of its datasets does.
+
+    A dataset binding a party with no named set shows nothing unless what it binds is all it has.
+    """
     assert parties_outside(["country/KEN"], whole, part_group=None, bound_is_exact=exact) == held
 
 
@@ -815,8 +790,6 @@ def test_a_whole_holds_a_party_one_of_its_datasets_holds(
 def test_a_sources_whole_side_reads_its_identity_by_the_side_each_key_names(
     source: Callable[..., SelectedSource], key: str
 ) -> None:
-    """An identity keyed by the receiving side's role column or by the party's word
-    binds Kenya on `destination`, and nothing on `origin`."""
     found = source(identity={"stat_var": "ODA", "entities": {key: ["country/KEN"]}})
 
     sides = (source_whole_side(found, "destination"), source_whole_side(found, "origin"))
@@ -887,9 +860,7 @@ def test_a_name_stating_total_of_is_its_groups_total_and_the_party_served(
     groups: list[tuple[str, str, str | None]],
     served: list[str],
 ) -> None:
-    """A name stating `total_of` is the total its dataset publishes for the group
-    that node names: the group's `total`, made a group even with no member names, and
-    the one party the part serves for it, unless the part names its members."""
+    """The group is made even with no member names."""
     part = {"names": names}
 
     assert [(g.ref, g.label, g.total) for g in answer_groups(part)] == groups

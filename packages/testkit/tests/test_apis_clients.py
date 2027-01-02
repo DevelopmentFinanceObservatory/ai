@@ -1,16 +1,8 @@
-"""Every reply dfo-ai's four dfo-apis clients receive is held to the pinned contract
-(`testkit.apis_clients`), however a test serves it.
+"""Every reply dfo-ai's dfo-apis clients receive is checked against the pinned contract. The source
+is searched for three ways past that check: a client the root `conftest.py` does not name, a
+method patched on a client's class, and a stand-in that answers unchecked bodies.
 
-Three ways past that check are found in source. `unlisted_clients` finds a module that builds
-an HTTP client for dfo-apis the root `conftest.py` does not name. `patched_clients` finds a
-method of a client patched on its class. `unchecked_stand_ins` finds a class or namespace
-standing in for any of the four, or a subclass of one, that answers bodies no transport
-served, unless it holds them to the contract itself (`testkit.stub_transport.checked_body`).
-`_ALLOWED` and `_OTHER_CLIENTS` name the ones that do so on purpose, each with its reason.
-
-A stand-in is told by the names and leading parameters of its methods. One that renames them,
-and a replaced function that calls a client, are not found. Nor is a module that takes its
-base URL as a parameter and passes it to a client in no `base_url` keyword.
+A stand-in that renames its methods or parameters is not found.
 """
 
 from __future__ import annotations
@@ -38,7 +30,6 @@ from testkit.stub_transport import AUDIT_ENV, REPORT_ENV, off_contract
 _WORKSPACE = Path(__file__).resolve().parents[3]
 _CLIENTS = (LiveApisClient, UpstreamClient, PlatformAssembler, RunnerClient)
 _NAMES = frozenset(client.__name__ for client in _CLIENTS)
-# The trees the suites' doubles live in.
 _SUITES = (
     "packages/*/tests",
     "services/*/tests",
@@ -51,7 +42,6 @@ _PLATFORM_RESULTS = (
     "answers what `PlatformAssembler` makes of a reply (`WriteReply`, `Refusal`, a frame view, "
     "a release document or a version 1 component), a shape the contract does not describe"
 )
-# Each stand-in for `PlatformAssembler`, by its file, with the methods it answers.
 _PLATFORMS = {
     "services/harness/tests/public_mcp/server/test_parent.py": {
         "_HoldingPlatform": ("create_component", "get_component", "get_frame_view"),
@@ -103,7 +93,6 @@ _ALLOWED = {
         for method in methods
     },
 }
-# Each module `unlisted_clients` finds whose replies need no check.
 _OTHER_CLIENTS = {
     "evals/src/evals/planner_entry/live_surface.py": (
         "reads the /docs page of a live dfo-apis to tell whether it answers"
@@ -122,7 +111,6 @@ _COMPONENT = "comp_" + "0" * 26
 
 
 def _stale(_: httpx2.Request) -> httpx2.Response:
-    """A route 4 answer without the members the contract requires."""
     return httpx2.Response(200, json={"parts": []})
 
 
@@ -152,7 +140,6 @@ def _live(transport: httpx2.AsyncBaseTransport | None = None) -> LiveApisClient:
 
 
 def _imported(_: pytest.MonkeyPatch, folder: Path) -> LiveApisClient:
-    """A client over a transport another module builds."""
     (folder / "planted_wire.py").write_text(
         "import httpx2\n"
         "def wire():\n"
@@ -174,8 +161,6 @@ def _patched(target: Callable[[LiveApisClient], object], name: str, value: objec
 
 @pytest.fixture(autouse=True)
 def _enforcing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The check refuses here, whatever mode the run lists replies in, and each refusal is
-    the test's own."""
     monkeypatch.delenv(REPORT_ENV, raising=False)
     monkeypatch.delenv(AUDIT_ENV, raising=False)
     yield
@@ -344,7 +329,6 @@ def _called(call: ast.Call) -> str:
     return getattr(call.func, "id", getattr(call.func, "attr", ""))
 
 
-# The calls that build an HTTP client or send a request with none, by library.
 _VERBS = frozenset({"request", "stream", "get", "post", "put", "patch", "delete", "head"})
 _HTTP = {
     "httpx2": _VERBS | {"AsyncClient", "Client"},
@@ -353,13 +337,10 @@ _HTTP = {
     "requests": _VERBS | {"Session"},
     "urllib.request": frozenset({"urlopen", "Request", "build_opener"}),
 }
-# The names a module reads dfo-apis' base URL by: the setting, its variable and the evals'
-# checked reader of it.
 _BASE_URL = frozenset({"dfo_apis_url", "DFO_APIS_URL", "apis_url"})
 
 
 def _imports(module: ast.Module) -> dict[str, str]:
-    """What each imported name of `module` stands for, as a dotted path."""
     names = {}
     for node in ast.walk(module):
         if isinstance(node, ast.Import):
@@ -373,7 +354,6 @@ def _imports(module: ast.Module) -> dict[str, str]:
 
 
 def _is_http(node: ast.expr, imports: dict[str, str]) -> bool:
-    """Whether `node` names one of the calls in `_HTTP`."""
     root, dot, rest = ast.unparse(node).partition(".")
     library, _, name = (imports.get(root, "") + dot + rest).rpartition(".")
     return name in _HTTP.get(library, ())
@@ -386,9 +366,9 @@ def _reads_base_url(node: ast.AST) -> bool:
 
 
 def unlisted_clients(root: Path) -> list[str]:
-    """Each module under `root`'s source trees that builds an HTTP client, or subclasses one,
-    and reads dfo-apis' base URL or passes a `base_url`. The `_client` a class in `_CLIENTS`
-    sets on itself is the one the check covers, so it counts for neither."""
+    """The `_client` a class in `_CLIENTS` sets on itself is the one the check covers, so it does
+    not count.
+    """
     found = []
     for relative, module in _modules(root, _SOURCES):
         imports = _imports(module)
@@ -421,7 +401,6 @@ def unlisted_clients(root: Path) -> list[str]:
 
 
 def patched_clients(root: Path) -> list[str]:
-    """Each method of a client a suite patches on its class, as `<file>: <class>.<method>`."""
     found = []
     for relative, module in _modules(root, _SUITES):
         for node in ast.walk(module):
@@ -440,13 +419,13 @@ def patched_clients(root: Path) -> list[str]:
     return found
 
 
-# The public functions of a client that answer nothing dfo-apis sent.
 _BODILESS = frozenset({"aclose", "public_url", "caller_headers"})
 
 
 def _calls() -> dict[str, list[tuple[tuple[str, ...], bool]]]:
-    """How each method of `_CLIENTS` that answers what dfo-apis sent is called: its
-    positional parameters, and whether it takes keywords beside them."""
+    """The positional parameters of each method that answers what dfo-apis sent, and whether it
+    takes keywords beside them.
+    """
     calls: dict[str, list[tuple[tuple[str, ...], bool]]] = {}
     for client in _CLIENTS:
         for name, method in vars(client).items():
@@ -459,13 +438,11 @@ def _calls() -> dict[str, list[tuple[tuple[str, ...], bool]]]:
 
 
 _CALLS = _calls()
-# A namespace states no parameters, so the names any object has are left out of its sweep.
+# The names any object has are left out.
 _NAMED = frozenset(_CALLS) - {"request", "get", "post"}
 
 
 def _stands_in(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Whether `method` is named as a method of a client and takes a call to it: the same
-    first positional parameters, or for a method of none, keywords alone or nothing."""
     arguments = method.args
     names = tuple(argument.arg for argument in (*arguments.posonlyargs, *arguments.args))[1:]
     keywords = bool(arguments.kwonlyargs or arguments.kwarg)
@@ -481,7 +458,6 @@ def _stands_in(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _overrides(owner: ast.ClassDef, method: str) -> bool:
-    """Whether `owner` subclasses a client by name and `method` replaces one of its own."""
     bases = {ast.unparse(base).rpartition(".")[2] for base in owner.bases}
     return any(
         client.__name__ in bases and inspect.isfunction(vars(client).get(method))
@@ -501,9 +477,6 @@ def _is_call(node: ast.AST) -> bool:
 
 
 def unchecked_stand_ins(root: Path) -> list[str]:
-    """Each stand-in for a client under `root`'s suite trees whose bodies go unchecked: a
-    class's method as `<file>: <class>.<method>`, or a method given to a `SimpleNamespace` as
-    `<file>: SimpleNamespace.<method>`."""
     found = []
     for relative, module in _modules(root, _SUITES):
         for node in ast.walk(module):

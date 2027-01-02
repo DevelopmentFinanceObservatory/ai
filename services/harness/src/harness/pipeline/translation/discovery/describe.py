@@ -1,5 +1,3 @@
-"""The shapes discovery shows for sources: compact sources, the current draft and the requirement revision."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -22,25 +20,12 @@ from harness.plan.terms.workflow import SelectedSource
 
 
 def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[str, object]:
-    """What a model needs to know about a source: enough to judge it, and to name
-    it only when it may.
+    """What a model needs to know about a source: enough to judge it, and to name it only when it
+    may.
 
-    Refs and identity documents stay out: the model never writes them, and the
-    compiler reads them from the log. A source that is not selectable -- a
-    candidate among several, a nearest match to an ask with no data -- is
-    described without its `spec_id`, so the only way it reaches a referral is
-    through the code that attaches candidates from the log. `searched_as` is
-    always shown, so a reader sees the phrase that found the source without
-    comparing it against the requirement. `measure` is what the source
-    measures, by `search`'s label; `measure_count` says how many StatVars
-    it holds (`harness.plan.search.families.stat_var_count`), "at least" that many when
-    the count is a floor; and `varies_by`, present only when the source has
-    axes its definition leaves open, names them; an axis it binds is left out. The description
-    names no StatVar.
-    `open_entity_axes`, present only when
-    the source leaves an entity axis open, names each one and how many members
-    it holds, the population a requirement's `across` covers. `definition` carries
-    the source's recorded StatVar description (`SelectedSource.definition`).
+    Refs and identity documents stay out, since the model never writes them. A source that is not
+    selectable has no `spec_id` here, so it reaches a referral only through the code that attaches
+    candidates from the log.
     """
     open_entity_axes = [
         {"column": axis.column, "members": axis.member_count}
@@ -67,11 +52,6 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
 
 
 def _measure_count(source: SelectedSource) -> str | None:
-    """How many StatVars `source` holds, in words: "at least" that many when `search` states the count as a floor.
-
-    A served count is exact. Without one, the confirmed members are a floor
-    when `search` says so (`stat_var_member_count_exact`).
-    """
     count = stat_var_count(source)
     if count == 0:
         return None
@@ -79,20 +59,15 @@ def _measure_count(source: SelectedSource) -> str | None:
 
 
 def stat_var_count_text(count: int, *, floor: bool) -> str:
-    """`count` StatVars in words, "at least" that many when the count is a `floor`."""
     if floor:
         return f"at least {count:,} StatVars"
     return "1 StatVar" if count == 1 else f"{count:,} StatVars"
 
 
-# The members of a source's description that name one retrieval of it: the
-# spec_id it is retrieved under and the phrase its requirement was searched as.
 _RETRIEVAL_KEYS = ("spec_id", "searched_as")
 
 
 def _retrieval(compact: Mapping[str, object], first: Mapping[str, object]) -> dict[str, object]:
-    """One retrieval of the dataset `first` describes: its `_RETRIEVAL_KEYS`, the
-    coverage Search states for its period, and `has_data` when it differs from `first`'s."""
     return {
         **{key: compact[key] for key in _RETRIEVAL_KEYS},
         "coverage_window": compact["coverage_window"],
@@ -101,23 +76,12 @@ def _retrieval(compact: Mapping[str, object], first: Mapping[str, object]) -> di
 
 
 def described_sources(sources: Sequence[SelectedSource]) -> list[dict[str, object]]:
-    """`sources` as a model reads them, each dataset described once.
+    """`sources` as a model reads them, each dataset described once, so the result grows with the
+    datasets and not with the requirements.
 
-    A workflow holds one source per retrieval, so a dataset several
-    requirements retrieve, under one spec_id or under a copy of it over each
-    requirement's own period, appears once per requirement there. Here two
-    sources are one dataset when their identities are equal apart from the
-    years (`harness.plan.state.plan_slots.dataset_of`), whatever sentence and coverage Search
-    states for each period. Two sources that carry no identity are one
-    dataset when `compact_source` describes them alike apart from
-    `_RETRIEVAL_KEYS` and `definition`, and bind the same `shape_member_digest`
-    (both `None` when `search` states none). Each dataset is listed once, as
-    its first retrieval, in the order given, with the first definition any of
-    its retrievals fetched. Every further retrieval adds its own
-    `_RETRIEVAL_KEYS` and `coverage_window`, and its `has_data` when that
-    differs from the first's, under `also_retrieved_as`, so the result names
-    every spec_id and phrase the workflow holds and the coverage of each
-    period, and grows with the datasets, not with the requirements.
+    Two sources are one dataset when their identities are equal apart from the years, or, with no
+    identity, when they are described alike and bind the same `shape_member_digest`. Every further
+    retrieval adds its `spec_id`, phrase and coverage under `also_retrieved_as`.
     """
     described: list[dict[str, object]] = []
     first_of: dict[bytes, dict[str, object]] = {}
@@ -153,7 +117,6 @@ def described_sources(sources: Sequence[SelectedSource]) -> list[dict[str, objec
 
 
 def current_draft(state: SessionState) -> Plan | dict[str, object]:
-    """Return the draft plan in session state, or the typed problem a tool answers with."""
     plan = load_plan(state)
     if plan is None:
         return problem(
@@ -172,20 +135,11 @@ def current_draft(state: SessionState) -> Plan | dict[str, object]:
 
 
 def requirement_revision(requirement: DatasetRequirement) -> str:
-    """Return the content hash identifying this dataset requirement's own searched content.
+    """The content hash of what this requirement searches, plus its pin.
 
-    Covers exactly what `search_part` sends to `search` -- `measure`,
-    `entities`, `period`, `unit` or `search_unit`, the open role `across` asks for
-    (`requirement_open_roles`), the `source` the question names and the
-    `source_code`, each stated only when there is one -- plus `source_spec_id`,
-    the pin `selectable` honours. Never `decision_ids`, `coverage` or `id`, none of
-    which affects what is searched or what a pin resolves to. Canonical JSON
-    (RFC 8785) under SHA-256, the same discipline `plan_revision` uses for the
-    whole plan: stable across an edit to a different requirement or a
-    decision, and changed exactly when this requirement's own searched
-    content or pin changes. The `kept` parties `search_part` adds for a pin
-    set aside are not covered, since they follow from the pin's source, which
-    `source_spec_id` fixes, and from the plan's readers (`_kept_columns`).
+    It must cover every field `search_part` sends, and never `decision_ids`, `coverage` or `id`, so
+    an edit elsewhere in the plan leaves it unchanged. The `kept` parties `search_part` adds are not
+    covered, since they follow from the pin and the plan's readers.
     """
     content = revision_content(
         requirement, include={"measure", "entities", "period", "unit", "source_spec_id"}

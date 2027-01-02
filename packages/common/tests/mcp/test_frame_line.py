@@ -1,5 +1,3 @@
-"""`common.mcp.frame_line`."""
-
 from __future__ import annotations
 
 from common.mcp.frame_line import frame_line, parse_frame_line

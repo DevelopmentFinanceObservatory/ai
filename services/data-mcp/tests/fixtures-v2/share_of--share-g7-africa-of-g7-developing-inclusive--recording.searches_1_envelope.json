@@ -98,8 +98,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
           "relation": "scope",
           "settled_by": "assumed"
@@ -107,14 +107,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_90e38569bc35ac9e483d94b8706e0e3e",
             "options": [
-              "provider:inclusive"
+              "flow_scope:inclusive"
             ]
           },
-          "id": "provider:inclusive",
+          "id": "flow_scope:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
           "reason": "imputed_coverage",
           "relation": "scope",
@@ -128,8 +128,8 @@
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
           "params": {
             "why": "destination_bilateral"
@@ -155,7 +155,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              1973,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -386,6 +392,7 @@
         },
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]
@@ -745,8 +752,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
           "relation": "scope",
           "settled_by": "assumed"
@@ -754,14 +761,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_90e38569bc35ac9e483d94b8706e0e3e",
             "options": [
-              "provider:inclusive"
+              "flow_scope:inclusive"
             ]
           },
-          "id": "provider:inclusive",
+          "id": "flow_scope:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
           "reason": "imputed_coverage",
           "relation": "scope",
@@ -775,8 +782,8 @@
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
           "params": {
             "why": "destination_bilateral"
@@ -1030,6 +1037,7 @@
         },
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]

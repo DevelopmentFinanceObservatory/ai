@@ -1,83 +1,13 @@
-"""Loads Langfuse observation rows into BigQuery. Run as `python -m harness.langfuse_export`.
+"""Loads Langfuse observation rows into BigQuery, replacing one UTC day's partition at a time.
 
-Each run reads `GET /api/public/v2/observations` for one Langfuse environment, one
-UTC day at a time, and replaces that day's partition of the BigQuery table
-`observations`, which is day-partitioned on `start_time`. A load adds any column
-of `SCHEMA` the table lacks, which rows loaded earlier hold as NULL until their
-day is replaced. The days are the latest loaded day minus one through today, plus
-every day from `BACKFILL_FLOOR` on whose observation count, from
-`GET /api/public/v2/metrics` queries grouped by day, each covering at most
-`DAY_COUNT_CHUNK_DAYS` days, differs from its partition's row count.
-`BACKFILL_FLOOR` is the first day the prod project holds data, and an empty table
-is backfilled from it. `--from DAY` adds every day from DAY (or
-`BACKFILL_FLOOR`, when DAY is earlier) through today to the window, under the
-same rules, so a column added to `SCHEMA` reaches history. A run that fails
-part-way leaves every day it reached replaced whole and every other day as it
-was. For the scheduled window, the next run's count comparison picks up the gap.
-A `--from` run that stops part-way is repaired by rerunning it from the first day
-it did not log, since the scheduled runs skip days whose counts already match and
-a rerun from the original DAY replaces the same leading days again.
+A replace never shrinks a partition. A day that reads fewer rows than its partition has or than
+Langfuse counts is a fault, raised after the other days are processed, and it stays in later runs
+until the counts match. When every day reads no rows the run fails too, since a wrong environment or
+keys for another project read as empty.
 
-`LangfuseReader.observations` returns each observation id once, so an observation
-two pages both hold loads once and `--check-day` counts it once. Of two copies of
-one id it keeps the one with an `endTime` over one without, and otherwise the
-copy seen last, since an observation Langfuse was still updating when an early
-page was cut has no `endTime` yet. A replace never shrinks a partition: a day that
-reads fewer rows than its partition holds, none included, keeps the partition and
-prints both counts. A request error ends the run as `LangfuseError`, and
-`run_export` returns each day's `DayOutcome`.
-A day that reads fewer rows than its partition holds or than Langfuse counts is a
-fault. The run processes the other days and then raises `IncompleteDaysError`
-naming every such day with its counts, and the day stays in later runs until the
-counts match. A partition holding rows Langfuse no
-longer counts, such as an observation deleted in Langfuse, fails every run until
-that day's rows are deleted from the table, after which the next run reloads the
-day. When every day of the run reads no rows, the run raises `EmptyWindowError`
-naming the days and `LANGFUSE_EXPORT_ENVIRONMENT`, since a wrong environment or
-keys for another project read as empty and prod has had turns every day since
-`BACKFILL_FLOOR`. Each day prints a line as it is replaced or kept, and a failure
-prints the day it stopped on before the error.
-
-When the day-count query fails, the run still reads the window from the latest
-loaded day minus one (or `--from` when earlier) through today, which needs no
-count, under the never-shrink rule. It then raises
-`EmptyWindowError` chained from the query's `LangfuseError` when every day read no
-rows, so a wrong environment is always named, and otherwise the query's
-`LangfuseError`, or an `IncompleteDaysError` chained from it and naming it when a
-day read fewer rows than its partition holds.
-
-The rows carry ids, names, the model, times, tokens and cost. `input_tokens` is
-Langfuse's `inputUsage`, which includes the cached input tokens, and
-`cached_input_tokens` is `usageDetails.input_cached_tokens`, NULL when the
-observation has no such key. Requests omit the
-`io` and `metadata` field groups, so prompts and answers stay in
-Langfuse, and `observation_row` copies named fields only, which keeps
-`statusMessage` (it can echo user input) and `userId` out of BigQuery.
-
-Langfuse Cloud's limits are stated beside `REQUEST_INTERVAL_S`. Every
-observations page counts against the organisation's General API bucket, so
-requests go out at most one per `REQUEST_INTERVAL_S`. Metrics queries draw from
-the separate Metrics API bucket and make at most `METRICS_ATTEMPTS` attempts. A
-run makes one day-count query for each `DAY_COUNT_CHUNK_DAYS` days since
-`BACKFILL_FLOOR`, and each `--check-day` makes two queries, spending two to four.
-A 429 waits when its `Retry-After`, in seconds or as an HTTP date, is at most
-`MAX_RETRY_AFTER_S`, and backs off with a doubling wait from `RATE_LIMIT_BACKOFF_S`
-capped at `MAX_RETRY_AFTER_S` when the header is missing or unusable. It ends the
-run with `LangfuseError` when it asks for longer, as an exhausted Metrics bucket
-can, or when the attempts run out. Any other 4xx ends the run at once. A 5xx or a
-transport error is retried with backoff.
-
-`--check-day DAY` reads one day and compares the row count, summed cost and summed
-cached input tokens the mapping produces with `GET /api/public/v2/metrics` for the
-same day and environment. It writes nothing.
-
-Settings come from the environment or `.env`: `LANGFUSE_PUBLIC_KEY`,
-`LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_EXPORT_ENVIRONMENT`, and for
-a load also `EXPORT_BQ_PROJECT` and `EXPORT_BQ_DATASET`.
-
-Exit status: 0 when every day loaded or kept or the check matched, 1 when the
-check found a difference, a request failed, a day read short or the
-whole run read no rows, and 2 when a setting is missing.
+Requests omit the `io` and `metadata` field groups and `observation_row` copies named fields only,
+which keeps prompts, answers, `userId` and `statusMessage`, which can echo user input, out of
+BigQuery.
 """
 
 from __future__ import annotations
@@ -103,34 +33,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKFILL_FLOOR = date(2026, 10, 5)
 TABLE = "observations"
 
-# Every group except `io` and `metadata` (free text) and `time` and `prompt`,
-# which no column reads.
+# Every group except `io` and `metadata` (free text), and `time` and `prompt`, which no column
+# reads.
 FIELD_GROUPS = "core,basic,model,usage,metrics,trace_context"
 PAGE_LIMIT = 1000
-# The limits of Langfuse Cloud's Pro plan, which the dfo organisation holds
-# (https://langfuse.com/faq/all/api-limits): data access for 3 years, which
-# reaches back past `BACKFILL_FLOOR`; a General API bucket of 1,000 requests a
-# minute; and a Metrics API bucket of 500 queries an hour.
-# One page every 0.1 seconds is 600 requests a minute, under the General API bucket.
+# Langfuse Cloud's Pro plan (https://langfuse.com/faq/all/api-limits) allows 1,000 General API
+# requests a minute and 500 Metrics API queries an hour. This interval is 600 requests a minute.
 REQUEST_INTERVAL_S = 0.1
 ATTEMPTS = 5
 BACKOFF_S = 2.0
-# A metrics query's attempts.
 METRICS_ATTEMPTS = 2
-# The most rows a metrics query asks for, Langfuse's maximum `config.row_limit`
-# (https://langfuse.com/docs/metrics/features/metrics-api); the default is 100.
+# Langfuse's maximum `config.row_limit`. The default is 100.
 METRICS_ROW_LIMIT = 1000
-# The days one day-count query covers, one row each, below `METRICS_ROW_LIMIT` so
-# a whole answer never fills it. A run makes one query through 2029-03-22 and two
-# through 2031-09-08, so with `METRICS_ATTEMPTS` an hourly run spends at most 4 of
-# the Metrics bucket's 500 queries an hour until then.
+# One row a day, so it stays below `METRICS_ROW_LIMIT` and a whole answer never fills it.
 DAY_COUNT_CHUNK_DAYS = 900
-# A 429 without a usable `Retry-After` waits this long, doubling with each
-# consecutive 429.
+# Doubles with each consecutive 429 that has no usable `Retry-After`.
 RATE_LIMIT_BACKOFF_S = 15.0
-# The longest a 429 waits. The General API bucket refills within a minute, and a
-# longer `Retry-After`, such as the minutes an exhausted hourly Metrics bucket can
-# name, fails the request at once.
+# The General API bucket refills within a minute. A longer `Retry-After`, as an exhausted hourly
+# Metrics bucket can name, fails the request at once.
 MAX_RETRY_AFTER_S = 60.0
 
 SCHEMA = [
@@ -177,16 +97,16 @@ class ExportSettings(BaseSettings):
     export_bq_dataset: str | None = None
 
     def missing(self, *, load: bool) -> list[str]:
-        """The env var of every setting the mode needs that is unset or blank."""
         names = [name for name in type(self).model_fields if load or not name.startswith("export_")]
         return [name.upper() for name in names if not (getattr(self, name) or "").strip()]
 
 
 class LangfuseError(StatedError):
-    """Langfuse kept failing a request after every retry, refused it, or answered
-    what the job cannot read. `status` is the last answer's HTTP status, None after
-    a transport error. The message leaves the answer's body out, since it can quote an
-    observation."""
+    """Langfuse kept failing a request, refused it, or answered what the job cannot read.
+
+    `status` is the last answer's HTTP status, `None` after a transport error. The message leaves
+    the answer's body out, since it can quote an observation.
+    """
 
     def __init__(self, message: str, *, status: int | None = None) -> None:
         super().__init__(message)
@@ -205,10 +125,11 @@ class EmptyWindowError(StatedError):
 
 
 class IncompleteDaysError(StatedError):
-    """A day read fewer rows than its partition or Langfuse's own count; `days`
-    lists them. A partition holding rows Langfuse no longer counts, such as an
-    observation deleted in Langfuse, fails every run until that day's rows are
-    deleted from the table, after which the next run reloads the day."""
+    """A day read fewer rows than its partition or Langfuse's count.
+
+    A partition with rows Langfuse no longer counts, such as a deleted observation, fails every run
+    until that day's rows are deleted from the table. The next run then reloads the day.
+    """
 
     def __init__(self, message: str, *, days: list[date]) -> None:
         super().__init__(message)
@@ -217,8 +138,6 @@ class IncompleteDaysError(StatedError):
 
 @contextmanager
 def _readable() -> Generator[None]:
-    """Turns a KeyError, TypeError or ValueError from reading a metrics answer into a
-    `LangfuseError` naming its class."""
     try:
         yield
     except (KeyError, TypeError, ValueError) as exc:
@@ -229,12 +148,12 @@ def _readable() -> Generator[None]:
 
 
 def _text(value: object) -> str | None:
-    """Langfuse sends an unset string field as `""`, and BigQuery holds it as NULL."""
+    """Langfuse sends an unset string field as `""`."""
     return value if isinstance(value, str) and value else None
 
 
 def observation_row(observation: Mapping[str, Any]) -> dict[str, Any]:
-    """The BigQuery row for one observation from the v2 API."""
+    """`inputUsage` includes the cached input tokens."""
     return {
         "id": observation["id"],
         "trace_id": observation["traceId"],
@@ -262,12 +181,12 @@ def observation_row(observation: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def window_start(*, latest_loaded: date | None, since: date | None) -> date:
-    """The first day of the run's window, which is read whatever the counts say: the
-    latest loaded day minus one (`BACKFILL_FLOOR` when nothing is loaded), or `since`
-    when earlier, and never before `BACKFILL_FLOOR`. The count comparison sees only
-    observations added or removed, and Langfuse updates an existing observation in
-    place as later events for it arrive (its end time, usage and cost), so the day
-    before the latest loaded day is re-read for the updates a count misses."""
+    """The first day of the window that is read whatever the counts say, never before
+    `BACKFILL_FLOOR`.
+
+    Langfuse updates an observation in place as later events arrive, which the count comparison
+    misses, so the day before the latest loaded day is read again.
+    """
     first = BACKFILL_FLOOR if latest_loaded is None else latest_loaded - timedelta(days=1)
     if since is not None:
         first = min(first, since)
@@ -281,10 +200,9 @@ def export_days(
     langfuse: Mapping[date, int] | None,
     held: Mapping[date, int],
 ) -> list[date]:
-    """The days a run replaces: `first` (the run's `window_start`) through today, and
-    every day from `BACKFILL_FLOOR` on whose Langfuse count differs from its
-    partition's row count. `langfuse` is None when the counts could not be read,
-    which leaves the window."""
+    """The days a run replaces: `first` through today, and every day whose Langfuse count differs
+    from its partition's. `langfuse` is `None` when the counts could not be read.
+    """
     days = {first + timedelta(days=offset) for offset in range((today - first).days + 1)}
     if langfuse is not None:
         days.update(
@@ -300,10 +218,9 @@ def _utc_now() -> datetime:
 
 
 def _rate_limit_wait(retry_after: str | None, consecutive: int, now: datetime) -> float:
-    """How long the `consecutive`th 429 in a row asks to wait: its `Retry-After`, in
-    seconds or as an HTTP date measured from `now`, or a wait doubling from
-    `RATE_LIMIT_BACKOFF_S`, at most `MAX_RETRY_AFTER_S`, when the header is missing or
-    unusable."""
+    """How long to wait after the `consecutive`th 429 in a row. `Retry-After` is in seconds or an
+    HTTP date measured from `now`.
+    """
     seconds = _retry_after_seconds(retry_after, now)
     if seconds is None:
         return min(RATE_LIMIT_BACKOFF_S * 2 ** (consecutive - 1), MAX_RETRY_AFTER_S)
@@ -334,8 +251,9 @@ def _day_bounds(day: date) -> tuple[str, str]:
 
 
 class LangfuseReader:
-    """Reads observations and metrics from the Langfuse public API, one request at a
-    time and at most one per `REQUEST_INTERVAL_S`."""
+    """Reads the Langfuse public API, one request at a time and at most one per
+    `REQUEST_INTERVAL_S`.
+    """
 
     def __init__(
         self,
@@ -395,9 +313,10 @@ class LangfuseReader:
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     def observations(self, day: date) -> list[dict[str, Any]]:
-        """Every observation of the environment whose start time falls on `day` (UTC),
-        each id once. Of two copies of an id, which overlapping pages can hold, the one
-        with an `endTime` wins over one without, and otherwise the later-seen copy."""
+        """Every observation that starts on `day` (UTC), each id once, since overlapping pages can
+        have one twice. A copy with an `endTime` wins over one without, which Langfuse was still
+        updating, and otherwise the later-seen copy.
+        """
         start, end = _day_bounds(day)
         found: dict[str, dict[str, Any]] = {}
         params: dict[str, str | int] = {
@@ -427,10 +346,9 @@ class LangfuseReader:
         dimensions: list[dict[str, str]] | None = None,
         by_day: bool,
     ) -> list[dict[str, Any]]:
-        """The metrics rows for the environment's observations from `first` through
-        `last` (UTC), one row a day when `by_day` and one row otherwise, for each value
-        of `dimensions`, in at most `METRICS_ATTEMPTS` attempts. Raises `LangfuseError`
-        when the answer holds no `data`."""
+        """The metrics rows from `first` through `last` (UTC), one a day when `by_day`. Raises
+        `LangfuseError` when the answer has no `data`.
+        """
         query: dict[str, Any] = {
             "view": "observations",
             "metrics": metrics,
@@ -456,12 +374,11 @@ class LangfuseReader:
             return answer["data"]
 
     def day_counts(self, *, first: date, last: date) -> dict[date, int]:
-        """The observation count Langfuse's metrics report for each day from `first`
-        through `last` that holds observations, read in consecutive queries of at most
-        `DAY_COUNT_CHUNK_DAYS` days. The metrics bucket a day by UTC start time, the
-        bounds `observations` reads. Raises `LangfuseError` when a query fails,
-        answers rows without a readable day and count, or answers `METRICS_ROW_LIMIT`
-        rows, which Langfuse may have cut."""
+        """The observation count of each day that has observations.
+
+        Raises `LangfuseError` when a query fails, answers an unreadable row, or answers
+        `METRICS_ROW_LIMIT` rows, which Langfuse may have cut.
+        """
         counts: dict[date, int] = {}
         while first <= last:
             chunk_last = min(first + timedelta(days=DAY_COUNT_CHUNK_DAYS - 1), last)
@@ -486,9 +403,9 @@ class LangfuseReader:
         return counts
 
     def day_cached_input_tokens(self, day: date) -> int:
-        """The summed `input_cached_tokens` usage Langfuse's metrics report for `day`.
-        The `usageByType` measure sums each usage key, grouped by `usageType`. Raises
-        `LangfuseError` naming the measure when Langfuse refuses it with a 400."""
+        """The summed cached input tokens of `day`. Raises `LangfuseError` naming the measure when
+        Langfuse refuses it with a 400.
+        """
         try:
             rows = self._metrics(
                 first=day,
@@ -513,7 +430,6 @@ class LangfuseReader:
             )
 
     def day_totals(self, day: date) -> tuple[int, float]:
-        """The observation count and summed total cost Langfuse's metrics report for `day`."""
         rows = self._metrics(
             first=day,
             last=day,
@@ -534,13 +450,11 @@ def _table_id(settings: ExportSettings) -> str:
 
 
 def latest_loaded_day(bq: bigquery.Client, table_id: str) -> date | None:
-    """The latest day with a loaded row, or None for an empty table."""
     rows = list(bq.query(f"SELECT DATE(MAX(start_time)) AS day FROM `{table_id}`").result())
     return rows[0]["day"] if rows else None
 
 
 def partition_row_counts(bq: bigquery.Client, table_id: str, first: date) -> dict[date, int]:
-    """The loaded row count of every day from `first` on that holds rows."""
     sql = (
         f"SELECT DATE(start_time) AS day, COUNT(*) AS row_count FROM `{table_id}` "
         f"WHERE start_time >= TIMESTAMP('{first.isoformat()}') GROUP BY day"
@@ -549,8 +463,9 @@ def partition_row_counts(bq: bigquery.Client, table_id: str, first: date) -> dic
 
 
 def replace_day(bq: bigquery.Client, table_id: str, day: date, rows: list[dict[str, Any]]) -> None:
-    """Replace `day`'s partition with `rows` in one load job, adding any `SCHEMA`
-    column the table lacks."""
+    """Replace `day`'s partition in one load job, adding any `SCHEMA` column the table lacks. Rows
+    loaded earlier have NULL there until their day is replaced.
+    """
     partition = f"{table_id}${day:%Y%m%d}"
     config = bigquery.LoadJobConfig(
         schema=SCHEMA,
@@ -570,14 +485,13 @@ def run_export(
     today: date,
     since: date | None = None,
 ) -> dict[date, DayOutcome]:
-    """Create the table if absent and replace every day `export_days` names, with
-    `since` widening the window, whose read holds rows and at least as many as its
-    partition. Returns each day's `DayOutcome`. Raises a read's `LangfuseError` at
-    once, then `EmptyWindowError` when every day reads no rows, chained from the
-    day-count query's `LangfuseError` when that failed, then that `LangfuseError` or
-    an `IncompleteDaysError` chained from it when a day read fewer rows than its
-    partition holds, and then `IncompleteDaysError` when a day read fewer rows than
-    its partition or Langfuse's count."""
+    """Replace every day `export_days` names whose read has rows and at least as many as its
+    partition.
+
+    A failed day-count query still lets the window load, and its `LangfuseError` is raised after
+    that, or is the cause of the `EmptyWindowError` or `IncompleteDaysError` raised in its place.
+    Any other read's `LangfuseError` ends the run at once.
+    """
     table = bigquery.Table(table_id, schema=SCHEMA)
     table.time_partitioning = PARTITIONING
     bq.create_table(table, exists_ok=True)
@@ -638,8 +552,9 @@ def run_export(
 
 
 def check_day(*, reader: LangfuseReader, day: date) -> tuple[bool, str]:
-    """Compare the rows the mapping produces for `day` with Langfuse's metrics.
-    Returns whether they match and a line stating both sides."""
+    """Compare the rows the mapping produces for `day` with Langfuse's metrics. Returns whether they
+    match and a line stating both sides.
+    """
     rows = [observation_row(observation) for observation in reader.observations(day)]
     cost = math.fsum(row["total_cost_usd"] or 0.0 for row in rows)
     cached = sum(row["cached_input_tokens"] or 0 for row in rows)
@@ -683,7 +598,6 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 @job("langfuse_export")
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the load, or the check with `--check-day`. Returns the exit status."""
     arguments = _arguments(argv)
     settings = ExportSettings()
     if missing := settings.missing(load=arguments.check_day is None):

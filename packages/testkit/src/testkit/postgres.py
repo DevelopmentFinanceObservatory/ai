@@ -1,15 +1,9 @@
-"""The pytest plugin giving a test its own Postgres schema, and the helpers
-behind the harness's database fixtures.
+"""The pytest plugin giving a test its own Postgres schema, on the server
+`HARNESS_TEST_DATABASE_URL` names (`just pg-up` starts one). Without the variable a test using
+these fixtures fails, so no run passes by skipping them.
 
-The server is the one `HARNESS_TEST_DATABASE_URL` names (an asyncpg SQLAlchemy URL;
-`just pg-up` starts one). Without the variable a test using these fixtures fails,
-so no run passes by skipping them.
-
-`pg_empty_engine` has no tables. A database per xdist worker (or the one process)
-backs it, because the harness migrations' advisory lock covers a whole database and
-workers sharing one would wait on and time out against each other's migrations.
-Every connection of the engine resolves unqualified names in the test's schema,
-which is dropped when the test ends.
+Each xdist worker has a database, because the harness migrations' advisory lock covers a whole
+database and workers sharing one would time out against each other's migrations.
 """
 
 from __future__ import annotations
@@ -28,7 +22,6 @@ TEST_DATABASE_URL_VAR = "HARNESS_TEST_DATABASE_URL"
 
 
 def server_url() -> URL:
-    """The server URL `HARNESS_TEST_DATABASE_URL` names; fails the test when unset."""
     url = os.environ.get(TEST_DATABASE_URL_VAR)
     if url:
         return make_url(url)
@@ -36,7 +29,6 @@ def server_url() -> URL:
 
 
 async def create_database(base: URL, name: str, *, template: str | None = None) -> None:
-    """Create database `name` on the server `base` names, optionally from `template`."""
     statement = f"CREATE DATABASE {name}" + (f" TEMPLATE {template}" if template else "")
     admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
     try:
@@ -47,7 +39,6 @@ async def create_database(base: URL, name: str, *, template: str | None = None) 
 
 
 async def drop_database(base: URL, name: str) -> None:
-    """Drop database `name` on the server `base` names, ending its connections."""
     admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
     try:
         async with admin.connect() as conn:
@@ -57,16 +48,14 @@ async def drop_database(base: URL, name: str) -> None:
 
 
 def database_url(base: URL, name: str) -> str:
-    """The URL of database `name` on the server `base` names, password included."""
     return base.set(database=name).render_as_string(hide_password=False)
 
 
 @pytest.fixture(scope="session")
 def _pg_worker_database(testrun_uid: str, worker_id: str) -> Iterator[str]:
-    """The URL of this worker's own database, created for the session and
-    dropped at its end. xdist's `testrun_uid` is in the name as well as its
-    `worker_id` (`gw0`, ... or `master`), so two runs against one server, from
-    two checkouts sharing `just pg-up`'s container, never meet."""
+    """xdist's `testrun_uid` is in the name as well as its `worker_id`, so two runs against one
+    server never meet.
+    """
     base = server_url()
     name = f"w_{testrun_uid[:12]}_{worker_id}"
     asyncio.run(create_database(base, name))
@@ -78,9 +67,9 @@ def _pg_worker_database(testrun_uid: str, worker_id: str) -> Iterator[str]:
 
 @pytest.fixture
 async def pg_empty_engine(_pg_worker_database: str) -> AsyncIterator[AsyncEngine]:
-    """An engine on a fresh, empty Postgres schema of this worker's database,
-    dropped after the test. Its pool of two connections without overflow
-    matches the deployed session-store pool."""
+    """An engine on an empty schema, dropped after the test. Its pool of two connections without
+    overflow matches the deployed session-store pool.
+    """
     url = _pg_worker_database
     schema = f"t_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(url)

@@ -14,11 +14,9 @@ type Asgi = Callable[[MutableMapping[str, Any], Callable[..., Any], Callable[...
 async def run_lifespan(app: Asgi) -> AsyncGenerator[None]:
     """Run `app`'s ASGI lifespan for the length of the block.
 
-    `httpx2.ASGITransport` forwards no lifespan events, but a mounted FastMCP app's
-    session manager and the services' stores start inside the app's lifespan, so an
-    in-process MCP handshake needs the lifespan run explicitly. This replays the
-    startup and shutdown events, including the `state` key Starlette's lifespan
-    handling requires.
+    `httpx2.ASGITransport` forwards no lifespan events, but a mounted FastMCP app's session manager
+    and the services' stores start inside the app's lifespan. Starlette's lifespan handling requires
+    the `state` key.
     """
     receive_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     startup_complete = asyncio.Event()

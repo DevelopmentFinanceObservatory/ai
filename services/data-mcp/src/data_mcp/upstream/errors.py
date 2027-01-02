@@ -1,8 +1,4 @@
-"""Errors raised by `UpstreamClient` for apis call failures.
-
-Enough classes to tell a refusal from a call that never landed, and from one this
-deployment cannot make, plus the probe's verdict as its own catchable type.
-"""
+"""Errors raised by `UpstreamClient` for apis call failures."""
 
 from __future__ import annotations
 
@@ -15,16 +11,11 @@ from common.mcp.refusal import relayed_problem
 
 
 class UpstreamError(ApisCallError):
-    """An apis service call failed with a parsed or classified RFC 9457 problem.
+    """An apis call failed with a parsed or classified RFC 9457 problem.
 
-    #26 reads `status` and `code` together. A refusal apis meant to send
-    carries both, a response without a parseable problem body carries `status`
-    alone, and a call that never landed carries neither. `code` is only ever
-    read off the wire, keeping an unmapped code and an absent one apart.
-
-    `extensions` is where a problem document's RFC 9457 extension members
-    land — fields such as `default_facet_undefined`'s `axis` that aren't
-    among the six the constructor already names.
+    A response without a parseable problem body has `status` alone, and a call that never landed has
+    neither `status` nor `code`. `code` is only ever read off the wire, which keeps an unmapped code
+    and an absent one apart.
     """
 
     def __init__(
@@ -49,14 +40,12 @@ class UpstreamError(ApisCallError):
         self.trace_id = trace_id
         self.body = body
         self.extensions: dict[str, Any] = dict(extensions or {})
-        # The response's `Retry-After` in seconds, when it named one. A `/v2` problem's
-        # refusal reads it (`v2_problem`). Every other refusal derives its wait from
+        # Only a `/v2` problem's refusal reads the `Retry-After`. Every other derives its wait from
         # the two fields below.
         self.retry_after_s = retry_after_s
-        # What a `/v2` problem says to do next, `None` for any other failure.
+        # `None` for any failure but a `/v2` problem.
         self.action = action
-        # Filled in by the retry loop. #26's `retry_after_delay` derives its
-        # interval from them.
+        # Filled in by the retry loop.
         self.attempts = 1
         self.elapsed_s = 0.0
         super().__init__(f"upstream call failed: status={status} code={code} title={title}")
@@ -67,7 +56,7 @@ class UpstreamError(ApisCallError):
         return read_v2_problem(self.body, status=self.status)
 
 
-# The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
+# The members `UpstreamError` names itself. The rest are extensions.
 _NAMED_V2_MEMBERS = frozenset(
     {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
 )
@@ -76,10 +65,9 @@ _NAMED_V2_MEMBERS = frozenset(
 def v2_upstream_error(
     problem: V2Problem, *, body: bytes, pointer: str | None = None
 ) -> UpstreamError:
-    """`problem` as an `UpstreamError`. `retryable` is the problem's `action`, `cause`, a
-    sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's own
-    when given. Its text is fenced, and a refused credential's action is `stop`
-    (`common.mcp.refusal.relayed_problem`)."""
+    """`cause`, a sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's
+    when given. The text is fenced, and a refused credential's action is `stop`.
+    """
     problem = relayed_problem(problem)
     extensions = {k: v for k, v in problem.document.items() if k not in _NAMED_V2_MEMBERS}
     if "alternatives" in extensions:
@@ -103,25 +91,21 @@ def v2_upstream_error(
 
 
 class UpstreamTransportError(UpstreamError):
-    """Raised when a call never got a response, e.g. a connection error or a
-    read timeout. `status` and `code` stay `None`."""
+    """A call that never got a response. `status` and `code` stay `None`."""
 
     def __init__(self, *, detail: str) -> None:
         super().__init__(status=None, code=None, detail=detail, retryable=True)
 
 
 class UpstreamAuthUnavailable(UpstreamTransportError):  # noqa: N818 -- a kind of transport error, named for its cause
-    """Raised when the auth provider could not mint a dfo-apis ID token, so nothing was sent.
-
-    A subclass so callers that map any unanswered call keep doing so, while a
-    caller that must tell "never sent" from "sent but unanswered" can catch it first.
+    """The auth provider could not mint an ID token, so nothing was sent. Catch it before
+    `UpstreamTransportError` to tell "never sent" from "sent but unanswered".
     """
 
 
 class UpstreamNotConfigured(UpstreamError):  # noqa: N818 -- a configuration state, not a failed call
-    """Raised before anything is sent for a call this deployment holds neither a
-    principal nor an ID token for. No retry mends it, so its refusal is `capability_unavailable`. `detail` reaches the caller
-    and names no setting; the client logs which one is unset.
+    """This deployment has neither a principal nor an ID token for the call, so nothing was sent. No
+    retry mends it. `detail` reaches the caller and names no setting.
     """
 
     def __init__(self) -> None:
@@ -134,16 +118,10 @@ class UpstreamNotConfigured(UpstreamError):  # noqa: N818 -- a configuration sta
 
 
 class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the probe's verdict, not a generic "Error"
-    """Raised when the surface probe confirms apis has not mounted `prefix`.
+    """The surface probe confirmed that apis has not mounted `prefix`, which answers `not_found` on
+    every path as a genuine "no such id" does.
 
-    An unmounted surface answers `not_found`, `retryable: false` on every path
-    beneath it, exactly as a genuine "no such id" refusal does, so this means
-    the probe `GET <probe_path>` answered 404 as well. `probe_path` is the
-    probe path the client configures for `prefix`.
-
-    `code` is synthesised rather than read off the wire, so #26 excludes it
-    from the upstream codes it maps. `attempts` and `elapsed_s` come from the
-    retry loop that produced the refusal this replaces.
+    `code` is synthesised rather than read off the wire.
     """
 
     def __init__(

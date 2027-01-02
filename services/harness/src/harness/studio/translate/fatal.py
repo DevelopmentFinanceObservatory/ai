@@ -17,10 +17,9 @@ from harness.wire.frames import Done, ErrorFrame, MessageComplete, Suggestions
 
 
 def failure_detail(failure: Mapping[str, Any]) -> str:
-    """The sentence a user reads for `failure`, a refusal or a tool's failed
-    answer: the one `harness.cards.plan_card.sentences.failure_sentence` gives its `code`,
-    `retry_mode` and `fix`. Its `message`, which is written for the model,
-    stays out of the sentence."""
+    """The sentence a user reads for a refusal. Its `message` is written for the model, so it stays
+    out.
+    """
     fix = failure.get("fix")
     return failure_sentence(
         failure.get("code"), failure.get("retry_mode"), fix if isinstance(fix, Mapping) else None
@@ -28,20 +27,13 @@ def failure_detail(failure: Mapping[str, Any]) -> str:
 
 
 def _timeout_refusal(conversation: ConversationState, *, tool: str, key: str) -> dict[str, Any]:
-    """A synthetic refusal, in the same `{code, retry_mode, fix}` shape a
-    real one carries, for an MCP call that hit its pinned timeout
-    (`harness.studio.clients.resolver._raise_call_tool_error` tags the
-    exception with `timeout_tool`/`timeout_key`). `key` identifies the call itself -- tool plus its
-    own arguments -- not just the tool: the first time THIS call times out in
-    the conversation it is a genuine transient failure, worth the pinned
-    wait, and so is a DIFFERENT call to the same tool timing out (that is
-    evidence the service itself is slow). Only a repeat of the exact same
-    call means the wait already bought nothing, so this says that instead
-    of advising the same delay again.
+    """A refusal for an MCP call that hit its timeout. `key` is the tool and its arguments. Only a
+    repeat of the exact same call means the wait bought nothing, and the delay is then not
+    advised again. Another call to the same tool timing out means the service is slow.
 
-    A `write_component` timeout is never advised a retry: the call was sent,
-    so the platform may have stored the component, and repeating it can
-    store a second draft."""
+    A `write_component` timeout is never advised a retry: the platform may have stored the
+    component, and a repeat can store a second draft.
+    """
     repeat = key in conversation.timed_out_calls
     conversation.timed_out_calls.add(key)
     if tool == "write_component":
@@ -59,17 +51,11 @@ def _timeout_refusal(conversation: ConversationState, *, tool: str, key: str) ->
     }
 
 
-# How long a client waits before retrying a stream that ended on a fault a
-# retry may outlast: a stream-fatal frame of mode `retry_after_delay`.
+# For a fault a retry may outlast.
 STREAM_RETRY_AFTER_S = 30
 
 
 def stream_fatal(conversation: ConversationState, exc: Exception) -> ErrorFrame:
-    """The stream-fatal error frame for `exc`, the error a turn ended on
-    (`_fatal_frame`): the refusal it states, the MCP call whose pinned
-    timeout it hit (`timeout_tool`/`timeout_key`, set by
-    `harness.studio.clients.resolver._raise_call_tool_error`), and whether a later
-    attempt may not meet it (`harness.pipeline.surface.tool_surface.transient`)."""
     timeout_tool = getattr(exc, "timeout_tool", None)
     return _fatal_frame(
         conversation,
@@ -89,16 +75,13 @@ def closed_on_reply(
     user_display: str | None = None,
     held_line: str | None = None,
 ) -> list[MessageComplete | Suggestions | Done]:
-    """Record the turn closed on `text`, its reply, and return the frames
-    that close its stream, numbered: `message.complete`, an empty
-    `suggestions` when `suggestions`, and `done`. For a turn that runs no
-    agent, such as an Edit Card or a declined plan. A reply that is not `say`
-    is recorded and sent as no `message.complete`: the stream shows no text,
-    and a state read gives the reply as empty. `user_display` is the line a
-    state read shows as the user's message (`ConversationState.close_turn`).
-    `held_line` (`harness.cards.records.text.held_back_line`) follows `text` in
-    `message.complete` and is recorded under its own key, so a later turn's
-    model reads `text` alone as the reply."""
+    """Record the turn closed on `text` and return the frames that close its stream, for a turn that
+    runs no agent.
+
+    With `say` false no `message.complete` is sent, and a state read gives the reply as empty.
+    `user_display` is the user's message as a state read shows it. `held_line` is recorded under a
+    separate key, so a later turn's model reads `text` alone as the reply.
+    """
     conversation.turn.final_text = text
     conversation.close_turn(
         final_text=text, held_line=held_line, reply_shown=say, user_display=user_display
@@ -123,9 +106,7 @@ def closed_on_reply(
 
 
 def recorded_fatal(conversation: ConversationState, error: Mapping[str, Any]) -> ErrorFrame:
-    """The stream-fatal error frame for a turn that closed on the error its
-    cursor records (`harness.turn.loop.failure`), the frame `stream_fatal`
-    gives the exception it was recorded from."""
+    """The frame `stream_fatal` gives the exception this recorded `error` came from."""
     timeout_tool = error.get("timeout_tool")
     return _fatal_frame(
         conversation,
@@ -144,34 +125,16 @@ def _fatal_frame(
     timeout_key: str | None,
     transient: bool,
 ) -> ErrorFrame:
-    """A stream-fatal error frame. A resolver refusal keeps its real code
-    when the wire grammar knows it (e.g. `capability_unavailable` on an
-    identity-reproduction failure); a timed-out MCP call (`timeout_tool`,
-    `timeout_key`) becomes its own synthetic refusal so a repeat of the
-    exact same call stops being told to wait, and reaches the wire as
-    `transient_unavailable` whatever its own code.
+    """A stream-fatal error frame, on whose code and detail the turn's record closes: it must have
+    the error the user saw.
 
-    A code the wire grammar has no member for, e.g.
-    `harness.pipeline.execution.outcomes.RefusalKind.SURFACE_CHANGED`, which
-    fires when a plan step's tool differs from the one the plan was compiled
-    against, honours the refusal's own `retry_mode` rather than defaulting
-    to a transient one: `retry_after_delay` (or no `retry_mode` at all, for a
-    `transient` error) becomes `transient_unavailable`, anything else
-    becomes `capability_unavailable`, the closest true member, so a
-    do-not-retry refusal is never told to the user as a reason to retry.
+    A refusal keeps its code when the wire grammar has it. Any other code follows the refusal's
+    `retry_mode`: `retry_after_delay` becomes `transient_unavailable` and anything else
+    `capability_unavailable`, so a do-not-retry refusal never tells the user to retry. An error that
+    states no refusal is `internal_error`, unless it is `transient`.
 
-    An error that states no refusal reads as `internal_error`, not to be
-    retried, unless it is `transient`, which reads as `raised` and
-    `retry_after_delay`.
-
-    The frame's `detail`, which Studio shows as the reply, is the sentence
-    for the refusal's own code under the retry mode the frame states
-    (`failure_detail`). The refusal's `fix.detail` and `message` are written
-    for a model or an operator and stay in the log the caller writes, as the
-    turn's trace id does. The conversation's record of the turn closes on
-    the frame's code and detail, also when the turn's own close could not
-    be written. The record holds the error the user saw, and whatever
-    closes the turn later leaves it as it is.
+    The `detail` is the sentence for the refusal's code. Its `fix.detail` and `message` are written
+    for a model or an operator and stay in the log.
     """
     if timeout_tool is not None:
         refusal = _timeout_refusal(conversation, tool=timeout_tool, key=timeout_key or timeout_tool)

@@ -1,11 +1,5 @@
-"""Async HTTP client for the apis surfaces.
-
-One `httpx2.AsyncClient` behind a retry loop bounded by wall-clock, problem-body
-parsing that keeps a refusal's `code` intact for #26, a span per call, and a
-lazy probe that separates an unmounted surface from a missing id.
-
-The retry budget is wall-clock and covers all attempts of one call together.
-A caller's `CallDeadline` shortens it and bounds the probe as well.
+"""Async HTTP client for the apis surfaces. The retry budget is wall-clock and covers all attempts
+of one call together.
 """
 
 from __future__ import annotations
@@ -42,34 +36,25 @@ from data_mcp.upstream.errors import (
 )
 
 logger = logging.getLogger(__name__)
-# A fixed scope name, independent of this module's path, so spans keep one
-# instrumentation scope when the module moves.
+# A fixed scope name, so spans keep one instrumentation scope when the module moves.
 tracer = trace.get_tracer("data_mcp.client")
 
-# Suffixes of the `httpcore` trace events, over HTTP/1.1 (`http11.`) or HTTP/2
-# (`http2.`), that mark a request body's write begun and ended and the response headers
-# read. Once the write has begun, bytes of the body may be in the socket and apis may
-# receive all of it, whether or not the write then reports `.complete`: a cancellation
-# or timeout in between leaves that unknown. A connection the attempt opens itself
-# reports `connection.` events first (`connect_tcp`, `start_tls`); a pooled connection
-# it reuses reports none.
+# Suffixes of the `httpcore` trace events, over HTTP/1.1 or HTTP/2. Once the body's write has begun
+# apis may receive all of it, whether or not the write reports `.complete`. A pooled connection that
+# is reused reports no `connection.` events.
 _BODY_WRITE_EVENTS = ("send_request_body.started", "send_request_body.complete")
 _RESPONSE_HEADERS_EVENT = "receive_response_headers.complete"
 _CONNECTION_EVENT_PREFIX = "connection."
 
-# The failures by which a connection the far end closed ends an attempt, as a pooled
-# keep-alive connection does when apis closed it while it sat idle.
+# How an attempt ends when the far end closed the connection, as apis may have closed a pooled one
+# while it sat idle.
 _CONNECTION_DROPPED_ERRORS = (httpx2.ReadError, httpx2.RemoteProtocolError)
 
-# The log line of a request whose body write began and whose connection then dropped
-# before any response header (`_AttemptTrace`).
 BODY_UNANSWERED_EVENT = "upstream.body_unanswered"
 
 
 class _AttemptTrace:
-    """The `httpcore` trace extension of one attempt: calls `on_sent` once, when the
-    request body's write begins, and records whether the attempt reused a pooled
-    connection and whether response headers arrived."""
+    """Calls `on_sent` once, when the request body's write begins."""
 
     def __init__(self, on_sent: Callable[[], None] | None) -> None:
         self._on_sent = on_sent
@@ -92,10 +77,9 @@ class _AttemptTrace:
 def _log_body_unanswered(
     *, method: str, route: str, attempt: _AttemptTrace, error: Exception
 ) -> None:
-    """Write the `upstream.body_unanswered` line for a request whose body was written
-    out and whose connection dropped before any response header. On a reused pooled
-    connection apis may have closed it idle and received nothing, yet the caller counts
-    the body as sent (`on_sent`)."""
+    """On a reused pooled connection apis may have received nothing, yet the caller counts the body
+    as sent (`on_sent`).
+    """
     logger.warning(
         "%s method=%s route=%s reused_connection=%s error=%s",
         BODY_UNANSWERED_EVENT,
@@ -116,7 +100,7 @@ def _log_body_unanswered(
 
 
 GRAPH_V2_PREFIX = "/v2/graph"
-# apis' first-party routes, which take the live-refresh principal (`UpstreamClient.request`).
+# apis' first-party routes, which take the live-refresh principal.
 INTERNAL_PREFIX = "/internal/"
 INTERNAL_GRAPH_PREFIX = f"{INTERNAL_PREFIX}graph"
 
@@ -127,55 +111,46 @@ _GRAPH_SURFACE_PROBES = {
 }
 
 
-# Codes the client never sends again. `upstream_version_changed` states a wait, and its
-# refusal asks the caller for the whole request again after it (`retry_after_delay`).
+# The refusal of `upstream_version_changed` asks the caller for the whole request again after a
+# wait.
 NON_RETRYABLE_CODES = frozenset({"upstream_version_changed"})
 
-# The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
-# `retry`, and are left to the caller with the wait they name.
+# A 500 and a 429 of a `/v2` route also state `retry`, and are left to the caller with the wait they
+# name.
 _V2_RETRIED_STATUSES = frozenset({502, 503, 504})
 
-# Bounds what is kept on the error, not what is parsed.
+# Bounds what is kept on the error. The body is parsed in full.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
 
-# The probe runs after the retry loop, outside `upstream_retry_budget_s`, so
-# it carries a timeout of its own, clipped to a caller's deadline.
+# The probe runs after the retry loop, outside `upstream_retry_budget_s`.
 _PROBE_TIMEOUT_S = 5.0
 
-# apis' parsed door serves SSE or a buffered body from one route, chosen
-# by `Accept`. Every caller here wants the buffered body, so this rides as a
-# client default rather than a `request()` parameter — httpx2 merges a
-# per-request header over a client default, so a future caller that genuinely
-# needs SSE can still override it.
+# apis' parsed door serves SSE or a buffered body from one route, chosen by `Accept`. httpx2 merges
+# a per-request header over this default.
 DEFAULT_ACCEPT_HEADER = "application/json"
+
+CLIENT_LABEL = "dfo-data-mcp/2"
+"""dfo-apis logs the `X-DFO-Client` on each delivery line, which tells a `get_data` from a
+`run_steps` that asks for a version of the same dataset.
+"""
 
 SleepFn = Callable[[float], Awaitable[None]]
 
 
 def _time_left(budget: CallDeadline, deadline: CallDeadline | None) -> float:
-    """Seconds left before the retry budget or the caller's deadline, whichever ends first."""
     if deadline is None:
         return budget.remaining()
     return min(budget.remaining(), deadline.remaining())
 
 
 def _spent_limit(budget: CallDeadline, deadline: CallDeadline | None, budget_s: float) -> str:
-    """Name the bound that ran out, for an error's `detail`."""
     if deadline is not None and deadline.remaining() <= budget.remaining():
         return "the call deadline"
     return f"the call's {budget_s:.1f}s retry budget"
 
 
 def is_retryable(error: UpstreamError) -> bool:
-    """Whether repeating the request that failed with `error` could succeed.
-
-    A transport error, a 5xx reporting `retryable: true` with a `code` outside
-    `NON_RETRYABLE_CODES`, or an answer with no problem document whose status says so
-    (`common.apis.parsers.transient_status`). A `/v2` problem is repeated when its action is `retry`
-    and its status is in `_V2_RETRIED_STATUSES`, once the wait it names has passed
-    (`common.http.retry_pause_s`). The client's own retry loop and any caller that repeats a
-    request itself use this one test.
-    """
+    """Any caller that repeats a request itself must use this test."""
     if isinstance(error, UpstreamTransportError):
         return True
     if error.action is not None:
@@ -183,20 +158,13 @@ def is_retryable(error: UpstreamError) -> bool:
     if error.code in NON_RETRYABLE_CODES:
         return False
     # A 4xx problem describes the request, so repeating it reproduces it. 501
-    # `capability_unavailable` is 5xx and falls to the `retryable` check.
+    # `capability_unavailable` falls to the `retryable` check.
     if error.code is not None and error.status is not None and error.status < 500:
         return False
     return error.retryable
 
 
 class UpstreamClient:
-    """Async client over apis' surfaces.
-
-    Holds one `httpx2.AsyncClient` and, per gated surface, the cached
-    verdict of its probe once that has fired. Use as an async context
-    manager or call `aclose()` directly to release the connection pool.
-    """
-
     def __init__(
         self,
         *,
@@ -205,18 +173,9 @@ class UpstreamClient:
         sleep: SleepFn = default_sleep,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        """Build a client from `settings`.
-
-        Args:
-            settings: The service's `Settings`, supplying the base URL and
-                the `upstream_*` timeout/retry knobs.
-            auth: Async credential provider, called once per call rather than
-                per attempt. The surface probe sends its headers too. The
-                deployed client gets `common.apis.auth.apis_auth_provider`'s
-                Cloud Run ID token. Injects nothing by default.
-            sleep: Backoff sleep, which tests replace to avoid waiting.
-            transport: `httpx2` transport override, `httpx2.MockTransport` in
-                tests.
+        """`auth` is called once per call rather than per attempt, and the surface probe sends its
+        headers too. Without `auth`, no credential is sent. Tests replace `sleep` and
+        `transport`.
         """
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
@@ -243,11 +202,10 @@ class UpstreamClient:
                 settings.upstream_connect_timeout_s, read=settings.upstream_read_timeout_s
             ),
             transport=transport,
-            headers={"Accept": DEFAULT_ACCEPT_HEADER},
+            headers={"Accept": DEFAULT_ACCEPT_HEADER, "X-DFO-Client": CLIENT_LABEL},
             event_hooks={"request": [self._guard_request]},
         )
-        # Prefix -> whether apis has that surface unmounted. Absent means
-        # unprobed. See `_probe_surface`.
+        # Prefix to whether apis has that surface unmounted. Absent means unprobed.
         self._surface_missing: dict[str, bool] = {}
         self._probe_lock = asyncio.Lock()
         self._probe_epoch = 0
@@ -262,19 +220,16 @@ class UpstreamClient:
         await self.aclose()
 
     async def aclose(self) -> None:
-        """Release the underlying connection pool."""
         await self._client.aclose()
 
     @property
     def read_timeout_s(self) -> float:
-        """The read timeout of an attempt that passes no `timeout` (`request`)."""
         return self._read_timeout_s
 
     def public_url(self, link: str) -> str:
-        """`link`, a root-relative apis path, as a caller outside this service reaches it.
-
-        On `Settings.dfo_site_origin` when set, the website that proxies apis'
-        paths with its own ID token, else on the apis origin this client calls.
+        """`link`, a root-relative apis path, as a caller outside this service reaches it: on
+        `Settings.dfo_site_origin`, the website that proxies apis' paths, else on the apis
+        origin.
         """
         base = self._client.base_url if self._public_origin is None else self._public_origin
         return str(httpx2.URL(base).join(link))
@@ -282,22 +237,11 @@ class UpstreamClient:
     def caller_headers(
         self, *, caller_required: bool = False, path: str | None = None
     ) -> dict[str, str]:
-        """The headers that name the current request's caller to dfo-apis, sent on
-        every `request`.
+        """The headers that name the current request's caller to dfo-apis.
 
-        `common.service.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
-        For an `ip:` or `user:` caller the website named, they are `x-dfo-caller-principal`,
-        `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
-        User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name
-        in the client's `clientInfo` when the call carries one. For a harness `conversation:`
-        caller they are the principal, the caller, the Studio turn's id as
-        `x-dfo-turn` when the harness names one, and as `x-dfo-end-caller` the
-        `user:` account or `ip:` visitor the turn serves, whose allowance dfo-apis's
-        `/v2` routes count the call under, when the harness names one. In shared work, such as a
-        series-statistics fetch, they are the principal and `x-dfo-surface` as
-        the surface the work serves, except on a `/v2` path or a
-        `caller_required` call, to a door that names the caller an allowance
-        counts against, which gets none. Empty otherwise, and dfo-apis counts the call against this service.
+        Shared work, such as a series-statistics fetch, names no caller. It gets no header on a
+        `/v2` path or a `caller_required` call, which count an allowance against the caller named.
+        With no headers, dfo-apis counts the call against this service.
         """
         return vouched_caller_headers(
             self._caller_principal, caller_required=caller_required, path=path
@@ -321,53 +265,14 @@ class UpstreamClient:
     ) -> httpx2.Response:
         """Issue one apis call, retried within a wall-clock budget.
 
-        Args:
-            method: HTTP method, e.g. "GET" or "POST".
-            path: The interpolated request path, e.g. `/v2/datasets/spec_abc123`.
-            route: The path *template*, e.g. `/v2/datasets/{id}`. Kept
-                separate from `path` because it lands on the span as
-                `url.template`, which bounds span cardinality.
-            json: JSON request body.
-            params: Query parameters.
-            timeout: Read-timeout override in seconds, defaulting to
-                `Settings.upstream_read_timeout_s`. Mint passes `125.0`.
-            retry: Whether transient failures may be retried. Mint passes
-                `False`, because a timed-out mint upstream refuses
-                cancellation and holds one of four concurrency permits until
-                it finishes.
-            deadline: The caller's deadline for the whole call. Every
-                attempt's timeout and the retry budget are cut to the time it
-                leaves, and the surface probe is clipped to it, or skipped
-                once it has passed. `None` bounds the call by the retry budget
-                alone.
-            headers: Headers sent on every attempt beside `caller_headers` and
-                the auth provider's, which win over a header of the same name.
-            on_sent: Called once per attempt when the request body's write to
-                the connection begins (`httpcore`'s `send_request_body.started`
-                trace event), since apis may receive the whole body from then
-                on, even when a cancellation or timeout ends the write before
-                it reports complete. An attempt whose body write began and whose
-                connection then dropped before any response header logs
-                `upstream.body_unanswered`.
-            caller_required: The door names the caller an allowance counts
-                against, as the exports prepare does (`caller_headers`).
-            redirects: Return a redirect (a 3xx with `Location`) as an answer,
-                unfollowed, for a caller that reads its target. Otherwise a
-                redirect raises `UpstreamError` as any other non-2xx does.
+        `route` is the path template, which bounds span cardinality. Pass `retry=False` for a
+        request apis may keep running after a timeout. `deadline` cuts every attempt, the retry
+        budget and the probe. `on_sent` is called once per attempt as the body's write begins, since
+        apis may receive the whole body from then on. `redirects` returns a 3xx with `Location`
+        unfollowed, which otherwise raises.
 
-        Returns:
-            The 2xx `httpx2.Response`, or with `redirects` a 3xx one.
-
-        Raises:
-            UpstreamError: apis returned a non-2xx response.
-            UpstreamAuthUnavailable: the auth provider could not mint a token, so
-                nothing was sent. A subclass of `UpstreamTransportError`.
-            UpstreamNotConfigured: an `/internal/` call has neither a token nor a
-                `Settings.live_refresh_principal` to present, so nothing was sent.
-            UpstreamTransportError: no response was ever received, including
-                when `deadline` passed before or during an attempt.
-            UpstreamSurfaceUnavailable: a gated-prefix call 404d and the probe
-                confirmed the surface is unmounted.
+        Raises `UpstreamError`, whose subclasses tell a call never sent, one that got no response,
+        and an unmounted surface from a refusal.
         """
         attempt_timeout = timeout if timeout is not None else self._read_timeout_s
         internal = path.startswith(INTERNAL_PREFIX)
@@ -390,8 +295,8 @@ class UpstreamClient:
             **auth,
             **proof,
         }
-        # The budget bounds retrying, not one attempt a caller asked for.
-        # Mint's 125s exceeds the 120s budget and must survive it.
+        # The budget bounds retrying, so an attempt whose asked timeout exceeds it still gets that
+        # timeout.
         call_budget_s = max(self._retry_budget_s, attempt_timeout)
 
         with tracer.start_as_current_span(
@@ -426,11 +331,9 @@ class UpstreamClient:
                                 redirects=redirects,
                             )
                     except TimeoutError:
-                        # `asyncio.timeout` bounds connect, write and pool as
-                        # well as read, so an attempt that keeps trickling
-                        # bytes cannot outlive the budget. Builtin
-                        # `TimeoutError`, distinct from
-                        # `httpx2.TimeoutException`.
+                        # `asyncio.timeout` bounds the whole attempt, so one that keeps trickling
+                        # bytes cannot outlive the budget. Its `TimeoutError` is the builtin,
+                        # distinct from `httpx2.TimeoutException`.
                         limit = _spent_limit(budget, deadline, call_budget_s)
                         attempted = UpstreamTransportError(detail=f"attempt exceeded {limit}")
                     if isinstance(attempted, httpx2.Response):
@@ -449,8 +352,8 @@ class UpstreamClient:
                 )
                 backoff = 0.0
                 if should_retry:
-                    # A `/v2` problem, and an answer with no problem document, name the
-                    # wait their repeat needs.
+                    # A `/v2` problem, and an answer with no problem document, name the wait their
+                    # repeat needs.
                     pause = retry_pause_s(
                         attempt=attempt,
                         base_s=self._backoff_base_s,
@@ -470,15 +373,13 @@ class UpstreamClient:
                 await self._sleep(backoff)
 
             if result is None:
-                # Only on a zero or negative budget, or a deadline already
-                # passed. A typed error keeps every failure leaving here an
-                # `UpstreamError`.
+                # Only on a zero or negative budget, or a deadline already passed.
                 limit = _spent_limit(budget, deadline, call_budget_s)
                 result = UpstreamTransportError(detail=f"{limit} expired before any attempt")
             call_span.set_attribute("http.request.resend_count", attempt - 1)
             if result.status is not None:
                 call_span.set_attribute("http.response.status_code", result.status)
-            # #26 derives `retry_after_delay`'s interval from these.
+            # The wait of a `retry_after_delay` refusal is derived from these.
             result.attempts = attempt
             result.elapsed_s = time.monotonic() - start
             raise await self._translate_gated_surface_404(
@@ -498,11 +399,8 @@ class UpstreamClient:
         on_sent: Callable[[], None] | None = None,
         redirects: bool = False,
     ) -> httpx2.Response | UpstreamError:
-        """Issue one HTTP attempt, returning the response or a classified error.
-
-        Never raises for ordinary failure modes (transport errors, non-2xx
-        responses). Those become the return value, so `request()`'s retry
-        loop decides what to do with them.
+        """Transport errors and non-2xx responses are returned, so the retry loop decides what to do
+        with them.
         """
         attempt_trace = _AttemptTrace(on_sent)
         try:
@@ -531,27 +429,19 @@ class UpstreamClient:
         return self._to_upstream_error(response)
 
     def _attempt_timeout(self, read: float) -> httpx2.Timeout:
-        """Build the per-attempt timeout, varying only the read deadline.
-
-        `httpx2` expands a bare float into all four deadlines, so passing
-        mint's 125s would discard `upstream_connect_timeout_s` and leave an
-        unreachable apis hanging a full read timeout per attempt.
+        """`httpx2` expands a bare float into all four deadlines, which would discard
+        `upstream_connect_timeout_s` and leave an unreachable apis hanging a full read timeout
+        per attempt.
         """
         return httpx2.Timeout(self._connect_timeout_s, read=read)
 
     def _to_upstream_error(self, response: httpx2.Response) -> UpstreamError:
-        """Classify a non-2xx response into an `UpstreamError`.
-
-        A `/v2` problem is read by its `action` (`v2_upstream_error`).
-        A body that is no problem document is read by its status
-        (`common.apis.parsers.transient_status`) and the wait its
-        `Retry-After` states, leaving `code` as `None`. `code` is only ever the
-        problem's own `code`, read off the wire. A `cause` member (a failed
-        operation names the refusal that failed it) lands in `extensions`
-        with every other extension member.
+        """`code` is only ever the problem's `code`, and `None` for a body that is no problem
+        document, which is read by its status and `Retry-After`. A `cause` member lands in
+        `extensions`.
         """
-        # Parse in full, cap only what is kept. Capping first truncates an
-        # oversized problem mid-JSON and loses the `code` #26 reads.
+        # Parse in full, cap only what is kept. Capping first truncates an oversized problem
+        # mid-JSON and loses the `code`.
         body = response.content[:_ERROR_BODY_CAP_BYTES]
         v2 = read_v2_problem(
             response.content,
@@ -571,7 +461,6 @@ class UpstreamClient:
         )
 
     def _should_retry(self, error: UpstreamError, *, retry: bool) -> bool:
-        """Whether `error` is eligible for another attempt on a call that did not opt out."""
         return retry and is_retryable(error)
 
     async def _translate_gated_surface_404(
@@ -582,21 +471,12 @@ class UpstreamClient:
         headers: Mapping[str, str],
         deadline: CallDeadline | None,
     ) -> UpstreamError:
-        """Separate an unmounted surface from a genuine "no such id" refusal.
+        """Separate an unmounted surface from a genuine "no such id" refusal, which both answer
+        `not_found`, `retryable: false`.
 
-        Both answer `not_found`, `retryable: false`, so a probe of the path
-        the configured probes name for the prefix is what tells them apart. It
-        runs on the error path only, never at startup.
-
-        `headers` carries the call's own auth headers, so the probe
-        authenticates as the call it diagnoses. An unauthenticated probe would
-        answer 401 rather than 404 once the auth provider is set, and read as
-        "the surface is fine".
-
-        A failed probe returns the original error untouched. This exists to
-        improve an error, so it must never replace one with its own failure.
-        So does a probe that `deadline` leaves no time for: the wait for
-        another caller's probe and the probe itself both end with it.
+        `headers` has the call's auth headers: an unauthenticated probe would answer 401 and read as
+        "the surface is fine". A probe that fails, or that `deadline` leaves no time for, returns
+        the original error untouched.
         """
         if error.code != "not_found":
             return error
@@ -625,17 +505,12 @@ class UpstreamClient:
     async def _probe_surface(
         self, prefix: str, *, headers: Mapping[str, str], timeout_s: float
     ) -> None:
-        """Probe `prefix` once, caching a conclusive verdict and sharing an inconclusive one.
+        """Probe `prefix` once at a time, caching only a conclusive verdict.
 
-        The lock stops concurrent callers each firing a probe. The epoch stops
-        them firing one *in turn* once the first comes back inconclusive, which
-        would cost a 5s round trip per caller. A call arriving after the wave
-        snapshots a fresh epoch and stays free to probe again.
-
-        An inconclusive outcome records no verdict. Recording "present" off a
-        401 would disable the diagnosis for the client's whole lifetime. A
-        probe cancelled by its caller's deadline counts as inconclusive and
-        still closes the wave.
+        The lock stops concurrent callers each firing a probe, and the epoch stops them firing one
+        in turn once the first is inconclusive. Recording "present" off a 401 would disable the
+        diagnosis for the client's lifetime. A probe cancelled by its caller's deadline is
+        inconclusive and still closes the wave.
         """
         epoch = self._probe_epoch
         async with self._probe_lock:

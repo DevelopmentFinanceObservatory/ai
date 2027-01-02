@@ -1,5 +1,4 @@
-"""The signature and docstring of the `rank` tool. `verbs.rank` registers them
-and computes each call on dfo-apis' analysis runner, so this body never runs."""
+"""The signature and docstring of the `rank` tool. dfo-apis computes it, so this body never runs."""
 
 from __future__ import annotations
 
@@ -60,7 +59,8 @@ async def rank(
             description=(
                 "The reduction function to apply to each entity's own rows before ranking. "
                 f"Closed vocabulary: {list(AGGREGATIONS)!r}. Left None, each entity must "
-                "already carry exactly one row within the window."
+                "already carry exactly one row within the window, so over several years name one "
+                "year in window_start and window_end, or set this."
             ),
         ),
     ] = None,

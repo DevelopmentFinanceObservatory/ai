@@ -1,5 +1,3 @@
-"""A `MaterialisationTrace` shaped like a live apis manifest's `trace` member."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -10,14 +8,8 @@ from dfo_frame_grammar import Frame
 
 
 def live_shaped_trace(name: str, frame: Frame) -> MaterialisationTrace:
-    """A `MaterialisationTrace` for `frame`, shaped like a real apis
-    manifest's own `trace` field rather than `_fixture_trace`'s already-closed
-    shape: each `facets` entry carries bookkeeping members
-    (`default_policy`, `default_policy_version`, `dispatch_facet_id`,
-    `selection_reason`) beyond `{axis, ref, basis}`, its `basis` is
-    `"deployment_fallback"`, and a second entry carries `ref: None`, an
-    axis with no facet selected. For checking that the toolkit stores and
-    carries the wire shape a live materialisation actually produces.
+    """Shaped like a live apis manifest's `trace`: each `facets` entry has members beyond `{axis,
+    ref, basis}`, and the second has `ref: None`, an axis with no facet selected.
     """
     ref = _fixture_ref(name)
     facets: tuple[Mapping[str, object], ...] = (

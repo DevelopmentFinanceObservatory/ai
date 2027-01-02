@@ -1,5 +1,3 @@
-"""Interpret the shared frame record verdict for analysis tools."""
-
 from __future__ import annotations
 
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
@@ -10,9 +8,7 @@ from analysis_mcp.errors.refusal import ToolRefusal
 
 
 def record_refusal(ref: FrameRef, read: RecordVerdict) -> ToolRefusal | None:
-    """The refusal every reader of the `spec_` frame `ref` gives for the verdict `read`
-    (`common.materialisation.records.record_verdict.verdict_of`), `None` for `READ` and `SEND_AS_GIVEN`, which
-    each reader answers on its own."""
+    """`None` for `READ` and `SEND_AS_GIVEN`, which each reader answers itself."""
     spec_id, content_version = ref.spec_id, ref.content_version
     match read.verdict:
         case Verdict.READ | Verdict.SEND_AS_GIVEN:

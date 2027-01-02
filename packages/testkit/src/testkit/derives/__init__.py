@@ -1,17 +1,9 @@
-"""dfo-apis' derived datasets as the suites fake them: replies recorded from its `/v2`.
+"""dfo-apis' derived datasets as the suites fake them: replies recorded from its `/v2` by `python -m
+testkit.derives.record`.
 
-`recording(name)` is one calculation, its derive body and what dfo-apis answered at each
-step: the dataset (route 5), the version request (route 8), the build job (route 12), the
-version (route 10), and the canonical file with the bytes behind its link (route 11).
-`python -m testkit.derives.record` records them again.
-
-`RecordedDerives` serves every recording at once, matched on the posted derive body and the
-ids that follow from it, so a body no recording holds fails the test by name. Its
-`transport` stands in for dfo-apis and its `storage` for the store the file links point to.
-`answer_next` puts a reply ahead of the recording's for a refusal no build gives on demand,
-such as a 410, 429 or 503 (`testkit.v2_contract.problem_response`).
-
-A recorded reply is held to the pinned contract as any other.
+`RecordedDerives` matches on the posted derive body and the ids that follow from it, so a body
+without a recording fails the test by name. `answer_next` puts a reply ahead of the recording's for
+a refusal no build gives on demand, such as a 410, 429 or 503.
 """
 
 from __future__ import annotations
@@ -32,15 +24,14 @@ from testkit.v2_contract import operation
 RECORDINGS = Path(__file__).parent / "recordings"
 APIS = "http://apis.fake"
 
-# A request as the fake matches it: its method, its path with its query, and its body.
 type _Asked = tuple[str, str, str]
 
 
 @dataclass(frozen=True, kw_only=True)
 class Recording:
-    """One recorded calculation. `read` holds the version each input had when it was built,
-    by input name, and `dataset_id` and `version_id` what dfo-apis named the result, `None`
-    where it refused it."""
+    """`read` has the version each input had when it was built, by input name. `dataset_id` and
+    `version_id` are `None` where dfo-apis refused the calculation.
+    """
 
     name: str
     derive: Mapping[str, Any]
@@ -69,10 +60,6 @@ def _body(content: bytes) -> str:
 
 
 class RecordedDerives:
-    """A fake of dfo-apis' derived dataset routes over the recordings. `calls` holds each
-    request dfo-apis received, in order. Replies to one request asked again come in the order
-    recorded, the last one from then on."""
-
     def __init__(self) -> None:
         self.calls: list[httpx2.Request] = []
         self._replies: dict[_Asked, list[Mapping[str, Any]]] = {}
@@ -93,12 +80,9 @@ class RecordedDerives:
         self.storage = StubTransport(self._file, apis=None)
 
     def answer_next(self, method: str, route: str, *replies: httpx2.Response) -> None:
-        """Answer the next requests of `method` to the contract path `route`, such as
-        `/v2/datasets/{id}/versions`, with `replies`, one each."""
         self._next.setdefault((method, route), []).extend(replies)
 
     def routes(self) -> list[str]:
-        """The method and contract path of each request received."""
         return [f"{call.method} {operation(call.method, call.url.path)[0]}" for call in self.calls]
 
     def _answer(self, request: httpx2.Request) -> httpx2.Response:

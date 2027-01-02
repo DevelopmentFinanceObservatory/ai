@@ -1,12 +1,5 @@
-"""apis' `/v2` version routes for the harness tests' fake dfo-apis.
-
-`get_data` with no scope reads a dataset's latest version through dfo-apis' `/v2`
-version routes (`data_mcp.get_data.version_path`): the version request
-(`POST /v2/datasets/{id}/versions`) answers the version's facts, which link its files,
-the rows route answers 302 to a signed storage URL, and the storage GET reads the file
-with no dfo-apis credential. `StoredVersions` holds one version per dataset and answers
-both dfo-apis routes in front of a test's own handler (`around`); `stored_versions`
-serves the files at their signed URLs through `version_path.storage_transport`.
+"""apis' `/v2` version routes for the harness tests' fake dfo-apis. The storage GET of a file goes
+to a signed URL, with no dfo-apis credential.
 """
 
 from __future__ import annotations
@@ -35,11 +28,8 @@ type Handler = Callable[[httpx2.Request], httpx2.Response]
 
 @dataclass
 class StoredVersions:
-    """The latest version of each dataset `add` stores, as dfo-apis' `/v2` routes serve it."""
-
     facts: dict[str, dict[str, Any]] = field(default_factory=dict)
     files: dict[str, bytes] = field(default_factory=dict)
-    # The format of each file the storage GET read, in order.
     read: list[str] = field(default_factory=list)
 
     def add(
@@ -51,14 +41,11 @@ class StoredVersions:
         citation: tuple[str, ...] = (),
         **facts: Any,
     ) -> str:
-        """Store the frame data-mcp parses out of `frame_file`, a Parquet file, in the
-        canonical layout as the latest version of `spec_id`, and return the version's
-        `content_version`, the token of that frame (as `version_of` names it).
+        """Store the frame of `frame_file`, a Parquet file, as the latest version of `spec_id`, and
+        return its `content_version`.
 
-        `enrichment` maps an enrichment column's suffix (`type`, `party_kind`) to each
-        party's cell, which the version's CSV file holds per role as `{role}_{suffix}`,
-        empty for a party it does not name. `facts` adds to or overrides the version's
-        facts.
+        `enrichment` maps a column suffix (`type`, `party_kind`) to each party's cell, which the
+        version's CSV file has as `{role}_{suffix}`.
         """
         frame = parse.frame_from_parquet_bytes(frame_file)
         rows_sha256 = frame_sha256(frame)
@@ -88,8 +75,6 @@ class StoredVersions:
         return cv
 
     def answer(self, request: httpx2.Request) -> httpx2.Response | None:
-        """dfo-apis' answer to `request` when it is a version request or a rows read
-        of a stored version, else `None`."""
         path = request.url.path
         for spec_id, facts in self.facts.items():
             if request.method == "POST" and path == versions.VERSIONS_ROUTE.format(id=spec_id):
@@ -102,8 +87,6 @@ class StoredVersions:
         return None
 
     def around(self, handler: Handler) -> Handler:
-        """`handler` behind the version routes of the stored versions."""
-
         def answer(request: httpx2.Request) -> httpx2.Response:
             stored = self.answer(request)
             return handler(request) if stored is None else stored
@@ -112,7 +95,6 @@ class StoredVersions:
 
 
 def stored_versions(monkeypatch: pytest.MonkeyPatch) -> StoredVersions:
-    """An empty `StoredVersions` whose files `version_path`'s storage GET reads."""
     versions = StoredVersions()
 
     def storage(request: httpx2.Request) -> httpx2.Response:
@@ -127,8 +109,9 @@ def stored_versions(monkeypatch: pytest.MonkeyPatch) -> StoredVersions:
 
 
 def _csv_of(frame: Frame, enrichment: Mapping[str, Mapping[str, str]]) -> bytes:
-    """The CSV apis writes beside `frame`'s Parquet file: the same rows in the same
-    order, then each role's enrichment cells."""
+    """The CSV apis writes beside `frame`'s Parquet file: the same rows in the same order, then each
+    role's enrichment cells.
+    """
     columns = list(frame.columns)
     roles = list(parse.observed_shape(frame)[0])
     text = io.StringIO()

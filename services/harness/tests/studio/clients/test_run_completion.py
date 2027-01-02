@@ -1,11 +1,4 @@
-"""The completion gate in the harness: how `McpExecutor.publish_result` sorts a
-publish into published, retryable and final, and how a planned turn whose
-publication is unfinished hands back `pending` and the next turn carries it on.
-
-The turns run on the turn loop (`testkit.harness.turn_driver.TurnDriver`) over the
-plan path's nodes (`tests.support.graph.plan_turns.plan_nodes`); the Studio routes'
-own run in `test_run_completion_routes.py`.
-"""
+"""How `McpExecutor.publish_result` sorts a publish, and how the next turn carries on a run."""
 
 from __future__ import annotations
 
@@ -55,8 +48,6 @@ _PUBLISHED = FramePublished(replay_key=REPLAY_KEY)
 
 
 def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
-    """`derived_recipe` answering `answer`, or raising it."""
-
     async def read(ref: FrameRef) -> dict[str, Any] | None:
         assert ref == DERIVED
         if isinstance(answer, Exception):
@@ -96,8 +87,6 @@ def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
 async def test_a_derived_frame_is_the_runners_and_its_replay_key_is_read_back(
     monkeypatch: pytest.MonkeyPatch, answer: Any, expected: Any
 ) -> None:
-    """A derived frame is one dfo-apis' analysis runner stored with its recipe:
-    its replay key is read back from dfo-apis."""
     monkeypatch.setattr(mcp_client, "derived_recipe", _runner_recipe(answer))
     executor = McpExecutor(settings=Settings())
 
@@ -116,8 +105,6 @@ async def _describes(*, tool: str, args: dict[str, Any], on_progress: Any = None
 
 
 class _LinkingSurface(ScriptedSurface):
-    """`ScriptedSurface` that records each frame whose lineage is linked."""
-
     def __init__(self) -> None:
         super().__init__()
         self.linked: list[Mapping[str, str | None]] = []
@@ -131,8 +118,6 @@ _QUESTION = "Kenya's debt service?"
 
 
 def _planned(after_plan: str, *later: str) -> ScriptedModels:
-    """The agent hands `_BRIEF` to the planner, reads the plan's hand-back
-    with `after_plan`, and answers each later turn in order with `later`."""
     steps: list[Step] = [reply(plan_call(_BRIEF)), reply(text_part(after_plan))]
     steps += [reply(text_part(text)) for text in later]
     return scripted_models(orchestrator=steps)
@@ -147,10 +132,7 @@ def _driver(
     run_ledger: Any = None,
     publisher: Any = None,
 ) -> TurnDriver:
-    """One instance running the plan path over `models`: the scripted
-    planner, `tool_surface` running the approved plan, `executor`
-    describing its frames, its runs kept in `run_ledger` (one of its own by
-    default) and published through `publisher` (all at once by default)."""
+    """The run ledger is a separate one and the publisher publishes at once, by default."""
     extra = {"publisher": publisher} if publisher is not None else {}
     nodes = plan_nodes(
         scripted_orchestrator(),
@@ -164,7 +146,6 @@ def _driver(
 
 
 def _hand_back_body(models: ScriptedModels) -> dict[str, Any]:
-    """The structured fields of the plan's hand-back in the agent's latest request."""
     read = agent_read(models.orchestrator.requests[-1])
     fields = (json.loads(line) for line in read.split("\n") if line.startswith("{"))
     return next(body for body in fields if "frames" in body)
@@ -198,13 +179,12 @@ async def test_a_pending_publication_is_handed_back_with_its_run_and_carried_on_
     assert (resumed["run_id"], resumed["status"]) == (run["run_id"], "completed")
     assert [frame["frame"] for frame in resumed["frames"]]
     assert len(publisher.frames) == PUBLISH_ATTEMPTS + 1
-    # Linked as `plan_done`'s frames are, so a card drawn on it keeps its sources.
+    # A card drawn on it then keeps its sources.
     assert [ref["spec_id"] for ref in surface.linked] == [publisher.frames[-1].spec_id]
 
 
 class _DescribeFails:
-    """Describes every frame once `fixed`; until then times out as `answer`
-    says: a refusal worth retrying, or an exception."""
+    """Until `fixed`, each describe times out, as a refusal worth retrying or an exception."""
 
     def __init__(self, answer: dict[str, Any] | Exception) -> None:
         self.answer = answer
@@ -219,8 +199,6 @@ class _DescribeFails:
 
 
 def _runs(text: str) -> list[dict[str, Any]]:
-    """The run standings of the latest hand-back of carried-on runs in a
-    request, or none."""
     lines = [line for line in text.split("\n") if line.startswith('{"runs"')]
     return json.loads(lines[-1])["runs"] if lines else []
 
@@ -248,10 +226,7 @@ async def test_a_resumed_runs_result_is_listed_again_until_its_hand_back_is_reco
     not_chartable: list[dict[str, str]] | None,
     pg_engine: AsyncEngine,
 ) -> None:
-    """Publication completes the run on the next turn, but its frames cannot
-    be described then: the run stands completed with its result undelivered,
-    a refused frame listed not chartable in `plan_done`'s words, and the turn
-    after lists it and records it delivered."""
+    """Its frames cannot be described on the next turn, so its result stands undelivered."""
     publisher = FlakyPublisher()
     executor = _DescribeFails(describe)
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
@@ -291,9 +266,7 @@ async def test_a_resumed_runs_result_is_listed_again_until_its_hand_back_is_reco
 async def test_a_run_completed_in_its_own_turn_whose_frames_are_unread_is_listed_next_turn(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The run completes in the turn that ran it, but `plan_done` cannot
-    describe its frames: the run stands completed with its result
-    undelivered, and the next turn lists it and records it delivered."""
+    """The run completes in its turn, but `plan_done` cannot describe its frames."""
     executor = _DescribeFails(
         {
             "outcome": "refusal",
@@ -326,10 +299,7 @@ async def test_a_run_completed_in_its_own_turn_whose_frames_are_unread_is_listed
 async def test_a_resumed_run_whose_frames_stay_unread_is_listed_no_more_past_the_bound(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Publication completes the run on the next turn, but its frames are
-    never described: each turn lists it undelivered until the delivery
-    bound, whose turn says it is not listed again, and no later turn lists
-    it. Each later turn has a cursor of its own, as in Studio."""
+    """Each later turn has a separate cursor, as in Studio."""
     publisher = FlakyPublisher()
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
     models = _planned("It is pending.", *("Not yet." for _ in range(MAX_DELIVERY_ATTEMPTS + 1)))
@@ -364,9 +334,7 @@ async def test_a_resumed_run_whose_frames_stay_unread_is_listed_no_more_past_the
 async def test_a_run_carried_on_after_a_restart_keeps_its_frames_provenance(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The process that ran the run is gone, and its provenance store with
-    it: the run's frames rest on the retrievals it sealed, as a run that
-    finished in its own turn does."""
+    """The provenance store is gone, so the frames rest on the retrievals the run sealed."""
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
     publisher = FlakyPublisher()
     driver = _driver(
@@ -410,9 +378,7 @@ async def test_a_run_carried_on_after_a_restart_keeps_its_frames_provenance(
 async def test_a_completed_run_admitted_again_on_a_fresh_surface_keeps_its_provenance(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A later run of the same work under the same key finds the run
-    completed, and the process that computed it is gone with its provenance
-    store: its frames rest on the retrievals it sealed."""
+    """The process that computed the run is gone, and its provenance store with it."""
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
 
     async def approved_turn(surface: Any, *, turn_index: int) -> dict[str, Any]:
@@ -448,9 +414,7 @@ async def test_a_completed_run_admitted_again_on_a_fresh_surface_keeps_its_prove
 
 
 class _Outage:
-    """`InMemoryRunLedger` whose store faults once, as a briefly unreachable
-    store does: on the first attempt it is asked to record, or with
-    `on_get` on its `on_get`th read of a run."""
+    """The store faults once, on the first attempt recorded or on its `on_get`th read."""
 
     def __init__(self, *, on_get: int | None = None) -> None:
         self.alive = InMemoryRunLedger(scope=current_conversation_id.get)
@@ -490,8 +454,7 @@ class _Outage:
         return await self.alive.record(run_id, change)
 
 
-# The reads of a planned turn's run: the executor's before driving it, the
-# plan adapter's once it finishes, and the `execute` node's.
+# The reads of a planned turn's run: the executor's, the plan adapter's and the `execute` node's.
 @pytest.mark.parametrize(
     ("on_get", "left_at", "plan_at"),
     [
@@ -505,9 +468,7 @@ class _Outage:
 async def test_a_ledger_outage_mid_run_hands_back_an_unfinished_run_carried_on_next_turn(
     on_get: int | None, left_at: RunStatus, plan_at: PlanStatus, pg_engine: AsyncEngine
 ) -> None:
-    """The run could not be recorded or read as it went: the turn closes
-    saying so, with no figure, and the run is left for the next turn to
-    finish and deliver."""
+    """The turn closes saying so, with no figure."""
     ledger = _Outage(on_get=on_get)
     models = _planned("It could not be saved.", "It is done.")
     driver = _driver(

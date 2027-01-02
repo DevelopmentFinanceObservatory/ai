@@ -1,4 +1,4 @@
-"""Tests for `harness.pipeline.evidence`: does a discovered source meet a requirement?"""
+"""Does a discovered source meet a requirement?"""
 
 from __future__ import annotations
 
@@ -93,10 +93,8 @@ def _codes(requirement: DatasetRequirement, source: SelectedSource) -> list[tupl
 def test_a_source_that_resolves_everything_raises_only_the_unit_notes(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The fixture's unit text names USD but no price basis, so a matching
-    # currency is a note and the basis is recorded as unverified. The
-    # requirement's `debtor` against the source's `destination` column is the
-    # same side of the flow and says nothing.
+    # The unit text names USD but no price basis. `debtor` and `destination` are the same side of
+    # the flow, which says nothing.
     assert _codes(requirement(), source()) == [
         ("unit_matches", "info"),
         ("unit_price_basis_unverified", "warning"),
@@ -114,8 +112,6 @@ def test_a_source_with_no_data_is_an_error(
 def test_an_entity_the_source_does_not_resolve_is_an_error(
     requirement: RequirementFactory, wide_source: SourceFactory
 ) -> None:
-    # The finding names every label the source did resolve, so a two-country
-    # source is what shows that the list is the source's and not the ask's.
     issues = check_evidence(
         requirement(entities=[Entity(name="Uganda")]), evidence_from_source(wide_source())
     )
@@ -189,9 +185,7 @@ def test_a_name_on_a_side_the_source_leaves_open_is_an_error(
     named: list[Entity],
     unverified: list[str],
 ) -> None:
-    """Ten donors named on a DAC1 source holding all 50 providers open, with no entity
-    resolved. The run resolves each name through the approved source, which binds none,
-    so each is refused before the plan reaches the user."""
+    """The approved source binds no entity the run could resolve a name to."""
     open_donors = source(
         entities=(), open_entity_axes=(OpenEntityAxis(column="origin", member_count=50),)
     )
@@ -231,8 +225,7 @@ def test_a_source_stating_no_coverage_is_an_error_when_the_requirement_fails_on_
 def test_a_source_without_an_identity_is_an_error(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Drift detection compares an approved identity against the manifest's;
-    # a plan cannot be approved against a source whose identity is unknown.
+    # Drift detection compares identities, so a source of unknown identity cannot be approved.
     issues = check_evidence(requirement(), evidence_from_source(source(identity=None)))
 
     (issue,) = errors(issues)
@@ -245,13 +238,9 @@ def test_an_empty_identity_is_known_and_says_nothing(
     assert errors(check_evidence(requirement(), evidence_from_source(source(identity={})))) == []
 
 
-# --- Roles: sides of the flow ---------------------------------------------------
-
-
 def test_a_role_phrase_on_the_same_side_as_the_column_is_not_flagged(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # `debtor` and `recipient` are two words for the receiving party.
     codes = [
         code
         for code, _ in _codes(requirement(entities=[Entity(name="Kenya", role="debtor")]), source())
@@ -293,9 +282,7 @@ def test_a_role_phrase_naming_the_column_itself_is_verified_even_outside_the_lex
 def test_a_role_column_the_lexicon_cannot_place_is_unverified(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # IDS-style naming: a `country` column says nothing about which side of
-    # the flow it holds, so a `debtor` phrase against it is the wrong-side
-    # case the check cannot rule out.
+    # A `country` column says nothing about its side of the flow.
     kenya = ResolvedEntity(role="country", ref="country/KEN", label="Kenya")
     issues = check_evidence(
         requirement(entities=[Entity(name="Kenya", role="debtor")]),
@@ -357,9 +344,7 @@ def test_a_stated_role_tells_apart_an_entity_resolved_under_two_roles(
 def test_a_party_word_answers_the_search_role_column_on_its_side(
     requirement: RequirementFactory, source: SourceFactory, phrase: str, column: str
 ) -> None:
-    # `origin` and `destination` are the columns `search` resolves a flow
-    # entity under, so a party word on the same side is verified, not merely
-    # left unplaced.
+    # `origin` and `destination` are the columns `search` resolves a flow entity under.
     kenya = ResolvedEntity(role=column, ref="country/KEN", label="Kenya")
     codes = [
         code
@@ -377,8 +362,8 @@ def test_a_party_word_answers_the_search_role_column_on_its_side(
         ("donor", "destination"),
         ("recipient", "origin"),
         ("creditor", "debtor"),
-        # `search` places `from` on `origin` and `to` on `destination`, so Kenya
-        # under the other column was not bound from the phrase.
+        # `search` places `from` on `origin` and `to` on `destination`, so Kenya under the other
+        # column was not bound from the phrase.
         ("from", "destination"),
         ("to", "origin"),
     ],
@@ -442,15 +427,11 @@ def test_a_source_without_a_window_is_an_error_when_the_requirement_fails_on_gap
     assert issue.code is EvidenceIssueCode.PERIOD_UNVERIFIED
 
 
-# --- Scope: what the identity document binds ------------------------------------
-
-
 def _identity(**members: object) -> dict[str, object]:
     return {"stat_var": "DebtServicePaid", **members}
 
 
-# The window of the copy a requirement stating `period_end_open` is pinned to:
-# a range with no end year, which holds every later year.
+# A range with no end year includes every later year.
 _OPEN_WINDOW = {"kind": "range", "start_year": 2015}
 _OPEN_COPY = "spec_" + "c" * 32
 
@@ -477,8 +458,8 @@ def test_an_identity_binding_exactly_the_required_entities_says_nothing(
 def test_an_identity_that_does_not_bind_a_required_entity_is_an_error(
     requirement: RequirementFactory, source: SourceFactory, key: str
 ) -> None:
-    # Search keys an identity by axis and the mint by the caller's graph role. Each
-    # key here names the axis Kenya sits on, the receiving side or the place.
+    # Search keys an identity by axis and the mint by the caller's graph role. Each key names the
+    # axis Kenya is on.
     kenya = ResolvedEntity(
         role="observationAbout" if key == "observationAbout" else "destination",
         ref="country/KEN",
@@ -512,9 +493,6 @@ def test_an_identity_binding_the_donor_alone_compares_only_the_donor(
     donors: list[str],
     codes: list[tuple[str, str]],
 ) -> None:
-    """US aid to Kenya, on a source whose identity binds the donor and leaves the
-    recipient axis unbound. The donor is compared with what the identity binds
-    there. Kenya, on the unbound recipient axis, is left out."""
     us = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     identity = _identity(entities={"origin": donors})
     aid = requirement(
@@ -532,8 +510,6 @@ def test_an_identity_binding_the_donor_alone_compares_only_the_donor(
 def test_a_named_entity_is_compared_with_its_own_axis_alone(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    """US aid to Kenya, on an identity binding the US and Ghana. Kenya is compared
-    with the recipients it binds, Ghana, and the finding states those alone."""
     us = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     identity = _identity(entities={"origin": ["country/USA"], "destination": ["country/GHA"]})
     aid = requirement(
@@ -583,9 +559,6 @@ def test_an_axis_the_requirement_names_no_one_on_is_bound_wider(
     entities: dict[str, list[str]],
     found: list[str],
 ) -> None:
-    """Kenya's debt service from the US, or US aid to Ghana, where the requirement
-    names Kenya or the US alone. The refs bound on the side it names no one on are
-    recorded as a definition wider than the requirement."""
     asked = requirement(entities=named) if named else requirement()
     held = source(identity=_identity(entities=entities), entities=on_source)
 
@@ -611,9 +584,6 @@ _OFFICIAL_DONORS_TOTAL = ResolvedGroup(
 def test_a_retrieval_of_the_approved_identity_has_no_scope_finding(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    """Kenya's aid from Search's official donors, retrieved under the identity the
-    plan was approved with. A manifest's entities carry no label, so no name
-    resolves and the scope check compares nothing."""
     identity = _identity(entities={"origin": ["DACOfficialDonors"], "destination": ["country/KEN"]})
     approved = source(
         identity=identity,
@@ -637,10 +607,7 @@ def test_a_retrieval_of_the_approved_identity_has_no_scope_finding(
 def test_a_declared_role_named_like_an_axis_is_an_axis_of_its_own(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    """Kenya's GDP, on an identity binding Kenya as the place and Ghana under a
-    declared role spelled `place`. Ghana sits on that role's own axis, where the
-    requirement names no one, so it is bound wider, and not beside Kenya on the
-    place axis."""
+    """Ghana is under a declared role spelled `place`, apart from Kenya's place axis."""
     kenya = ResolvedEntity(role="observationAbout", ref="country/KEN", label="Kenya")
     identity = _identity(entities={"observationAbout": ["country/KEN"], "place": ["country/GHA"]})
 
@@ -690,10 +657,9 @@ def test_an_identity_key_outside_the_axis_table_is_an_axis_of_its_own(
     named: tuple[ResolvedEntity, ...],
     codes: list[tuple[str, str]],
 ) -> None:
-    """A role dfo-apis declares, such as `reporter`, keys an identity on an axis of
-    its own: its refs are compared only with a party resolved under that role.
-    Where the requirement names no reporter, a
-    reporter bound is wider than it. A key with no ref binds nothing."""
+    """The refs of a declared role are compared only with a party resolved under that role. A key
+    with no ref binds nothing.
+    """
     wanted = (
         requirement(entities=[Entity(name="United States", role="reporter")])
         if named
@@ -707,8 +673,6 @@ def test_an_identity_key_outside_the_axis_table_is_an_axis_of_its_own(
 
 
 def _identity_entity_maps(value: object) -> Iterator[dict[str, object]]:
-    """Every identity's `entities` map in `value`, a parsed JSON document. The map
-    sits beside the identity's `slots` or `shape`."""
     if isinstance(value, dict):
         entities = value.get("entities")
         if isinstance(entities, dict) and ("slots" in value or "shape" in value):
@@ -720,16 +684,13 @@ def _identity_entity_maps(value: object) -> Iterator[dict[str, object]]:
             yield from _identity_entity_maps(child)
 
 
-# The roles a dataset declares that a recorded identity keys its refs by outside
-# `IDENTITY_KEY_AXES`, each compared as an axis of its own
-# (`harness.plan.search.groups.identity_side`). No recorded answer keys one.
+# Roles a dataset declares that a recorded identity keys its refs by outside `IDENTITY_KEY_AXES`. No
+# recorded answer keys one.
 _RECORDED_DECLARED_ROLES: frozenset[str] = frozenset()
 
 
 def test_every_identity_entity_map_on_record_lists_refs_by_axis() -> None:
-    # The recorded Search and mint answers the tests and evals replay key every
-    # identity's refs by a key of `IDENTITY_KEY_AXES` or a declared role listed
-    # above, so a recording keying another role has to be read before it lands.
+    # A recording keying any other role has to be read before it lands.
     root = Path(__file__).resolve().parents[5]
     files = [
         *(root / "services" / "harness" / "tests" / "fixtures").rglob("*.json"),
@@ -750,7 +711,6 @@ def test_every_identity_entity_map_on_record_lists_refs_by_axis() -> None:
 def test_an_identity_bound_wider_than_the_requirement_is_a_warning(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # A region name legitimately expands into its members.
     identity = _identity(entities={"destination": ["country/KEN", "country/GHA"]})
     issues = check_evidence(requirement(), evidence_from_source(source(identity=identity)))
 
@@ -763,10 +723,8 @@ def test_an_identity_bound_wider_than_the_requirement_is_a_warning(
 def test_an_entity_on_a_role_the_identity_leaves_out_says_nothing_about_the_scope(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # A G7 whole over every recipient. The definition binds the donor only,
-    # and Search answers the open recipient side with the developing-countries
-    # total, which the whole names by its ref. The control binds the
-    # recipient side to another party, which the check refuses.
+    # Search answers the open recipient side with the developing-countries total, which the whole
+    # names by its ref. The control binds another party.
     entities = (
         ResolvedEntity(role="origin", ref="GroupOfSeven", label="Group of Seven"),
         ResolvedEntity(
@@ -801,8 +759,8 @@ def test_an_identity_omitting_its_entities_says_nothing_about_them(
 def test_an_identity_with_an_empty_entity_map_states_none_and_says_nothing(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # data-mcp writes `entities: {}` to clear the filter: an unfiltered
-    # definition, wider than the requirement, not one that binds nothing.
+    # `entities: {}` clears the filter: a definition wider than the requirement, not one that binds
+    # nothing.
     identity = _identity(entities={})
 
     assert _scope_codes(requirement(), source(identity=identity)) == []
@@ -854,7 +812,6 @@ def test_a_dataset_of_the_latest_year_answers_for_the_year_it_has_moved_to(
     end: int,
     expected: list[Any],
 ) -> None:
-    """A plan read in 2024 and run once the data holds 2025."""
     year = Period(start=end, end=end)
     held = source(identity=identity_v2.made(window={"kind": "latest"}), coverage_window=year)
     stated = requirement(period=Period(start=2024, end=2024), period_latest=moves)
@@ -936,8 +893,6 @@ def test_a_version_2_role_binding_a_set_s_node_is_compared_as_the_rows_search_bo
     place: str,
     expected: list[tuple[str, str]],
 ) -> None:
-    # The definition binds Africa by its own node, and the source's rows bind the
-    # total its dataset publishes for it; another place leaves the total out.
     africa = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total")
     group = ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica")
     identity = identity_v2.edited("no-family", roles={"recipient": [place]})
@@ -954,8 +909,6 @@ def test_a_version_2_role_binding_a_set_s_node_is_compared_as_the_rows_search_bo
 def test_a_set_read_as_its_total_binds_that_total_alone_beside_another_set(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Africa and Asia share the destination column, each read as its published total;
-    # a definition binding Africa alone leaves Asia's total unbound.
     rows = (
         ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total"),
         ResolvedEntity(role="destination", ref="DACAsia", label="Asia, Total"),
@@ -995,8 +948,8 @@ def test_an_identity_range_with_no_end_year_is_short_only_when_it_starts_late(
     start_year: int,
     expected: list[tuple[str, str]],
 ) -> None:
-    # The requirement asks for 2015-2024; a range with no end year holds every
-    # year from its start on.
+    # The requirement asks for 2015 to 2024, and a range with no end year has every year from its
+    # start on.
     identity = _identity(requested_window={"kind": "range", "start_year": start_year})
 
     assert _scope_codes(requirement(period_end_open=True), source(identity=identity)) == expected
@@ -1007,8 +960,7 @@ def test_an_identity_range_with_no_end_year_is_short_only_when_it_starts_late(
     [
         {},
         {"unit_ref": "US$", "unit_label": None},
-        # `_` is a word character, so a word-boundary match could not see this
-        # USD and read a matching unit as unverified.
+        # `_` is a word character, so a word-boundary match would miss this USD.
         {"unit_ref": "SDG_CU_USD_M", "unit_label": None},
     ],
     ids=["source-default", "us-dollar-symbol", "code-inside-an-underscored-ref"],
@@ -1078,9 +1030,6 @@ def test_a_unit_naming_no_recognisable_currency_is_unverified(
     assert issue.severity is Severity.WARNING
 
 
-# --- Price basis ----------------------------------------------------------------
-
-
 def _basis_codes(requirement: DatasetRequirement, source: SelectedSource) -> list[tuple[str, str]]:
     return [(c, s) for c, s in _codes(requirement, source) if c.startswith("unit_price_basis")]
 
@@ -1116,8 +1065,8 @@ def test_a_unit_stating_constant_prices_fails_a_current_price_requirement(
 def test_a_unit_stating_no_price_basis_is_unverified_not_refused(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The base year is missing from the search surface (issue #193); an error
-    # here would block every constant-price plan.
+    # The search surface does not state the base year (issue #193), so an error here would block
+    # every constant-price plan.
     assert _basis_codes(requirement(), source()) == [("unit_price_basis_unverified", "warning")]
 
 
@@ -1159,8 +1108,6 @@ def test_a_constant_price_requirement_fails_on_another_base_year(
 def test_a_constant_price_requirement_is_refused_without_a_base_year(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # An answer over a source of unknown base year would claim a year it
-    # does not have.
     constant = requirement(unit=Unit(currency="USD", prices="constant", base_year=2015))
 
     assert _basis_codes(constant, source(unit_label="real US dollars")) == [
@@ -1206,31 +1153,21 @@ def test_a_pinned_source_spec_id_the_evidence_does_not_match_is_an_error(
     ("stated", "ref", "label"),
     [
         pytest.param("OECD DAC CRS", "worldbank/ids", "World Bank IDS", id="other-source"),
-        # "CSU" folds from "ČSÚ" as one token, not the bare "s" an ASCII-only
-        # tokenizer would have left after dropping "Č" and "Ú".
+        # An ASCII-only tokenizer would drop "Č" and "Ú" and leave a bare "s".
         pytest.param("ČSÚ", None, "S Bank", id="accented-acronym-vs-one-ascii-letter"),
-        # NFKD decomposes the voiced kana "が" into the unvoiced base "か" plus a
-        # combining sound mark; folding must leave that mark alone since its
-        # base is not Latin, so the two kana stay distinct words.
+        # NFKD splits "が" into "か" and a mark, which folding must keep, since its base is not Latin.
         pytest.param("が", None, "か", id="hiragana-voiced-mark"),
-        # The semi-voiced mark separates "パ" from "ハ".
         pytest.param("パ", None, "ハ", id="katakana-semi-voiced-mark"),
         # "ά" (alpha with tonos) NFKD-decomposes to "α" plus a combining acute  # noqa: RUF003
         # accent with the same non-zero combining class a Latin accent uses;
         # folding must not strip it, since accented and unaccented Greek are
         # different words.
         pytest.param("ά", None, "α", id="greek-accent"),  # noqa: RUF001
-        # "क़" (qa) NFKD-decomposes to "क" (ka) plus a combining nukta, and the
-        # pair is a composition exclusion: NFC never recomposes it back to one
-        # code point, so the mark reaches `_tokens` as its own character. A
-        # word-character scan alone would drop it (it is not itself a word
-        # character) and merge two unrelated consonants into one token.
+        # NFKD splits "क़" into "क" and a nukta, which NFC never recomposes. A word-character scan
+        # would drop it.
         pytest.param("क़", None, "क", id="devanagari-nukta"),
-        # "ida" falls consecutively inside "guidance" ("gu-ida-nce"), so a blob
-        # comparison with punctuation and spacing dropped would match "IDA" to
-        # it. Tokenised, "guidance" is one word.
+        # "ida" is inside "guidance", so a comparison with the spacing dropped would match it.
         pytest.param("IDA", "dc/base/PolicyGuidanceNotes", None, id="acronym-inside-a-word"),
-        # Every normalised side is empty, so neither containment direction holds.
         pytest.param("---", "/", ".", id="punctuation-alone"),
     ],
 )
@@ -1255,12 +1192,9 @@ def test_a_stated_source_not_named_by_the_provenance_is_a_mismatch(
     ("stated", "ref", "label"),
     [
         pytest.param("OECD DAC", "oecd/dac/crs", "OECD DAC CRS table 2a", id="by-label"),
-        # The label names a different table, so the ref alone has to carry the
-        # match. `oecd/dac/crs` and "OECD DAC" coincide once punctuation and
+        # Only the ref can match: `oecd/dac/crs` and "OECD DAC" coincide once punctuation and
         # spacing go.
         pytest.param("OECD DAC", "oecd/dac/crs", "Table 2a", id="by-ref-alone"),
-        # data-mcp serves the unspaced form of the name, which a requirement
-        # written by a human spells with spaces.
         pytest.param(
             "World Development Indicators",
             None,
@@ -1273,16 +1207,13 @@ def test_a_stated_source_not_named_by_the_provenance_is_a_mismatch(
             None,
             id="ref-with-a-path-prefix",
         ),
-        # The camel-case rule alone splits on a lower-to-upper transition, which
-        # "UNICEFData" never has -- the run stays all-uppercase until "Data"
-        # starts. The acronym-to-word rule catches that boundary too.
+        # "UNICEFData" has no lower-to-upper transition, so the acronym-to-word rule catches the
+        # boundary.
         pytest.param("UNICEF Data", None, "UNICEFData", id="acronym-boundary"),
-        # Search labels the DAC2a provenance "OECD DAC2A", and a requirement
-        # copies the search sentence's "OECD DAC2a".
+        # Search labels the DAC2a provenance "OECD DAC2A", and its search sentence says "OECD
+        # DAC2a".
         pytest.param("OECD DAC2a", None, "OECD DAC2A", id="table-letter-in-either-case"),
         pytest.param("Covid19 Deaths", None, "Covid19Deaths", id="digit-before-a-word"),
-        # The requirement is typed with Czech diacritics; the provenance spells
-        # the same name in plain ASCII camel case, as data-mcp serves it.
         pytest.param(
             "Český statistický úřad", None, "CeskyStatistickyUrad", id="accented-and-plain"
         ),
@@ -1369,14 +1300,10 @@ def test_entity_matches_returns_every_label_match_before_role_narrows() -> None:
     ]
 
 
-# --- The manifest side ------------------------------------------------------------------
-
 SPEC = "spec_" + "a" * 32
 
 
 def _default_series_stats() -> pa.Table:
-    """The one series `_manifest`'s own default `trace` (`DebtServicePaid` alone) matches --
-    what a test passes as `series_stats` when it does not care about statistics itself."""
     return _series_stats(_stat("DebtServicePaid"))
 
 
@@ -1415,8 +1342,6 @@ def test_a_retrieval_matching_the_approved_source_meets_the_requirement(
     )
 
     assert errors(issues) == []
-    # The unit names its currency but no price basis, which the surface does
-    # not carry yet, so the basis rides along as a note.
     assert [issue.code for issue in issues] == [
         EvidenceIssueCode.UNIT_MATCHES,
         EvidenceIssueCode.UNIT_PRICE_BASIS_UNVERIFIED,
@@ -1464,9 +1389,8 @@ def test_discovery_and_the_manifest_read_a_price_basis_alike(
     request_unit: dict[str, object] | None,
     refused_by: EvidenceIssueCode | None,
 ) -> None:
-    # A retrieved series states its unit as dfo-apis writes it, a request
-    # object or a ref with no label, so a plan accepted at approval is
-    # accepted once retrieved, and one refused at run time never compiles.
+    # A retrieved series states its unit as a request object or a ref with no label, so a plan
+    # accepted at approval must be accepted again.
     constant = requirement(unit=Unit(currency="USD", prices="constant", base_year=2024))
     identity: dict[str, Any] = {"stat_var": "DebtServicePaid"}
     if request_unit is not None:
@@ -1491,9 +1415,8 @@ def test_discovery_and_the_manifest_read_a_price_basis_alike(
     assert at_approval == ([refused_by] if refused_by is not None else [])
 
 
-# A DAC2a amount converted to constant 2024 US dollars, as dfo-apis'
-# `materialise.convert` writes its unit cell: the request's currency, prices and
-# base year, and the donor prices its recipe deflated it by.
+# The unit cell as dfo-apis' `materialise.convert` writes it, with the donor prices it was deflated
+# by.
 _DONOR_CONVERTED = {
     "currency": "USD",
     "prices": "constant",
@@ -1505,8 +1428,6 @@ _DONOR_CONVERTED = {
 def test_a_frame_converted_at_donor_prices_meets_the_request_it_was_approved_for(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The definition's request states no basis and the converted frame states
-    # one, so the plan approved on the request is accepted once retrieved.
     constant = requirement(unit=Unit(currency="USD", prices="constant", base_year=2024))
     request = {"currency": "USD", "prices": "constant", "base_year": 2024}
     identity = {
@@ -1531,8 +1452,8 @@ def test_a_frame_converted_at_donor_prices_meets_the_request_it_was_approved_for
 def test_an_entity_is_found_through_the_ref_the_approved_source_resolved(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The manifest names `country/KEN`; the requirement names "Kenya". Without
-    # the approved source to join them the entity cannot be confirmed.
+    # The manifest names `country/KEN` and the requirement "Kenya", so only the approved source can
+    # join them.
     without = check_evidence(
         requirement(), evidence_from_manifest(_manifest(), series_stats=_default_series_stats())
     )
@@ -1541,14 +1462,11 @@ def test_an_entity_is_found_through_the_ref_the_approved_source_resolved(
 
 
 _DEBTORS = (("Kenya", "debtor"), ("Ghana", "debtor"))
-# The `wide_source` fixture's two debtors, and a creditor beside them.
 _WIDE = (
     ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),
     ResolvedEntity(role="destination", ref="country/GHA", label="Ghana"),
 )
 _GERMANY = ResolvedEntity(role="origin", ref="country/DEU", label="Germany")
-# A name the approved source never resolved, and one it resolved whose
-# retrieval holds no series.
 _MISSING = EvidenceIssueCode.ENTITY_MISSING
 _NO_SERIES = EvidenceIssueCode.ENTITY_NO_SERIES
 
@@ -1556,14 +1474,9 @@ _NO_SERIES = EvidenceIssueCode.ENTITY_NO_SERIES
 @pytest.mark.parametrize(
     ("named", "on_missing", "approved_entities", "held", "finding"),
     [
-        # Ghana's series stopped before the period: Kenya stands for the
-        # debtors named, so the run answers for Kenya and leaves Ghana out.
         pytest.param(
             _DEBTORS, "report_gaps", "wide", "KEN", (_NO_SERIES, Severity.WARNING), id="left-out"
         ),
-        # Kenya and Ghana sit on one column of the approved source, whatever
-        # the phrases: "recipient" and "debtor" place on one flow side, and
-        # "country" and "economy" on none.
         pytest.param(
             (("Kenya", "recipient"), ("Ghana", "debtor")),
             "report_gaps",
@@ -1583,7 +1496,6 @@ _NO_SERIES = EvidenceIssueCode.ENTITY_NO_SERIES
         pytest.param(
             _DEBTORS, "fail", "wide", "KEN", (_NO_SERIES, Severity.ERROR), id="fails-on-gaps"
         ),
-        # No debtor left to answer for.
         pytest.param(
             (("Ghana", "debtor"),),
             "report_gaps",
@@ -1592,7 +1504,6 @@ _NO_SERIES = EvidenceIssueCode.ENTITY_NO_SERIES
             (_NO_SERIES, Severity.ERROR),
             id="none-left",
         ),
-        # Germany remains, on another column.
         pytest.param(
             (("Germany", "creditor"), ("Ghana", "debtor")),
             "report_gaps",
@@ -1601,7 +1512,6 @@ _NO_SERIES = EvidenceIssueCode.ENTITY_NO_SERIES
             (_NO_SERIES, Severity.ERROR),
             id="other-column",
         ),
-        # A name the approved source never resolved is no gap in the data.
         pytest.param(
             _DEBTORS, "report_gaps", "kenya", "KEN", (_MISSING, Severity.ERROR), id="unresolved"
         ),
@@ -1649,8 +1559,7 @@ def test_a_retrieval_holding_no_series_for_a_named_entity_leaves_it_out_while_on
 def test_a_left_out_entity_with_a_role_and_no_dcid_dumps_its_finding_unchanged(
     requirement: RequirementFactory, wide_source: SourceFactory
 ) -> None:
-    # The finding enters the workflow hash, so it keeps the shape plans
-    # approved before entities carried a dcid were hashed with.
+    # The finding enters the workflow hash, so it keeps the shape it had before entities had a dcid.
     asked = requirement(entities=[Entity(name=name, role=role) for name, role in _DEBTORS])
     retrieval = evidence_from_manifest(
         _manifest(),
@@ -1674,7 +1583,6 @@ def test_a_left_out_entity_with_a_role_and_no_dcid_dumps_its_finding_unchanged(
 
 
 def _open_manifest() -> Manifest:
-    """What `get_data` answers for the copy of the definition over a range with no end year."""
     return _manifest(
         definition={
             "schema_version": 1,
@@ -1758,18 +1666,16 @@ _PER_SERIES_CODES = {
 @pytest.mark.parametrize(
     ("reported_observations", "continuations", "found"),
     [
-        # Ten reported years and two estimated ones span 2015-2026 as one series.
         pytest.param(10, _CONTINUED, [], id="continued-series-is-whole"),
-        # Its observations are summed across both rows: 8 + 2 across 12 years,
-        # and its largest value is the estimates' 2.2.
+        # Observations are summed across both rows: 8 + 2 across 12 years. The largest value is the
+        # estimates' 2.2.
         pytest.param(
             8,
             _CONTINUED,
             [(EvidenceIssueCode.COVERAGE_GAPS, 10, 12, 2.2)],
             id="continued-series-gaps-count-both-rows",
         ),
-        # Without a continuation the estimates row is a series of its own, short
-        # of 2015-2024.
+        # Without a continuation the estimates row is a separate, short series.
         pytest.param(
             10,
             {},
@@ -1792,8 +1698,9 @@ def test_a_series_and_the_estimates_continuing_it_are_held_to_the_period_as_one(
     continuations: dict[str, object],
     found: list[tuple[EvidenceIssueCode, object, object, float]],
 ) -> None:
-    """A frame Datasets continued with its source's estimates (the Zambia IMF case) holds
-    one series as a row per `measurementMethod`; the manifest counts it once."""
+    """A series continued with its source's estimates has a row per `measurementMethod`, and the
+    manifest counts it once.
+    """
     manifest = _manifest()
     manifest = manifest.model_copy(update={"trace": {**manifest.trace, **continuations}})
     evidence = evidence_from_manifest(
@@ -1816,7 +1723,7 @@ def test_a_series_and_the_estimates_continuing_it_are_held_to_the_period_as_one(
     ("approved", "kenya", "kenya_ref"),
     [
         pytest.param(True, "Kenya", "country/KEN", id="labelled-by-the-approved-source"),
-        # A frame cell carries the `dcid:` marker; the approved entity is the bare dcid.
+        # A frame cell has the `dcid:` marker, and the approved entity is the bare dcid.
         pytest.param(True, "Kenya", "dcid:country/KEN", id="labelled-behind-the-dcid-marker"),
         pytest.param(False, None, "country/KEN", id="unlabelled-with-no-approved-source"),
     ],
@@ -1828,9 +1735,6 @@ def test_a_short_series_finding_names_its_entities(
     kenya: str | None,
     kenya_ref: str,
 ) -> None:
-    """A series ending in 2021 with a year missing is short of 2015-2024 on
-    both counts; each finding carries its entities, with the label the
-    approved source gives a ref and none where it labels none."""
     named = (
         SeriesEntity(role="recipient", ref=kenya_ref, label=kenya),
         SeriesEntity(role="donor", ref="donor/X"),
@@ -1862,8 +1766,6 @@ def test_a_short_series_finding_names_its_entities(
 def _short_of(
     *refs: str, size: float | None, labelled: str | None = None, breakdown: tuple[str, ...] = ()
 ) -> EvidenceIssue:
-    """A `window_short` finding on the series of `refs`, of largest absolute value `size`,
-    the ref `labelled` labelled by itself and the rest unlabelled."""
     return EvidenceIssue(
         code=EvidenceIssueCode.WINDOW_SHORT,
         severity=Severity.WARNING,
@@ -1882,8 +1784,7 @@ def _short_of(
 @pytest.mark.parametrize(
     ("limit", "refs"),
     [
-        # Largest first, a size stated before none, ties by ref; a labelled ref
-        # and one repeated are asked once or not at all.
+        # Largest first, a stated size before none, ties by ref.
         pytest.param(10, ["donor/C", "donor/A", "donor/B", "donor/D"], id="largest-first"),
         pytest.param(2, ["donor/C", "donor/A"], id="bounded"),
     ],
@@ -1908,8 +1809,9 @@ def test_the_cells_a_short_series_lookup_names_are_the_largest_series_unlabelled
 
 
 def test_a_series_lookup_asks_only_for_dcids_before_its_cap_and_strips_the_marker() -> None:
-    """Text that is no dcid ("humanitarian aid") takes no slot; a `dcid:` ref is
-    asked for bare, and its answer labels the entity that carries the marker."""
+    """Text that is no dcid takes no slot, and the answer to a bare ref labels the entity with the
+    marker.
+    """
     text = tuple(f"sector {i}" for i in range(150))
     findings = [_short_of("dcid:donor/B", "donor/A", size=1.0, breakdown=text)]
 
@@ -1921,9 +1823,6 @@ def test_a_series_lookup_asks_only_for_dcids_before_its_cap_and_strips_the_marke
 
 
 def test_a_decoded_sector_is_looked_up_and_labelled_by_its_code_dcid() -> None:
-    """A breakdown cell holds the code's dcid (dfo-apis `datasets_api.decode`), so
-    the sector is asked for and labelled like the recipient `dcid:110`, each by
-    its own role and dcid."""
     findings = [_short_of("dcid:110", size=1.0, breakdown=("CRSPurposeCode110",))]
     sector = ("stat_var_crsPurpose", "CRSPurposeCode110")
 
@@ -1950,9 +1849,7 @@ def test_an_approved_label_reaches_only_the_entity_its_dcid_names(
     approved_sector: str | None,
     sector_label: str | None,
 ) -> None:
-    """The approved recipient `dcid:110` is labelled "Recipient". A series'
-    sector `CRSPurposeCode110` takes the label the approval gives its dcid, and
-    none where the approval does not name it."""
+    """The sector `CRSPurposeCode110` must not take the label of the approved recipient `dcid:110`."""
     evidence = evidence_from_manifest(
         _manifest(),
         series_stats=_series_stats(
@@ -1998,9 +1895,7 @@ def test_a_short_series_lookup_labels_only_the_entities_it_named() -> None:
 def test_a_series_negative_throughout_ranks_by_how_far_below_zero_it_reaches(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    """Two donors' series to Kenya end in 2021: one of net repayments, -50 at
-    its lowest, and one of grants, 1 at its peak. The repayments are the
-    larger series, so their donor is asked for first."""
+    """The repayments reach -50 and the grants 1, so the repayments are the larger series."""
 
     def ending_2021(donor: str, low: float, high: float) -> dict[str, object]:
         return _stat(
@@ -2035,9 +1930,8 @@ def test_a_series_negative_throughout_ranks_by_how_far_below_zero_it_reaches(
 @pytest.mark.parametrize(
     ("end_open", "on_missing", "found"),
     [
-        # Kenya's series covers the 2015-2024 asked for, but Ghana's runs to
-        # 2025, the newest year retrieved: Kenya's is short of that, and
-        # meets the requirement however it treats gaps.
+        # Kenya's series is short of 2025, the newest year retrieved, but covers the years asked
+        # for.
         pytest.param(True, "report_gaps", [("country/KEN", Severity.WARNING)], id="open"),
         pytest.param(True, "fail", [("country/KEN", Severity.WARNING)], id="open-failing-on-gaps"),
         pytest.param(False, "report_gaps", [], id="closed"),
@@ -2085,8 +1979,6 @@ def test_an_open_period_holds_each_series_to_the_newest_year_retrieved(
 def test_a_short_series_states_the_years_its_retrieval_requested(
     requirement: RequirementFactory, start_year: int, asked: str
 ) -> None:
-    """A read of a dataset from its first year on record is held to the stated
-    period, and its gap says what it requested as well."""
     manifest = _manifest()
     identity = {"stat_var": "DebtServicePaid", "requested_window": open_window(start_year)}
     manifest = manifest.model_copy(
@@ -2120,12 +2012,8 @@ def test_a_manifest_missing_statistics_is_always_refused_whatever_on_missing_say
     source: SourceFactory,
     series_stats: pa.Table | None,
 ) -> None:
-    # `None` (the caller found no `series_count`, or the fetch failed) and
-    # a table with no rows (`series_count == 0`) are the same gap -- mandatory metadata is
-    # missing, and a check that cannot run is not a passed one, so this is
-    # an error even under `report_gaps`, which only ever waives short
-    # coverage, not an inability to check it at all. No unit is asked for,
-    # so the only error either way is the missing statistics themselves.
+    # A check that cannot run has not passed, so it is an error even under `report_gaps`, which
+    # waives only short coverage.
     manifest = _manifest()
 
     lenient = check_evidence(
@@ -2140,18 +2028,13 @@ def test_a_manifest_missing_statistics_is_always_refused_whatever_on_missing_say
     )
 
     assert [i.code for i in errors(lenient)] == [EvidenceIssueCode.STATISTICS_UNAVAILABLE]
-    # Under `fail` the entities and the window are unverified errors too: a
-    # manifest summarising no series states neither. The point of the case is
-    # that the missing statistics are refused whatever `on_missing` says.
     assert EvidenceIssueCode.STATISTICS_UNAVAILABLE in [i.code for i in errors(strict)]
 
 
 def test_a_differing_spec_id_alone_is_drift(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The identity matches; only the spec_id differs. Still drift: a manifest
-    # under a spec_id other than the one approved is not the retrieval the
-    # plan was approved to run, whatever its identity says.
+    # The identity matches and only the spec_id differs, which is still drift.
     manifest = _manifest(
         definition={
             "schema_version": 1,
@@ -2255,7 +2138,6 @@ _BASIS_UNSTATED = ("unit_price_basis_unverified", "warning")
 @pytest.mark.parametrize(
     ("unit", "expected"),
     [
-        # Data Commons unit dcids, as apis serves the CRS and ONE facets.
         ("CurrencyUSD", [_MATCHES, _BASIS_UNSTATED]),
         ("dcid:USDollar", [_MATCHES, _BASIS_UNSTATED]),
         ("CurrencyEUR", [("unit_mismatch", "error"), _BASIS_UNSTATED]),
@@ -2263,8 +2145,6 @@ _BASIS_UNSTATED = ("unit_price_basis_unverified", "warning")
         # International (PPP) dollars are not US dollars, though the UN's id names USD.
         ("undata/UNIT_MEASURE-CR_USD_PPP", [("unit_mismatch", "error"), _BASIS_UNSTATED]),
         ("InternationalDollar", [("unit_mismatch", "error"), _BASIS_UNSTATED]),
-        # A unit named only in its label, bare or as a `{label}`-only facet, reads
-        # as PPP before its `$` maps to USD.
         (
             "PPP (constant 2017 international $)",
             [("unit_mismatch", "error"), ("unit_price_basis_mismatch", "error")],
@@ -2274,11 +2154,8 @@ _BASIS_UNSTATED = ("unit_price_basis_unverified", "warning")
             {"label": "Purchasing power parity ($)"},
             [("unit_mismatch", "error"), _BASIS_UNSTATED],
         ),
-        # The SDG/OECD unit ids state their price basis in `CU` and `CON`.
         ("SDG_CU_USD_M", [_MATCHES]),
         ("SDG_CON_2015_USD", [_MATCHES, ("unit_price_basis_mismatch", "error")]),
-        # The field-by-field unit a mint serves when its definition binds the
-        # unit by request.
         ({"currency": "USD", "prices": "current"}, [_MATCHES]),
         (
             {"currency": "USD", "prices": "constant", "base_year": 2021},
@@ -2450,8 +2327,6 @@ def test_a_manifest_without_one_readable_unit_is_unverified(
     assert issue.code is EvidenceIssueCode.UNIT_UNVERIFIED
     assert issue.found == found
     assert (quoted in issue.detail) if quoted else True
-    # An absent unit states no basis. An unreadable or disputed one is already
-    # named by UNIT_UNVERIFIED.
     assert (EvidenceIssueCode.UNIT_PRICE_BASIS_UNVERIFIED in [i.code for i in issues]) is (
         units == [{}]
     )
@@ -2475,8 +2350,8 @@ def test_the_warning_names_the_first_unreadable_facet_and_counts_distinct_units(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     other = {"currency": {"role": "origin"}}
-    # Two units that share their first `UNREADABLE_UNIT_CHARS` characters
-    # (`role` sorts first) count twice.
+    # Two units that share their first `UNREADABLE_UNIT_CHARS` characters count twice (`role` sorts
+    # first).
     long_a = {"currency": {"role": "x" * 500, "z": "a"}}
     long_b = {"currency": {"role": "x" * 500, "z": "b"}}
     series_stats = _series_stats(
@@ -2532,8 +2407,6 @@ def test_a_manifest_with_no_rows_gets_no_unit_finding(
     }
 
 
-# --- Open axes: a population covered whole ----------------------------------------
-
 DONORS = OpenEntityAxis(column="origin", member_count=55)
 RECIPIENTS = OpenEntityAxis(column="destination", member_count=140)
 COUNTRIES = OpenEntityAxis(column="observationAbout", member_count=193)
@@ -2546,8 +2419,8 @@ def test_no_open_axis_answers_a_party_word() -> None:
 
 
 def test_axes_that_were_never_read_answer_no_party_word() -> None:
-    # `None` is a source recorded without its open entity axes: nothing says
-    # it leaves none open, so the reason asks for a fresh discovery.
+    # `None` is a source recorded without its open entity axes, so the reason asks for a fresh
+    # discovery.
     assert open_axes_for(("donor",), None) == (
         "the source was recorded without the axes it leaves open, so whether it holds every "
         "'donor' is unknown; discover the source again"
@@ -2567,8 +2440,7 @@ def test_axes_that_were_never_read_answer_no_party_word() -> None:
     ],
 )
 def test_a_lone_open_axis_answers_a_word_on_its_own_side(across: str, lone: OpenEntityAxis) -> None:
-    # `observationAbout` is on neither side of a flow, so a word the lexicon
-    # places on no side ("country", "economy") is the subject it holds.
+    # `observationAbout` is on neither side of a flow, so a word placed on no side is its subject.
     assert open_axes_for((across,), (lone,)) == (lone,)
 
 
@@ -2589,9 +2461,7 @@ def test_a_lone_open_axis_answers_a_word_on_its_own_side(across: str, lone: Open
 def test_a_plural_party_answers_the_axis_its_singular_does(
     across: str, lone: OpenEntityAxis
 ) -> None:
-    # Each token places as written or as its singular. A place word also
-    # covers a lone flow axis (`open_axes_for`), so only a flow word is held
-    # to its own side here.
+    # A place word also covers a lone flow axis, so only a flow word is held to one side here.
     for axis in (DONORS, RECIPIENTS) if lone != COUNTRIES else (COUNTRIES,):
         assert (open_axes_for((across,), (axis,)) == (axis,)) is (axis == lone)
 
@@ -2610,9 +2480,7 @@ def test_a_plural_party_answers_the_axis_its_singular_does(
 def test_a_place_noun_beside_a_party_word_answers_no_axis_and_names_the_whole_party(
     across: str, party_word: str, stated_as: str
 ) -> None:
-    # "Donor countries" is narrower than the giving side, as "bilateral
-    # donor" is: the open `origin` axis holds agencies too, so the word
-    # answers no axis and the reason names the word that covers them all.
+    # The open `origin` axis has agencies too, so "donor countries" answers no axis.
     for axes in ((DONORS,), (RECIPIENTS,), (COUNTRIES,), (), (RECIPIENTS, DONORS)):
         assert open_axes_for((across,), axes) == (
             f"{across!r} narrows a party to its countries, and a source's open axis holds every "
@@ -2647,10 +2515,7 @@ def test_a_place_noun_beside_a_party_word_answers_no_axis_and_names_the_whole_pa
     ],
 )
 def test_a_word_outside_the_party_vocabulary_answers_no_axis(across: str) -> None:
-    # An open axis holds every member of a party. A qualifier ("African",
-    # "bilateral") or another noun ("sector", "year") describes a population
-    # the axis does not hold, so ranking it would rank the whole axis under
-    # a narrower name. A word on both sides of a flow names no one party.
+    # A qualifier or another noun describes a population the axis does not have.
     for axes in ((DONORS,), (RECIPIENTS,), (COUNTRIES,), (), (RECIPIENTS, DONORS)):
         assert open_axes_for((across,), axes) == (
             f"{across!r} is not a party a source's open axis holds: an open axis ranks every "
@@ -2703,8 +2568,6 @@ def test_a_lone_open_axis_off_the_side_the_word_names_is_a_reason(
 def test_a_place_word_covers_the_one_flow_axis_open_over_several_members(
     across: str, lone: OpenEntityAxis
 ) -> None:
-    # A source keyed by debtor leaves its countries open on `destination`,
-    # and `observationAbout` is not open, so "country" covers that axis.
     one_other = OpenEntityAxis(
         column="origin" if lone is RECIPIENTS else "destination", member_count=1
     )
@@ -2714,8 +2577,8 @@ def test_a_place_word_covers_the_one_flow_axis_open_over_several_members(
 
 
 def test_country_covers_the_ids_debtors_on_their_flow_axis() -> None:
-    # IDS leaves its 134 debtors open on `destination` and no `observationAbout`
-    # (dev, total and by-creditor series alike); the twin also opens 165 creditors.
+    # IDS leaves its 134 debtors open on `destination` and no `observationAbout`. The by-creditor
+    # twin also opens 165 creditors.
     debtors = OpenEntityAxis(column="destination", member_count=134)
     creditors = OpenEntityAxis(column="origin", member_count=165)
 
@@ -2746,9 +2609,7 @@ def test_a_place_word_prefers_the_place_axis_and_leaves_an_open_flow_axis_unstat
 def test_across_covers_every_open_multi_member_axis_one_word_each(
     across: tuple[str, ...], covered: tuple[OpenEntityAxis, ...]
 ) -> None:
-    # "All donors by all recipients": each word covers its own axis, in
-    # `across` order. A place word beside a flow word takes the flow axis the
-    # other word leaves.
+    # A place word beside a flow word takes the flow axis the other word leaves.
     assert open_axes_for(across, (RECIPIENTS, DONORS)) == covered
 
 
@@ -2762,8 +2623,6 @@ def test_a_place_word_beside_two_open_flow_axes_is_a_reason() -> None:
 
 @pytest.mark.parametrize("unknown", ["reportingAgency", "sector", "observation_about"])
 def test_an_open_column_no_party_word_names_answers_no_word(unknown: str) -> None:
-    # Only `observationAbout` is the place. Any other column the lexicon
-    # cannot place holds a party nothing in the plan can state.
     lone = OpenEntityAxis(column=unknown, member_count=12)
 
     for across in ("donor", "recipient"):
@@ -2782,9 +2641,8 @@ def test_an_open_column_no_party_word_names_answers_no_word(unknown: str) -> Non
 def test_a_second_open_axis_holding_several_members_or_uncounted_is_a_reason(
     across: str, other_count: int | None
 ) -> None:
-    # A second open axis is a party the requirement neither names nor states:
-    # each member of the population would repeat once per member of it. An
-    # uncounted axis may hold several.
+    # Each member would repeat once per member of the second open axis. An uncounted axis may have
+    # several.
     column = "destination" if across == "donor" else "origin"
     other = OpenEntityAxis(column=column, member_count=other_count)
     own = RECIPIENTS if across == "recipient" else DONORS
@@ -2799,8 +2657,6 @@ def test_a_second_open_axis_holding_several_members_or_uncounted_is_a_reason(
 
 
 def test_a_second_open_axis_holding_one_member_leaves_the_population_whole() -> None:
-    # One recipient on the open `destination` axis repeats nothing: each
-    # donor still carries one series.
     one_recipient = OpenEntityAxis(column="destination", member_count=1)
 
     assert open_axes_for(("donor",), (one_recipient, DONORS)) == (DONORS,)
@@ -2883,16 +2739,13 @@ def test_a_source_whose_open_axis_holds_no_population_is_open_axis_unresolved(
 def test_a_source_opens_its_place_axis_over_more_than_one_place(
     axes: tuple[OpenEntityAxis, ...] | None, opens: bool
 ) -> None:
-    # One member is a single place, as Earth is for a worldwide total.
     assert opens_place_axis(axes) is opens
 
 
 def test_a_place_axis_left_open_under_no_across_is_open_axis_unresolved(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Kenya resolves under `destination`, and `observationAbout` holds every
-    # place with data at every level: a total would sum them all unless the
-    # requirement states the place party, which the plan's level rule reads.
+    # `observationAbout` has places at every level, so a total would sum them all.
     open_place = source(entities=(KENYA_DESTINATION,), open_entity_axes=(COUNTRIES,))
 
     (issue,) = errors(
@@ -2927,8 +2780,7 @@ def test_a_place_axis_holding_one_place_needs_no_across(
     )
 
 
-# apis `search/engine/role_text.py`, `_ROLE_TEXT_TO_AXIS`: every word
-# `search` places on a flow axis, and the axis it places it on.
+# Must match apis `search/engine/role_text.py`, `_ROLE_TEXT_TO_AXIS`.
 _SEARCH_ROLE_TEXT_TO_AXIS = {
     "from": "origin",
     "donor": "origin",
@@ -2994,9 +2846,8 @@ def test_a_population_no_open_axis_holds_is_an_error(
 def test_a_source_recorded_without_its_open_axes_does_not_read_as_leaving_none_open(
     requirement: RequirementFactory,
 ) -> None:
-    # A source dumped before `open_entity_axes` existed restores with the
-    # field unset. The recorded source leaves `origin` open, so "leaves no
-    # axis open" would be false of it.
+    # The source leaves `origin` open, so "leaves no axis open" would be false of a dump without the
+    # field.
     dumped = _recorded_role_open_source().model_dump(mode="json")
     del dumped["open_entity_axes"]
     restored = SelectedSource.model_validate(dumped)
@@ -3017,8 +2868,6 @@ def test_a_source_recorded_without_its_open_axes_does_not_read_as_leaving_none_o
 def test_a_requirement_naming_an_entity_and_a_population_checks_both(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Education aid to Kenya from every donor: Kenya resolves under
-    # `destination`, and the donors are the open `origin` axis.
     asked = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
 
     assert (
@@ -3042,8 +2891,6 @@ def test_a_requirement_naming_an_entity_and_a_population_checks_both(
 
 
 def _recorded_role_open_source() -> SelectedSource:
-    """dev `search`'s own source for education aid to Kenya, 2015 to 2023, every donor left
-    open, as a conversation holding it reads it once converted (`converted_source`)."""
     fixture = (
         Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
     )
@@ -3073,8 +2920,6 @@ def test_a_recorded_open_donor_side_answers_a_requirement_across_donors(
 def test_a_recorded_open_donor_side_does_not_answer_a_requirement_across_recipients(
     requirement: RequirementFactory,
 ) -> None:
-    # The lone open axis is `origin`, the giving side, so a population of
-    # recipients has no column to rank or total over.
     asked = requirement(entities=[], across=("recipient",), period=Period(start=2015, end=2023))
 
     issues = check_evidence(asked, evidence_from_source(_recorded_role_open_source()))
@@ -3086,11 +2931,8 @@ def _donor_stats(*entities: dict[str, str]) -> pa.Table:
     return _series_stats(_stat("DebtServicePaid", entities=list(entities)))
 
 
-# The apis service's mint for education aid to Kenya from every donor: the manifest as
-# served and the first rows of its series statistics. The series name each
-# entity's role by declared property (`financingProvider`), where Search names
-# the open donor side `origin`, and the manifest's coverage dimensions state
-# each property's flow axis.
+# The series name each role by declared property (`financingProvider`), and the coverage dimensions
+# state its flow axis.
 _RECORDED_DONOR_MINT: dict[str, Any] = json.loads(
     (
         Path(__file__).parent.parent.parent
@@ -3108,20 +2950,19 @@ def _donor_ref(ref: str) -> dict[str, str]:
 
 
 def _flow_manifest(**overrides: object) -> Manifest:
-    """`_manifest` for a flow dataset, its coverage dimensions the recorded mint's."""
     return _manifest(coverage={"rows": 10, "dimensions": _FLOW_DIMENSIONS}, **overrides)
 
 
 def _kenya_from(*donors: str) -> pa.Table:
-    """One series of aid to Kenya per donor ref in `donors`."""
     return _series_stats(
         *(_stat("DebtServicePaid", entities=[_KENYA_REF, _donor_ref(donor)]) for donor in donors)
     )
 
 
 def _recorded_donor_retrieval(*, axes: bool = True) -> RetrievalEvidence:
-    """The recorded mint read as evidence; `axes=False` drops each dimension's `axis`,
-    as an apis service that predates the field serves it."""
+    """`axes=False` drops each dimension's `axis`, as an apis service that predates the field serves
+    it.
+    """
     manifest = dict(_RECORDED_DONOR_MINT["manifest"])
     if not axes:
         coverage = manifest["coverage"]
@@ -3140,9 +2981,8 @@ def _recorded_donor_retrieval(*, axes: bool = True) -> RetrievalEvidence:
 def test_a_recorded_retrieval_holds_the_open_donor_axis_under_its_declared_property(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Search states the open donor side as `origin`, and the mint names the
-    # donors under `financingProvider`, which its coverage dimensions place
-    # on the `origin` axis.
+    # Search states the donor side as `origin`, and the mint as `financingProvider`, which its
+    # dimensions place on that axis.
     approved = source(
         entities=(KENYA_DESTINATION,),
         open_entity_axes=_recorded_role_open_source().open_entity_axes,
@@ -3162,8 +3002,7 @@ def test_a_recorded_retrieval_holds_the_open_donor_axis_under_its_declared_prope
 def test_a_recorded_retrieval_stating_no_axes_holds_nothing_on_the_open_donor_axis(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Without the dimensions' `axis` nothing ties `financingProvider` to
-    # `origin`, so the population cannot be shown to have come back.
+    # Without the dimensions' `axis` nothing ties `financingProvider` to `origin`.
     approved = source(entities=(KENYA_DESTINATION,), open_entity_axes=(DONORS,))
 
     issues = check_evidence(
@@ -3182,9 +3021,6 @@ def test_a_recorded_retrieval_stating_no_axes_holds_nothing_on_the_open_donor_ax
 def test_a_retrieval_holding_two_entities_under_the_open_column_covers_the_population(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The approved axis counts 55 donors in the years the source was resolved
-    # for, which an amended period may not match, so two is the bar, as it is
-    # before approval.
     approved = source(entities=(KENYA_DESTINATION,), open_entity_axes=(DONORS,))
     evidence = evidence_from_manifest(
         _flow_manifest(), series_stats=_kenya_from("country/FRA", "country/DEU")
@@ -3202,8 +3038,6 @@ def test_a_retrieval_holding_two_entities_under_the_open_column_covers_the_popul
 def test_a_retrieval_holding_one_entity_under_the_open_column_is_an_error(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # France alone is a ranking of one donor under a plan approved to rank
-    # every donor the source holds.
     approved = source(entities=(KENYA_DESTINATION,), open_entity_axes=(DONORS,))
     evidence = evidence_from_manifest(_flow_manifest(), series_stats=_kenya_from("country/FRA"))
 
@@ -3226,9 +3060,6 @@ def test_a_retrieval_holding_one_entity_under_the_open_column_is_an_error(
 def test_a_retrieval_naming_nothing_under_the_open_column_is_an_error(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # The approved source says which axis was open; the manifest states no
-    # open axes of its own, only the entities it returned and the column on
-    # each flow axis.
     approved = source(entities=(KENYA_DESTINATION,), open_entity_axes=(DONORS,))
     evidence = evidence_from_manifest(
         _flow_manifest(),
@@ -3248,8 +3079,6 @@ def test_a_retrieval_naming_nothing_under_the_open_column_is_an_error(
 
 
 def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
-    """The recorded education-aid source approved to be read summed, and a manifest for it,
-    whose trace serves two StatVars."""
     approved = stat_var_reading(_recorded_role_open_source(), StatVarReading.SUM)
     refs = [
         "Amount_FinancialFlow_Gross_Disbursement_CRSPurposeCode11110_Nominal",
@@ -3273,10 +3102,8 @@ def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
 
 
 def _summed_series(*donors: str) -> pa.Table:
-    """The series a summed retrieval carries: one summed StatVar ref per donor, 2015 to 2023.
-
-    With no donor, one series naming Kenya alone, the frame a sum that
-    collapsed the donor axis would carry.
+    """With no donor, one series naming Kenya alone, as a sum that collapsed the donor axis would
+    give.
     """
     entities = [[_KENYA_REF, _donor_ref(donor)] for donor in donors] or [[_KENYA_REF]]
     return _series_stats(
@@ -3306,8 +3133,6 @@ def _kenya_from_every_donor(requirement: RequirementFactory) -> DatasetRequireme
 def test_a_summed_retrieval_keeping_its_donors_covers_the_population(
     requirement: RequirementFactory,
 ) -> None:
-    # apis sums the family and keeps every entity role column, so the
-    # summed frame carries one series per donor under `financingProvider`.
     approved, manifest = _summed_donor_family()
     donors = ("country/FRA", "country/DEU", "country/USA", "country/JPN")
     evidence = evidence_from_manifest(manifest, series_stats=_summed_series(*donors))
@@ -3321,8 +3146,6 @@ def test_a_summed_retrieval_keeping_its_donors_covers_the_population(
 def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
     requirement: RequirementFactory,
 ) -> None:
-    # A sum that collapsed the donor axis leaves one series for Kenya and
-    # nothing to rank.
     approved, manifest = _summed_donor_family()
     evidence = evidence_from_manifest(manifest, series_stats=_summed_series())
 
@@ -3337,7 +3160,6 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
     [
         pytest.param({"provider": 2}, (), False, id="added-up-enough"),
         pytest.param({"provider": 1}, (), True, id="added-up-too-few"),
-        # The dataset was approved with 55 donors, and the sum is of that dataset.
         pytest.param({}, (), False, id="added-up-uncounted"),
         pytest.param({"recipient": 1}, (), False, id="another-side-counted"),
         pytest.param(None, ("country/FRA", "country/DEU"), False, id="kept-enough"),
@@ -3371,15 +3193,13 @@ def test_a_population_a_sum_adds_up_is_judged_by_its_members_and_one_kept_open_b
     assert (EvidenceIssueCode.OPEN_AXIS_UNRESOLVED in found) is unresolved
 
 
-# --- Member digests and drift ------------------------------------------------------
-
-
 _FIXTURES = Path(__file__).parent.parent.parent / "fixtures"
 
 
 def test_member_digest_matches_the_digest_dfo_apis_computed() -> None:
-    """The recorded "education grants from France, 2020-2024" block states a 183-member
-    family digest, and the recorded mint's trace serves those 183 members."""
+    """The recorded block states a 183-member digest, and the recorded mint's trace serves those 183
+    members.
+    """
     block = json.loads((_FIXTURES / "turn" / "family_spec_blocks.json").read_text())[
         "france_education_grants"
     ]["parts"][0]["spec"]
@@ -3395,7 +3215,7 @@ def test_member_digest_matches_the_digest_dfo_apis_computed() -> None:
 
 
 def test_the_code_of_a_substituted_retrieval_still_loads() -> None:
-    # No check reports it; a run saved before the mint kept the spec_id holds it.
+    # No check reports it. A run saved before the mint kept the spec_id has it.
     saved = {
         "code": "source_substituted",
         "severity": "warning",
@@ -3424,7 +3244,6 @@ def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence(
         "years": None,
     }
     assert evidence.stat_vars == ("DebtServicePaid",)
-    # A `/v2` dataset id names its definition, so the version states no identity.
     assert evidence.identity is None
 
 
@@ -3439,9 +3258,9 @@ def test_the_versions_dataset_decides_drift_and_membership(
     dataset: str,
     found: list[EvidenceIssueCode],
 ) -> None:
-    """A `/v2` dataset id is minted from its definition, which states the StatVars it
-    binds: the version's dataset equal to the approved one proves its membership, and any
-    other dataset is drift. No membership finding is reported either way."""
+    """A `/v2` dataset id is minted from its definition, so an equal dataset proves membership and
+    any other is drift.
+    """
     facts = version_facts(dataset=dataset, version="cv_" + "1" * 32)
     retrieved = Retrieved.model_validate(version_result(facts))
 
@@ -3464,10 +3283,6 @@ _DRIFT_CODES = (
 def test_a_manifest_missing_statistics_but_with_an_intact_binding_reports_no_membership_finding(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # Missing statistics is a coverage gap (`STATISTICS_UNAVAILABLE`,
-    # `series_issues`'s own concern) and says nothing about the binding.
-    # `series_stats` defaults to `None`, matching a retrieval whose
-    # statistics could not be read.
     manifest = _manifest()
 
     issues = check_evidence(
@@ -3491,13 +3306,7 @@ def test_check_evidence_with_no_approved_source_reports_no_membership_finding(
     assert [i for i in issues if i.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT] == []
 
 
-# --- A large statistics artifact is read column by column ---------------------
-
-
 def _crs_shaped_series(count: int, *, off_period: frozenset[int] = frozenset()) -> pa.Table:
-    """`count` series naming a donor, a recipient and a sector each, the way a CRS
-    retrieval does, all covering 2015-2024 annually except the rows in `off_period`,
-    which have three years missing."""
     return pa.Table.from_pylist(
         [
             {
@@ -3569,11 +3378,6 @@ def test_only_a_series_off_the_period_is_read_row_by_row(
     ]
 
 
-# --- Named sets ------------------------------------------------------------------------
-
-# The G7 turn's source (spec_4ba8cec3): G7 donors to Africa, as `search` names
-# both sets in `resolved.entity_groups` and binds their members. Two African
-# members stand in for the 59.
 _G7_MEMBERS = {
     "CAN": "Canada",
     "DEU": "Germany",
@@ -3633,8 +3437,6 @@ def test_a_named_set_the_source_binds_meets_an_entity_naming_it(
 def test_an_identity_binding_a_named_sets_members_is_not_wider_than_the_requirement(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    # France and Africa's members are every ref the identity binds, so none
-    # is unnamed.
     identity = _identity(
         entities={"origin": ["country/FRA"], "destination": ["country/GHA", "country/KEN"]}
     )
@@ -3675,9 +3477,7 @@ def test_a_retrieval_meets_a_named_set_when_it_holds_a_member_the_approved_sourc
     assert (missing == []) is present
 
 
-# A set Search bound as the one party its dataset publishes as the set's total
-# (apis `entity_groups[role].total`): the G7 as donor, a resolver group with
-# no graph node, and Africa as recipient.
+# The G7 is a resolver group with no graph node.
 _TOTAL_GROUPS = (
     ResolvedGroup(role="origin", label="G7", total="GroupOfSeven"),
     ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),
@@ -3685,7 +3485,6 @@ _TOTAL_GROUPS = (
 
 
 def _entity_codes(issues: list[EvidenceIssue]) -> list[str]:
-    # These sources state no identity, which is an error of its own.
     return [
         issue.code.value
         for issue in errors(issues)
@@ -3748,8 +3547,6 @@ def test_a_retrieval_of_a_set_bound_as_its_total_holds_the_total_party(
 def test_a_retrieval_of_the_party_beside_a_set_is_no_proof_of_the_set(
     requirement: RequirementFactory, source: SourceFactory, returned: str, codes: list[str]
 ) -> None:
-    """The approved source leaves the G7's total out of its entities and lists Saudi Arabia
-    beside it."""
     approved = source(
         entities=(ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
         groups=(ResolvedGroup(role="origin", label="G7", total="GroupOfSeven"),),
@@ -3776,9 +3573,8 @@ def test_a_retrieval_of_the_party_beside_a_set_is_no_proof_of_the_set(
 def test_a_retrieval_holding_the_sets_total_meets_it_where_the_approved_source_lists_no_total(
     requirement: RequirementFactory, source: SourceFactory, entities: tuple[ResolvedEntity, ...]
 ) -> None:
-    # A `/v2` definition binds the total (`DACCountriesTotal`), while the source
-    # resolves the set's node on the column ("DAC countries") or nothing there
-    # ("official donors (DAC)").
+    # A `/v2` definition binds the total, while the source resolves the set's node on the column, or
+    # nothing there.
     approved = source(
         entities=entities,
         groups=(ResolvedGroup(role="origin", label="G7", ref="groups/G7", total="GroupOfSeven"),),
@@ -3852,15 +3648,13 @@ _AFRICA_ROW = BoundEntity(
             },
             ["group_read_as_entity"],
         ),
-        # Search's one ref is no entity of the source, which holds World under
-        # another ref, so the label answers.
+        # Search's ref is no entity of the source, which has World under another ref, so the label
+        # answers.
         (
             Entity(name="World", members=True),
             {"entities": (_EARTH.model_copy(update={"ref": "WLD"}),), "bound_refs": (_WORLD_ROW,)},
             ["group_read_as_entity"],
         ),
-        # Search bound Africa's row to the set and its members, and one member
-        # holds data: a set read as its members, whatever number of them survive.
         (Entity(name="Africa", members=True), {"bound_refs": (_AFRICA_ROW,)}, []),
     ],
     ids=[
@@ -3879,8 +3673,6 @@ def test_a_name_asked_for_its_members_and_bound_as_one_entity_is_refused(
     fields: dict[str, Any],
     codes: list[str],
 ) -> None:
-    """A name read member by member over a source binding it as one entity and no
-    set: a reader would take World for its countries."""
     issues = check_evidence(
         requirement(entities=[entity]), evidence_from_source(source(identity=None, **fields))
     )
@@ -3902,7 +3694,6 @@ def test_a_member_named_other_than_its_label_is_met_by_the_ref_its_name_resolves
     entity_refs: dict[str, str],
     missing: list[str],
 ) -> None:
-    # The graph labels country/USA "United States of America".
     asked = requirement(
         entities=[Entity(name="United States", role="donor"), Entity(name="Japan", role="donor")]
     )
@@ -3941,8 +3732,7 @@ def test_a_retrieval_meets_a_member_by_the_ref_its_name_resolved_to_at_approval(
     ] == missing
 
 
-# "Aid from Congo to Congo": Search restates two rows written "Congo", each
-# pinned or named apart, and binds each its own country. The data labels the
+# "Aid from Congo to Congo": Search binds each row to a different country. The data labels the
 # Republic of the Congo "Congo".
 _COD = ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep.")
 _COG = ResolvedEntity(role="destination", ref="country/COG", label="Congo")
@@ -3951,8 +3741,6 @@ _COG = ResolvedEntity(role="destination", ref="country/COG", label="Congo")
 def _bound(
     rows: Sequence[Mapping[str, Any]], refs: Sequence[Sequence[str]]
 ) -> tuple[BoundEntity, ...]:
-    """The rows a search bound: each of `rows`, as it was sent, bound to its `refs`, known
-    by its `dcid`, else its `name`, else its words."""
     return tuple(
         BoundEntity(
             identity=row.get("dcid") or row.get("name") or row["text"],
@@ -4014,8 +3802,8 @@ _NAMED_BOTH_FROM = [
                 Entity(name="Republic of the Congo", role="donor"),
             ],
         ),
-        # The unnamed row's identity is its text, which a recipient "Congo"
-        # equals too, but only the named row is bound on the recipient side.
+        # The unnamed row's text is "Congo" too, but only the named row is bound on the recipient
+        # side.
         (
             [
                 {"text": "Congo", "role_text": "from"},
@@ -4060,7 +3848,6 @@ def test_a_retrieval_meets_each_entity_written_alike_by_its_own_rows_ref(
     refs: tuple[str, ...],
     missing: int,
 ) -> None:
-    # Holding the donor's Congo alone leaves out the recipient's, and only it.
     approved = _congo_source(source, _PINNED_FROM_AND_TO, (_COD, _COG))
     asked = [Entity(name="Congo", role="donor"), Entity(name="Congo", role="recipient")]
 
@@ -4084,7 +3871,6 @@ def test_each_entity_left_out_is_the_one_pinned_to_the_node_the_retrieval_lacks(
     held: tuple[str, ...],
     left_out: tuple[str, ...],
 ) -> None:
-    # A donor the retrieval holds keeps each Congo it lacks a gap, not an error.
     usa = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     cog = _COG.model_copy(update={"role": "origin"})
     rows = [*_PINNED_BOTH_FROM, {"text": "United States", "role_text": "from"}]
@@ -4107,10 +3893,7 @@ def test_each_entity_left_out_is_the_one_pinned_to_the_node_the_retrieval_lacks(
     assert list(found.values()) == gaps
 
 
-# "Aid to Central African countries" with the UN's group picked: the planner
-# restates the group by its registered name with `members`, Search restates the
-# row as posted and binds the group's node followed by its members (C141a), and
-# labels the set by the group's own name.
+# Search binds the group's node followed by its members, and labels the set by the group's name.
 _UN_MIDDLE_AFRICA = (
     ResolvedEntity(role="destination", ref="country/CMR", label="Cameroon"),
     ResolvedEntity(role="destination", ref="country/TCD", label="Chad"),
@@ -4143,16 +3926,11 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     assert _entity_codes(issues) == ([] if bound else ["entity_missing"])
 
 
-# Dev Search's `/v2` answers, recorded for the eval tasks.
 _RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
-# The kind of eval task each recorded task is.
 _TASK_KINDS = {"rank": "rank", "series": "dataset", "share": "share_of"}
 
 
 def _searched(task: str) -> SelectedSource:
-    """The source of the dataset dev Search's `/v2` answer to the first search of `task`
-    names, with the rows the question's words bound, as a pin reads it from the block
-    the digest keeps (`answer_digest`)."""
     kind = _TASK_KINDS[task.partition("-")[0]]
     answer = json.loads(
         (_RECORDINGS_V2 / f"{kind}--{task}--recording.searches_0_envelope.json").read_text()
@@ -4164,7 +3942,7 @@ def _searched(task: str) -> SelectedSource:
 
 
 def _whole_population(source: SelectedSource) -> SelectedSource:
-    """`source` with its sets stating no ref, total or registry id, so only their parties name them."""
+    """With no ref, total or registry id, only their parties name the sets."""
     groups = tuple(
         group.model_copy(update={"ref": None, "total": None, "group_id": None})
         for group in source.groups
@@ -4173,14 +3951,14 @@ def _whole_population(source: SelectedSource) -> SelectedSource:
 
 
 def _beside_kenya(source: SelectedSource) -> SelectedSource:
-    """`source` also binding Kenya as a recipient, so its recipients are more than a set's
-    parties and only a set's own ref, total or registry id names it."""
+    """The recipients are more than a set's parties, so only a set's ref, total or registry id names
+    it.
+    """
     kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
     return source.model_copy(update={"entities": (*source.entities, kenya)})
 
 
 def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
-    """`source` binding no party on `role`, as for a side Search lists open."""
     entities = tuple(one for one in source.entities if one.role != role)
     return source.model_copy(update={"entities": entities})
 
@@ -4252,13 +4030,7 @@ def test_a_named_set_is_the_one_the_rows_search_bound_are(
     entity: Entity,
     named: tuple[str | None, str | None, str | None] | None,
 ) -> None:
-    # Search labels a set by one rule whatever the question said ("OECD
-    # Development Assistance Committee", "Africa (DAC)"), so the refs its row
-    # bound name the set: its ref, total or registry id, or the parties of its
-    # role, whole or after the row's head. The DAC row leads with
-    # `DACCountriesTotal`, which the set read as its members does not state. A set
-    # read as the total its dataset publishes ("G7" as `GroupOfSeven`) has that total
-    # as the party of its role, which names it with no ref, total or registry id.
+    # Search labels a set by one rule whatever the question said, so the refs its row bound name it.
     found = _searched(task)
     if view is not None:
         found = view(found)
@@ -4280,7 +4052,6 @@ def test_search_confirmed_source_wording_is_authoritative(requirement, source, e
     resolved = source().model_copy(
         update={"provenance_ref": provenance, "provenance_label": "OECD DAC2a"}
     )
-    # Preserve the resolved source's other evidence, attaching only the API's authoritative constraint.
 
     resolved = resolved.model_copy(
         update={"resolved_sources": (ResolvedSourceMention.model_validate(mention),)}

@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from harness.settings import Settings
 from harness.studio.answers import composition_refusal
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.reads import unknown_conversation_response
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import apply_operations, next_manifest
@@ -20,20 +20,15 @@ from harness.wire.requests import AddOp, CompositionMutation
 
 
 def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionType:
-    """The `POST /api/studio/composition` handler, bound to `studio` and `settings`."""
-
     async def composition(
         body: CompositionMutation, authorization: str | None = Header(default=None)
     ) -> Response:
-        # Routed through the composition lock, not the turn lock: a canvas
-        # edit must land while a turn streams on the same conversation. The
-        # turn writes each of its own card changes under the same row lock
-        # (`StudioStore.change_canvas`), so neither overwrites the other, and
-        # each card it lands commits its digest entry with its block, so the
-        # rows this route reads hold every card a stream has landed. The
-        # composition lock also serialises two same-instance `/composition`
-        # calls, so they read-mutate-write in turn rather than interleaving.
-        principal = principal_for(authorization, settings=settings)
+        # The composition lock, not the turn lock, since a canvas edit must land while a turn
+        # streams. The turn writes its card changes under the same row lock, so neither overwrites
+        # the other.
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         async with studio.store.composition_lock_for(principal, body.conversation_id):
 
             def mutate(
@@ -42,11 +37,8 @@ def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionTy
                 refusal = composition_refusal(manifest, body)
                 if refusal is not None:
                     return refusal
-                # Everything below works on LOCAL copies; the manifest this
-                # route hands back to `mutate_composition` is built once,
-                # after every operation validated. A refused op must not
-                # leave a half-applied canvas behind (mutations are
-                # transactional).
+                # Everything below works on local copies, since a refused op must not leave a
+                # half-applied canvas.
                 applied = apply_operations(components, manifest, body.operations)
                 if isinstance(applied, JSONResponse):
                     return applied
@@ -56,11 +48,9 @@ def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionTy
                     and blocks == list(manifest.blocks)
                     and layout_hints == manifest.layout_hints
                 ):
-                    # Nothing changed (e.g. an add of an already-composed
-                    # component): minting a revision anyway would hand every
-                    # optimistic-concurrency client a spurious edit
-                    # conflict. Returning the same object back signals the
-                    # no-op to `mutate_composition`.
+                    # Minting a revision for no change would hand every optimistic-concurrency
+                    # client a spurious edit conflict. The same object back signals the no-op to
+                    # `mutate_composition`.
                     return manifest
                 return next_manifest(
                     manifest, blocks, actor=CompositionActor.USER, layout_hints=layout_hints

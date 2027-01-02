@@ -1,12 +1,7 @@
 """Why a Search part has no series, by the reason code Search gives.
 
-`GAPS` places every refusal code route 4 (`POST /v2/search/resolve`) lists in one `Gap`.
-Only `Gap.NO_DATA` says DFO holds no figures for the ask, and `part_gap` gives a code the
-table lacks, or no code, as `Gap.UNKNOWN`, so a reason dfo-apis adds never reads as
-"no data".
-
-`services/harness/tests/studio/translate/test_details.py` checks that every refusal code
-of the pinned contract has a row.
+Only `Gap.NO_DATA` says DFO has no figures for the ask. A code the table lacks, or no code, is
+`Gap.UNKNOWN`, so a reason dfo-apis adds never reads as "no data".
 """
 
 from __future__ import annotations
@@ -55,7 +50,6 @@ GAPS: Mapping[str, Gap] = MappingProxyType(
             "population_empty",
         ),
         **_rows(Gap.OTHER_MEASURE, "only_alternate_has_data"),
-        # A rate whose denominator has no figures, or too few.
         **_rows(Gap.MISSING_FIGURES, "denominator_not_available", "rate_coverage_gap"),
         **_rows(
             Gap.TERM_NOT_APPLIED,
@@ -105,8 +99,6 @@ class Mend(StrEnum):
 
 GAP_MENDS: Mapping[Gap, Mend] = MappingProxyType(
     {
-        # Another measure, name, unit or scope may be served, or the reader may say which
-        # one they mean.
         **dict.fromkeys(
             (
                 Gap.OTHER_MEASURE,
@@ -122,8 +114,7 @@ GAP_MENDS: Mapping[Gap, Mend] = MappingProxyType(
             ),
             Mend.ANOTHER_CALL,
         ),
-        # Search read the ask as it was meant, or could not read the data for it. A search
-        # that ran out of time has been repeated by then.
+        # A timed-out search was already repeated.
         **dict.fromkeys(
             (
                 Gap.NO_DATA,
@@ -139,16 +130,15 @@ GAP_MENDS: Mapping[Gap, Mend] = MappingProxyType(
         ),
     }
 )
-"""Whether another call can put each gap right. A plan being repaired or amended declines
-an ask only over a gap that none can."""
+"""Whether another call can put each gap right. A plan under repair declines only what none can."""
 
-# The gaps that rest on what the data holds, so data Search left unread can account for them.
+# Data Search left unread can account for these.
 _FROM_DATA = frozenset({Gap.NO_DATA, Gap.OTHER_MEASURE, Gap.MISSING_FIGURES, Gap.UNKNOWN})
 _UNREAD_CODES = frozenset({"un_system_unavailable", "availability_probe_failed"})
 _WITHHELD_CODES = WITHHELD_CODES | {"withheld_by_registry"}
 
 
-# What is said of an ask with no series, by why it has none. `{}` is what was asked for.
+# `{}` is what was asked for.
 _CLAUSES: Mapping[Gap, str] = {
     Gap.NO_DATA: "no data for {}",
     Gap.OTHER_MEASURE: "only a different measure has data for {}",
@@ -172,19 +162,16 @@ _CLAUSES: Mapping[Gap, str] = {
 
 
 UNREAD_IN_FULL = frozenset({Gap.TIMED_OUT, Gap.UNREAD, Gap.WITHHELD})
-"""The gaps whose part Search answered without reading, or without giving, all the data the
-ask needs. Search's own message can still say there is none, so no reader is shown it."""
+"""Search's message can still say there is no data for these, so no reader is shown it."""
 
 
 def gap_clause(gap: Gap, about: str) -> str:
-    """Why `about` has no series, as a clause: lower case, with no full stop."""
+    """Lower case, with no full stop."""
     return _CLAUSES[gap].format(about)
 
 
 def part_gap(code: str | None, warnings: Collection[str | None] = ()) -> Gap:
-    """Why a part refused with `code` has no series, `warnings` being the codes of its
-    warnings. A part that rests on what the data holds is `UNREAD` where a warning says a
-    source could not be read, else `WITHHELD` where one says figures were left out."""
+    """`warnings` are codes. Unread or withheld data is a better reason than a gap in the data."""
     gap = GAPS.get(code, Gap.UNKNOWN) if code else Gap.UNKNOWN
     if gap in _FROM_DATA:
         if not _UNREAD_CODES.isdisjoint(warnings):

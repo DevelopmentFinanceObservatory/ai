@@ -1,5 +1,3 @@
-"""Environment-driven settings for analysis-mcp."""
-
 from __future__ import annotations
 
 from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
@@ -65,5 +63,4 @@ class Settings(FrameServiceSettings):
     )
 
 
-# This process's `Settings`, read from the environment on the first call.
 settings = SettingsAccessor(Settings)

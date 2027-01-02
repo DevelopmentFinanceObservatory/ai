@@ -1,6 +1,3 @@
-"""What a read of dfo-apis' version route that ends without the version says of a frame, and
-which reads one call shares (`common.materialisation.records.record_lookup`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -69,7 +66,6 @@ def _client(
 
 
 def _install(answer: httpx2.Response | Exception) -> list[str]:
-    """Install a lookup every read of which `answer` ends, and return the paths it is asked."""
     asked: list[str] = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -143,7 +139,7 @@ async def test_a_failure_a_retry_may_mend_is_unread_and_any_other_leaves_the_pai
 async def test_a_fault_in_the_lookups_own_code_leaves_the_pair_unverified_with_a_traceback(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The fault passes through the client as raised, and reads the same each time."""
+    """The fault reads the same each time."""
     _install(KeyError("lookup fault"))
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER.name):
@@ -176,8 +172,6 @@ async def test_a_lookup_whose_credential_cannot_be_made_is_unread_and_asks_nothi
 
 
 async def test_a_lookup_ends_with_the_calls_deadline() -> None:
-    """Sleeps for the deadline below (0.6 s) to show the lookup stops at it."""
-
     async def slow(request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(5)
         return httpx2.Response(200, json=version_facts(_FRAME.spec_id, _FRAME.content_version))
@@ -192,8 +186,6 @@ async def test_a_lookup_ends_with_the_calls_deadline() -> None:
 
 
 async def test_a_lookup_after_the_process_closed_it_reads_as_unread() -> None:
-    """A call still running while the process shuts down cannot tell whether the version is
-    served, so a retry against a running process may mend it."""
     install_record_lookup(base_url="http://apis.test", names_frames=True)
     await aclose_record_lookup()
 
@@ -217,8 +209,7 @@ async def test_a_lookup_on_a_client_closed_mid_call_is_unread_with_one_warning(
 async def test_a_client_no_service_names_frames_through_looks_no_frame_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A process without a durable store holds the client for definitions alone, until a
-    service with a durable store shares it."""
+    """A process without a durable store has the client for definitions alone."""
     asked = _install(httpx2.Response(200, json=version_facts(*_FRAME.model_dump().values())))
     client = record_lookup.record_lookup_client()
     set_record_lookup(None)
@@ -237,9 +228,7 @@ async def test_a_client_no_service_names_frames_through_looks_no_frame_up(
 async def test_a_call_reads_each_pair_once_and_keeps_its_verdict(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """Inside one call, nested calls included, a pair's store read and lookup run once,
-    readers running at once share them, and a record written meanwhile leaves the verdict
-    as read. The next call reads again."""
+    """A record written during the call leaves the verdict as read. The next call reads again."""
     asked = _install(problem_response("version_expired"))
     written = MintRecord(frame=_FRAME, dataset=_FRAME, options=dict(DEFAULT_MINT_OPTIONS))
 

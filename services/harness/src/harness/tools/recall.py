@@ -27,10 +27,7 @@ def nothing_removed_note(
     missing: Collection[str],
     all_cards: bool,
 ) -> str:
-    """What a `remove_cards` call that took nothing off met, a sentence per
-    outcome: cards the user pinned, named cards already off the canvas, ids
-    this conversation never held, and, for `all_cards`, a canvas with no
-    card left to take off."""
+    """Why a `remove_cards` call took nothing off, a sentence per outcome."""
     sentences: list[str] = []
     if kept_pinned:
         sentences.append(
@@ -54,12 +51,10 @@ REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
 
 
 def quoted_list(titles: Sequence[str]) -> str:
-    """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
     return joined([quoted_value(title, cap=False) for title in titles])
 
 
 def build_recall(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `recall` tool over `ctx`."""
     recall_part = ctx.recall_part
 
     async def recall(
@@ -68,16 +63,19 @@ def build_recall(ctx: ToolContext) -> FunctionType:
         turn: int | None = None,
         component_id: str | None = None,
     ) -> dict[str, Any]:
-        """Read back, in full, what an earlier turn of this conversation did:
-        every source and decision of a plan, what a search read, or the
-        user's canvas.
+        """Read back what an earlier turn of this conversation did: the
+        sources and decisions of a plan, what a search read, or the user's
+        canvas. A long plan or reading comes with its detail shortened.
 
         `part`: "plan" for the plan records of a turn, "readings" for the
         search readings of a turn, "canvas" for the conversation's cards, or,
-        with `component_id`, that one card's stored entry. The canvas listing
+        with `component_id`, that one card's stored entry. A card that draws
+        more than its entry lists says so: `entities_truncated` and
+        `series_truncated` give how many are listed and how many it draws, and
+        make_charts on the same card reads any other. The canvas listing
         ranks cards by the turn that drew them and holds no card's place on
         the canvas. Each card it lists names its `turn`:
-        - `blocks`: cards in full with their facts, while places remain:
+        - `blocks`: cards with their facts, while places remain:
           this turn's cards on the canvas, then the pinned ones, then the
           other cards on the canvas, newest turn first.
         - `titles`: the next cards of those three groups, by id, title and

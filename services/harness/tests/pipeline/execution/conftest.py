@@ -1,22 +1,6 @@
-"""Fixtures for the executor suite: a scripted surface and approved plans.
-
-`ScriptedSurface` answers each tool from a queue of canned results, repeating
-the last one, and records every call; an `Exception` in a queue is raised in
-place of an answer, which is how a transport failure is scripted. Its schemas
-are the real servers', so the capability table's pinned hashes hold and the
-executor's own surface check passes. `delays` optionally holds one tool's
-answer for a fixed number of seconds after it is called, and `max_concurrency`
-is the highest number of that surface's calls ever in flight at once -- a
-test proving two steps run concurrently delays one tool and reads this back.
-
-`approved_plan` compiles a retrieve-then-aggregate translation against those
-schemas and approves it, the state a run starts from. `two_source_plan` adds
-a second, independent retrieve-then-aggregate pair reading a population
-requirement -- for tests that check a step's evidence is bound to the source
-it was compiled to retrieve, not whichever one a tool happens to answer with.
-`join_plan` retrieves a debt and a GDP series and joins them into one terminal
-frame, and `two_input_plan` does the same for a compare, a share_of or a
-quotient_of -- for tests of a terminal frame that rests on more than one retrieval.
+"""Fixtures for the executor suite: a scripted surface and approved plans. The surface's schemas are
+the real servers', so the capability table's pinned hashes match and the executor's surface check
+passes.
 """
 
 from __future__ import annotations
@@ -106,16 +90,11 @@ RESULT_FRAME: dict[str, Any] = {
 
 
 def _fixture_stat_var(source: SelectedSource) -> str:
-    """The one StatVar a fixture source's identity names (`{"stat_var": ...}`)."""
     return str((source.identity or {}).get("stat_var") or "Stat")
 
 
-# `(spec_id, content_version) -> statistics`, the raw list each test's own `manifest`/
-# `manifest_for` factory built -- registered by reference, so a test that mutates the
-# list after the factory returns it (`two["statistics"].append(...)`,
-# `sparse["statistics"][0]["observations"] = 7`) is seen by the evidence check's read of
-# the frame's statistics too, without either side re-deriving the other. Cleared and rebuilt
-# by `_stats_by_manifest` every test, so entries never survive across tests.
+# Registered by reference, so a test that changes the list afterwards changes what the evidence
+# check reads.
 _StatsRegistry = dict[tuple[str, str], list[dict[str, Any]]]
 
 
@@ -128,25 +107,17 @@ def _stats_by_manifest() -> _StatsRegistry:
 def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_by_manifest: _StatsRegistry
 ) -> None:
-    """Read each retrieval's per-series statistics from `_stats_by_manifest`, which the
-    `manifest`/`manifest_for` factories populate by the version's `(dataset, id)`, in
-    place of its frame (`stub_frame_series_statistics`): every test in this suite scripts
-    `get_data`'s result directly (`ScriptedSurface`), and registers no frame."""
+    """Read each retrieval's statistics from `_stats_by_manifest`, since tests script `get_data`
+    directly and register no frame.
+    """
     stub_frame_series_statistics(monkeypatch, _stats_by_manifest)
 
 
 class ScriptedSurface:
-    """A `ToolSurface` answering from canned results and recording every call.
+    """Answers each tool from a queue of results, repeating the last one and raising an `Exception`.
 
-    `delays` optionally names, per tool, how many seconds `call_tool` waits
-    after picking its scripted answer and before returning (or raising) it.
-    The answer is picked before the wait, so two concurrent callers of the
-    same tool still get their answers in the order they called in, the same
-    order a serial loop would have called in. `max_concurrency` counts the
-    wait alone: it is the highest number of calls this surface ever held in
-    that wait at once, across every tool, so a test can prove two steps
-    overlapped rather than merely both having run. `listed` counts the
-    `list_tools` reads.
+    The wait of `delays` comes after the answer is picked, so concurrent callers get answers in call
+    order. `max_concurrency` is the most calls in that wait at once.
     """
 
     def __init__(
@@ -207,16 +178,15 @@ def refusal(code: str, retry_mode: str, **extra: Any) -> ToolCallResult:
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
-    """The real servers' tool schemas, which the capability table is pinned to."""
     return await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
 def with_raw_schema_pins(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
-    """`plan` approved with each step pinning the SHA-256 of its tool's whole
-    schema as canonical JSON, prose included: the hash a plan compiled before
-    pins went structural carries."""
+    """Each step pins the SHA-256 of its tool's whole schema, prose included, as a plan compiled
+    before pins went structural does.
+    """
 
     def raw(schema: Mapping[str, object]) -> str:
         return hashlib.sha256(rfc8785.dumps(dict(schema))).hexdigest()
@@ -242,7 +212,6 @@ def with_raw_schema_pins(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
 
 
 def _statistics(stat_var: str, entity: ResolvedEntity, unit: str | None) -> list[dict[str, Any]]:
-    """One series of ten annual observations, 2015 to 2024, of `stat_var` for `entity`."""
     return [
         {
             "stat_var": f"dcid:{stat_var}",
@@ -257,15 +226,12 @@ def _statistics(stat_var: str, entity: ResolvedEntity, unit: str | None) -> list
     ]
 
 
-# The flow axis a role column of a test frame sits on, as its version's dimensions state it.
 _FLOW_AXES = {"recipient": "destination", "donor": "origin"}
 _COLUMN_ON_AXIS = {axis: column for column, axis in _FLOW_AXES.items()}
 
 
 def frame_role_keys(role_keys: Sequence[str]) -> list[str]:
-    """`role_keys` spelled as a test frame's columns: an axis a plan names (`destination`,
-    `origin`) as the role column on it (`_FLOW_AXES`), as analysis-mcp reports a
-    frame's own columns."""
+    """`role_keys` spelled as a test frame's columns, as analysis-mcp reports them."""
     return [_COLUMN_ON_AXIS.get(key, key) for key in role_keys]
 
 
@@ -280,12 +246,9 @@ def _retrieval(
     role_keys: Sequence[str] = (),
     **facts: Any,
 ) -> dict[str, Any]:
-    """`get_data`'s result for version `content_version` of `spec_id`, ten rows by
-    default, with `statistics` registered as its frame's per-series statistics and kept
-    on the result under `statistics` for a test to read or change. The frame carries the
-    role columns `role_keys`, which the version names as its dimensions, a recipient on
-    the destination axis and a donor on the origin axis. `facts` adds to or overrides
-    the version's facts."""
+    """`get_data`'s result for one version. `statistics` is registered as its frame's statistics and
+    kept on the result for a test to change.
+    """
     registry[(spec_id, content_version)] = statistics
     dimensions = [{"name": role, "axis": _FLOW_AXES.get(role)} for role in role_keys]
     facts = version_facts(dataset=spec_id, version=content_version, dimensions=dimensions) | facts
@@ -297,13 +260,8 @@ def _retrieval(
 
 @pytest.fixture
 def manifest(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, Any]]:
-    """Return a factory for a `get_data` result matching the `source` fixture.
-
-    Ten annual observations for Kenya, 2015 to 2024, in USD, read from a version of the
-    source's dataset, in a frame with a `recipient` column. `statistics` rides the returned dict under its own key, and the same
-    list is registered as the frame's per-series statistics (`_stats_by_manifest`), so a
-    test that reads or mutates it (`two["statistics"].append(...)`) reaches the evidence
-    check. Keyword arguments are `_retrieval`'s.
+    """Ten annual observations for Kenya, 2015 to 2024, in USD. Changing the returned `statistics`
+    list changes what the evidence check reads.
     """
 
     def _manifest(**overrides: Any) -> dict[str, Any]:
@@ -325,13 +283,6 @@ def manifest(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, Any]
 
 @pytest.fixture
 def manifest_for(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, Any]]:
-    """Return a factory for a `get_data` result under a given source's own dataset.
-
-    Ten annual observations, 2015 to 2024, under the source's first entity and
-    unit, in a frame with a column for each role the source names -- for tests that
-    hand one step's retrieval the result a different source would produce. See `manifest`'s own docstring for `statistics`.
-    """
-
     def _manifest_for(source: SelectedSource, **overrides: Any) -> dict[str, Any]:
         entity = (
             source.entities[0]
@@ -353,8 +304,6 @@ def manifest_for(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, 
 
 @pytest.fixture
 def population_source() -> Callable[..., SelectedSource]:
-    """Return a factory for a discovered population source, distinct from `source`'s debt one."""
-
     def _population_source(**overrides: Any) -> SelectedSource:
         fields: dict[str, Any] = {
             "spec_id": SPEC_POPULATION,
@@ -383,9 +332,6 @@ def approved_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Callable[..., Plan]:
-    """Return a factory for an approved retrieve-then-aggregate plan, approved
-    now unless `approved_at` says when."""
-
     def _approved(**overrides: Any) -> Plan:
         approved_at = overrides.pop("approved_at", datetime.now(UTC))
         dataset = overrides.pop("requirement", requirement())
@@ -433,14 +379,6 @@ def two_source_plan(
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Callable[..., Plan]:
-    """Return a factory for an approved plan retrieving two independent sources.
-
-    A debt requirement (`annual_debt_service`) feeding `totals`, and a
-    population requirement (`population`) feeding `population_totals` -- for
-    tests that check a step's evidence is bound to the source it was compiled
-    to retrieve, not whichever one a tool happens to answer with.
-    """
-
     def _two_source(**overrides: Any) -> Plan:
         population = DatasetRequirement(
             id="population",
@@ -505,12 +443,6 @@ def two_source_plan(
 
 @pytest.fixture
 def gdp_source(source: Callable[..., SelectedSource]) -> Callable[..., SelectedSource]:
-    """Return a factory for a discovered GDP source that shares `source`'s entity column.
-
-    The same Kenya entity and unit as the debt `source`, so a join of the two
-    has a role column to key on and a compare or share_of reads both sides.
-    """
-
     def _gdp_source(**overrides: Any) -> SelectedSource:
         fields: dict[str, Any] = {
             "spec_id": SPEC_GDP,
@@ -532,14 +464,7 @@ def two_input_plan(
     gdp_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Callable[..., Plan]:
-    """Return a factory for an approved plan whose one terminal frame rests on two retrievals.
-
-    A debt retrieval (`debt`) and a GDP retrieval (`gdp`) feed a single
-    terminal step named `combined`, a `join` by default or a `compare`, a
-    `share_of` or a `quotient_of` when `kind` says so. Either side reads its own retrieval
-    directly, so the terminal frame's lineage is exactly those two.
-    `retrieval_ids` renames the two retrieval steps, debt first.
-    """
+    """A debt and a GDP retrieval feed one terminal step named `combined`, of the given `kind`."""
 
     def _two_input(
         *, kind: str = "join", retrieval_ids: tuple[str, str] = ("debt", "gdp"), **overrides: Any
@@ -620,15 +545,11 @@ def two_input_plan(
 
 @pytest.fixture
 def join_plan(two_input_plan: Callable[..., Plan]) -> Callable[..., Plan]:
-    """Return a factory for an approved plan joining a debt and a GDP retrieval into one frame."""
-
     def _join(**overrides: Any) -> Plan:
         return two_input_plan(kind="join", **overrides)
 
     return _join
 
-
-# --- Rolling periods: an approved rolling plan and the answers its run reads.
 
 LAST_FIVE = RollingWindow(
     window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
@@ -636,7 +557,6 @@ LAST_FIVE = RollingWindow(
 
 
 def counted_from(result: ToolCallResult, year: str) -> ToolCallResult:
-    """`result` naming `year` as the latest one its call's relative years count from."""
     meta = {**(result.meta or {}), LATEST_YEAR_META_KEY: {"period": year, "rule": "half1"}}
     return result.model_copy(update={"meta": meta})
 
@@ -649,13 +569,8 @@ def rolling_plan(
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Callable[..., Plan]:
-    """Return a factory for an approved plan whose growth and filter follow the newest year.
-
-    `debt` is retrieved from `start` to 2024, `change` is its growth over the
-    last five years and `newest` keeps its newest year, both planned against
-    `newest`. `rolling=False` plans the same years fixed.
-    `second_retrieval=True` adds a population retrieval and its total, which
-    neither rolling step reads.
+    """`change` is the growth of `debt` over the last five years and `newest` keeps its newest year.
+    The `second_retrieval` is read by neither.
     """
 
     def _plan(
@@ -743,9 +658,6 @@ def rolling_plan(
 
 
 def analysis_answers(plan: Plan, *, newest: str = "2024") -> dict[str, list[ToolCallResult]]:
-    """A scripted answer for each analysis tool of `plan`, declaring the shape its step
-    expects, spelled as the frame's columns (`frame_role_keys`), and `newest` as the year a
-    rolling step counts from."""
     assert plan.workflow is not None
     answers: dict[str, list[ToolCallResult]] = {}
     for step in plan.workflow.steps:
@@ -765,7 +677,6 @@ def analysis_answers(plan: Plan, *, newest: str = "2024") -> dict[str, list[Tool
 
 
 def served_refusal(served: ToolRefusal) -> ToolCallResult:
-    """`served` as the surface hands the executor a refusal analysis-mcp answered."""
     result = to_tool_result(served)
     return ToolCallResult(
         is_error=True, structured_content=result.structured_content, text=served.message

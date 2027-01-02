@@ -1,17 +1,7 @@
-"""Structured logging shared by all dfo-ai services.
+"""Structured logging for every dfo-ai service, as JSON on Cloud Run and text elsewhere.
 
-Chooses single-line JSON logs (Cloud Run) or human-readable text (local dev)
-depending on environment, and routes uvicorn's own handlers through the same
-formatter so a startup traceback lands as one Cloud Logging entry instead of
-fragmenting across lines.
-
-Selection is automatic: `K_SERVICE`, set in every Cloud Run service, or
-`CLOUD_RUN_JOB`, set in every Cloud Run job execution, selects JSON. Locally, set `LOG_FORMAT=json` to force JSON or `LOG_FORMAT=text` to force
-text even on Cloud Run.
-
-A record logged with `extra={JSON_FIELDS: {...}}` carries those fields as
-top-level members of its JSON entry, so Cloud Logging stores each as a
-`jsonPayload` field beside `message`. Text output shows the message alone.
+`LOG_FORMAT` (`json` or `text`) overrides the choice. A record's `extra={JSON_FIELDS: {...}}`
+becomes top-level members of its JSON entry, and text output leaves them out.
 """
 
 from __future__ import annotations
@@ -21,7 +11,6 @@ import logging
 import os
 from collections.abc import Mapping
 
-# The `extra` key whose mapping `_CloudRunFormatter` writes into the entry.
 JSON_FIELDS = "json_fields"
 
 UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
@@ -43,8 +32,7 @@ configured = False
 
 
 def _str_keys(value: object) -> object:
-    """`value` with every mapping key at any depth, in nested mappings and in
-    lists and tuples, written as its `str`, which `json.dumps` needs of a key."""
+    """At any depth, since `json.dumps` refuses some keys."""
     if isinstance(value, Mapping):
         return {str(k): _str_keys(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -53,16 +41,10 @@ def _str_keys(value: object) -> object:
 
 
 class _CloudRunFormatter(logging.Formatter):
-    """JSON formatter that keeps multi-line tracebacks in a single log entry.
+    """Keeps a traceback in the one `message` field, since Cloud Logging splits multi-line text.
 
-    Cloud Logging fragments multi-line messages across separate entries
-    unless the traceback is embedded in one `message` field; this formatter
-    does that while still exposing `stack_trace` as a discrete field. A
-    record's `JSON_FIELDS` mapping is merged in under the formatter's own
-    keys, which win a clash. A field key, at any depth, is written as its
-    `str`, and a field value JSON has no form for (a datetime, a set) is
-    written as its `str` too, so the record still logs. Fields that hold a
-    cycle are left out, and the record logs without them.
+    The formatter's keys win over a record's `JSON_FIELDS`, and fields that contain a cycle are left
+    out.
     """
 
     def format(self, record: logging.LogRecord) -> str:
@@ -85,8 +67,7 @@ class _CloudRunFormatter(logging.Formatter):
                 entry = {str(k): _str_keys(v) for k, v in fields.items()} | own
                 return json.dumps(entry, default=str)
             except (RecursionError, ValueError):
-                # A cycle makes `_str_keys` recurse without end, or `json.dumps`
-                # refuse the circular reference.
+                # A cycle: `_str_keys` recurses without end, or `json.dumps` refuses it.
                 pass
         return json.dumps(own, default=str)
 
@@ -101,10 +82,7 @@ def _use_json() -> bool:
 
 
 def configure_logging(*, level: int = logging.INFO) -> None:
-    """Configure the root logger (and uvicorn's) for the current process.
-
-    Idempotent -- safe to call multiple times, e.g. across lifespan reloads.
-    """
+    """Idempotent."""
     global configured  # noqa: PLW0603 -- deliberate idempotent-init flag
     if configured:
         return
@@ -117,14 +95,11 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     root.handlers = [handler]
     root.setLevel(level)
 
-    # uvicorn installs its own handlers with propagate=False; clear them and
-    # re-enable propagation so its records (including startup tracebacks)
-    # flow through our formatter instead of uvicorn's multi-line default.
+    # uvicorn installs handlers with `propagate=False`, which would split a startup traceback.
     for name in UVICORN_LOGGERS:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers = []
         uvicorn_logger.propagate = True
 
-    # Known issue: noisy "Failed to detach context" errors from OTel's async
-    # context propagation on Python 3.11+.
+    # OpenTelemetry logs noisy "Failed to detach context" errors on Python 3.11 and later.
     logging.getLogger("opentelemetry.context").setLevel(logging.CRITICAL)

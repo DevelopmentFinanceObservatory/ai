@@ -1,14 +1,5 @@
-"""The caller reaches the child servers on both of the harness's call paths.
-
-`harness.studio.clients.executor.McpExecutor` (the direct `get_data`) and the surface
-`harness.agents.host.surface.build_studio_surface` builds (the executor's verbs) each call the
-child servers in process, naming the current conversation and turn in the call's
-context (`harness.pipeline.surface.parent.call_child`). The first two tests serve both
-paths from probe servers (`harness.studio.clients.resolver._child_server` and the surface's
-own servers).
-
-The native turn test runs the composed app's real child servers with dfo-apis stubbed
-behind each. It checks the HTTP caller and turn on the fetch, calculation, and chart writes.
+"""The caller reaches the child servers on both of the harness's call paths: `McpExecutor`, and the
+surface `build_studio_surface` builds.
 """
 
 from __future__ import annotations
@@ -66,7 +57,6 @@ _SPEC_ID = "spec_" + "1" * 32
 _VERSION = "cv_" + "1" * 32
 _AGGREGATE = "aggregate"
 
-# (tool, caller), one row per call the probes served.
 type Seen = list[tuple[str, str | None]]
 
 
@@ -97,8 +87,6 @@ async def _no_token() -> dict[str, str]:
 def _served_by(
     monkeypatch: pytest.MonkeyPatch, data: FastMCP, analysis: FastMCP
 ) -> tuple[McpExecutor, ParentSurface]:
-    """The executor and the Studio surface, each calling `data` and `analysis` in
-    place of the real child servers."""
     monkeypatch.setattr(resolver, "_child_server", lambda name: data)
     deadlines = studio_deadlines(settings=Settings())
     surface = ParentSurface(
@@ -147,9 +135,6 @@ async def test_each_conversation_names_itself_on_every_call_on_both_paths(
 async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_its_spec(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The direct `get_data` and a verb on the surface each add one
-    `dfo.tool_result` observation naming what the call produced, and only
-    the `get_data` tells the turn it fetched a spec."""
     data = FastMCP(name="data-mcp")
     analysis = FastMCP(name="analysis-mcp")
 
@@ -220,8 +205,6 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
 
 
 _TOKEN = "test-token"
-# The headers that name a dfo-apis call's caller, in the order a shared call's
-# row lists them.
 _IDENTITY = (CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, CALLER_HEADER, TURN_HEADER)
 _CALLER_PRINCIPAL = "caller-principal-secret"
 
@@ -233,8 +216,6 @@ _CATALOGUE = "/internal/presentation/catalogue"
 
 
 class _NativeApis:
-    """Recorded inputs for the data and analysis children, and a native chart writer."""
-
     def __init__(self) -> None:
         self.mints: list[httpx2.Request] = []
         self.writes: list[httpx2.Request] = []
@@ -308,9 +289,9 @@ class _NativeApis:
 async def test_each_native_child_sends_the_turn_that_requested_its_work(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """The real children fetch, calculate and draw, and the HTTP requests carry the
-    conversation and turn. Shared fetches and calculations name nobody, since `/v2` refuses
-    a vouched request without a caller."""
+    """Shared fetches and calculations name nobody, since `/v2` refuses a vouched request without a
+    caller.
+    """
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _REFRESH)
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     apis = _NativeApis()
@@ -402,5 +383,4 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
     assert len(apis.mints) == 3
     assert len(apis.writes) == 2
     assert len({request.headers["Idempotency-Key"] for request in apis.writes}) == 2
-    # Startup reads the route once, and each of the two turns writes to it.
     assert paths.count(_COMPONENTS) == 3

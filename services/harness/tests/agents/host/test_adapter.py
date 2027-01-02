@@ -1,21 +1,5 @@
-"""Tests for `harness.agents.host.adapter`, the planner entry both planners share:
-opening and ending an entry, asks, pauses and resumes, refusals and revisions.
-
-Model-free. The served planner's adapter (`tests.support.agents.planner_host.served_planner`) runs
-each entry, its model calls answered by a scripted google-genai client
-(`testkit.harness.scripted_genai.ScriptedGenai`) in the served planner's reply shape: a `plan`
-call (`tests.support.agents.planner_host.plan_call`), an ask (`ask_call`), a skill read, or words.
-A plan that compiles comes from the recorded Malawi ranking task
-(`evals/src/evals/planner_entry`), whose recording answers every tool the draft calls. What
-admission and translation make of a model's draft is tested at the function
-boundary: `propose_plan` called on the state an entry opened, as the served
-planner calls it (`tests.support.agents.planner_tools`). Whether the real model plans well is the
-eval sets' question (`evals/README.md`).
-
-`PlannerAdapter` runs the planner in the `planner` node's task, over the turn's
-state and transcript, so every entry runs on a `NodeCtx`.
-`tests.support.agents.planner_host.PlannerHarness` runs one turn's `planner` node segment by
-segment, as the turn loop would.
+"""Every model call is scripted in the served planner's reply shape. A plan that compiles comes from
+the recorded Malawi ranking task, whose recording answers every tool the draft calls.
 """
 
 from __future__ import annotations
@@ -239,17 +223,14 @@ from ...support.tools.orchestrator_tools import FRANCE_KENYA, described_block
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32
 
-# Gemini signs the first function call of a response it thought before.
 SIGNED = b"scripted-signature"
 
 
 def _contents(request: Request) -> list[types.Content]:
-    """The contents of one request the planner's model received."""
     return request.content_list
 
 
 def _answers(request: Any, tool: str) -> list[dict[str, Any]]:
-    """The answers to `tool`'s calls the model was shown in `request`, in order."""
     return [
         part.function_response.response or {}
         for content in _contents(request)
@@ -259,10 +240,6 @@ def _answers(request: Any, tool: str) -> list[dict[str, Any]]:
 
 
 def _call_and_response_names(request: Any) -> list[str]:
-    """`FC:<tool>` / `FR:<tool>` labels, in order, for every function call and
-    function response part `request.contents` carries -- what tool-call
-    history a generation actually saw, not just its text.
-    """
     names: list[str] = []
     for content in _contents(request):
         for part in content.parts or []:
@@ -273,13 +250,10 @@ def _call_and_response_names(request: Any) -> list[str]:
     return names
 
 
-# Call ids for `_calls`, unique across the module's scripts.
 _CALL_IDS = itertools.count(1)
 
 
 def _calls(*calls: tuple[str, Mapping[str, Any]]) -> Reply:
-    """A reply of one function call per `(tool, args)` pair, each with a call id
-    of its own and the first signed, as Gemini answers after thinking."""
     return reply(
         *(
             call_part(
@@ -294,23 +268,16 @@ def _calls(*calls: tuple[str, Mapping[str, Any]]) -> Reply:
 
 
 def _says(text: str) -> Reply:
-    """A reply of answer text, which ends a planner run."""
     return reply(text_part(text))
 
 
 async def _run_adapter(adapter: PlannerAdapter, **kwargs: Any) -> dict[str, Any]:
-    """One-shot `PlannerHarness.run`, for a test that only makes one call and
-    does not need to inspect the state afterward."""
     output = await PlannerHarness().run(adapter, **kwargs)
     assert output is not None, "the adapter answered nothing: did the planner ask?"
     return output
 
 
 class _ToolContext:
-    """What a planner tool's function reads of the call it answers: the turn's
-    `state` and transcript `records`, `run_ended`, where a call ending the run
-    marks it, and the call's `function_call_id`."""
-
     def __init__(self, state: SessionState | Mapping[str, Any] | None = None) -> None:
         self.state: dict[str, Any] = dict(cast(Mapping[str, Any], state or {}))
         self.records: list[AgentRecord] = []
@@ -326,9 +293,6 @@ def _entry(
     refusal: dict[str, Any] | None = None,
     pick: DecisionPick | None = None,
 ) -> _ToolContext:
-    """The context of a planner tool call in an entry the adapter opened on `state`:
-    `prior_plan` on record and the entry readied as `open_entry` readies it, a first
-    draft when no plan, refusal or amendment opens it."""
     ctx = _ToolContext(state)
     if prior_plan is not None:
         save_plan(ctx.state, prior_plan)
@@ -349,10 +313,6 @@ async def _propose(
     surface: Any = None,
     translate: Any = None,
 ) -> dict[str, Any]:
-    """`propose_plan`'s answer to `proposal`, as the served planner sends one, on
-    `ctx`, translated on `translate` (`build_translate` over `surface`, an empty
-    fixture surface by default). The call and its answer join `ctx`'s records, as
-    the planner host writes them."""
     surface = surface if surface is not None else FixtureSurface(schemas=[])
     tools = planner_tools(
         translate=translate if translate is not None else build_translate(surface=surface),
@@ -367,9 +327,6 @@ async def _propose(
 
 
 class _LiveState(Mapping[str, Any]):
-    """The state `harness`'s current run reads and writes, read at each lookup, as
-    the run works on a copy of the turn's stored state (`PlannerHarness.run`)."""
-
     def __init__(self, harness: PlannerHarness) -> None:
         self._harness = harness
 
@@ -385,9 +342,6 @@ class _LiveState(Mapping[str, Any]):
 
 @dataclass
 class _Malawi:
-    """The recorded Malawi ranking task's planner entry: its turn's searches made,
-    the served planner over the recording's tools, its model answering `scripted`."""
-
     question: str
     harness: PlannerHarness
     adapter: PlannerAdapter
@@ -395,9 +349,6 @@ class _Malawi:
     translation: Any
 
     async def run(self, **kwargs: Any) -> dict[str, Any] | None:
-        """One entry, as `PlannerHarness.run` runs it, on the conversation's specs, with
-        route 5 served from the recording's translation (`route5_wholes`) on the state
-        the run reads and writes (`_LiveState`)."""
         state = await self.harness.state()
         conversation = ConversationState(conversation_id=KEY.conversation_id)
         conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
@@ -414,8 +365,6 @@ class _Malawi:
 
 
 async def _malawi(*script: Step, translate: Any = None) -> _Malawi:
-    """The Malawi task's entry, its model answering with `script`, its drafts
-    translated on `translate`, the recording's own translation by default."""
     planner_entry.quiet_logs()
     task = next(task for task in recordings.load_every_task() if task.id == MALAWI)
     recording = recordings.load_recording(task.recording_id)
@@ -445,8 +394,7 @@ async def _malawi(*script: Step, translate: Any = None) -> _Malawi:
 
 
 async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
-    """The Malawi task's first draft, priced as the user chose, and the user's pick of
-    constant prices on its card; the model then answers with `script`."""
+    """The user picked constant prices on the card, and the model then answers with `script`."""
     malawi = await _malawi(reply(plan_call(MALAWI_PROGRAM)), *script)
     drafted = await malawi.run()
     assert drafted is not None
@@ -464,8 +412,6 @@ async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
 
 
 async def test_the_adapter_returns_a_plan_a_graph_node_can_validate() -> None:
-    """A compiled draft ends the run with no further model call, on a plan the
-    `planner` node validates (`harness.graph.nodes.planning`)."""
     malawi = await _malawi(reply(plan_call(MALAWI_PROGRAM)))
 
     drafted = await malawi.run()
@@ -479,10 +425,9 @@ async def test_the_adapter_returns_a_plan_a_graph_node_can_validate() -> None:
 
 
 async def test_a_prior_plan_is_what_an_amendment_redrafts_from() -> None:
-    """An amendment starts from the graph's own record, not whatever this adapter
-    last left in the session: seeding `prior_plan` on every entry means the second
-    entry's version-5 record, not the first entry's version-1 draft, is what the
-    amendment builds on, though both entries share the session."""
+    """The amendment builds on the graph's record and not on what the adapter last left in the
+    session.
+    """
     malawi = await _malawi(reply(plan_call(MALAWI_PROGRAM)), reply(plan_call(MALAWI_PROGRAM)))
 
     drafted = await malawi.run()
@@ -501,8 +446,7 @@ async def test_a_prior_plan_is_what_an_amendment_redrafts_from() -> None:
 
 
 async def test_a_model_that_stops_without_a_plan_ends_the_entry_on_plan_not_ready() -> None:
-    """A run whose model answers in words, and again once nudged to call a tool,
-    ends the entry at once, on a refusal another plan may still answer."""
+    """The run is nudged once to call a tool."""
     scripted = ScriptedGenai(
         [_says("Which years did you have in mind?"), _says("Which years did you have in mind?")]
     )
@@ -518,9 +462,6 @@ async def test_a_model_that_stops_without_a_plan_ends_the_entry_on_plan_not_read
 
 
 class _FailingSkillSurface(FixtureSurface):
-    """A data-mcp surface whose every call raises an exception `get_skill`
-    does not anticipate, the way a bug below a planner tool would."""
-
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         del kwargs
         raise RuntimeError("http://internal.example/skills exploded")
@@ -529,9 +470,7 @@ class _FailingSkillSurface(FixtureSurface):
 async def test_a_planner_tool_that_raises_ends_the_entry_on_a_final_refusal(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The run stops at the failed call and the orchestrator gets a final
-    refusal, with the traceback logged at ERROR and nothing of the failure's
-    text in the transcript."""
+    """Nothing of the failure's text reaches the transcript."""
     scripted = ScriptedGenai([reply(call_part(GET_SKILL, {"skill_id": "aid"}))])
     adapter = served_planner(scripted, surface=_FailingSkillSurface(schemas=[]))
     harness = PlannerHarness()
@@ -556,8 +495,6 @@ async def test_a_planner_tool_that_raises_ends_the_entry_on_a_final_refusal(
 async def test_an_unknown_tool_name_is_answered_as_a_problem_the_model_can_fix(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A call of a tool the planner does not declare is answered with the problem,
-    and the run goes on: no failure is logged."""
     scripted = ScriptedGenai([reply(call_part("no_such_tool", {})), _says("done"), _says("done")])
 
     with caplog.at_level(logging.ERROR):
@@ -572,9 +509,6 @@ async def test_an_unknown_tool_name_is_answered_as_a_problem_the_model_can_fix(
 @pytest.mark.parametrize("resumed", [False, True])
 @pytest.mark.parametrize("entry", ["first-draft", "amendment", "replan"])
 async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, entry: str) -> None:
-    """Fresh entries clear old declines and failures, and the wholes tied to the release
-    they were minted under; only first drafts permit an unearned terminal decline. A
-    user-input resume keeps the entry's state."""
     tied, kept_whole = (
         AlignedPin(
             origin=SPEC,
@@ -633,9 +567,6 @@ async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, en
 async def test_a_question_with_nothing_left_after_a_decline_ends_on_the_decline(
     decision: Any, requirement: Any
 ) -> None:
-    """`propose_plan` answers `unsupported` for a total over a join, refuses a plan
-    that drops the total without a decline, then refuses the decline alone as
-    leaving nothing to plan, naming the declined ask, with no plan on record."""
     made_decision = decision().model_dump(mode="json")
     bilateral = requirement(id="bilateral").model_dump(mode="json")
     multilateral = requirement(id="multilateral", measure="imputed multilateral aid")
@@ -685,9 +616,7 @@ async def test_a_question_with_nothing_left_after_a_decline_ends_on_the_decline(
 
 
 async def test_propose_plan_holds_the_plan_to_the_asks(decision: Any, requirement: Any) -> None:
-    """A draft that leaves an ask unaccounted for is refused naming it, a decline no
-    `unsupported` answer earned is refused, and the redraft that declines it once one
-    has records the mapping on the plan."""
+    """A decline is earned by an `unsupported` answer."""
     asks = ["bilateral aid to Guatemala", "the total of bilateral and multilateral aid"]
     first_draft = {
         "question": "total aid",
@@ -739,8 +668,6 @@ async def test_propose_plan_holds_the_plan_to_the_asks(decision: Any, requiremen
 
 
 def _unit_refusal(code: str, *, tool: str = "compare") -> dict[str, Any]:
-    """A `MethodChoiceNeeded` replan payload (`harness.graph.nodes.execute`'s `_replan_refusal`)
-    for `tool` refusing a pair of sides on their units."""
     return {
         "kind": "method_choice_needed",
         "step_id": "per_person",
@@ -810,12 +737,6 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
     refusal: dict[str, Any],
     outcome: tuple[str, Any],
 ) -> None:
-    """A replan entry whose refusal means no operation computes the step may
-    decline the ask it served as `no_operation_covers`. With a refusal that
-    offers a choice, the decline is unearned, and the refusal steers to
-    no other output. A step computing `share_of` refusing its sides on their units
-    earns none either: the replan names `quotient_of` as the repair. A step reading one
-    measure from two sources earns none, and the replan names one source for it."""
     asks = ["GDP", "population", "GDP divided by population"]
     draft = {
         "question": "GDP per person",
@@ -841,8 +762,6 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
 def _plan_dividing(
     operation: str, decision: Any, requirement: Any, derived_requirement: Any
 ) -> Plan:
-    """`_translated_plan` whose step `totals` runs `share_of` with `operation` over the
-    retrieval `totals` reads, on both sides."""
     plan = _translated_plan(decision, requirement, derived_requirement)
     assert plan.workflow is not None
     retrieve, totals = plan.workflow.steps
@@ -867,9 +786,9 @@ def _plan_dividing(
 def test_a_refusal_earns_a_decline_by_the_verb_its_step_computed_on_the_plan_that_ran(
     decision: Any, requirement: Any, derived_requirement: Any, operation: str, earned: list[str]
 ) -> None:
-    """A refusal names its step and the step's op. What the step computed is read off
-    the plan on record, the one that ran: a `share_of` dividing its sides computes
-    `quotient_of`, so its unit refusal earns the decline a share's does not."""
+    """What the step computed is read off the plan that ran, and a `share_of` dividing its sides
+    computes `quotient_of`.
+    """
     plan = _plan_dividing(operation, decision, requirement, derived_requirement)
     refusal = {**_unit_refusal("cross_frame_unit_unbound", tool="share_of"), "step_id": "totals"}
 
@@ -885,9 +804,7 @@ async def test_a_first_draft_may_decline_an_ask_no_requirement_kind_states(
     derived_requirement: Any,
     entry: str,
 ) -> None:
-    """A first draft may decline as `no_operation_covers` an ask no requirement
-    kind states, with no tool's `unsupported` answer before it, and plan what
-    can still be shown beside it. An amendment entry earns no such decline."""
+    """An amendment entry earns no such decline."""
     asks = ["the donors whose aid rose in every one of the last five years"]
     draft = {
         "question": "donors whose aid rose every year",
@@ -924,9 +841,6 @@ async def test_a_first_draft_may_decline_an_ask_no_requirement_kind_states(
 
 @pytest.mark.parametrize("paused", [False, True])
 async def test_a_first_draft_with_only_declines_ends_on_the_declined_asks(paused: bool) -> None:
-    """A first draft declining every ask is refused as leaving nothing to plan,
-    naming the declined asks, with no plan on record, including after the user
-    answered an ask of the entry's."""
     asks = ["the donors whose aid rose in every one of the last five years"]
     draft = {
         "question": "donors whose aid rose every year",
@@ -952,10 +866,6 @@ async def test_a_first_draft_with_only_declines_ends_on_the_declined_asks(paused
 
 
 async def test_a_planner_ask_pauses_the_run_and_elects_nothing_until_answered() -> None:
-    """The planner's ask ends the planner's run, and the adapter answers the ask,
-    which the node pauses on, so the node resolves no output. An offer is not an
-    election: with no answer from the user on record, nothing the ask offered
-    counts as something the user chose."""
     asked = {
         "question": "Which source did you mean?",
         "options": [
@@ -974,8 +884,6 @@ async def test_a_planner_ask_pauses_the_run_and_elects_nothing_until_answered() 
 
 
 class _CountingSurface(FixtureSurface):
-    """A fixture surface counting the calls made through it."""
-
     reads = 0
 
     @override
@@ -987,9 +895,6 @@ class _CountingSurface(FixtureSurface):
 
 
 async def test_a_call_beside_an_accepted_ask_is_answered_unrun_before_the_pause() -> None:
-    """The planner's run ends on its accepted ask with no model call after, and a
-    call made beside the ask is answered as not run before the pause. The run the
-    answer resumes does not run it either."""
     surface = _CountingSurface(
         schemas=[], responses={"get_skill": ToolCallResult(is_error=False, text=_SKILL_PAGE)}
     )
@@ -1027,11 +932,7 @@ async def test_a_call_beside_an_accepted_ask_is_answered_unrun_before_the_pause(
 async def test_an_entry_that_raises_after_an_accepted_ask_leaves_no_ask_waiting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The planner's run accepts an ask, and the entry then raises, which the
-    served planner hands back as a refusal
-    (`harness.wiring.handing_back_planner_failures`). The entry ends on it, so
-    the state it leaves holds no ask for a resume or a reader of the state to
-    find."""
+    """The served planner hands the exception back as a refusal."""
     run = planner_adapter.run_minimal_planner
 
     async def raising(*args: Any, **kwargs: Any) -> Any:
@@ -1053,11 +954,7 @@ async def test_an_entry_that_raises_after_an_accepted_ask_leaves_no_ask_waiting(
 
 
 async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes() -> None:
-    """The planner node runs a pick's replan under the switch's
-    `unless_stopped`, which runs the adapter as a task so a Stop can reach it.
-    A planner-side ask pauses the run, the pick survives the pause in the
-    stored state, and the answer resumes the run, which reports its ending from
-    inside the task."""
+    """The planner node runs a pick's replan as a task, so a Stop can reach it."""
     malawi, plan, pick = await _malawi_picked(
         reply(ask_call("Which years should the ranking cover?")), _says("stop"), _says("stop")
     )
@@ -1078,10 +975,9 @@ async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes()
 
 
 def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, Any]:
-    """A `RediscoveryNeeded` replan payload, the shape `harness.graph.nodes.execute`'s
-    `_replan_refusal` builds, refusing `spec_id` for `code` with the
-    `over_ceiling` message -- the one refusal shape that
-    names a `spec_id` at the top level today."""
+    """The one refusal shape that names a `spec_id` at the top level, as `_replan_refusal` builds
+    it.
+    """
     return {
         "kind": "rediscovery_needed",
         "step_id": "malaria_kenya",
@@ -1098,10 +994,7 @@ def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, 
 
 
 def test_a_wave_with_two_refused_specs_names_both() -> None:
-    """`_replan_refusal`'s `also_stopped` carries a wave's other stops
-    (`harness.pipeline.execution.run.Run.execute`'s siblings); a `RediscoveryNeeded` among
-    them names a second refused spec this adapter must treat the same as the
-    primary's own, after it."""
+    """`also_stopped` has a wave's other stops."""
     refusal = _rediscovery_refusal(SPEC)
     refusal["also_stopped"] = [_rediscovery_refusal(SPEC_B)]
 
@@ -1119,8 +1012,6 @@ _WINDOWED_ID = "spec_" + "c" * 32
 def _unmet_refusal(
     spec_id: str, code: str = "unit_unverified", *, found: str | None = None
 ) -> dict[str, Any]:
-    """A `Refused` `REQUIREMENT_UNMET` payload as `harness.graph.nodes.execute._refusal_shape`
-    builds it, its one error finding `code`, with `found` as the unit text the source states."""
     return {
         "kind": "refused",
         "refusal": "requirement_unmet",
@@ -1147,9 +1038,6 @@ def _unmet_refusal(
 
 
 def test_a_requirement_unmet_stop_names_its_spec_with_every_source_fault() -> None:
-    """A plain `Refused` carries the spec the executor read. The code comes from
-    its first source-fault error issue, the detail joins every one and leaves out
-    an error finding that is no source fault."""
     refusal = _unmet_refusal(SPEC)
     refusal["issues"] += [
         {
@@ -1172,8 +1060,6 @@ def test_a_requirement_unmet_stop_names_its_spec_with_every_source_fault() -> No
 
 
 def _as_executor_shapes_it(payload: dict[str, Any], *, origins: dict[str, str]) -> dict[str, Any]:
-    """`payload` rebuilt as the outcome it describes and shaped by `_refusal_shape`,
-    which maps a windowed copy's spec_id to its origin's for a `Refused` alone."""
     outcome: Refused | RediscoveryNeeded
     if payload["kind"] == "refused":
         outcome = Refused.model_validate({**payload, "revision": "rev1"})
@@ -1233,10 +1119,9 @@ def _as_executor_shapes_it(payload: dict[str, Any], *, origins: dict[str, str]) 
 async def test_a_refusal_on_a_windowed_copy_holds_what_the_fault_names(
     refusal: dict[str, Any], held: str | None, code: str | None
 ) -> None:
-    """A `Refused` stop holds a source only for an unverified unit, by the origin
-    the planner was shown when the stop read a windowed copy. Any other code
-    holds nothing, and a `RediscoveryNeeded` holds its spec_id as it names it.
-    The payload is the one the executor's `_refusal_shape` builds."""
+    """A `Refused` stop holds a source only for an unverified unit, by the origin the planner was
+    shown. A `RediscoveryNeeded` holds its `spec_id` as it names it.
+    """
     scripted = ScriptedGenai([_says("still nothing")] * 2)
     harness = PlannerHarness(
         {
@@ -1292,10 +1177,9 @@ async def test_a_refusal_built_from_a_manifests_unit_evidence_holds_only_an_unre
     rows: int,
     held: bool,
 ) -> None:
-    """The `unit_unverified` finding `harness.pipeline.evidence.units` raises for a manifest, not a
-    hand-built one, drives the replan. A unit that could not be read leaves `found` empty
-    and holds the source. Units that read but disagree are named in `found` and hold nothing.
-    A retrieval with no rows reports `rows_empty`, no unit finding, and holds nothing."""
+    """A unit that could not be read leaves `found` empty and holds the source. Units that disagree
+    are named in `found` and hold nothing.
+    """
     series_stats = _series_stats(
         *(_stat("DebtServicePaid", facet={"unit": unit}) for unit in units)
     )
@@ -1307,7 +1191,6 @@ async def test_a_refusal_built_from_a_manifests_unit_evidence_holds_only_an_unre
         approved=source(),
     )
     unverified = [found for found in errors(issues) if found.code.value == "unit_unverified"]
-    # A retrieval with no rows says nothing about the unit, so it carries no unit finding.
     assert len(unverified) == (0 if rows == 0 else 1)
     assert all((issue.found is None) is held for issue in unverified)
     assert ("rows_empty" in [found.code.value for found in issues]) is (rows == 0)
@@ -1333,7 +1216,6 @@ SPEC_C = "spec_" + "c" * 32
 
 
 def _turn_readings() -> list[dict[str, Any]]:
-    """A definite, a no_data, a candidates and a fetched chosen reading, as `search` stores them."""
     readings = [
         SearchReading.model_validate(
             {
@@ -1373,9 +1255,6 @@ async def _entry_state(
     refusal: dict[str, Any] | None = None,
     amendment: str | None = None,
 ) -> SessionState:
-    """The state one fresh entry over this turn's `searches` leaves, with `stored`
-    (the blocks and warnings `search` keeps, and the earlier turns' ledger) already
-    in session state, answering `refusal` or the user's `amendment`."""
     harness = PlannerHarness({**(stored or {}), ORCHESTRATOR_SEARCHES_KEY: searches})
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(dict(stored or {})).get("readings", [])
     await harness.run(
@@ -1399,7 +1278,6 @@ async def test_an_entry_holds_a_pin_source_for_every_id_its_searches_name(
     assert list(PIN_SOURCES_SLOT.read(state)) == [SPEC, SPEC_B, SPEC_C]
 
 
-# When `SPEC`'s definite reading was observed, and a day before.
 _SEARCHED_AT = datetime(2000, 1, 2, tzinfo=UTC)
 _REFUSED_BEFORE = datetime(2000, 1, 1, tzinfo=UTC)
 
@@ -1429,12 +1307,9 @@ async def test_every_shown_id_is_a_pin_source_settled_only_by_its_own_reading(
     earlier: str | None,
     kept: list[str],
 ) -> None:
-    """The definite and the fetched chosen reading settle their own ids; an id
-    only offered as a candidate is shown unsettled. Each carries the block and
-    warning codes `search` stored for it, and the parties its settling reading asked
-    for. A spec the executor refused is left out. `earlier` is `SPEC` refused before its definite reading was
-    observed, stored bare or for a code, answered by an amendment: one refused
-    for a code a refreshed definition recovers from is kept."""
+    """An id only offered as a candidate is unsettled. `earlier` is `SPEC` refused before its
+    definite reading was observed.
+    """
     plan = _translated_plan(decision, requirement, derived_requirement)
     stored: dict[str, Any] = {
         ORCHESTRATOR_SPECS_KEY: {
@@ -1503,15 +1378,10 @@ async def test_a_refusal_payload_is_held_with_its_code_until_a_later_search_lift
     between: str | None,
     kept: bool,
 ) -> None:
-    """A replan answers the executor refusing `SPEC` for `code`, which is held
-    as a bare spec_id with its code and the entry's time beside it. A later
-    amendment's readings settle on `SPEC`, observed before or after that
-    replan. A refusal a refreshed or re-registered definition recovers from is
-    lifted by a reading observed after it: `SPEC` is a pin source again. One
-    observed before it, or a refusal for good, keeps `SPEC` out. Refused again after the reading
-    (`between`), `SPEC` is held from the second refusal; a resume of the
-    replan keeps the first refusal's time. A wave that also stops on `SPEC`
-    for another code (`also`) holds it for good when either code is."""
+    """A refusal a refreshed definition recovers from is lifted by a reading observed after it.
+    Refused again after the reading (`between`), `SPEC` is held from the second refusal. `also`
+    is another code of the same wave, which holds it for good when either is.
+    """
     runs = 3 if between is not None else 2
     scripted = ScriptedGenai([_says("still nothing")] * 2 * runs)
     adapter = served_planner(scripted)
@@ -1549,14 +1419,10 @@ async def test_a_refusal_payload_is_held_with_its_code_until_a_later_search_lift
     assert (SPEC in PIN_SOURCES_SLOT.read(state)) is kept
 
 
-# A spec Search offered as another count of `SPEC`'s reading.
 _SIBLING = "spec_" + "d" * 32
 
 
 def _offering_readings(siblings: str) -> list[dict[str, Any]]:
-    """`_turn_readings` with `SPEC`'s reading offering no other count, or
-    offering `_SIBLING` unfetched, or offering it and the reading a `fetch`
-    of it gained."""
     readings = _turn_readings()
     if siblings == "none":
         return readings
@@ -1582,11 +1448,7 @@ def _offering_readings(siblings: str) -> list[dict[str, Any]]:
 async def test_every_spec_refused_since_the_first_draft_is_unpinnable(
     siblings: str,
 ) -> None:
-    """Two replans and an amendment after one first draft, the replans
-    refusing `SPEC` and then `SPEC_C`, every entry over the same readings. From
-    the first refusal on, each entry leaves every spec refused so far out of the
-    pin sources, and none of the other counts they offered. The next first-draft
-    entry starts clean."""
+    """The next first-draft entry starts clean."""
     scripted = ScriptedGenai([_says("still nothing")] * 10)
     adapter = served_planner(scripted)
     readings = _offering_readings(siblings)
@@ -1617,11 +1479,6 @@ async def test_every_spec_refused_since_the_first_draft_is_unpinnable(
 async def test_a_replan_admits_a_pin_of_another_count_the_refused_reading_offered(
     decision: Any, requirement: Any, siblings: str
 ) -> None:
-    """A replan after the executor refused France's gross disbursements to
-    Kenya pins the net count Search offered beside them. Admission records
-    the draft with the pin as stated, whether a `fetch` of the net count gave
-    it a reading of its own, which makes it a pin source, or not. The served
-    planner opens each entry; the drafts are its `propose_plan` calls."""
     part, block, net = _france_kenya()
     gross = block["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
@@ -1680,10 +1537,6 @@ async def test_a_replan_admits_a_pin_of_another_count_the_refused_reading_offere
 
 
 def _prior_ledger(*turns: tuple[list[SearchReading], Mapping[str, Any]]) -> dict[str, Any]:
-    """The prior ledger a conversation whose turns read `turns`, each its
-    readings and the spec blocks its record stored, seeds the next turn with.
-    The conversation's `earlier_block` becomes the current one, as
-    `harness.studio` sets it for a segment."""
     conversation = ConversationState(conversation_id="conv_prior")
     conversation.turns = [
         {
@@ -1737,17 +1590,12 @@ async def test_a_later_turn_renders_and_pins_an_earlier_turns_reading(
     stored: dict[str, Any],
     block: dict[str, Any] | None,
 ) -> None:
-    """Turn 1's reading reaches turn 2's pin map as one of turn 2's own would,
-    from turn 1, with the block turn 1 stored; a `latest` reading
-    or a source only the translator found carries no block, so a pin of it
-    is confirmed by a fresh search."""
+    """Such a source has no block, so a pin of it is confirmed by a fresh search."""
     plan = _translated_plan(decision, requirement, derived_requirement)
     prior = _prior_ledger(([reading], {**stored, SPEC_B: {"x": 1}}))
 
     state = await _entry_state([], plan=plan, stored={ORCHESTRATOR_PRIOR_LEDGER_KEY: prior})
 
-    # The session's pin map holds no earlier turn's block; a pin reads it
-    # through the conversation.
     assert PIN_SOURCES_SLOT.read(state) == {
         SPEC: PinSource(warnings=("role_scope_defaulted",), settled=True, earlier_turn=True)
     }
@@ -1757,8 +1605,7 @@ async def test_a_later_turn_renders_and_pins_an_earlier_turns_reading(
 async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """A spec_id turn 1 and this turn both read pins from this turn's block;
-    turn 2's `latest` reading of SPEC_C leaves turn 1's block of it behind."""
+    """Turn 2's `latest` reading of `SPEC_C` leaves turn 1's block of it behind."""
     plan = _translated_plan(decision, requirement, derived_requirement)
     chosen = SearchReading(text="health aid", status="chosen", spec_id=SPEC_C)
     prior = _prior_ledger(
@@ -1779,13 +1626,9 @@ async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
     assert not sources[SPEC].earlier_turn
 
 
-# Search's answer to "Bilateral plus imputed multilateral aid from France to
-# Kenya": gross disbursements elected, net disbursements offered beside it.
+# Search's answer to "Bilateral plus imputed multilateral aid from France to Kenya": gross
+# disbursements elected, net disbursements offered beside it.
 def _france_kenya() -> tuple[dict[str, Any], dict[str, Any], str]:
-    """Search's route 4 answer to "Bilateral plus imputed multilateral aid from France to
-    Kenya" (`FRANCE_KENYA`, as `described_block` describes it): its one part digest as the
-    `search` tool digests it, the part's block, and the net count the part offers beside
-    the gross disbursements it reads."""
     part = described_block(FRANCE_KENYA["parts"][0]["spec"])
     answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
     (digest,) = answer_digest(answer, skill_descriptions={})["part_digests"]
@@ -1796,10 +1639,6 @@ def _france_kenya() -> tuple[dict[str, Any], dict[str, Any], str]:
 async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_with_it(
     decision: Any, requirement: Any
 ) -> None:
-    """ "Use net disbursements" arrives on an amendment, whose draft pins the net
-    count Search offered beside the gross reading, and the measure decision
-    follows the pin. The served planner opens each entry; the drafts are its
-    `propose_plan` calls."""
     part, block, net = _france_kenya()
     gross = block["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
@@ -1848,9 +1687,7 @@ async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_w
 
 
 async def test_an_entry_records_whether_the_users_amendment_opened_it() -> None:
-    """An entry carrying the user's amendment says so in state, for `propose_plan`
-    to honour a decision they make in it. The next entry without one, a replan
-    here, clears it, and a resume inside an entry keeps what the entry recorded."""
+    """`propose_plan` honours a decision the user makes in the amendment."""
     harness = PlannerHarness()
     scripted = ScriptedGenai([_says("Planned.")] * 8)
     adapter = served_planner(scripted)
@@ -1871,10 +1708,6 @@ async def test_an_entry_records_whether_the_users_amendment_opened_it() -> None:
 
 
 async def test_an_entry_records_the_pick_it_replans_for() -> None:
-    """An entry a pick on the plan card opens records the pick in state for
-    `propose_plan` to hold, apart from the user's amendment. Its refusal carries
-    the sentence the card shows under the decision. A resume inside the entry
-    keeps the pick, and the next entry without one clears it."""
     malawi, plan, pick = await _malawi_picked(*[_says("Planned.")] * 6)
     on_card: dict[str, Any] = {"prior_plan": plan.model_dump(mode="json")}
     recorded = []
@@ -1895,7 +1728,6 @@ async def test_an_entry_records_the_pick_it_replans_for() -> None:
 
 
 def _render(*, refusal: dict[str, Any]) -> str:
-    """`refusal` as the planner reads a failed run's replan payload."""
     return answers_._refusal_text(refusal)
 
 
@@ -1911,7 +1743,6 @@ def test_a_refusal_past_the_cap_is_cut_and_says_so() -> None:
 
 
 def _window_short(ref: str, magnitude: float) -> dict[str, Any]:
-    """A `window_short` warning for a donor series that ends a year before the requirement."""
     stat_var = "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal"
     return {
         "code": "window_short",
@@ -1943,9 +1774,7 @@ _DONORS = (
 
 
 def _entities_unmet_refusal() -> dict[str, Any]:
-    """A `requirement_unmet` refusal with four `window_short` warnings for donors outside
-    the ten, listed before an `entity_missing` error for each of the ten donors the plan
-    named on a source that left the donor side open."""
+    """The warnings come before an `entity_missing` error for each of the ten donors."""
     return {
         "kind": "refused",
         "refusal": "requirement_unmet",
@@ -1974,9 +1803,6 @@ def _entities_unmet_refusal() -> dict[str, Any]:
 
 
 def test_a_refusal_shows_the_planner_every_error_before_its_warnings() -> None:
-    """Four `window_short` warnings listed ahead of the entity errors would fill the cap
-    and cut the errors off. Every error reaches the planner, and the warnings that do
-    not fit are counted by code."""
     message = _render(refusal=_entities_unmet_refusal())
 
     shown, listed = _refusal_shown(message)
@@ -2002,19 +1828,16 @@ def test_a_refusal_lists_its_errors_before_its_warnings_when_all_fit() -> None:
 
 
 def _refusal_shown(message: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The refusal JSON a rendered refusal carries, and the errors listed after it."""
     shown, _, listed = message.partition("\nErrors: ")
     return json.loads(shown), _errors_and_left_out(listed)[0] if listed else []
 
 
 def _errors_and_left_out(listed: str) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The errors an `Errors:` line lists, and the counts its `Errors left out:` line gives."""
     errors, _, left_out = listed.partition("\nErrors left out: ")
     return json.loads(errors), json.loads(left_out) if left_out else {}
 
 
 def _grain_ambiguous(requirement_id: str, series: int) -> dict[str, Any]:
-    """A `grain_ambiguous` error, which the evidence check raises once per series."""
     return {
         "code": "grain_ambiguous",
         "severity": "error",
@@ -2039,8 +1862,6 @@ def _grain_ambiguous(requirement_id: str, series: int) -> dict[str, Any]:
 def test_errors_past_the_cap_follow_the_cut_refusal(
     extra: list[dict[str, Any]], left_out: set[str]
 ) -> None:
-    """Past the cap the errors follow the cut refusal. The first of each requirement and
-    code is always listed, more while a bound allows, and the rest are counted by code."""
     refusal = _entities_unmet_refusal()
     refusal["detail"] = "d" * 1_000_000
     refusal["issues"] = [*refusal["issues"], *extra]
@@ -2066,7 +1887,7 @@ def test_errors_past_the_cap_follow_the_cut_refusal(
 
 
 class _Uncomparable(dict[str, Any]):
-    """An issue that fails the test when compared with another, as only a pairwise scan does."""
+    """Comparing two of these is what only a pairwise scan does."""
 
     @override
     def __eq__(self, other: object) -> bool:
@@ -2076,8 +1897,7 @@ class _Uncomparable(dict[str, Any]):
 
 
 def test_a_refusal_of_thousands_of_errors_renders_as_its_small_counterpart() -> None:
-    """Twelve thousand series errors render as three hundred do, their counts aside, and
-    the issues are split by severity in one pass, with no pairwise comparison."""
+    """The issues are split by severity in one pass."""
 
     def rendered(series: int) -> str:
         refusal = _entities_unmet_refusal()
@@ -2103,9 +1923,6 @@ def test_a_short_refusal_is_rendered_whole() -> None:
 
     assert CUT_MARKER not in message
     assert "resolved.stat_vars.member_count = 872" in message
-
-
-# -- a referral that ends the entry ------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -2146,10 +1963,6 @@ def test_a_short_refusal_is_rendered_whole() -> None:
 def test_a_closing_referral_ends_the_entry_on_the_proposal_carrying_it(
     referral: dict[str, Any], named: str
 ) -> None:
-    """An internal failure, a translation that failed the way it failed
-    before, or a data service that timed out until the discovery budget was
-    spent ends the entry as a final refusal naming what stopped it, as soon
-    as a proposal's translation answers with it."""
     refused = planner_run.closing_refusal(referral)
 
     assert refused is not None
@@ -2207,13 +2020,8 @@ _CUT_OFF = "'search' did not answer in the 54 s the planner entry had left"
 def test_a_transient_referral_ends_the_entry_as_the_wall_bound_only_for_a_call_never_issued(
     marks: dict[str, bool], time_left: float | None, code: str | None, reason: str
 ) -> None:
-    """Only a call the request's wall-clock bound left no time to make ends
-    the entry as that bound spent.
-
-    A search that was made and cut off with no time left means the data
-    service did not answer, so the entry ends as the service unavailable;
-    a spent budget says the same whatever the clock reads. With time left the
-    planner may propose again. The referral's reason stays in the detail.
+    """A search cut off means the data service did not answer. With time left the planner may
+    propose again.
     """
     referral = {
         "kind": "discovery_unavailable",
@@ -2237,10 +2045,7 @@ def test_a_transient_referral_ends_the_entry_as_the_wall_bound_only_for_a_call_n
     assert refused["detail"]["requirement_id"] == "oda_france"
 
 
-# A `no_data` `search` answer, canned so every `discover_source` call inside
-# translation's own mechanical loop gets the identical answer -- no nearest
-# series, no judgement to pause on, so translation refers the plan back on
-# its own, in Python, the same way every time.
+# Translation refers the plan back with no model call.
 _NO_DATA_SEARCH_RESPONSE_ENVELOPE = {
     "status": "no_data",
     "release": "b" * 64,
@@ -2264,10 +2069,6 @@ _NO_DATA_SEARCH_RESPONSE = ToolCallResult(
 
 
 class _SkillPagesSurface(FixtureSurface):
-    """A surface answering the planner's one `get_skill` from the `get_skill` response, or
-    from the `get_skill_path` one when the call gives a `path`, so a test scripts a
-    skill's first page and its files apart."""
-
     async def call_tool(
         self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
@@ -2288,9 +2089,7 @@ def _gdp_plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan
 
 
 async def test_the_planner_runs_on_the_model_and_translation_the_adapter_is_given() -> None:
-    """Every draft the model writes is translated by the translation the adapter
-    was given, which here gives no verdict, so no plan is ever ready. The part of a
-    draft that passes admission is tried by itself once, with no model call."""
+    """This translation gives no verdict, so no plan is ever ready."""
     translated: list[Plan | None] = []
 
     async def translate(call: Any) -> dict[str, object]:
@@ -2311,16 +2110,13 @@ async def test_the_planner_runs_on_the_model_and_translation_the_adapter_is_give
 
 
 def _skill_surface(responses: dict[str, ToolCallResult]) -> FixtureSurface:
-    """A surface that answers `get_skill` from `responses`. A call with a `path`
-    gets the `get_skill_path` response instead."""
     return _SkillPagesSurface(schemas=[], responses=responses)
 
 
 async def test_a_later_entry_sends_none_of_the_earlier_entrys_calls(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """Two entries of one turn, each a planner run of its own: the later entry's
-    first request holds none of the earlier entry's tool calls."""
+    """Each entry of a turn is a planner run of its own."""
     scripted = ScriptedGenai(
         [
             reply(call_part(GET_SKILL, {"skill_id": "dfo-faq"})),
@@ -2350,8 +2146,8 @@ async def test_a_later_entry_sends_none_of_the_earlier_entrys_calls(
 
     await in_node(_turn, state={ORCHESTRATOR_SEARCHES_KEY: readings})
 
-    # `scripted.requests[0..2]` are the first entry: `get_skill`, the closing
-    # text and its nudge. `[3]` is the later entry's first generation.
+    # `scripted.requests[0..2]` are the first entry: `get_skill`, the closing text and its nudge.
+    # `[3]` is the later entry's first generation.
     earlier = _call_and_response_names(scripted.requests[2])
     assert {"FC:get_skill", "FR:get_skill"} <= set(earlier)
     assert _call_and_response_names(scripted.requests[3]) == []
@@ -2361,13 +2157,11 @@ _SKILL_PAGE = "# DFO FAQ"
 
 
 def _skill_readings(*skills: str) -> list[dict[str, Any]]:
-    """One definite reading naming `skills`, as `search` stores it."""
     reading = SearchReading(text="aid", status="definite", spec_id=SPEC, skills=skills)
     return [reading.model_dump(mode="json")]
 
 
-# An `unsupported` `search` answer: translation refers the plan back as
-# `unsupported_ask`, a referral only the user's answer settles.
+# Translation refers the plan back as `unsupported_ask`, a referral only the user's answer settles.
 _UNSUPPORTED_SEARCH_RESPONSE_ENVELOPE = {
     "status": "unsupported",
     "release": "b" * 64,
@@ -2393,14 +2187,7 @@ _UNSUPPORTED_SEARCH_RESPONSE = ToolCallResult(
 async def test_an_answer_that_resumes_a_run_after_a_translated_proposal_is_read(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """The user's answer resumes a run whose earlier proposal was translated.
-
-    The planner proposes the plan again, whose translation refers
-    `unsupported_ask`, then asks the user through `ask_user_question` and
-    pauses. On the answer, `propose_plan` reads the answer off the session and
-    passes the referral guard. The `unsupported_ask` decline it owes survives
-    the resume, so the amendment carries it.
-    """
+    """The `unsupported_ask` decline the planner owes survives the resume."""
     draft = _gdp_plan(decision, requirement, derived_requirement)
     surface = _SkillPagesSurface(schemas=[], responses={"search": _UNSUPPORTED_SEARCH_RESPONSE})
     ctx = _entry(prior_plan=draft)
@@ -2412,7 +2199,6 @@ async def test_an_answer_that_resumes_a_run_after_a_translated_proposal_is_read(
         planner_tools()[PLANNER_ASK], tool_context=ctx, message="what can be measured instead?"
     )
     assert asked["status"] == "asked"
-    # The answer resumes the entry, which keeps what it opened.
     ctx.records.append(user_answer("ask-1", one_answer({"text": "use debt stock"})))
     ctx.run_ended = False
     proposals.append(
@@ -2436,9 +2222,7 @@ async def test_an_answer_that_resumes_a_run_after_a_translated_proposal_is_read(
 _CONGO_ROWS = [{"text": "Congo", "role": "donor"}, {"text": "Congo", "role": "recipient"}]
 _CONGO_NODES = {"COD": "Democratic Republic of the Congo", "COG": "Republic of the Congo"}
 
-# "Aid from Congo to Congo": Search's two "Congo" rows share one identity, so it
-# answers one group whose options pin both rows, read as a donor and a recipient
-# reading.
+# Search's two "Congo" rows share one identity, so one group's options pin both.
 _CONGO_SEARCH_RESPONSE = ToolCallResult(
     is_error=False,
     **search_result_parts(
@@ -2484,8 +2268,6 @@ _CONGO_SEARCH_RESPONSE = ToolCallResult(
 
 
 class _RecordingSearch(FixtureSurface):
-    """A surface whose `search` answers from `answers` in turn, recording what each call sent."""
-
     def __init__(self, answers: list[ToolCallResult]) -> None:
         super().__init__(schemas=[])
         self._answers = answers
@@ -2519,15 +2301,7 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
     stated: tuple[str, str],
     admitted: bool,
 ) -> None:
-    """`propose_plan` takes the draft and answers the entity referral; the planner
-    asks about the donor, then the recipient, each answered on its own resume, then
-    proposes the nodes.
-
-    The user picks the Democratic Republic as donor and the Republic as
-    recipient. A proposal stating them so is admitted and its translation sends
-    each row pinned to its own node, which evidence resolves per role. One
-    swapping them is refused, so nothing is searched again.
-    """
+    """A proposal swapping the two picks is refused, so nothing is searched again."""
     congos = [Entity(name="Congo", role="donor"), Entity(name="Congo", role="recipient")]
     dataset = requirement(measure="aid", entities=congos)
     draft = Plan(
@@ -2574,7 +2348,6 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
         ctx.function_call_id = f"ask-{role}"
         ctx.records.append(model_response(tool_call(ctx.function_call_id, PLANNER_ASK, question)))
         assert call_planner_tool(ask, tool_context=ctx, **question)["status"] == "asked"
-        # Each answer resumes the entry, which keeps what it opened.
         pick = f"{dataset.id}|{role}|Congo|country/{code}"
         ctx.records.append(user_answer(ctx.function_call_id, one_answer({"spec_id": pick})))
         ctx.run_ended = False
@@ -2605,8 +2378,6 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
         {"text": "Congo", "dcid": "country/COG", "role": "recipient"},
     ]
 
-    # Search restates each row as sent and binds it its own node; the recorded
-    # plan's entities resolve to them per role.
     found = source(
         entities=(
             ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep."),
@@ -2630,13 +2401,8 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
 async def test_translation_finds_the_plan_a_bare_amendment_records(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """The plan round-trips through session state alone.
-
-    The planner proposes with nothing but `amends_version`, and
-    `run_translate` reaching the draft through `current_draft(tool_context)`
-    is enough to conclude: the stub answers `no_data`, and the referral
-    names `gdp_gtm`, the plan's own requirement id, which no argument
-    carried, on the proposal's `translation`.
+    """The proposal has nothing but `amends_version`, so the draft is found through session state
+    alone.
     """
     surface = _SkillPagesSurface(schemas=[], responses={"search": _NO_DATA_SEARCH_RESPONSE})
     draft = _gdp_plan(decision, requirement, derived_requirement)
@@ -2648,7 +2414,6 @@ async def test_translation_finds_the_plan_a_bare_amendment_records(
 
 
 def _candidate(spec_id: str, sentence: str) -> dict[str, Any]:
-    """One dataset a route 4 `candidates` part offers."""
     return {"dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}, "sentence": sentence}
 
 
@@ -2673,11 +2438,6 @@ _TWO_CANDIDATES_SEARCH_RESPONSE = ToolCallResult(
 async def test_the_planners_proposal_carries_the_referral_with_its_outcome(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """On the path the planner is served from, the `translation` of the
-    proposal's function response is the referral itself: its `outcome` on top
-    (`choice_required` for two candidates), its `kind`, its requirement, and
-    both candidates with the `spec_id` each may be pinned by.
-    """
     surface = _SkillPagesSurface(schemas=[], responses={"search": _TWO_CANDIDATES_SEARCH_RESPONSE})
     draft = Plan(
         question="aid to guatemala",
@@ -2702,14 +2462,11 @@ async def test_the_planners_proposal_carries_the_referral_with_its_outcome(
 async def test_two_conversations_on_one_planner_each_report_into_their_own_stream(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """One `PlannerAdapter` serves every conversation, and each run reports to
-    the node it runs in. Conversation A pauses on its first planner generation,
-    conversation B runs its whole turn, and only then does A call `get_skill`:
-    A's answer has to land in A's own events, and B's events must not grow
-    once A resumes.
+    """One `PlannerAdapter` serves every conversation, and A's `get_skill` answer has to land in A's
+    events.
 
-    One script answers both conversations in the order their calls arrive:
-    A's held first generation, B's two, then A's two after its skill read.
+    One script answers both in the order their calls arrive: A's held first generation, B's two,
+    then A's two.
     """
     started_a = asyncio.Event()
     release_a = asyncio.Event()
@@ -2743,8 +2500,6 @@ async def test_two_conversations_on_one_planner_each_report_into_their_own_strea
     task_a = asyncio.create_task(_run_a())
     await started_a.wait()
 
-    # Conversation B's whole turn, in this coroutine's own task, while A
-    # sits suspended above, before its `get_skill` call.
     await harness_b.run(adapter, question="unrelated question", readings=[])
     reports_b_after_b = list(harness_b.emitted)
 
@@ -2773,9 +2528,6 @@ def test_planner_adapter_error_carries_a_do_not_retry_refusal_by_default() -> No
     assert exc.refusal["fix"]["detail"] == "the pair did not converge"
 
 
-# -- the plan-round budget resets per entry, not on a resume ---------------
-
-
 def _amendment_proposal(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> dict[str, Any]:
@@ -2792,12 +2544,9 @@ def _amendment_proposal(
 async def test_a_second_turn_on_one_session_clears_the_first_drafts_plan(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """The orchestrator can call `plan` again in one session after an earlier
-    entry handed back, and the planner node passes no `prior_plan` on that later
-    first-draft entry even though the state still holds the earlier entry's plan.
-    The entry clears it (`open_entry`), so the second entry's first draft records
-    a plan of its own. It is not refused for restating no `amends_version`
-    against a plan still on record from the first entry."""
+    """The state still has the earlier entry's plan, which would refuse the draft for stating no
+    `amends_version`.
+    """
     second_proposal = {
         "question": "kenya oda 2023",
         "answer_mode": "computed",
@@ -2828,9 +2577,7 @@ async def test_a_second_turn_on_one_session_clears_the_first_drafts_plan(
 
 
 async def test_a_later_first_draft_reads_none_of_the_earlier_plans_alignments() -> None:
-    """The earlier entry's plan moved its `second` onto a compile. A later
-    first-draft entry of the turn clears that plan, and its alignments go with
-    it, so they are gone even when the entry records no plan of its own."""
+    """The alignments go with the plan, even when the entry records no plan of its own."""
     malawi = await _malawi(reply(plan_call(MALAWI_PROGRAM)), _says("stop"), _says("stop"))
     first = await malawi.run()
     assert first is not None and "plan" in first
@@ -2850,14 +2597,11 @@ async def test_a_later_first_draft_reads_none_of_the_earlier_plans_alignments() 
     assert ALIGNMENTS_SLOT.read(state) == {}
 
 
-# What a key the stored session lacks reads as.
 _ABSENT = object()
 
 
 async def _assert_stored_as_live(harness: PlannerHarness) -> None:
-    """Every key the last run left in the live state is in the state as the
-    turn stores it with the same value. A key the live state holds as `None`
-    may be absent from the store."""
+    """A key the live state has as `None` may be absent from the store."""
     stored = await harness.state()
     lost: dict[str, tuple[Any, Any]] = {}
     for key, value in harness.live_state().items():
@@ -2971,20 +2715,15 @@ async def _a_second_first_draft() -> None:
 async def test_an_entry_leaves_no_session_write_out_of_the_stored_session(
     scenario: Callable[[], Awaitable[None]],
 ) -> None:
-    """Every key a planner entry leaves in the live state, when it pauses on
-    an ask or finishes, holds the same value in the state the turn stores.
-    Nothing the adapter or the planner's tools write is lost at the node's
-    boundary."""
     await scenario()
 
 
 async def test_a_sixth_amendment_turn_still_records_its_own_version(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """Six amendment entries on the same question, each with one draft. Every
-    fresh entry resets the round counter (`open_entry`), so a sixth amendment
-    still lands as its own new version, where one budget across the entries
-    would refuse the fifth draft."""
+    """Every fresh entry resets the round counter. One budget across the entries would refuse the
+    fifth draft.
+    """
     harness = PlannerHarness()
     proposal = _amendment_proposal(decision, requirement, derived_requirement)
     adapter = served_planner(ScriptedGenai([_says("stop")] * 12))
@@ -3005,10 +2744,6 @@ async def test_a_sixth_amendment_turn_still_records_its_own_version(
 async def test_a_draft_past_the_round_cap_is_refused_and_the_last_version_stays_on_record(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """`MAX_PLAN_ROUNDS` bounds the drafts one entry records. Each draft after
-    the first amends the one before it, so the fifth, amending version 4, goes
-    past the cap. Its refusal writes nothing, so the fourth draft stays on
-    record: version 4, still a draft."""
     proposal = _amendment_proposal(decision, requirement, derived_requirement)
     ctx = _entry()
 
@@ -3029,10 +2764,9 @@ async def test_a_draft_past_the_round_cap_is_refused_and_the_last_version_stays_
 async def test_the_round_budget_is_not_reset_on_a_resume_of_the_same_entry(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """A mid-entry resume re-enters `__call__` with the user's answer to the
-    pause. Three drafts are recorded in the entry before it pauses, and two after
-    the answer resumes it: the fifth is refused only if the three survived the
-    resume. A reset on the resume would land the fifth within a fresh budget."""
+    """Three drafts are recorded before the pause and two after it, so the fifth is refused only if
+    the count survived the resume.
+    """
     proposal = _amendment_proposal(decision, requirement, derived_requirement)
     harness = PlannerHarness()
     adapter = served_planner(ScriptedGenai([reply(_ASK), _says("stop"), _says("stop")]))
@@ -3054,9 +2788,6 @@ async def test_the_round_budget_is_not_reset_on_a_resume_of_the_same_entry(
     assert answers[1]["code"] == ProblemCode.BUDGET_EXHAUSTED
 
 
-# -- the request's budget ---------------------------------------------------
-
-
 def _request_budget(**overrides: Any) -> TurnBudget:
     bounds: dict[str, Any] = {
         "model_time_s": 90.0,
@@ -3068,8 +2799,7 @@ def _request_budget(**overrides: Any) -> TurnBudget:
 
 
 async def test_discovery_inside_an_entry_reads_the_request_s_wall_bound() -> None:
-    """Inside the run a discovery call reads what is left of the request's
-    wall-clock bound; outside a request, and outside the run, none is set."""
+    """Outside a request, and outside the run, no bound is set."""
     seen: list[float | None] = []
 
     def _read_time_left(_request: Request) -> Reply:
@@ -3125,10 +2855,6 @@ async def test_a_call_cut_inside_an_entry_and_still_running_is_cancelled_when_th
 async def test_a_run_whose_model_call_the_budget_closed_ends_the_entry_on_that_bound(
     spent: dict[str, float], code: StopCode
 ) -> None:
-    """The model answers a closed call with the bound's sentence
-    (`harness.turn.budget.bounded_by`) and makes no request. With no referral to
-    ask about, that ends the planner's run, and the entry refuses on the
-    bound, final for the request, in place of `StopCode.PLAN_NOT_READY`."""
     budget = _request_budget()
     for name, value in spent.items():
         setattr(budget, name, value)
@@ -3161,13 +2887,7 @@ _AID_EVERY_YEAR_SPEC, _AID_EVERY_YEAR = windowed_identity(_AID_2020_2024, {"kind
 
 
 class _DefinitionReads:
-    """A tool surface whose `resolve_definition` answers `answer()`, recording each call it takes.
-
-    Every other tool is unreachable, so the translation each recorded plan
-    gets stops on a transient referral. Translation still resolves a pinned
-    copy over the plan's period through `resolve_definition`, so a test
-    about the first year reads `first_year_reads`.
-    """
+    """Every other tool is unreachable, so each translation stops on a transient referral."""
 
     def __init__(self, answer: Callable[[], ToolCallResult]) -> None:
         self._answer = answer
@@ -3187,7 +2907,6 @@ class _DefinitionReads:
 
     @property
     def first_year_reads(self) -> list[Mapping[str, object]]:
-        """The calls setting a dataset's window to every year, the read `propose_plan` takes."""
         return [
             call
             for call in self.calls
@@ -3196,7 +2915,6 @@ class _DefinitionReads:
 
 
 def _held_since_1995() -> ToolCallResult:
-    """data-mcp's answer for the dataset over every year: held from 1995, 870 rows."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
@@ -3220,10 +2938,7 @@ def _unreachable_for_good() -> ToolCallResult:
 
 
 def _last_five_years_plan() -> dict[str, Any]:
-    """What a model proposes for "the last five years" and "the latest year" of the shown dataset.
-
-    The growth and the filter both read from a start that follows the newest data.
-    """
+    """The growth and the filter both read from a start that follows the newest data."""
     latest = {"anchor": "latest", "offset": 0}
     return {
         "question": _LAST_FIVE_YEARS,
@@ -3265,9 +2980,6 @@ _AID_BLOCK = {"spec_id": _AID_SPEC, "definition": {"identity": _AID_2020_2024}, 
 
 
 async def _opened_on_the_reading() -> _ToolContext:
-    """The context of a `propose_plan` call in a first-turn entry the served planner
-    opened, showing the dataset Search answered over 2020-2024 as a search reading
-    whose block the turn's state holds."""
     reading = SearchReading.model_validate(
         {
             "text": "education aid over the last five years",
@@ -3277,7 +2989,6 @@ async def _opened_on_the_reading() -> _ToolContext:
             "window": {"start": 2020, "end": 2024, "source": "requested"},
         }
     ).model_dump(mode="json")
-    # Search kept the `/v2` part route 4 describes the dataset with, and its definition.
     part = described(_AID_BLOCK)
     harness = PlannerHarness(
         {
@@ -3292,7 +3003,6 @@ async def _opened_on_the_reading() -> _ToolContext:
 
 
 def _the_last_three_years(version: int) -> dict[str, Any]:
-    """A second proposal of the turn: the growth amended to the last three years."""
     growth = copy.deepcopy(_last_five_years_plan()["evidence_requirements"][1])
     growth["window_start"] = 2021
     growth["rolling"]["window_start"]["offset"] = -3
@@ -3300,12 +3010,9 @@ def _the_last_three_years(version: int) -> dict[str, Any]:
 
 
 async def test_a_last_five_years_plan_reads_the_first_year_once_and_pins_from_it() -> None:
-    """Search answered over 2020-2024, which states no earlier year. The model's
-    `propose_plan` call is recorded all the same: the dataset is resolved once
-    over every year for its first year, 1995, and the pin moves to the dataset
-    route 5 stores for the window from 1995 with no end year. The growth and the latest-year filter both
-    roll from their start on that one source, and one read serves both, as it
-    does the second proposal of the turn."""
+    """The reading over 2020-2024 states no earlier year, so the dataset is resolved once over every
+    year. That read serves both requirements and the turn's second proposal.
+    """
     reads = _DefinitionReads(_held_since_1995)
     ctx = await _opened_on_the_reading()
 
@@ -3331,8 +3038,7 @@ async def test_a_last_five_years_plan_reads_the_first_year_once_and_pins_from_it
 
 
 async def test_a_plan_of_fixed_years_over_a_windowed_reading_reads_nothing() -> None:
-    """The reading is over 2020-2024 and the plan states those years as fixed,
-    so no first year is needed and none is read."""
+    """The plan states the reading's years as fixed, so it does not need a first year."""
     reads = _DefinitionReads(_held_since_1995)
     fixed = _last_five_years_plan()
     dataset, growth, _ = fixed["evidence_requirements"]
@@ -3352,7 +3058,6 @@ async def test_a_plan_of_fixed_years_over_a_windowed_reading_reads_nothing() -> 
 
 
 def _no_first_year() -> ToolCallResult:
-    """data-mcp's answer for the dataset over every year, stating no coverage."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
@@ -3390,10 +3095,9 @@ async def test_a_first_year_that_cannot_be_read_refuses_saying_the_read_failed(
 
 
 def _shown_part(block: Mapping[str, Any], *, switched: Sequence[str] = ()) -> PinSource:
-    """The settled pin source the planner is shown for `block`'s dataset, held as the
-    `/v2` part route 4 describes it with and its stored definition (`held_part`), its
-    block recording the axes in `switched` as moved by a switch on the plan card
-    (`SETTLED_AXES_BLOCK_KEY`)."""
+    """The block records the axes in `switched` as a plan card's switch leaves them
+    (`SETTLED_AXES_BLOCK_KEY`).
+    """
     held = held_part(block)
     if not switched:
         return held
@@ -3404,10 +3108,7 @@ def _shown_part(block: Mapping[str, Any], *, switched: Sequence[str] = ()) -> Pi
 async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no_model_call(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """The US health aid plan, its sector switched: the re-pinned requirement
-    runs through `propose_plan`'s chain and the translation, the old pin's
-    scope decisions go, the new pin's are written and cited, the switched
-    one the user's, and the planner's model is never asked."""
+    """The switched decision is the user's."""
     old, new = "spec_" + "c" * 32, "spec_" + "d" * 32
     scope = switchable_scope()
     blocks = {
@@ -3471,8 +3172,6 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
     (dataset_after,) = [
         r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)
     ]
-    # The pin reads route 5's copy of `new` over the requirement's years, and the
-    # scope decisions are the copy's.
     pinned = dataset_after.source_spec_id
     assert pinned is not None
     assert windowed_origins(cast(SessionState, ctx.state))[pinned] == new
@@ -3492,8 +3191,6 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
 
 
 def _region_switched(scope: dict[str, Any]) -> dict[str, Any]:
-    """`scope` with its region switched on the plan card to Africa including
-    its regional buckets."""
     switched = copy.deepcopy(scope)
     region = next(choice for choice in switched["choices"] if choice["axis"] == "region")
     region["active"] = "region:members_and_residuals"
@@ -3513,10 +3210,9 @@ def _region_switched(scope: dict[str, Any]) -> dict[str, Any]:
 async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """The US health aid plan, its region switched to Africa including its
-    regional buckets, then amended with a new retrieval: the
-    amended plan keeps the switched pin and the region decision the user
-    made on it."""
+    """The region is switched to Africa including its regional buckets, then the plan is amended
+    with a new retrieval.
+    """
     old, new, added = ("spec_" + c * 32 for c in "cde")
     scope = switchable_scope()
     blocks = {
@@ -3600,7 +3296,6 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
             prior_plan=switched["plan"],
             amendment="add the total for the same years",
         )
-        # The model's amendment, on the entry the adapter opened.
         amending = _ToolContext(ctx.state)
         await _propose(amending, _amendment(), translate=translate)
         return {"done": True}
@@ -3611,7 +3306,6 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
 
     switched_plan, amended = drafted[0], drafted[-1]
     assert (switched_plan.version, amended.version) == (2, 3)
-    # Each pin reads route 5's copy of its dataset over the requirement's years.
     origins = windowed_origins(cast(SessionState, ctx.state))
     pins = {
         r.id: origins.get(str(r.source_spec_id), r.source_spec_id)
@@ -3621,7 +3315,6 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
     assert pins == {dataset.id: new, "more": added}
 
     def region_of(plan: Plan) -> Any:
-        """`plan`'s region decision on the dataset `dataset`'s requirement pins."""
         (pin,) = [
             r.source_spec_id
             for r in plan.evidence_requirements
@@ -3646,9 +3339,7 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
 async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_stage(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
-    """With a stated-scope reader, a revision reads the turn's words before admission,
-    and words Search cannot read end it there, at the `scope` stage, untranslated. It holds
-    the prices the plan it edits reads its money in for pricing."""
+    """A revision reads the turn's words before admission."""
     plan = _translated_plan(decision, requirement, derived_requirement)
     read: list[Sequence[str]] = []
     translated: list[Any] = []
@@ -3738,15 +3429,9 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
     reason: str,
     retryable: bool,
 ) -> None:
-    """A translation that refers the revised plan back ends the revision as a
-    planner entry ending on that referral would. A pin the revision moved to
-    that was not found again ends on `plan_not_ready` and the referral's
-    reason, since no model is there to settle it, and a switch to the same
-    option repeats it. A transient referral, with time left, ends on the
-    service that did not answer, which a later switch can escape. A compile
-    issue the requirement needs repaired ends on `plan_not_ready` too. Each
-    refusal is logged with its code and the referral's own reason and
-    constraint, before the user's sentence replaces them."""
+    """No model is there to settle the referral. Each refusal is logged before the user's sentence
+    replaces it.
+    """
     old, new = "spec_" + "c" * 32, "spec_" + "d" * 32
     scope = switchable_scope()
     shown = {
@@ -3822,10 +3507,6 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
 
 
 def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
-    """US health aid and the whole of it over every donor, compiled from the part:
-    the compile is no reading of the conversation, so storing the turn's readings
-    leaves them and their blocks as the search stored them. A later turn names the
-    whole by its own requirement (`tests.test_aligned_turns`)."""
     origin = SearchReading.from_part(
         {
             "variable": "US health aid",
@@ -3859,8 +3540,6 @@ _WINDOWED_HEALTH = "spec_" + "e" * 32
 
 
 def _settled_for(spec_id: str, concept: str) -> dict[str, Any]:
-    """The `/v2` part route 4 describes `spec_id` with, its active sector option settled
-    for `concept`, the one place a part states a concept."""
     return {
         "status": "definite",
         "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
@@ -3887,12 +3566,9 @@ def _settled_for(spec_id: str, concept: str) -> dict[str, Any]:
 def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     decision: Any, requirement: Any, derived_requirement: Any, held: str
 ) -> None:
-    """A revision that did not compile names a retrieval by the concept of the
-    block its pin reads: one an earlier turn stored, held through
-    `earlier_block` alone; one this turn's search stored; for a pin
-    copied over its window, its origin's block; or, for a user's own pin of a
-    dataset the planner was shown that alignment also compiled another input
-    onto, an average say, the block it was shown with, not the compile's."""
+    """The block may be an earlier turn's, this turn's or the origin's of a windowed copy. A dataset
+    another input was compiled onto is named by the block the planner was shown.
+    """
     part = _settled_for(HEALTH, "health")
     block = entry_block(part)
     state: dict[str, Any] = {}
@@ -3949,12 +3625,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
 async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_switches_from_it(
     decision: Any,
 ) -> None:
-    """A revision of US health aid as a share of the US total compiles the total on
-    gross disbursements. The compile joins no reading: the turn's readings are the
-    search's alone. The total's basis row is its own (`scope_measure_basis_of_total`),
-    and the `switch` node resolves its target from the compile, under the words
-    and asked roles of the total's own reading, and names the compile as the dataset
-    to describe and edit from, so the switch moves the total alone; a later search carries no basis from it."""
+    """The `switch` node resolves its target from the compile, so the switch moves the total alone."""
     blocks = (
         basis_block(HEALTH, narrow=True, active="measure_basis:gross"),
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
@@ -4040,7 +3711,6 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         }
 
     ctx = node_ctx(message="align")
-    # Route 5 compiles the total on the basis posted, through `surface`.
     async with route5_wholes(surface, cast(SessionState, ctx.state)):
         result = await _node(ctx)
 
@@ -4054,7 +3724,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         TOTAL_GROSS,
         ["measure_basis:gross"],
     ]
-    # A later "US total ODA" search carries no basis: the planner chose it.
+    # A later "US total ODA" search states no basis, since the planner chose it.
     assert result["carried"] == []
 
 
@@ -4113,14 +3783,9 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
     total_after: str,
     tools: list[str],
 ) -> None:
-    """US health aid in 2023 as a share of the US total, the total compiled on
-    the health aid's gross basis. A switch of the health aid's basis to net
-    compiles the total on net too; a switch of its sector alone leaves the
-    total on the gross pin compiled for it. A total the planner pinned no
-    dataset for, of the United States as a donor in a share or as a country in
-    a quotient, such as its GDP, is searched for in the translator's words and
-    pinned before the plan records, so the switch moves it too, and the search
-    joins the turn's readings."""
+    """A switch of the health aid's basis moves the total too, and one of its sector does not. A
+    total with no stated dataset is pinned before the plan records, so the switch moves it too.
+    """
 
     def dataset(requirement_id: str, pin: str) -> DatasetRequirement:
         return DatasetRequirement(
@@ -4203,8 +3868,6 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
         )
         after = load_plan(state)
         assert after is not None and after.version == aligned.version + 1
-        # Each pin moves to route 5's copy of its dataset over 2023; name it by the
-        # dataset it copies.
         copied = {
             str(copy["spec_id"]): str(copy["windowed_from"])
             for copy in ctx.state.get(WINDOWED_PINS_STATE_KEY) or ()
@@ -4224,7 +3887,6 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
         }
 
     ctx = node_ctx(message="switch")
-    # Route 5 compiles the total on the basis posted, through `surface`.
     async with route5_wholes(surface, cast(SessionState, ctx.state)):
         result = await _node(ctx)
 
@@ -4239,23 +3901,18 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
     assert health_basis[1] == total_basis[1]
 
 
-# The spec_id Search answers the US health part's whole over every donor with, by the
-# provider option the part counts.
+# The `spec_id` of the US health part's whole over every donor, by the provider option the part
+# counts.
 _DONOR_WHOLES = {
-    "provider:bilateral": f"spec_{'b' * 32}",
-    "provider:inclusive": f"spec_{'c' * 32}",
+    "flow_scope:bilateral": f"spec_{'b' * 32}",
+    "flow_scope:inclusive": f"spec_{'c' * 32}",
 }
 
 
 class _PartAndWholeCompiles:
-    """A tool surface for the US health part in 2023. A describe of a part
-    (`{spec_id}`) answers it as it stands. A compile of the part on a scope option
-    (`{spec_id, scope_options}`) answers the part counted on that provider, as dev
-    Search recorded it, with the dataset id Search gives it. A whole request over every
-    donor (`whole`, as route 5's double posts it) answers the part on the provider option
-    the posted dataset is active on (`options`) with its donor left open, under
-    `_DONOR_WHOLES`' spec_id, its scope stating the pair (`derived_answer`). Each call's arguments are recorded in `calls`; the stored
-    definitions of the datasets it compiled are held in `definitions`."""
+    """`derived_answer` gives the whole on the provider option the posted dataset is active on, with
+    its donor left open.
+    """
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
@@ -4273,28 +3930,26 @@ class _PartAndWholeCompiles:
             return self._whole(arguments)
         posted = list(arguments.get("scope_options") or ())
         option = posted[-1] if posted else self._option_of(arguments["spec_id"])
-        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        part = US_2023["health_inclusive" if option == "flow_scope:inclusive" else "health"]
         return compiled_answer(
             self.answered(copy.deepcopy(part["spec"])), self.definitions, options=posted
         )
 
     @staticmethod
     def _option_of(spec_id: str) -> str:
-        """The provider option of the US health part Search answers under `spec_id`."""
         inclusive = US_2023["health_inclusive"]["spec"]["spec_id"] == spec_id
-        return "provider:inclusive" if inclusive else "provider:bilateral"
+        return "flow_scope:inclusive" if inclusive else "flow_scope:bilateral"
 
     def _whole(self, arguments: Mapping[str, Any]) -> ToolCallResult:
         assert arguments["whole"] == {"axis": "donor"}, arguments
-        (option,) = [o for o in arguments["options"] if option_axis(o) == "provider"]
-        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        (option,) = [o for o in arguments["options"] if option_axis(o) == "flow_scope"]
+        part = US_2023["health_inclusive" if option == "flow_scope:inclusive" else "health"]
         whole = copy.deepcopy(part["spec"])
         spec_id = _DONOR_WHOLES[option]
         identity = whole["definition"]["identity"]
         identity["entities"] = {
             role: refs for role, refs in identity["entities"].items() if role != "origin"
         }
-        # Search leaves the donors open: it binds none and states the side open.
         resolved = whole["resolved"]
         resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
         resolved["role_axis_facts"] = [{"role": "origin", "member_count": 35}]
@@ -4308,20 +3963,19 @@ class _PartAndWholeCompiles:
         return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [answered]}})
 
     def answered(self, block: dict[str, Any]) -> dict[str, Any]:
-        """The spec block Search answers for a compile of the part `block`: `block` itself."""
         return block
 
 
 class _PartMovedCompiles(_PartAndWholeCompiles):
-    """`_PartAndWholeCompiles`, whose Search answers the part with a scope record other
-    than the one posted: its provider entry carries the concept "health", which the
-    `/v2` part describing the dataset does not state."""
+    """The provider entry states the concept "health", which the part describing the dataset does
+    not.
+    """
 
     @override
     def answered(self, block: dict[str, Any]) -> dict[str, Any]:
         scope = block["resolved"]["scope_choices"]
         scope["entries"] = [
-            {**entry, "concept": "health"} if entry["axis"] == "provider" else entry
+            {**entry, "concept": "health"} if entry["axis"] == "flow_scope" else entry
             for entry in scope["entries"]
         ]
         return block
@@ -4332,10 +3986,10 @@ class _PartMovedCompiles(_PartAndWholeCompiles):
     [
         (
             _PartAndWholeCompiles,
-            ("provider:inclusive", "provider:bilateral", "provider:inclusive"),
+            ("flow_scope:inclusive", "flow_scope:bilateral", "flow_scope:inclusive"),
             [1, 2, 2, 2],
         ),
-        (_PartMovedCompiles, ("provider:inclusive",), [1, 2]),
+        (_PartMovedCompiles, ("flow_scope:inclusive",), [1, 2]),
     ],
     ids=["scope-kept", "scope-moved"],
 )
@@ -4346,22 +4000,16 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
     options: tuple[str, ...],
     wholes: list[int],
 ) -> None:
-    """US health aid in 2023 as a share of its declared whole over every donor, switched on the plan
-    card to bilateral plus imputed multilateral aid, back to bilateral, and to the
-    inclusive scope again. Each switch posts the part's route 5 edit, and the revision
-    asks route 5 for the whole of the dataset that edit stored. The whole on bilateral
-    flows is the one the first draft compiled, and the second inclusive switch repeats
-    the first, so neither asks for a whole again. Where Search answers the part with
-    another scope record, the whole is still asked of the dataset the edit stored."""
+    """Each whole is asked for once, of the dataset the switch's edit stored."""
     # The user's words asked for bilateral aid, so the card shows the provider row.
     searched = copy.deepcopy(US_2023["health"])
     scope = searched["spec"]["resolved"]["scope_choices"]
-    (provider,) = [c for c in scope["choices"] if c["axis"] == "provider"]
+    (provider,) = [c for c in scope["choices"] if c["axis"] == "flow_scope"]
     provider["provenance"] = "explicit"
     scope["entries"] = [
         {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "provenance": "explicit",
             "origin": {"kind": "text", "text": "bilateral", "start": 0, "end": 9},
         }
@@ -4400,7 +4048,6 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
         del call
         return {"outcome": "ok"}
 
-    # Each revision is offered as recorded: what it compiles is not this test's.
     monkeypatch.setattr(
         planner_adapter, "declare_ready", lambda answer, call: {**answer, "summary": {}}
     )
@@ -4415,7 +4062,6 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
             {"variable": "US health aid", "status": "definite", "spec_id": part_pin, "scope": scope}
         )
         ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
-        # The whole is route 5's, served from the resolve-route double.
         async with route5_wholes(compiles, state):
             drafted = await adapter.revise(
                 ctx=ctx,
@@ -4432,7 +4078,7 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
                     d
                     for d in shown.decisions
                     if d.scope is not None
-                    and d.scope.axis == "provider"
+                    and d.scope.axis == "flow_scope"
                     and d.fixes is not None
                     and d.fixes.source_spec_id is not None
                     and d.fixes.source_spec_id
@@ -4450,21 +4096,17 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
 
     result = await _node(node_ctx(message="switch"))
 
-    # The draft asks for the whole, and each switch asks for a whole it has not had.
     assert result["calls"] == wholes
-    # The plan reads the inclusive whole, asked of the dataset the switch's edit stored.
-    assert result["whole"] == _DONOR_WHOLES["provider:inclusive"]
+    assert result["whole"] == _DONOR_WHOLES["flow_scope:inclusive"]
     whole = [call for call in compiles.calls if "whole" in call][-1]
     assert whole["spec_id"] == US_2023["health_inclusive"]["spec"]["spec_id"]
-    assert "provider:inclusive" in whole["options"]
+    assert "flow_scope:inclusive" in whole["options"]
 
 
 def _whole_calls(compiles: _PartAndWholeCompiles) -> int:
-    """How many whole requests `compiles` answered."""
     return sum("whole" in call for call in compiles.calls)
 
 
-# A flow family on record over every year, which a rolling step may pin.
 _DEBT_EVERY_YEAR = {
     "identity_version": "spec1",
     "measure": "external debt service",
@@ -4477,13 +4119,9 @@ _DEBT_EVERY_YEAR_SPEC = spec_id_for(canonicalize(_DEBT_EVERY_YEAR))
 async def test_a_rolling_growth_referred_for_a_sum_on_read_lands_read_summed_on_the_next_proposal(
     decision: Any, requirement: Any, decided: bool
 ) -> None:
-    """A rolling growth over a flow family read separately sums it on read, which the
-    compiler refers back (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`); `translate`
-    stands
-    in for it. The planner restates the family read summed, its own decision on the
-    card included, and the amended proposal is admitted and translated without the
-    referral repeating. A user's pick of 'separate' cannot be restated, since a replan
-    for a pick states the picked option (`harness.agents.planner.submit.chain._picked_decision`)."""
+    """The compiler refers back a rolling growth over a flow family read separately, and `translate`
+    stands in for it. A pick of 'separate' cannot be restated as summed.
+    """
     translated: list[Plan] = []
     referral = {
         "outcome": "invalid_input",

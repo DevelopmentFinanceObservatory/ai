@@ -1,7 +1,3 @@
-"""Tests for the `get_data` tool's local argument checks and the flow-frame column check
-every registered frame passes. The version read, the background version request and a
-recorded root read again are `test_version_path.py`'s."""
-
 from __future__ import annotations
 
 import httpx2
@@ -30,8 +26,9 @@ async def test_a_malformed_spec_id_is_rejected_locally(spec_id: str) -> None:
 async def test_an_argument_the_tool_does_not_take_is_refused_before_any_call(
     argument: dict[str, object],
 ) -> None:
-    """apis resolves a family's members itself and takes no list, and a stored dataset's
-    definition states its own party totals."""
+    """apis resolves a family's members itself, and a stored dataset's definition states its party
+    totals.
+    """
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("a refused argument must not reach dfo-apis")

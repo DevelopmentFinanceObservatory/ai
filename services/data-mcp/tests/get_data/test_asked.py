@@ -1,6 +1,3 @@
-"""`get_data` with a `scope`, a sum or a `breakdown` (`data_mcp.get_data.asked`): the edit and
-the calculation it posts, the dataset it then reads, and its refusals."""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,8 +62,6 @@ _AID: dict[str, Any] = edited(
 
 
 def _aid(**members: Any) -> dict[str, Any]:
-    """The definition of aid from France to Kenya for two sectors, with `members` over its own
-    and those set to `None` left out."""
     return {key: value for key, value in {**_AID, **members}.items() if value is not None}
 
 
@@ -89,14 +84,12 @@ def _parquet(*variables: str, roles: tuple[str, ...]) -> bytes:
 
 
 _FLOW = ("financingProvider", "financingRecipient")
-# What dfo-apis says of the calculation.
 _SENTENCE = "Summed two sectors of aid from France to Kenya."
 
 
 # Each code by its parent: health sits under social infrastructure, above basic health.
 _SOCIAL, _HEALTH, _BASIC = (f"CRSPurposeCode{code}" for code in ("100", "120", "122"))
 _HIERARCHY = {_SOCIAL: None, _HEALTH: _SOCIAL, _BASIC: _HEALTH}
-# A code the graph holds and its system's listing lacks.
 _UNLISTED = "CRSPurposeCode998"
 
 
@@ -108,7 +101,6 @@ def _codes_listed() -> list[dict[str, Any]]:
 
 
 def _code_node(code: str) -> dict[str, Any]:
-    """The node batch entry of `code`."""
     if code not in {*_HIERARCHY, _UNLISTED}:
         return {"ref": code, "status": "not_held"}
     parent = _HIERARCHY.get(code)
@@ -132,12 +124,9 @@ def _code_node(code: str) -> dict[str, Any]:
 
 
 class _Apis:
-    """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
-    calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
-    calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone, and its latest version states how many `variables` it has. Its versions count
-    `count` members on each of `sides`, and a calculation states the group totals `left_out` of it
-    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`."""
+    """An edit makes `_EDITED`, and a calculation over either dataset `_DERIVED`. Without `public`
+    the base states no definition, as one of identity version 1.
+    """
 
     def __init__(
         self,
@@ -153,6 +142,7 @@ class _Apis:
         warnings: Sequence[dict[str, Any]] = (),
         base_warnings: Sequence[dict[str, Any]] = (),
         variables: int | None = None,
+        public: bool = True,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -167,18 +157,17 @@ class _Apis:
         self.as_input = base_as_input(self.definition, places=places)
         self.dimensions = dimensions
         self.stated = {} if variables is None else {"variables": variables}
+        self.public = public
         self.sides = sides
         self.left_out = left_out
         self.warnings = warnings
         self.base_warnings = base_warnings
         self.replies: dict[str, httpx2.Response] = {}
-        # No file is served until this is set.
         self.rows_served = asyncio.Event()
         self.rows_served.set()
         self.calls: list[httpx2.Request] = []
 
     def posted(self, member: str) -> list[dict[str, Any]]:
-        """The bodies posted to route 5 that hold `member`."""
         bodies = [
             json.loads(call.content)
             for call in self.calls
@@ -276,7 +265,7 @@ class _Apis:
             200,
             json=dataset(
                 dataset_id,
-                definition=self.definition,
+                **({"definition": self.definition} if self.public else {}),
                 as_input=self.as_input,
                 latest_version=latest,
                 **self.stated,
@@ -490,7 +479,6 @@ async def test_a_scope_resolves_names_and_labels_their_places(ask: Any) -> None:
             country(ref, label)
             for ref, label in (("country/COD", "DR Congo"), ("country/COG", "Congo"))
         ]
-        # The resolution items carry the Graph match, plus its exact resolver facts.
         matches = [{"ref": node["id"], "label": node["label"], "kind": "country"} for node in congo]
         answers = {
             "Ghana": {
@@ -583,7 +571,6 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
     [posted] = apis.posted("derive")
     step = {"as": "total", "op": "aggregate", "input": "data", "by": by or _BY_PARTIES}
-    # Years and parties with no figure refuse no read of the dataset's own rows.
     step["allow_sparse"] = True
     assert posted == {"derive": {"inputs": {"data": _BASE}, "steps": [step]}}
     assert apis.posted("base") == []
@@ -597,7 +584,6 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     derived = content["derived"]
     assert (derived["dataset_id"], derived["version_id"]) == (_DERIVED, _SUMMED)
     assert derived["keys"] == list(_FLOW)
-    # The harness reads which calculation this is from the steps dfo-apis stored.
     assert derived["steps"] == [step]
     assert derived["unit"] == "CurrencyUSD"
     assert set(derived["columns"]) == set(held[0].columns)
@@ -744,6 +730,109 @@ async def test_a_dataset_no_calculation_can_read_has_no_total(
     assert apis.posted("derive") == []
 
 
+@pytest.mark.parametrize(
+    ("arguments", "by"),
+    [
+        ({"stat_vars": "sum"}, _BY_PARTIES),
+        (
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
+            [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
+        ),
+    ],
+    ids=["sum", "breakdown"],
+)
+async def test_a_dataset_that_states_no_definition_is_added_up_by_what_a_calculation_reads(
+    ask: Any, arguments: dict[str, Any], by: list[Any]
+) -> None:
+    apis = _Apis(variables=2, public=False)
+
+    result = await ask(apis, **arguments)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    [posted] = apis.posted("derive")
+    assert posted["derive"]["steps"][0]["by"] == by
+
+
+@pytest.mark.parametrize(
+    ("scope", "edit"),
+    [
+        (
+            {"window": {"kind": "latest"}},
+            {"set": {"window": {"kind": "latest"}}},
+        ),
+        (
+            {"entities": {"recipient": [_GHANA]}},
+            {
+                "set": {"roles": {"recipient": [_GHANA]}, "open_roles": ["provider"]},
+                "clear": ["roles.provider"],
+            },
+        ),
+        (
+            {"facets": {"measurementMethod": {"ref": "OECD"}}},
+            {
+                "set": {"facets": {"measurement_method": "OECD"}},
+                "clear": ["facets.provenance", "facets.unit"],
+            },
+        ),
+    ],
+    ids=["window", "entities", "facets"],
+)
+async def test_a_scope_edits_a_dataset_that_states_no_definition(
+    ask: Any, scope: dict[str, Any], edit: dict[str, Any]
+) -> None:
+    apis = _Apis(public=False)
+
+    result = await ask(apis, scope=scope)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _EDITED
+    assert apis.posted("base") == [{"base": _BASE, **edit}]
+
+
+@pytest.mark.parametrize(
+    ("entities", "edit"),
+    [
+        (
+            {"provider": [_FRANCE], "recipient": [_GHANA]},
+            {
+                "set": {"roles": {"provider": [_FRANCE], "recipient": [_GHANA]}},
+                "clear": ["open_roles.provider"],
+            },
+        ),
+        (
+            {"recipient": [_GHANA]},
+            {
+                "set": {"roles": {"recipient": [_GHANA]}, "open_roles": ["provider"]},
+                "clear": ["roles.provider"],
+            },
+        ),
+    ],
+    ids=["both-sides", "one-side"],
+)
+async def test_a_side_that_may_be_open_is_closed_when_named_and_is_not_called_left_out(
+    ask: Any, entities: dict[str, Any], edit: dict[str, Any]
+) -> None:
+    open_side = _aid(roles={"recipient": ["country/KEN"]}, open_roles=["provider"])
+    apis = _Apis(open_side, public=False)
+
+    result = await ask(apis, scope={"entities": entities})
+
+    assert apis.posted("base") == [{"base": _BASE, **edit}]
+    assert "the providers the dataset named" not in text_of(result)
+
+
+async def test_the_places_of_a_dataset_that_states_nothing_of_them_are_not_replaced(
+    ask: Any,
+) -> None:
+    apis = _Apis()
+    apis.replies["dataset"] = httpx2.Response(200, json=dataset(_BASE))
+
+    content = _content(await ask(apis, scope={"entities": {"recipient": [_GHANA]}}))
+
+    assert content["code"] == "request_invalid"
+    assert content["fix"]["problems"][0].startswith("scope.entities: ")
+    assert apis.posted("base") == []
+
+
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
     apis = _Apis()
 
@@ -770,7 +859,6 @@ async def test_a_sum_is_a_calculation_only_where_the_dataset_has_several_variabl
     several = len(variables) > 1
     assert _content(result)["frame_ref"]["spec_id"] == (_DERIVED if several else _BASE)
     assert len(apis.posted("derive")) == several
-    # The dataset's own rows are read where they are the answer, or to count the variables.
     built = [call for call in apis.calls if call.url.path == f"/v2/datasets/{_BASE}/versions"]
     assert len(built) == (not (several and stated))
 
@@ -902,7 +990,6 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
     assert content["retry_mode"] == "correct_and_retry"
     [stated] = content["fix"]["problems"]
     assert stated.startswith(f"{field}: ")
-    # What dfo-apis says is quoted whole, and its route is no advice of this tool.
     assert "«No data holds X. GET /v2/datasets/{id}/options lists what does.»" in stated
     assert ("Search again" in stated) is (field == "spec_id")
 
@@ -961,7 +1048,6 @@ async def test_a_total_over_places_it_cannot_keep_apart_is_refused(
 
     assert content["code"] == "request_invalid"
     assert content["fix"]["problems"][0].startswith("stat_vars: ")
-    # A dataset with a stored version is refused before the total is posted.
     assert bool(apis.posted("derive")) is (latest is None)
 
 
@@ -994,11 +1080,9 @@ async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
     assert posted["derive"]["steps"][0]["by"][0] == "recipient"
     told = text_of(result)
     assert ("adds up every provider" in told) is (left_out is not None)
-    # No row names the providers, so the result states how many the total adds up.
     added_up = {"name": "financingProvider", "axis": "origin", "count": 40}
     assert _content(result)["derived"]["added_up"] == [added_up]
     assert "every recipient" not in told
-    # Said of the group totals the version states, and of none beside them.
     assert ("DAC countries, total" in told) is bool(left_out)
     assert ("group total" in told.lower()) is bool(left_out)
 
@@ -1038,7 +1122,12 @@ async def test_a_total_says_the_warnings_its_version_states_alone(ask: Any) -> N
 
 
 async def test_a_total_says_a_caution_its_version_passes_on_once(ask: Any) -> None:
-    caution = {"code": "years_not_final", "severity": "warn", "detail": "2025 is an estimate."}
+    caution = {
+        "code": "years_not_final",
+        "severity": "warn",
+        "detail": "2025 is an estimate.",
+        "params": {"projected_years": [2025]},
+    }
     passed_on = {**caution, "detail": f"In the data used here: {caution['detail']}"}
 
     said = await ask(_Apis(warnings=[passed_on], base_warnings=[caution]), stat_vars="sum")
@@ -1092,3 +1181,13 @@ async def test_a_problem_with_a_refusal_of_its_own_keeps_it(ask: Any) -> None:
     assert content["code"] == "facet_not_available"
     assert content["fix"]["pointer"] == "/scope/facets/measurementMethod"
     assert "measurementMethod" in content["message"]
+
+
+async def test_a_scope_over_replaced_data_is_sent_back_to_search(ask: Any) -> None:
+    apis = _Apis()
+    apis.replies["edit"] = problem_response("version_replaced")
+
+    content = _content(await ask(apis, scope={"facets": {"measurementMethod": {"ref": "OECD"}}}))
+
+    assert content["code"] == "snapshot_revoked"
+    assert content["fix"] == {"next_step": "search"}

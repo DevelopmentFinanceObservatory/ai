@@ -1,12 +1,5 @@
-"""Behavioural tests for the plan path of the turn graph: the `planner`,
-`approve` and `execute` nodes the orchestrator's `plan` tool reaches, and
-the helpers they share.
-
-The turn tests run the plan path on the turn loop (`_plan_runner`): the
-agent hands a brief to a planner, the turn pauses on the plan card, and the
-answer resumes it into `execute` and `plan_done`. The rest are unit tests
-of the node helpers. Everything runs offline against scripted fakes and a
-test Postgres database: no model, no MCP server.
+"""The plan path of the turn graph: the `planner`, `approve` and `execute` nodes and their helpers,
+offline against scripted fakes and a test Postgres.
 """
 
 from __future__ import annotations
@@ -195,16 +188,12 @@ REF_B = {"spec_id": SPEC_B, "content_version": "cv_" + "2" * 32}
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
-    """The real servers' tool schemas. A `WorkflowStep` hashed against one of
-    these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
 class _CallRecordingSurface:
-    """Wraps a `ToolSurface`, recording every call -- `FixtureSurface` itself does not."""
-
     def __init__(self, surface: ToolSurface) -> None:
         self._surface = surface
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -224,14 +213,12 @@ class _CallRecordingSurface:
 
 
 def _session_state(turn: PlanTurn) -> dict[str, Any]:
-    """The turn's state as its last segment stored it."""
     assert turn.last is not None
     return turn.last.cursor.state
 
 
 async def _store_state(turn: PlanTurn, key: str, value: Any) -> None:
-    """Store `value` under `key` in the paused turn's state, for a test that
-    needs state no real node would write."""
+    """For a test that needs state no real node would write."""
     assert turn.last is not None
     state = {**turn.last.cursor.state, key: value}
     async with turn.driver.studio.engine.begin() as conn:
@@ -242,14 +229,12 @@ async def _store_state(turn: PlanTurn, key: str, value: Any) -> None:
 
 
 def _pending_interrupt(events: list[TurnEvent]) -> str | None:
-    """The interrupt of the pause the turn ended on, if it ended on one."""
     kinds = {kind: interrupt for interrupt, kind in PAUSE_KINDS.items()}
     paused = [event for event in events if isinstance(event, Paused)]
     return kinds[paused[-1].kind] if paused else None
 
 
 def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
-    """The agent's last request as it reads it, and the last `plan` result in it."""
     request = model.requests[-1]
     (result, *_) = [
         part.function_response.response or {}
@@ -258,12 +243,6 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
         if part.function_response is not None and part.function_response.name == "plan"
     ]
     return agent_read(request), result
-
-
-# --- execute's served scopes ---------------------------------------------------
-
-
-# --- execute's run: progress relay and cancellation ---------------------------
 
 
 _PREPARING = "Preparing the dataset (in progress, 3s)"
@@ -275,10 +254,6 @@ def _step_progress(event: object) -> dict[str, Any] | None:
 
 
 class _ReportsThenWaits(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` sends one progress report and then
-    waits for `release` before answering, standing in for data-mcp polling
-    a background apis operation."""
-
     def __init__(self) -> None:
         super().__init__()
         self.release = asyncio.Event()
@@ -307,8 +282,6 @@ class _ReportsThenWaits(ScriptedSurface):
 async def _approved_run(
     engine: AsyncEngine, surface: ToolSurface, *, observe: Callable[[TurnEvent], None]
 ) -> list[TurnEvent]:
-    """The events of an approved scripted plan's run against `surface`, each
-    told to `observe` as the segment emits it."""
     runner, _ = plan_runner(engine, ScriptedPlannerModel(), tool_surface=surface)
     events = await start_graph(runner)
     runner.driver.observe = observe
@@ -320,11 +293,9 @@ async def _approved_run(
 async def test_execute_relays_a_report_while_its_step_is_still_running(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The surface answers only once the test has seen the report, so the
-    report must reach the event stream while the call is still waiting. Once
-    a call answers, its step reports that, so the step's line stops showing
-    the server's wait while the run goes on. The reader keeps the latest
-    report of each step still waiting for it, as Studio's stream does."""
+    """The surface answers only once the test has seen the report. A step's answer replaces its
+    report, so its line stops showing the server's wait.
+    """
     surface = _ReportsThenWaits()
     waiting: list[bool] = []
     reports: dict[str, StepProgress] = {}
@@ -381,9 +352,7 @@ async def test_execute_relays_a_report_while_its_step_is_still_running(
 async def test_execute_emits_each_steps_ending_in_plan_order_once_its_run_returns(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Once the run returns, `execute` emits each step's ending, as the run
-    recorded it or its outcome states it, in the plan's step order, after every progress report and
-    before the node's end."""
+    """`execute` takes the endings from the run, after every progress report."""
     async with asyncio.timeout(10):
         events = await _approved_run(pg_engine, ScriptedSurface(), observe=lambda event: None)
 
@@ -398,9 +367,6 @@ async def test_execute_emits_each_steps_ending_in_plan_order_once_its_run_return
 
 
 class _FinishesThenFaults(ScriptedSurface):
-    """`ScriptedSurface`, whose `aggregate` raises a defect of the run's own,
-    after `get_data` has answered."""
-
     async def call_tool(
         self,
         *,
@@ -416,9 +382,7 @@ class _FinishesThenFaults(ScriptedSurface):
 async def test_a_run_that_raises_settles_the_steps_it_finished_as_complete(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A run that raises has no outcome to read endings from, so `execute`
-    emits each ending the executor recorded, the finished step's as
-    complete, and none for the step it was running, before the raise ends the turn."""
+    """A run that raises has no outcome, so the endings come from what the executor recorded."""
     seen: list[TurnEvent] = []
     async with asyncio.timeout(10):
         with pytest.raises(RunAbandonedError):
@@ -431,8 +395,7 @@ async def test_a_run_that_raises_settles_the_steps_it_finished_as_complete(
 async def test_a_fault_emitting_the_endings_of_a_run_that_raised_leaves_the_runs_own_exception(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Emitting the endings of a run that raised fails too: the fault is
-    logged, and the run's own exception is the one the turn ends on."""
+    """The fault is logged."""
 
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
@@ -451,9 +414,7 @@ async def test_a_fault_emitting_the_endings_of_a_run_that_raised_leaves_the_runs
 async def test_a_fault_emitting_the_endings_of_a_finished_run_leaves_its_result(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Emitting the endings of a run that came to its outcome fails: the
-    fault is logged and the turn goes on to `plan_done` with the run's
-    result."""
+    """The fault is logged and the turn goes on to `plan_done`."""
 
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
@@ -470,7 +431,6 @@ async def test_a_fault_emitting_the_endings_of_a_finished_run_leaves_its_result(
 
 
 def _emitted_by(events: list[TurnEvent], event: object) -> str:
-    """The node that emitted `event`: the next node to finish after it."""
     after = events[events.index(event) :]
     return next(e.node for e in after if isinstance(e, NodeDone))
 
@@ -478,8 +438,7 @@ def _emitted_by(events: list[TurnEvent], event: object) -> str:
 async def test_a_plan_whose_card_places_fail_still_runs_with_unplaced_steps(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The plan card places only label the step lines, so a failure building
-    them is logged and the approved plan runs with every step unplaced."""
+    """The plan card places only label the step lines."""
 
     def fails(plan: object) -> dict[str, object]:
         raise ValueError("no card for this plan")
@@ -498,9 +457,6 @@ async def test_a_plan_whose_card_places_fail_still_runs_with_unplaced_steps(
     assert logged.exc_info is not None
 
 
-# --- version-bound approval -----------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "wrong",
     [
@@ -514,10 +470,7 @@ async def test_a_plan_whose_card_places_fail_still_runs_with_unplaced_steps(
 async def test_stale_version_approval_routes_to_amend(
     pg_engine: AsyncEngine, wrong: Callable[[str], Any]
 ) -> None:
-    """A wrong answer, one naming another revision or stating no
-    timezone-aware approval time, routes to amend; `ScriptedPlannerModel`
-    redrafts the same canned steps as the next version, bumping `version`
-    and `previous_version` the way any `PlannerModel` must."""
+    """The planner redrafts the same steps as the next version."""
     surface = _CallRecordingSurface(ScriptedSurface())
     runner, _ = plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
     events = await start_graph(runner)
@@ -527,8 +480,6 @@ async def test_stale_version_approval_routes_to_amend(
 
     events = await resume(runner, APPROVE_PAUSE, wrong(first["revision"]))
 
-    # Wrong answer: nothing executed; the planner redrafted to version 2 and
-    # a fresh approval interrupt is pending.
     assert surface.calls == []
     assert _pending_interrupt(events) == APPROVE_PAUSE
     amended = output_of(events, "planner")
@@ -546,8 +497,6 @@ async def test_stale_version_approval_routes_to_amend(
 async def test_a_plan_approved_unchanged_opens_a_span_and_logs_the_facts(
     pg_engine: AsyncEngine, exported_spans: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Version 1 approved unchanged: `approve`'s `plan.approved` span and log
-    line record the version and that no amendment preceded it."""
     surface = _CallRecordingSurface(ScriptedSurface())
     runner, _ = plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
     events = await start_graph(runner)
@@ -573,9 +522,6 @@ async def test_a_plan_approved_unchanged_opens_a_span_and_logs_the_facts(
     assert "amended=False" in record.getMessage()
 
 
-# --- final frames: what `plan_done` describes ------------------------------------
-
-
 _FRAME_DO_NOT_RETRY = "this step's data view could not be prepared"
 
 
@@ -597,12 +543,8 @@ def test_a_frame_unavailable_reason_reads_a_retry_mode_of_any_type(
 
 
 def _planner_plan_with_intermediate_step(*, schemas: list[ToolSchema]) -> PlannerPlan:
-    """A real, three-step plan: get_data -> totals (aggregate, an
-    intermediate step) -> change (growth, the one terminal step).
-
-    `_planner_plan`'s two-step plan has one non-terminal step, so a failure
-    after it leaves one frame. A third step lets two steps, one of them
-    genuinely intermediate, complete before the terminal one fails.
+    """get_data, then totals (aggregate), then change (growth). Two steps, one of them intermediate,
+    complete before the terminal one fails.
     """
     decision = Decision(
         slot="window",
@@ -719,9 +661,6 @@ _CHANGE_REFUSAL = ToolCallResult(
 def _stopping_at_growth_surface(
     real_schemas: list[ToolSchema], *, computed: dict[str, Any]
 ) -> FixtureSurface:
-    """get_data and totals (aggregate) succeed; change (growth) always
-    refuses. `computed` is the pair of totals' frame. A run against this surface completes a retrieval and a derived
-    step before exhausting the replan budget."""
     named = {schema.name: schema for schema in real_schemas}
     return FixtureSurface(
         schemas=[named["get_data"], named["aggregate"], named["growth"]],
@@ -740,15 +679,9 @@ def _stopping_at_growth_surface(
 
 
 def _planner_plan_with_two_terminal_steps(*, schemas: list[ToolSchema]) -> PlannerPlan:
-    """A real plan with two independent terminal steps reading the same
-    retrieval directly: `totals` (aggregate) and `change` (growth), at
-    different positions in `outcome.steps` (`workflow.steps` is
-    `[get_data, totals, change]`, so `totals` sits at index 1 and `change`
-    at index 2). `Translation.terminal` is a tuple with `min_length=1`, not
-    `max_length=1` (`planner.operations.py`), so a plan answering through
-    more than one terminal step is a real shape, not a hypothetical one --
-    and `is_final_step` must mark both `totals` and `change` final, since
-    neither is any more the question's answer than the other."""
+    """`totals` and `change` read the same retrieval and both answer the question, so
+    `is_final_step` must mark both.
+    """
     decision = Decision(
         slot="window",
         description="Which years?",
@@ -857,11 +790,9 @@ async def _never_publishes(frame: FrameRef) -> PublishFault:
 @pytest.mark.parametrize(
     ("build_plan", "publisher", "handed"),
     [
-        # totals feeds change, the one terminal step.
         (_planner_plan_with_intermediate_step, scripted_publish_result, ()),
-        # totals is a terminal step of its own, finished beside the failed change.
         (_planner_plan_with_two_terminal_steps, scripted_publish_result, ("ops_", "spec_")),
-        # A version 2 dataset needs no publication, since dfo-apis stored it.
+        # A version 2 dataset does not need publication, since dfo-apis stored it.
         (_planner_plan_with_two_terminal_steps, _never_publishes, ("spec_",)),
     ],
     ids=["intermediate", "sibling_terminal", "sibling_terminal_unpublished"],
@@ -882,11 +813,10 @@ async def test_a_stopped_plan_hands_back_only_its_published_derived_answers(
     handed: tuple[str, ...],
     computed: dict[str, Any],
 ) -> None:
-    """change fails past the replan budget, leaving get_data's and totals'
-    frames in `completed`. totals' derived frame and digest reach the agent
-    only when totals is a terminal step of its own and its frame is published or
-    is a version 2 dataset. `handed` is the id prefixes that reach it. The
-    retrieval's digest always does."""
+    """`totals` reaches the agent only when it is a terminal step whose frame is published or is a
+    version 2 dataset. The retrieval's digest always does. `handed` is the id prefixes that reach
+    it.
+    """
     shown = computed["spec_id"].startswith(handed)
     plan = build_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
@@ -920,10 +850,7 @@ async def test_two_terminal_steps_both_come_back_to_the_agent(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`totals` (step index 1) and `change` (step index 2) are both
-    terminal. Finality inferred from `max(step)` would mark only `change`
-    final and drop `totals`; `execute`'s Accepted branch states
-    `is_final_step` on each entry, so `plan_done` describes and lists both."""
+    """Finality inferred from `max(step)` would mark only `change` and drop `totals`."""
     plan = _planner_plan_with_two_terminal_steps(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     named = {schema.name: schema for schema in real_schemas}
@@ -938,7 +865,7 @@ async def test_two_terminal_steps_both_come_back_to_the_agent(
             ),
             "growth": ToolCallResult(
                 is_error=False,
-                # A distinct spec_id: totals and change must be different frames.
+                # The growth step's frame must differ from the totals' frame.
                 structured_content=_analysis_result(spec_id="ops_" + "4" * 32),
                 text="computed",
             ),
@@ -954,9 +881,6 @@ async def test_two_terminal_steps_both_come_back_to_the_agent(
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "describe_frame"]
     _, body = handed_back(model)
     assert len(body["frames"]) == 2
-
-
-# --- select_binding_ok: the select checks `make_charts` runs before a write ---
 
 
 _MULTISERIES_VIEW: dict[str, Any] = {
@@ -975,10 +899,9 @@ _MULTISERIES_VIEW: dict[str, Any] = {
 
 
 def _population_view(*, plural: str) -> dict[str, Any]:
-    """The population frame's view: one `stat_var`, seven countries, and
-    a `unit` column holding `USDollar` on some rows and null on others, which
-    apis reports as plural with the one non-null value listed. `plural`
-    names a further dimension marked plural with two listed values."""
+    """The `unit` column has `USDollar` on some rows and null on others, which apis reports as
+    plural with one value listed.
+    """
     return {
         "dimensions": [
             {"name": "stat_var", "plural": False, "values": ["dcid:Count_Person"]},
@@ -996,9 +919,7 @@ def _population_view(*, plural: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("facet", ["measurementMethod", "provenance"])
 def test_stat_card_may_leave_plural_facets_unpinned(facet: str) -> None:
-    """apis refuses an unbound facet only when it splits a series, so a
-    population card pinning the country passes with `unit` = `{USDollar,
-    null}` and a second plural facet column left unbound."""
+    """apis refuses an unbound facet only when it splits a series."""
     select = {"stat_var": "dcid:Count_Person", "observationAbout": "country/GTM"}
     view = _population_view(plural=facet)
     assert select_binding_ok(type_="stat_card", select=select, view=view) is None
@@ -1013,14 +934,8 @@ def test_stat_card_still_refuses_an_unpinned_non_facet_plural_dimension() -> Non
     assert reason["code"] == "select_invalid"
 
 
-# --- the select_binding_ok array-dimension cap, per component type -----------
-
-
 def test_select_binding_ok_permits_a_table_with_two_array_dimensions() -> None:
-    """The platform's catalogue grammar allows `table` to carry arrays on
-    more than one dimension (their cross-product, at most 24 series); only
-    `line_chart` and `bar_chart` are limited to at most one array-valued
-    dimension."""
+    """Only `line_chart` and `bar_chart` are limited to one array-valued dimension."""
     select = {"observationAbout": ["country/KEN", "country/UGA"], "stat_var": ["a", "b"]}
     assert select_binding_ok(type_="table", select=select, view={}) is None
 
@@ -1034,7 +949,6 @@ def _countries(count: int) -> list[str]:
     return [f"country/C{index:02d}" for index in range(count)]
 
 
-# The platform's release document as presentation-mcp's tests record it.
 _RELEASE = Path(__file__).parents[3] / "presentation-mcp/tests/fixtures/release.json"
 
 
@@ -1058,9 +972,9 @@ def test_a_line_chart_lists_no_more_values_than_the_catalogue_allows() -> None:
 
 @pytest.mark.parametrize("type_", ["bar_chart", "table"])
 def test_a_select_is_over_the_series_limit_past_24_series(type_: str) -> None:
-    """apis refuses a component past 24 series even though the catalogue
-    grammar's `maxItems` allows an array of 30, and a table's cross product
-    counts against it."""
+    """The catalogue grammar's `maxItems` allows an array of 30, but apis refuses a component past
+    24 series.
+    """
     assert not _bound_over(type_, {"observationAbout": _countries(24), "stat_var": "a"}, {})
     assert _bound_over(type_, {"observationAbout": _countries(25), "stat_var": "a"}, {})
     crossed = {"observationAbout": _countries(5), "stat_var": ["a", "b", "c", "d", "e"]}
@@ -1068,14 +982,11 @@ def test_a_select_is_over_the_series_limit_past_24_series(type_: str) -> None:
 
 
 def _bound_over(type_: str, select: dict[str, Any], view: dict[str, Any]) -> bool:
-    """Whether the read-skip bound on `select`'s series (`series_bound`) passes a
-    limit of the model-facing table, so the chart's rows are counted."""
     count = SeriesCount(series=series_bound(select=select, view=view))
     return over_limits(type_, count, LIMITS) is not None
 
 
 def _counted_view(**total_counts: int) -> dict[str, Any]:
-    """A `describe_frame` view whose dimensions carry the apis service's `total_count`."""
     return {
         "dimensions": [
             {"name": name, "plural": count > 1, "values": [], "total_count": count}
@@ -1115,12 +1026,9 @@ def _counted_view(**total_counts: int) -> dict[str, Any]:
 def test_the_series_bound_is_no_lower_than_the_series_dfo_apis_resolves(
     type_: str, select: dict[str, Any], view: dict[str, Any]
 ) -> None:
-    """The read-skip bound (`series_bound`) is never below the series count dfo-apis
-    resolves a select to (`resolve_selectors` in dfo-data-tools' `assembler/resolve.py`),
-    so every select that count puts past a limit has its rows counted: an unbound
-    plural dimension, a `line_chart` whose array lists more than eight distinct values
-    or multiplies past 24, and an unbound dimension multiplying a table's array. An
-    unbound facet column counts 1 and a bound one counts its values."""
+    """A bound below dfo-apis' count (`resolve_selectors` in `assembler/resolve.py`) would leave a
+    chart past a limit uncounted.
+    """
     assert _bound_over(type_, select, view)
 
 
@@ -1140,17 +1048,14 @@ def test_over_cap_dimension_names_the_one_dimension_that_multiplies() -> None:
 
 
 def test_the_series_bound_counts_an_unbound_dimension_at_its_total_count_and_a_null() -> None:
-    """An unbound dimension holding 23 values and a null is within the cap, and binding
-    it to a single value brings 30 down to 1. Scripted fixtures list bare
-    dimension names, or entries without `total_count`; neither counts past
-    one for want of the figure."""
+    """Scripted fixtures leave out `total_count`, which then counts as one."""
     for select, view in [
         ({"stat_var": "a"}, _counted_view(stat_var=1, donor=23)),
         ({"stat_var": "a", "donor": "donor/1"}, _counted_view(stat_var=1, donor=30)),
         ({"stat_var": "a"}, _counted_view(stat_var=1, donor=23, unit=30, provenance=30)),
         ({"stat_var": "a"}, {"dimensions": ["stat_var", "observationAbout"]}),
         ({"stat_var": "a"}, _MULTISERIES_VIEW),
-        # A repeated member resolves to one series, whatever the chart type.
+        # A repeated member resolves to one series.
         ({"stat_var": "a", "donor": ["donor/1"] * 30}, _counted_view(stat_var=1, donor=40)),
     ]:
         for type_ in ("bar_chart", "table"):
@@ -1159,9 +1064,7 @@ def test_the_series_bound_counts_an_unbound_dimension_at_its_total_count_and_a_n
 
 
 def test_select_binding_ok_refuses_a_dimension_the_view_does_not_declare() -> None:
-    """apis estimates series over its own dimensions only, and refuses a
-    select binding any other name as an invalid binding; the harness gives
-    the same reason."""
+    """apis refuses such a select as an invalid binding."""
     select = {"stat_var": "a", "donor": [f"donor/{index}" for index in range(30)]}
     reason = select_binding_ok(type_="bar_chart", select=select, view=_counted_view(stat_var=1))
     assert reason is not None
@@ -1177,7 +1080,6 @@ def test_select_binding_ok_refuses_a_dimension_the_view_does_not_declare() -> No
     ("type_", "view", "selects"),
     [
         ("stat_card", {"dimensions": [{"name": "donor", "values": ["a"]}]}, [{"donor": "a"}]),
-        # A dimension of one value before one of several.
         (
             "bar_chart",
             {
@@ -1188,16 +1090,14 @@ def test_select_binding_ok_refuses_a_dimension_the_view_does_not_declare() -> No
             },
             [{"donor": "a"}, {"recipient": ["k", "u"]}],
         ),
-        # A view that lists fewer values than the dimension holds names no series set.
         (
             "table",
             {"dimensions": [{"name": "donor", "values": ["a", "b"], "total_count": 3}]},
             [],
         ),
-        # A facet may hold rows with no value, which no select on it names.
+        # A facet may have rows with no value, which no select on it names.
         ("table", {"dimensions": [{"name": "unit", "values": ["USD"], "total_count": 1}]}, []),
-        # A select listing more lines than a line_chart draws is offered,
-        # and make_charts cuts it.
+        # `make_charts` cuts such a select.
         (
             "line_chart",
             {"dimensions": [{"name": "donor", "values": list("abcdefghi"), "total_count": 9}]},
@@ -1212,8 +1112,7 @@ def test_every_series_selects_bind_one_dimension_the_view_lists_in_full(
 
 
 def test_a_select_covers_every_row_only_when_none_is_empty_on_its_dimension() -> None:
-    """The view counts a dimension's values without its empty cells, so only
-    the rows say whether a select on it names every series."""
+    """The view counts a dimension's values without its empty cells."""
     rows = [{"donor": "a", "recipient": "k"}, {"donor": None, "recipient": "total"}, {"donor": "a"}]
     assert frame_covers_every_row({"recipient": ["k", "total"]}, _role_frame(rows[:2]))
     assert not frame_covers_every_row({"donor": "a"}, _role_frame(rows[:2]))
@@ -1221,8 +1120,6 @@ def test_a_select_covers_every_row_only_when_none_is_empty_on_its_dimension() ->
 
 
 def _role_frame(rows: list[dict[str, Any]]) -> FrameColumns:
-    """A frame of one row per mapping of `rows`, which name only role cells,
-    a role a mapping leaves out held empty."""
     roles = ["donor", "recipient"]
     base = Frame.build(
         role_keys=roles,
@@ -1247,17 +1144,11 @@ def _role_frame(rows: list[dict[str, Any]]) -> FrameColumns:
 
 
 def test_select_binding_ok_rejects_a_non_mapping_select() -> None:
-    """A `select_json` that parsed to a JSON array or scalar is a rejection
-    reason here, not an `AttributeError` on `.items()`: `make_charts` hands
-    it whatever `json.loads` made of the model's `select_json`."""
+    """`make_charts` hands on whatever `json.loads` made of the model's `select_json`."""
     assert select_binding_ok(type_="table", select=["not", "a", "mapping"], view={}) is not None
 
 
-# --- the Plan objects stay real ------------------------------------------------
-
-
 async def test_plan_amendment_lineage_is_real(pg_engine: AsyncEngine) -> None:
-    """The plan carried through amend cycles is a valid `harness.plan.model.plan.Plan`."""
     runner, _ = plan_runner(pg_engine, ScriptedPlannerModel())
     await start_graph(runner)
     events = await resume(runner, APPROVE_PAUSE, approve_answer(99))
@@ -1270,18 +1161,11 @@ async def test_plan_amendment_lineage_is_real(pg_engine: AsyncEngine) -> None:
     assert plan.decisions[0].chosen in plan.decisions[0].options
 
 
-# --- the planner node against a planner model --------------------------------
-
-
 async def test_the_planner_node_validates_the_planners_plan_and_writes_it_to_state(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The planner returns `{"plan": <harness.plan.model.plan.Plan JSON>, "summary": ...}`;
-    the node validates it as a `harness.plan.model.plan.Plan`, and emits `summary` and
-    `revision` beside it -- both the record and the wire keys, not one
-    constructed from parts the way the frozen adapter's protocol was.
-    """
+    """The node emits `summary` and `revision` beside the plan."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner(
         [{"plan": plan.model_dump(mode="json"), "summary": {"version": plan.version}}]
@@ -1301,7 +1185,7 @@ async def test_the_planner_node_validates_the_planners_plan_and_writes_it_to_sta
 async def test_the_planner_node_raises_on_a_malformed_plan_rather_than_constructing_one(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A draft the planner could not itself validate must not reach the approve gate."""
+    """A draft the planner could not validate must not reach the approve gate."""
     planner = _Planner([{"plan": {"decisions": "not-a-list"}, "summary": {}}])
     runner, _ = plan_runner(pg_engine, planner)
 
@@ -1310,9 +1194,6 @@ async def test_the_planner_node_raises_on_a_malformed_plan_rather_than_construct
 
 
 class _GatedPlanner:
-    """A `PlannerModel` that drafts only once its caller has seen the
-    planner node's start event, then pauses on a question for the user."""
-
     def __init__(self) -> None:
         self.seen = asyncio.Event()
         self.drafted = False
@@ -1326,8 +1207,7 @@ class _GatedPlanner:
 async def test_the_planner_node_announces_a_draft_before_the_planner_returns(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The node's first event reaches the runner stream while the planner is
-    still drafting, so Studio can say a plan is under way."""
+    """Studio can then say a plan is under way."""
     planner = _GatedPlanner()
     runner, _ = plan_runner(pg_engine, planner)
     started = []
@@ -1348,9 +1228,7 @@ async def test_a_refused_redraft_over_an_unreadable_plan_says_the_plan_was_disca
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The user approved a plan the release cannot read, and the planner
-    refuses to draft it again. No card follows to say what became of the plan
-    they approved, so the planner's answer the agent reads opens with it."""
+    """No card follows to say what became of the plan the user approved."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner(
         [
@@ -1368,7 +1246,6 @@ async def test_a_refused_redraft_over_an_unreadable_plan_says_the_plan_was_disca
     assert refused == {
         "text": f"{UNREADABLE_PLAN_UNPLANNED_NOTE} The draft budget is spent.",
         "final": True,
-        # The scripted refusal states no code.
         "code": None,
     }
     assert _pending_interrupt(events) is None
@@ -1381,15 +1258,10 @@ async def test_a_refused_redraft_over_an_unreadable_plan_says_the_plan_was_disca
 _PLANNER_ASK = "planner_ask"
 
 
-# What a `PlannerModel` answers for a planner run that ended on a question for
-# the user, which the `planner` node pauses on under `_PLANNER_ASK`.
 _ASKED = {"asked": {"call_id": _PLANNER_ASK, "args": {"message": "Which years?"}}}
 
 
 class _AskingOnAmendPlanner(_Planner):
-    """A `PlannerModel` that drafts its first plan outright and asks the user
-    a question on every later call that no answer resumes."""
-
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(kwargs)
         if len(self.calls) > 1 and kwargs.get("answer") is None:
@@ -1401,11 +1273,9 @@ async def test_a_planner_ask_resumed_over_an_unreadable_plan_drafts_from_the_sta
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The planner asks the user a question while amending a plan, and the
-    plan on record is unreadable when the answer resumes it. The `planner`
-    node finds that itself: nothing is left to amend, so the planner is handed
-    no prior plan and told to restart, the user's amendment kept, and the card
-    says why."""
+    """The `planner` node finds the plan unreadable itself, so the planner is handed no prior plan
+    and told to restart.
+    """
     plan = _planner_plan(schemas=real_schemas)
     planner = _AskingOnAmendPlanner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     runner, _ = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
@@ -1428,21 +1298,16 @@ async def test_a_planner_ask_resumed_over_an_unreadable_plan_drafts_from_the_sta
 
 
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
-    """The pick of a planner decision the card offers to switch
-    (`harness.cards.plan_card.display.switchable_decision`): `_planner_plan`'s window, fixing the
-    period, switched to its other option on `plan`."""
     return DecisionPick.on_card(authored(plan), slot="window", chosen="2018-2024")
 
 
 _PICK_SWITCH = {"choice_id": "decision/window", "option_id": decision_option_id("2018-2024")}
-# A drafting key the replan writes, which a replan that does not land puts back.
 _DRAFTING_KEY = "planner:replan_scratch"
 
 
 def _pickable_plan(
     *, schemas: list[ToolSchema], chosen: str = "2015-2024", version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its window decision fixing the period, so the card offers it."""
     plan = _planner_plan(schemas=schemas, version=version)
     (window,) = plan.decisions
     fixed = window.model_copy(
@@ -1452,12 +1317,6 @@ def _pickable_plan(
 
 
 class _ReplanPlanner(_Planner):
-    """A `PlannerModel` that drafts its first plan outright and, on every
-    later call, writes `_DRAFTING_KEY` and the pick it is handed, as
-    `PlannerAdapter` records it, notes the snapshot the state holds under
-    `PICK_REPLAN_KEY` (`held_snapshot`), waits for `release` when given one,
-    and then answers its next scripted result."""
-
     def __init__(self, plans: list[dict[str, Any]], release: asyncio.Event | None = None) -> None:
         super().__init__(plans)
         self.release = release
@@ -1481,14 +1340,8 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The `approve` node keys a model-drafted plan on
-    `plan_revision(plan)`, not the version integer. An answer naming a
-    revision that does not match `ctx.state["plan"]` -- because an
-    amendment already replaced it -- routes to "amend" the same way a stale
-    version does, even when the superseding plan happens to share the
-    same version number (`propose_plan` can start a fresh plan at version 1
-    for what it reads as a different question, so two unrelated plans can
-    both be version 1 in one conversation).
+    """Two unrelated plans can both be version 1 in one conversation, so `approve` keys on
+    `plan_revision(plan)` and not on the version.
     """
     plan_v1 = _planner_plan(question="kenya debt", schemas=real_schemas)
     plan_v2 = _planner_plan(question="kenya debt, revised", schemas=real_schemas)
@@ -1507,8 +1360,6 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
     revision_1 = plan_revision(plan_v1)
     assert output_of(events, "planner")["revision"] == revision_1
 
-    # A wrong answer routes to amend, which redrafts -- an unrelated plan
-    # that also happens to be version 1.
     events = await resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
     assert _pending_interrupt(events) == APPROVE_PAUSE
     amended = output_of(events, "planner")
@@ -1516,27 +1367,19 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
     revision_2 = amended["revision"]
     assert revision_2 != revision_1
 
-    # The first card's revision no longer names what's pending: superseded,
-    # not approved -- nothing executes and a fresh approval is still pending.
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
     assert executor.calls == []
     assert _pending_interrupt(events) == APPROVE_PAUSE
     assert output_of(events, "planner")["revision"] == revision_2
 
-    # The correct, current revision approves cleanly: `approve()` succeeds,
-    # the gate is passed (no fresh approval interrupt), and the approved
-    # workflow's steps ran through `execute_approved_plan` against the
-    # tool surface: the executor only describes the final frame.
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_2))
     assert _pending_interrupt(events) is None
     assert [call["tool"] for call in executor.calls] == ["describe_frame"]
     assert output_of(events, "execute")["plan_version"] == 1
 
 
-# The scripted plan as the code at commit 2563638 serialised it, beside the
-# revision that code computed (`tests/plan/model/test_revision_format.py`). Its
-# workflow is pinned to the schemas `ScriptedSurface` served at that commit,
-# which it still serves.
+# As the code at commit 2563638 serialised it, with the revision that code computed. Its workflow is
+# pinned to the schemas `ScriptedSurface` served then and still serves.
 _BASE_FORMAT_PLAN: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "graph" / "revision_base_plans.json").read_text()
 )["aggregate"]
@@ -1552,16 +1395,15 @@ async def test_the_scripted_surface_declares_the_schemas_the_saved_plan_names() 
 async def test_a_pending_plan_saved_at_the_base_revision_format_is_approved_unamended(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The card a user holds names the revision computed when the plan was
-    saved. A plan saved without the fields its models have since gained
-    still hashes to that revision, so the answer approves it and it runs."""
+    """A plan saved without the fields its models have since gained still hashes to the revision on
+    the card.
+    """
     planner = _Planner([{"plan": _BASE_FORMAT_PLAN["plan"], "summary": {}}])
     surface = _CallRecordingSurface(ScriptedSurface())
     runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
     events = await start_graph(runner)
     assert _pending_interrupt(events) == APPROVE_PAUSE
     assert output_of(events, "planner")["revision"] == _BASE_FORMAT_PLAN["revision"]
-    # The session holds the plan exactly as it was saved.
     await _store_state(runner, "plan", json.dumps(_BASE_FORMAT_PLAN["plan"]))
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(_BASE_FORMAT_PLAN["revision"]))
@@ -1576,8 +1418,6 @@ async def test_a_pending_plan_saved_at_the_base_revision_format_is_approved_unam
 
 
 async def test_an_approved_plan_saved_at_the_base_revision_format_executes() -> None:
-    """`approved_revision` was computed when the plan was approved;
-    `Plan.start_execution` compares it with the revision computed now."""
     approved = PlannerPlan.model_validate(
         _BASE_FORMAT_PLAN["plan"]
         | {
@@ -1602,8 +1442,7 @@ async def test_an_approved_plan_saved_at_the_base_revision_format_executes() -> 
 
 
 async def test_a_saved_plan_whose_retrieval_posts_its_spec_id_alone_runs_as_saved() -> None:
-    """The saved retrieval step carries `spec_id` alone, as `get_data` takes
-    it, so the call is made as saved."""
+    """`get_data` takes `spec_id` alone."""
     approved = PlannerPlan.model_validate(
         _BASE_FORMAT_PLAN["plan"]
         | {
@@ -1622,8 +1461,6 @@ async def test_a_saved_plan_whose_retrieval_posts_its_spec_id_alone_runs_as_save
     assert surface.calls[0] == ("get_data", {"spec_id": "spec_" + "f" * 32})
 
 
-# A population rank as the code at commit 2563638 compiled it against the tool
-# schemas the servers declared then.
 _BASE_FORMAT_LIVE_PLAN: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "graph" / "revision_base_plans.json").read_text()
 )["rank"]
@@ -1632,9 +1469,7 @@ _BASE_FORMAT_LIVE_PLAN: dict[str, Any] = json.loads(
 async def test_an_approved_plan_compiled_against_an_older_get_data_is_refused_for_reapproval(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Its retrieval step names the argument schema `get_data` declared when it
-    was compiled. The run stops before any call, with the step and the remedy
-    named, and the plan keeps its revision."""
+    """The retrieval step names the argument schema `get_data` declared when the plan was compiled."""
     saved = _BASE_FORMAT_LIVE_PLAN["plan"]
     (retrieval,) = (s for s in saved["workflow"]["steps"] if s["tool"]["name"] == "get_data")
     approved = PlannerPlan.model_validate(
@@ -1666,18 +1501,8 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A `PlannerModel` can refuse to draft at all
-    (`harness.agents.host.adapter.PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap,
-    surfaced as `{"refused": {"text": ...}}` rather than a raised
-    `PlannerAdapterError`). The planner node never writes `ctx.state["plan"]`
-    on that path, so the plan the user already had -- still
-    `PENDING_APPROVAL` -- stays exactly as it was. Since that plan is
-    still real and still pending, the refusal is not a dead end: the node
-    routes back to `approve`, which raises a fresh interrupt for the same
-    plan, and answering it with the plan's own original revision approves
-    it -- proving the refusal's claim that the version is "still there to
-    approve" by actually approving it, not only by reading the sentence
-    that says so.
+    """`MAX_PLAN_ROUNDS` makes the planner refuse, and the node writes no plan then, so the pending
+    one comes back for approval.
     """
     plan_v1 = _planner_plan(question="kenya debt", schemas=real_schemas)
     planner = _Planner(
@@ -1702,8 +1527,6 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
 
-    # Not a dead end: a fresh approval interrupt for the same, unmodified
-    # plan comes back instead, carrying why the amendment did not land.
     assert "plan_done" not in visited(events)
     assert _pending_interrupt(events) == APPROVE_PAUSE
     refused_output = output_of(events, "planner")
@@ -1711,31 +1534,18 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     assert "budget of 4 plan drafts" in refused_output["refusal_note"]
     assert "still there to approve" in refused_output["refusal_note"]
 
-    # `ctx.state["plan"]` was only ever written by the first, successful
-    # planner call -- the refused second call left it untouched, so the
-    # plan the user already saw is still exactly what's on record.
     assert PlannerPlan.model_validate_json(_session_state(runner)["plan"]) == plan_v1
 
-    # Answering the fresh interrupt with the version's own original
-    # revision approves it -- the round-cap refusal cost the user their
-    # amendment, not their already-drafted plan. The plan's own compiled
-    # workflow runs it through to completion against the tool surface.
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
     assert _pending_interrupt(events) is None
     approved = PlannerPlan.model_validate_json(_session_state(runner)["plan"])
     assert approved.status is PlanStatus.COMPLETED
 
 
-# --- the execute node: the compiled workflow, the tool surface, the outcome map --
-
-
 async def test_the_execute_node_runs_the_approved_workflow_through_the_surface(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`execute` calls `execute_approved_plan` against the injected
-    `ToolSurface`; the executor sees no plan step, only `plan_done`'s
-    description of the final frame."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     executor = ScriptedExecutor()
@@ -1749,8 +1559,6 @@ async def test_the_execute_node_runs_the_approved_workflow_through_the_surface(
     assert [call[0] for call in surface.calls] == ["get_data", "aggregate"]
     assert [call["tool"] for call in executor.calls] == ["describe_frame"]
     executed = output_of(events, "execute")
-    # `Accepted.results` is terminal-steps-only: one frame ref
-    # for "totals", not one per step.
     assert executed["frame_refs"] == [
         {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "3" * 32}
     ]
@@ -1763,9 +1571,7 @@ async def test_the_execute_node_runs_the_approved_workflow_through_the_surface(
 
 
 class _ServedPairsPlatform:
-    """presentation-mcp over apis, which serves a frame under the pair it
-    minted: `describe_frame` refuses `frame_unavailable` on any other pair and
-    answers ok on one it serves."""
+    """apis serves a frame only under the pair it minted, and refuses any other `frame_unavailable`."""
 
     def __init__(self, served: list[dict[str, str]]) -> None:
         self.served = served
@@ -1794,13 +1600,9 @@ async def test_a_final_retrieval_read_with_extra_columns_is_shown_by_its_manifes
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A retrieval the plan answers with is held by data-mcp under a pair of its
-    own once read with extra columns, and apis serves only its manifest's pair.
-    `execute` hands on the manifest's pair, so `plan_done` describes the series
-    and registers it for charting, while the total reading it was given the
-    frame's own pair. Each frame is registered with the pair the store holds
-    it under, which is the typed pair for the retrieval and its own pair for
-    the total."""
+    """data-mcp keeps such a retrieval under a pair of its own, and apis serves only its manifest's.
+    Each frame is registered with the pair the store has it under.
+    """
     plan = _planner_plan(schemas=real_schemas, terminal=("get_data", "totals"))
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     served = {"spec_id": SPEC_A, "content_version": "cv_" + "1" * 32}
@@ -1881,10 +1683,7 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
 async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
     state: dict[str, Any], node_input: dict[str, Any]
 ) -> None:
-    """A hand-back event or kept ask recorded without store pairs names each
-    frame by the pair apis serves alone. Its frame is registered without
-    a store pair, so the store is opened by the frame's own pair, and with
-    the step that gave it and the revision of the plan that step ran in."""
+    """The store is then opened by the frame's pair."""
     ctx = node_ctx(state=dict(state))
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
 
@@ -1901,7 +1700,6 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
     }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
     assert frame_store_ref(entry) == REF_A
-    # The money of a kept ask counts as shown once the ask is handed back.
     kept = state.get(ORCHESTRATOR_KEPT_ASKS_KEY, {}).get("0", {}).get("money", ())
     shown = ctx.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY, ())
     assert [each["unit"] for each in shown] == [each["shown"]["unit"] for each in kept]
@@ -1915,8 +1713,7 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
 async def test_a_share_frame_is_registered_with_the_whole_its_plan_divides_by(
     decision: Callable[..., Decision], whole: dict[str, Any], named: str
 ) -> None:
-    """The final frame of a share step carries the whole the approved plan's
-    denominator source holds, which `make_charts` writes into the card's title."""
+    """`make_charts` writes the whole into the card's title."""
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=US_DONOR)
     ctx = node_ctx(state={"plan": plan.model_dump_json()})
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
@@ -1930,8 +1727,6 @@ async def test_a_share_frame_is_registered_with_the_whole_its_plan_divides_by(
     assert ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]["whole"] == named
 
 
-# A recorded plan returning German ODA (`oda`) and its decline (`decline`), the growth
-# of `oda` over a window of years.
 _VALUE_AND_GROWTH = next(
     PlannerPlan.model_validate(row["plan"])
     for row in json.loads(
@@ -1945,9 +1740,7 @@ _REF_GROWTH = {"spec_id": "ops_" + "2" * 32, "content_version": "cv_" + "2" * 32
 
 
 async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_returns() -> None:
-    """A plan returning a value and the growth of that value registers the growth's
-    frame with `change_of` naming the value's, which `make_charts` reads so the value's
-    stat card states no change of its own; the value's frame names none."""
+    """`make_charts` reads `change_of`, so the value's stat card states no change of its own."""
     ctx = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
     node_input = {
@@ -1963,11 +1756,9 @@ async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     assert frames[frame_id_for(_REF_GROWTH)]["change_of"] == frame_id_for(REF_A)
     assert "change_of" not in frames[frame_id_for(REF_A)]
-    # The value's unit is the money the turn showed.
     money = plan_money(ctx.state, _VALUE_AND_GROWTH, ())
     assert ctx.state[ORCHESTRATOR_MONEY_SHOWN_KEY] == with_money((), [each.shown for each in money])
 
-    # A run that stopped before its answers showed none.
     stopped = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
     await plan_done.run(stopped, {"frame_refs": [], "frame_ref_steps": []})
     assert not stopped.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY)
@@ -1976,8 +1767,7 @@ async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_
 def test_a_report_names_an_added_sum_by_the_whole_it_sums(
     decision: Callable[..., Decision],
 ) -> None:
-    """A stop on the sum `propose_plan` adds over a whole's open side names the
-    whole the model wrote, in the report's ids and its prose; a spec id is kept."""
+    """`propose_plan` adds the sum, and the user knows only the whole."""
     plan = us_share_of_kenya_oda(decision, whole=ALL_DONORS, numerator=US_DONOR, whole_of=True)
     assert [entry.sum_id for entry in plan.whole_sums] == ["all_oda_sum"]
     assert not plan.rolling_copies
@@ -2007,9 +1797,7 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
     monkeypatch: pytest.MonkeyPatch,
     edited: bool,
 ) -> None:
-    """`execute` hands `plan_done` the notes `answer_notes` writes, after what is said of figures
-    in other prices than an edited plan's or the last answer's and of the prices of its shares,
-    and `plan_done` gives each to the agent under `totals`."""
+    """The notes come after what is said of prices."""
     moved = (
         "The change to the plan moved the figures from constant 2024 US dollars to current ones."
     )
@@ -2045,9 +1833,7 @@ async def test_a_none_tool_surface_refuses_loudly_rather_than_executing_nothing(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`create_root_workflow(tool_surface=None)`, stated explicitly, must not
-    let an approved plan reach execute silently: reading a plan the node
-    cannot run has to fail loudly."""
+    """An approved plan must not reach a node that cannot run it without a loud failure."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     runner, _ = plan_runner(pg_engine, planner)
@@ -2062,10 +1848,7 @@ async def test_a_rediscovery_outcome_replans_naming_the_requirement(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A retrieval step's own evidence binding names the requirement and the
-    source a `RediscoveryNeeded` refusal reports -- a bare retry would only
-    reproduce it, so `execute` routes back to the planner naming what to
-    rediscover, never retrying the call itself."""
+    """A bare retry would only reproduce the refusal."""
     plan = _planner_plan(schemas=real_schemas, bind_evidence=True)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2084,8 +1867,6 @@ async def test_a_rediscovery_outcome_replans_naming_the_requirement(
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
-    # Replanned (MAX_REPLANS == 1 covers one round): a fresh approval is
-    # pending rather than the turn closing on the first refusal.
     assert _pending_interrupt(events) == APPROVE_PAUSE
     assert planner.calls[-1]["refusal"] == {
         "kind": "rediscovery_needed",
@@ -2108,8 +1889,7 @@ async def test_a_method_choice_refusal_replans_once_then_closes_with_failed_step
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`MAX_REPLANS == 1`: a second identical refusal closes the turn with
-    what ran and the failed step named, rather than a third plan."""
+    """`MAX_REPLANS` is 1."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2147,14 +1927,10 @@ async def test_a_method_choice_refusal_replans_once_then_closes_with_failed_step
         "cause": "data",
         "wave_remedy": "replan",
     }
-    # get_data ran and completed before the refusal; its frame is kept.
     assert executed["frame_refs"] == [REF_A]
     assert [step["digest"] for step in executed["step_summaries"]] == ["fetched"]
     _, body = handed_back(model)
-    # The refusal's retry mode and `fix` word the user's sentence, and its
-    # cause, disposition and wave's remedy decide what follows. The agent
-    # reads the rest, with what happened in the user's words in place of the
-    # tool's message.
+    # These word the user's sentence and decide what follows, so the agent does not read them.
     hidden = ("retry_mode", "fix", "disposition", "cause", "wave_remedy")
     shown = {k: v for k, v in executed["failed_step"].items() if k not in hidden}
     assert body["failed_step"] == {**shown, "message": failure_cause("entity_ambiguous", {})}
@@ -2164,14 +1940,9 @@ async def test_a_stop_classified_refusal_closes_the_turn_without_spending_a_repl
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """An `over_ceiling` refusal naming no `ceiling_kind` at all -- an older
-    upstream, or a raw payload assembled by hand -- is one
-    `harness.pipeline.execution.classify.classify_refusal` cannot place as narrowing with scope
-    or as naming a different spec, so it stays a `STOP`: `execute` closes the
-    turn on this first refusal instead of spending the turn's one replan on a
-    guess. Unlike `test_a_method_choice_refusal_
-    replans_once_then_closes_with_failed_step`'s `entity_ambiguous`, no
-    second approval is ever pending."""
+    """Nothing says whether a narrower scope avoids a refusal that names no `ceiling_kind`, so it is
+    a `STOP` and the turn's one replan is not spent on a guess.
+    """
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2191,14 +1962,8 @@ async def test_a_stop_classified_refusal_closes_the_turn_without_spending_a_repl
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
-    # No replan, no second approval: the turn closes on the first refusal.
     assert _pending_interrupt(events) is None
     executed = output_of(events, "execute")
-    # A plain `Refused` (the `_stopped_by_refusal` catch-all `STEP_REFUSED`,
-    # not a `MethodChoiceNeeded`/`RediscoveryNeeded`) carries `tool=None`,
-    # but `_failed_step` reports the tool's own `code`/`message` off
-    # `outcome.payload` -- the `ToolFailure` the raw call actually returned
-    # -- rather than the internal `RefusalKind` that closed the turn.
     assert executed["failed_step"] == {
         "step_id": "totals",
         "tool": None,
@@ -2223,9 +1988,6 @@ async def test_a_ceiling_that_names_no_kind_closes_the_turn_without_replanning(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Nothing says whether a narrower scope avoids an `over_ceiling` that names no kind.
-    `classify_refusal` classifies it `STOP`, so `execute` closes the turn on this first
-    refusal and does not spend the turn's one replan on it."""
     plan = _planner_plan(schemas=real_schemas, bind_evidence=True)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2245,7 +2007,6 @@ async def test_a_ceiling_that_names_no_kind_closes_the_turn_without_replanning(
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
-    # No replan, no second approval: the turn closes on the first refusal.
     assert _pending_interrupt(events) is None
     executed = output_of(events, "execute")
     assert executed["failed_step"] == {
@@ -2270,9 +2031,7 @@ async def test_a_refusals_remedy_reaches_the_agent_in_the_hand_back(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`fix.remedy`, the one user-facing sentence naming what the user can do after a dead
-    end, reaches the agent verbatim in the hand-back's `failed_step`, beside the code and
-    message."""
+    """`fix.remedy` is the one sentence naming what the user can do."""
     plan = _planner_plan(schemas=real_schemas, bind_evidence=True)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     remedy = "Ask about one sector."
@@ -2302,12 +2061,9 @@ async def test_a_family_returned_unsummed_closes_the_turn_on_a_message_the_user_
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A `get_data` asked to sum its family declares three StatVars, so the
-    sum did not happen. The same plan draws the same frame, so `execute`
-    closes the turn on this first refusal: no replan, no second approval of
-    an identical plan. The agent reads what happened and the executor's
-    remedy, both written for the user, in place of the count of `stat_vars`
-    the refusal's `detail` states."""
+    """The `get_data` asked to sum its family declares three StatVars, so the sum did not happen,
+    and the same plan would draw the same frame.
+    """
     plan = _planner_plan(schemas=real_schemas, stat_vars="sum")
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     unsummed = ToolCallResult(
@@ -2356,9 +2112,6 @@ async def test_an_over_ceiling_rows_refusal_still_replans(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A `rows`/`bytes` ceiling narrows with `scope.entities`/`scope.window`,
-    so -- unlike `member_cardinality` above -- it is a method choice, not a
-    dead end, and replans once like any other correctable refusal."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2378,9 +2131,6 @@ async def test_an_over_ceiling_rows_refusal_still_replans(
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
-    # A method choice, not a dead end: the planner is asked again (the
-    # scripted planner redrafts the same plan, so the version does not bump),
-    # and a fresh approval is pending rather than the turn closing.
     assert _pending_interrupt(events) == APPROVE_PAUSE
     assert len(planner.calls) == 2
     assert planner.calls[-1]["refusal"]["code"] == "over_ceiling"
@@ -2391,14 +2141,10 @@ _UNCONFIRMED = (EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT, Severity.WARNING)
 _SHORT = (EvidenceIssueCode.COVERAGE_GAPS, Severity.ERROR)
 
 
-# What one stop of a stubbed wave failed on: its evidence issues, each a code
-# and severity, or `None` for a tool refusal `classify_refusal` calls `STOP`.
 type _StopSpec = Sequence[tuple[EvidenceIssueCode, Severity]] | None
 
 
 def _stop(revision: str, step_id: str, spec: _StopSpec) -> Refused:
-    """A stop at `step_id`: a `requirement_unmet` one on `spec`'s issues, or a
-    tool's `member_not_resolvable` refusal when `spec` is `None`."""
     if spec is None:
         return Refused(
             revision=revision,
@@ -2453,12 +2199,9 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
     closed_on: str | None,
     wave_remedy: str | None,
 ) -> None:
-    """A wave whose every stop is a dead end, or whose remedy is the user's,
-    closes the turn on the stop that decides its remedy, the first of the
-    most severe, with no replan. A tool's `STOP` refusal is a dead end: a wave
-    of them closes with its own remedy. A binding that fails the same way for
-    every search is the user's however the rest of its wave fails. A wave of
-    stops a new plan gets past (`closed_on` None) replans."""
+    """A tool's `STOP` refusal is a dead end. A binding that fails the same way for every search is
+    the user's, however the rest of its wave fails.
+    """
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
 
@@ -2501,12 +2244,9 @@ async def test_a_transport_stop_closes_the_turn_without_a_replan(
     beside: bool,
     wave_remedy: str,
 ) -> None:
-    """A step the tool surface failed closes the turn without a replan, which
-    would ask the user to approve again a plan no new draft gets past: the
-    executor spent its retries on a retryable one, so the user tries again
-    later, and no later attempt gets past a permanent one. A replannable stop
-    in the same wave does not route it to the planner, since the transport
-    stop decides the wave."""
+    """A new draft would not get past it: the executor has spent its retries on a retryable one, and
+    nothing gets past a permanent one. It decides the wave even beside a stop a replan could fix.
+    """
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
 
@@ -2541,11 +2281,7 @@ async def test_a_transport_stop_closes_the_turn_without_a_replan(
 async def test_an_approval_stored_over_accept_provider_difference_offers_the_card_again(
     pg_engine: AsyncEngine, decision: Callable[..., Decision], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The user approves the US share of ODA to Kenya, and the approved plan is stored
-    with `accept_provider_difference` on its share, as plans approved before that field
-    left the plan are. `execute` reads it awaiting approval, with no approval recorded:
-    nothing runs, the turn does not raise, and the card is offered again under the
-    revision of the plan as it reads."""
+    """`accept_provider_difference` left the plan, so the stored plan reads as awaiting approval."""
     plan = us_share_of_kenya_oda(decision, whole=DAC_DONORS, numerator=US_DONOR)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     surface = _CallRecordingSurface(ScriptedSurface())
@@ -2580,13 +2316,9 @@ async def test_an_approval_stored_over_accept_provider_difference_offers_the_car
 async def test_a_not_approved_outcome_raises_instead_of_replanning(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`Refused(NOT_APPROVED)` means the workflow's own `approve` node let an
-    unapproved plan through -- replanning would loop on the same defect, so
-    `execute` raises instead. The `approve` node cannot itself
-    produce this in normal operation (it calls `plan.approve()` immediately
-    before routing here), so the outcome is stubbed to prove this node's own
-    branch rather than trying to coax `approve` into a defect it structurally
-    prevents."""
+    """The `approve` node let an unapproved plan through, and replanning would loop on that defect.
+    `approve` cannot produce this, so the outcome is stubbed.
+    """
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
 
@@ -2619,8 +2351,6 @@ def test_a_refused_stop_that_read_a_source_names_it_in_the_replan_payload() -> N
     )
 
     assert _replan_refusal(refused, origins={})["spec_id"] == SPEC_A
-    # A stop that read a windowed copy names the origin the planner was shown,
-    # in the payload and in each sibling stop.
     payload = _replan_refusal(
         refused.model_copy(update={"also_stopped": (refused,)}), origins={SPEC_A: SPEC_B}
     )
@@ -2629,8 +2359,7 @@ def test_a_refused_stop_that_read_a_source_names_it_in_the_replan_payload() -> N
 
 
 def test_a_rediscovery_stop_names_the_spec_it_read_whatever_the_origins() -> None:
-    """Only a `Refused` stop maps a windowed copy to its origin. A rediscovery
-    holds the copy's own spec_id."""
+    """Only a `Refused` stop maps a windowed copy to its origin."""
     rediscovery = RediscoveryNeeded(
         revision="rev1",
         step_id="totals",
@@ -2676,8 +2405,6 @@ def test_a_stop_is_logged_by_its_step_and_codes_alone(caplog: pytest.LogCaptureF
 
 
 def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> None:
-    """`_replan_refusal`'s payload shapes, pinned directly against each outcome
-    kind -- not merely reachable through one graph run apiece."""
     method_choice = MethodChoiceNeeded(
         revision="rev1",
         step_id="totals",
@@ -2734,8 +2461,6 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         "tool": "get_data",
         "requirement_id": "spending",
         "spec_id": SPEC_A,
-        # An empty `fix` carries nothing to choose from -- `candidates_of`
-        # reads `None`, not an empty dict standing in for "no candidates".
         "candidates": None,
         "refusal": {
             "code": "upstream_version_changed",
@@ -2776,11 +2501,6 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
     assert (failed["step_id"], failed["tool"], failed["code"]) == ("totals", None, "empty_answer")
     assert "no rows matched" not in failed["message"]
 
-    # A `STEP_REFUSED` stop carries the tool's own `ToolFailure` as
-    # `payload` -- `_failed_step` reports its `code`/`message`, not
-    # `refusal.value`/`detail`, so the agent is told what the
-    # tool actually said ("over_ceiling") rather than the internal kind
-    # that closed the turn ("step_refused").
     refused_with_payload = Refused(
         revision="rev1",
         refusal=RefusalKind.STEP_REFUSED,
@@ -2804,15 +2524,8 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         "wave_remedy": "user",
     }
 
-    # A `REQUIREMENT_UNMET` stop carries `check_evidence`'s own findings as
-    # `issues` -- `_failed_step` reports the specific `EvidenceIssueCode`
-    # and detail of whichever ERROR(s) fired, not `refusal.value`/`detail`'s
-    # generic "requirement X is not met by what Y returned", which names
-    # neither which of the ten sub-checks failed nor what it found. A
-    # `WARNING`-severity issue on the same outcome (a real shape:
-    # `check_evidence` can return caveats alongside the errors that stopped
-    # the run) is left out of the reported code/message; only errors decide
-    # what the run reports as its reason.
+    # The code and detail come from the ERROR issues, which say which check failed. A `WARNING`
+    # beside them is left out.
     refused_with_issues = Refused(
         revision="rev1",
         refusal=RefusalKind.REQUIREMENT_UNMET,
@@ -2845,11 +2558,6 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         "wave_remedy": "user",
     }
 
-    # No ERROR-severity issue at all (every finding a caveat) falls back to
-    # the first issue given, not nothing. `check_evidence` does not produce
-    # this case (it only raises when `errors(findings)` is non-empty), but
-    # `_failed_step` owes a code/message pair for whatever `issues` it is
-    # handed.
     refused_with_only_warnings = Refused(
         revision="rev1",
         refusal=RefusalKind.REQUIREMENT_UNMET,
@@ -2874,9 +2582,7 @@ def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> N
         "wave_remedy": "replan",
     }
 
-    # A stop with every donor named missing. The failed step carries what the
-    # user can do about it, since the code alone says only that the names could
-    # not be resolved.
+    # The code alone says only that the names could not be resolved.
     refused_names_missing = Refused(
         revision="rev1",
         refusal=RefusalKind.REQUIREMENT_UNMET,
@@ -2911,8 +2617,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
 
 
 def _with_a_second_rolling_reader(decision: Callable[..., Decision]) -> PlannerPlan:
-    """`stored_split_plan` with `last_three`, a growth over the newest three
-    years, reading `debt` too, so the split has it read `debt_history`."""
     plan = stored_split_plan(decision)
     window = RollingWindow(
         window_start=RelativePeriod(offset=-3), window_end=RelativePeriod(offset=0)
@@ -3047,13 +2751,11 @@ async def test_a_stop_on_a_copy_names_the_requirement_the_model_wrote(
     failed: dict[str, str],
     unavailable: dict[str, str],
 ) -> None:
-    """A run stopped on a copy the split added (`debt_history`) names no copy.
-    The planner reads the step and requirement the model wrote (`debt`). The
-    agent and the plan record read the stop as landing on each step the model
-    wrote that reads the copy, `last_five` and, where it is there, `last_three`:
-    `debt` ran on its own pin and feeds `total`. A stop on `last_five` itself
-    lands on it alone. A capability the copy's retrieval lacks marks the
-    copy's own pin unavailable, and leaves `debt`'s."""
+    """The copy `debt_history` is read by `last_five` and `last_three`, so the stop lands on them,
+    while `debt` ran on its pin and feeds `total`.
+
+    A capability the copy's retrieval lacks leaves `debt`'s pin available.
+    """
     plan = stored_split_plan(decision)
     readers = ["last_five"]
     if second_reader:
@@ -3115,9 +2817,7 @@ def test_a_step_with_its_own_stop_is_told_by_it_and_not_by_the_step_it_reads(
 
 
 async def test_each_failed_ask_is_told_its_own_stop(decision: Callable[..., Decision]) -> None:
-    """`last_five` and `last_three` stop for different reasons and `total`
-    computes. Each failed ask has its own code and cause, and the agent is
-    offered no other series in place of either."""
+    """The agent is offered no other series in place of either."""
     plan = _with_a_second_rolling_reader(decision)
     asks = ["the total", "the change over five years", "the change over three years"]
     outputs = ["total", "last_five", "last_three"]
@@ -3176,9 +2876,7 @@ async def test_each_failed_ask_is_told_its_own_stop(decision: Callable[..., Deci
 def test_a_stop_on_a_copy_renames_it_only_where_a_field_names_a_step(
     decision: Callable[..., Decision],
 ) -> None:
-    """The planner reads `debt` for the copy in the step, the requirement and
-    the tool's message. A ref the tool's `fix` holds keeps the text it has,
-    though it ends in the copy's id."""
+    """A ref in the tool's `fix` keeps its text, though it ends in the copy's id."""
     plan = stored_split_plan(decision)
     stop = RediscoveryNeeded(
         revision="rev1",
@@ -3205,8 +2903,7 @@ def test_a_stop_on_a_copy_renames_it_only_where_a_field_names_a_step(
 def test_a_window_short_gap_on_a_copy_names_the_origin_and_the_years_its_retrieval_requested(
     decision: Callable[..., Decision], source: Callable[..., SelectedSource]
 ) -> None:
-    """The copy keeps its origin's stated 2015-2024 and is retrieved from the
-    dataset's first year. The gap the planner reads names the origin and both."""
+    """The copy keeps its origin's stated 2015-2024 but is retrieved from the dataset's first year."""
     plan = stored_split_plan(decision)
     copy = plan.requirement("debt_history")
     assert isinstance(copy, DatasetRequirement)
@@ -3231,7 +2928,6 @@ def test_a_window_short_gap_on_a_copy_names_the_origin_and_the_years_its_retriev
     refusal = _planner_refusal(stop, plan=plan, origins={})
 
     (gap,) = [issue for issue in refusal["issues"] if issue["code"] == "window_short"]
-    # A finding naming no series reads as it did before findings could name one.
     assert set(gap) == {"code", "severity", "requirement_id", "detail", "found", "required"}
     assert gap["requirement_id"] == "debt"
     assert gap["detail"] == (
@@ -3245,9 +2941,7 @@ def test_a_window_short_gap_on_a_copy_names_the_origin_and_the_years_its_retriev
 def test_a_stop_no_tool_refused_reaches_the_orchestrator_by_its_kind_alone(
     kind: RefusalKind,
 ) -> None:
-    """A run's own stop carries the ledger's failure reason or an exception's
-    text in `detail`, which can name literal spec ids: the orchestrator is told
-    the stop's code and a sentence for its kind, never the detail."""
+    """The detail can name literal spec ids."""
     detail = f"the run failed before it came to an outcome: store {'ops_' + 'd' * 32} refused"
     refused = Refused(revision="rev1", refusal=kind, detail=detail, run_id="run_1")
 
@@ -3259,10 +2953,9 @@ def test_a_stop_no_tool_refused_reaches_the_orchestrator_by_its_kind_alone(
 
 
 def test_a_quotients_replan_refusal_names_its_step_by_op_alone() -> None:
-    """The replan payload is stored as the turn cursor's `node_input`, which another
-    release can resume and show its planner whole, so it holds no verb, even for a
-    `share_of` dividing its sides. `harness.agents.host.answers._share_units_refused` reads the
-    verb off the plan on record."""
+    """The payload is stored in the turn cursor, which another release can resume and show its
+    planner whole, so it has no verb.
+    """
     quotient = MethodChoiceNeeded(
         revision="rev1",
         step_id="per_person",
@@ -3296,10 +2989,7 @@ def test_a_quotients_replan_refusal_names_its_step_by_op_alone() -> None:
 
 
 def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
-    """`also_stopped` carries the rest of a wave's stops in the primary's own
-    per-kind shape, empty when the wave surfaced only the one outcome
-    (`harness.pipeline.execution.run.Run.execute`'s siblings, folded into the outcome
-    `_run_workflow` returns)."""
+    """`also_stopped` is empty when the wave surfaced one outcome."""
     sibling = RediscoveryNeeded(
         revision="rev1",
         step_id="fetch_population",
@@ -3349,21 +3039,12 @@ def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
     assert _replan_refusal(sibling, origins={})["also_stopped"] == []
 
 
-# --- the seed intake's wording ---------------------------------------------------
-
-
 def test_a_stale_reason_for_another_dataset_omits_a_spec_id_search_did_not_name() -> None:
     part = {"status": "definite"}
     unnamed = PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part)
     named = PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part, answered="spec_x")
     assert stale_reason(unnamed) == "Search now resolves it to another dataset"
     assert stale_reason(named) == "Search now resolves it to another dataset (spec_x)"
-
-
-# --- the switch node: a scope choice moved on the plan card, in code ----------
-
-
-# --- a switch onto a family the mint adds by a declared composite ----------------
 
 
 @pytest.mark.parametrize(
@@ -3396,12 +3077,8 @@ def test_a_repinned_requirement_keeps_its_series_code_only_where_the_new_dataset
     assert moved.source_code == ("DT.ODA.ALLD.CD" if kept else None)
 
 
-# --- early mints at the card offer ---------------------------------------------
-
-
 class _EarlySends:
-    """`EarlyMints`' send: records each call's arguments, then answers
-    `outcome`, raises it, or waits on `hold` first when one is set."""
+    """Answers `outcome`, raises it, or waits on `hold` first when one is set."""
 
     def __init__(self, outcome: str | Exception = "ok", *, hold: asyncio.Event | None = None):
         self.outcome = outcome
@@ -3426,9 +3103,7 @@ async def test_each_card_offered_starts_its_retrievals_once_with_the_arguments_e
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The first card starts its retrieval, an amendment's card starts its own,
-    a re-offer of that card starts nothing, and the run the approval starts
-    asks `get_data` with exactly the arguments the early call sent."""
+    """A re-offer of a card starts nothing."""
     plan_v1 = _planner_plan(question="kenya debt", schemas=real_schemas, stat_vars="sum")
     plan_v2 = _planner_plan(question="kenya debt, revised", schemas=real_schemas, stat_vars="sum")
     planner = _Planner(
@@ -3513,8 +3188,7 @@ async def test_an_early_mint_that_fails_is_logged_and_leaves_the_card_and_plan_a
 async def test_a_call_unsent_at_one_stream_end_logs_one_line_with_its_own_elapsed_time(
     real_schemas: list[ToolSchema], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A call still pending when the stream ends is logged unsent then, with
-    the seconds since its card was offered, and logs nothing when it ends."""
+    """It logs nothing more when it ends."""
     hold = asyncio.Event()
     sends = _EarlySends(hold=hold)
     now = [100.0]
@@ -3537,8 +3211,6 @@ async def test_a_call_unsent_at_one_stream_end_logs_one_line_with_its_own_elapse
 async def test_a_cards_early_calls_go_out_no_more_than_the_cap_at_once(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A card with more retrievals than the cap sends the cap's worth, and the
-    rest as those end."""
     wide = _with_retrievals(_planner_plan(schemas=real_schemas), 3)
     hold = asyncio.Event()
     sends = _EarlySends(hold=hold)
@@ -3555,8 +3227,6 @@ async def test_a_cards_early_calls_go_out_no_more_than_the_cap_at_once(
 
 
 def _with_retrievals(plan: Any, count: int) -> Any:
-    """`plan` with its one retrieval step `count` times over, unvalidated: only
-    `EarlyMints` reads it."""
     assert plan.workflow is not None
     (retrieval,) = [step for step in plan.workflow.steps if step.tool == _GET_DATA]
     return plan.model_copy(
@@ -3567,8 +3237,7 @@ def _with_retrievals(plan: Any, count: int) -> Any:
 async def test_offering_a_newer_card_withdraws_the_older_cards_calls_still_waiting_for_a_slot(
     real_schemas: list[ToolSchema], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The older card's call already out runs on; its calls still queued are
-    withdrawn unsent and logged, and the newer card's call goes out."""
+    """The older card's call already out runs on."""
     hold = asyncio.Event()
     sends = _EarlySends(hold=hold)
     early = EarlyMints(send=sends, max_concurrent=1, settle_s=3.0)
@@ -3608,9 +3277,7 @@ async def test_withdrawing_cancels_the_latest_cards_calls_still_waiting_for_a_sl
 async def test_evicting_a_conversation_withdraws_its_calls_still_waiting_for_a_slot(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The oldest conversation's record is dropped once `MAX_CONVERSATIONS` newer
-    conversations have offered. Its call already out runs on; its queued
-    calls never start."""
+    """The call already out runs on."""
     hold = asyncio.Event()
     sends = _EarlySends(hold=hold)
     early = EarlyMints(send=sends, max_concurrent=1, settle_s=3.0)
@@ -3661,30 +3328,24 @@ async def test_closing_early_mints_cancels_the_calls_still_running(
     await asyncio.sleep(0)
     assert len(sends.sent) == 1
 
-    # The harness shutdown shuts the process's gate, then closes the early mints.
     LIFECYCLE.shut()
     await early.aclose()
 
     assert sends.cancelled == 1
-    # An offer after the gate shut, as a cut segment's owed work can make at
-    # shutdown, starts nothing.
+    # A cut segment's owed work can make an offer after the gate shut.
     early.offer(_planner_plan(schemas=real_schemas))
     await asyncio.sleep(0)
     assert len(sends.sent) == 1
 
 
-# --- the stated-scope read the seed node starts ---------------------------------
-
 _PROJECTION_WORDS = "Kenya debt service projections to 2030"
 
-# A bound on a wait that only a regression makes long: the turn waiting on a
-# held reader, or a read never cancelled.
+# Only a regression makes this wait long.
 _REGRESSION_BOUND_S = 5.0
 
 
 class _HeldReader:
-    """A stated-scope reader that answers `reading` only once `release` is set,
-    recording each read and setting `cancelled` when a read is cancelled."""
+    """Answers `reading` only once `release` is set."""
 
     def __init__(self, reading: TextReading) -> None:
         self.reading = reading
@@ -3711,17 +3372,15 @@ def _reading_seed(reader: _HeldReader) -> Any:
 
 
 async def test_seed_goes_on_while_the_read_runs_and_a_later_read_takes_its_licence() -> None:
-    """The seed node starts the read of the turn's words and returns before
-    Search answers, so a turn whose first tool needs no licence never waits on
-    it. The planner's read, in a later node's state, awaits that read and takes
-    its licence, with no second call to Search."""
+    """A turn whose first tool needs no licence must not wait on Search. The planner's later read
+    takes the same read's licence.
+    """
     reader = _HeldReader(TextReading(named_years=(2030,), projection=True))
 
     async def turn() -> dict[str, Any]:
         current_user_message.set(_PROJECTION_WORDS)
         ctx = node_ctx(message=_PROJECTION_WORDS)
-        # In the turn's own task, as the loop runs a node, so the read it starts
-        # is the turn's.
+        # In the turn's task, as the loop runs a node, so the read it starts is the turn's.
         async with asyncio.timeout(_REGRESSION_BOUND_S):
             assert isinstance(await _reading_seed(reader).run(ctx, None), Next)
         assert LICENCE_STATE_KEY not in ctx.state
@@ -3745,8 +3404,7 @@ async def test_seed_goes_on_while_the_read_runs_and_a_later_read_takes_its_licen
 
 
 async def test_a_turn_cut_before_its_read_is_used_leaves_no_read_running() -> None:
-    """A turn cut while the read the seed started still runs, as a Stop or a
-    client that left cancels it, cancels that read with it."""
+    """As a Stop or a client that left cuts it."""
     reader = _HeldReader(TextReading(named_years=(2030,)))
     seeded = asyncio.Event()
 
@@ -3775,8 +3433,7 @@ async def test_closing_early_mints_waits_no_later_than_the_shutdown_deadline(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A call that does not unwind when cancelled holds the close only until the
-    shutdown's deadline, and is logged at WARNING."""
+    """A call that does not unwind when cancelled is logged at WARNING."""
     monkeypatch.setattr("common.service.lifecycle.SHUTDOWN_BUDGET_S", 0.0)
     unwind = asyncio.Event()
 

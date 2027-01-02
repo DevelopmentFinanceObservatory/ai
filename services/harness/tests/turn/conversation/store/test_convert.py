@@ -1,9 +1,5 @@
-"""`harness.turn.conversation.store.convert` over stored version 1 conversations.
-
-The inputs are a conversation's stored values holding recorded version 1 spec blocks;
-dfo-apis is the test kit's `SearchStub`, answering each import as dfo-apis' recorded
-answer does (`recorded_import`) and describing the dataset it imports to. The version 1
-fixtures of the conversion live here.
+"""`harness.turn.conversation.store.convert` over stored version 1 conversations, with dfo-apis
+answering each import as recorded.
 """
 
 from __future__ import annotations
@@ -33,6 +29,7 @@ from harness.cards.units.moves import UnitMove
 from harness.db.conversion import ConversionOutcome, StoredValues
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import Outcome, convert_conversation
+from harness.db.version_1 import scope_record
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.dataset_edit import DescribedAnswer
@@ -95,18 +92,15 @@ type _Request = httpx2.Request
 type _Response = httpx2.Response
 
 _FIXTURES: Final = Path(__file__).parents[3] / "fixtures"
-# Imported by dfo-apis' recorded answer.
 _DAC2A: Final[_Json] = json.loads(
     (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
 )
-# Refused by dfo-apis' recorded answer (422 `no_family`).
 _REFUSED: Final[_Json] = json.loads((_FIXTURES / "turn/family_spec_blocks.json").read_text())[
     "unemployment_rate_by_sex_spain"
 ]["parts"][0]["candidates"]["specs"][1]
 _V1: Final = _DAC2A["spec_id"]
 _GONE: Final = _REFUSED["spec_id"]
 _V2_HELD: Final = "spec_" + "2" * 32
-# The dataset dfo-apis' recorded answer imports `_V1` to.
 _IMPORTED: Final = recorded_import(_DAC2A["definition"]["identity"])
 assert isinstance(_IMPORTED, StubDataset)
 
@@ -220,8 +214,9 @@ async def test_a_version_1_conversation_holds_v2_parts_and_aliases_only() -> Non
 async def test_a_converted_turn_keeps_the_words_the_user_wrote(
     stored: _Json, words: list[str]
 ) -> None:
-    """A later question reads the prices an earlier one named from `user_words`, which
-    the release before `/v2` did not record; a message the harness wrote names none."""
+    """A later question reads the prices an earlier one named from `user_words`, which the release
+    before `/v2` did not record.
+    """
     record = _record(_DAC2A, user="Aid to Kenya in current US dollars?", **stored)
     async with serving_apis(SearchStub()):
         conversion = await converted(_values(record))
@@ -234,10 +229,9 @@ async def test_a_converted_turn_keeps_the_words_the_user_wrote(
 
 
 async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives() -> None:
-    """A reading's version 1 scope record, and a plan source's aligned basis holding
-    one, become the scope alternatives of the part the dataset was imported to, which
-    the strict `/v2` models read. An axis the user's words settled stays `asked` and one a
-    default settled becomes `assumed`, where the describe states every axis `held`."""
+    """An axis the user's words settled stays `asked` and one a default settled becomes `assumed`,
+    where the describe states every axis `held`.
+    """
     search = scope_search()
     async with serving_apis(search):
         conversion = await converted(v1_scoped_values())
@@ -254,7 +248,7 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
         if axis.active is not None
     } == {
         "measure_basis": ("measure_basis:net", "assumed"),
-        "provider": ("provider:inclusive", "asked"),
+        "flow_scope": ("flow_scope:inclusive", "asked"),
     }
     (source,) = record["plans"][0]["sources"]
     (basis,) = aligned_bases(record["plans"], read=())
@@ -262,10 +256,40 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
     assert basis.scope_options == reading.scope_options
 
 
+@pytest.mark.parametrize(
+    ("stored", "converted"),
+    [
+        pytest.param(
+            {"choice_id": "c", "axis": "provider"},
+            {"choice_id": "c", "axis": "flow_scope"},
+            id="decision",
+        ),
+        pytest.param(
+            {"part": "aid", "axis": "provider"}, {"part": "aid", "axis": "flow_scope"}, id="whole"
+        ),
+        pytest.param(
+            {"requested": "x", "axis": "provider"},
+            {"requested": "x", "axis": "flow_scope"},
+            id="dropped-choice",
+        ),
+        pytest.param(
+            {"planner_axes": ["measure_basis", "provider"]},
+            {"planner_axes": ["measure_basis", "flow_scope"]},
+            id="planner-axes",
+        ),
+        pytest.param({"by": "x", "axis": "provider"}, {"by": "x", "axis": "provider"}, id="role"),
+    ],
+)
+def test_a_version_1_record_takes_the_new_name_only_on_a_scope_axis(
+    stored: dict[str, Any], converted: dict[str, Any]
+) -> None:
+    assert scope_record(stored) == converted
+
+
 async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> None:
-    """A reading whose version 1 scope record names another base than the dataset it
-    read keeps the options of its own dataset. The user's inclusive count stays active
-    and asked, where the base's default is bilateral."""
+    """The version 1 scope record names another base, whose default is bilateral, than the dataset
+    the reading read.
+    """
     values = v1_scoped_values()
     (record,) = values.turns
     base_identity = copy.deepcopy(record["identities"][V1_SCOPED]["identity"])
@@ -282,7 +306,7 @@ async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> Non
     base_id = "spec_" + "b" * 32
     bilateral = StubDataset(
         part=scoped_part(
-            described_part(base_id, "Bilateral aid"), {"provider": "provider:bilateral"}
+            described_part(base_id, "Bilateral aid"), {"flow_scope": "flow_scope:bilateral"}
         ),
         definition={**imported.definition, "family": "bilateral"},
     )
@@ -299,13 +323,13 @@ async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> Non
         for axis in reading.scope_options.axes
         if axis.active is not None
     }
-    assert active["provider"] == ("provider:inclusive", "asked")
+    assert active["flow_scope"] == ("flow_scope:inclusive", "asked")
 
 
 async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_reading() -> None:
-    """The chip the answer offered before the conversion names the version 1 dataset
-    and its choice. At ingress it names the `/v2` dataset (`canonical_request`) and the
-    converted reading holds that choice, so the chip moves it with no stale note."""
+    """The chip names the version 1 dataset and its choice, and `canonical_request` renames the
+    dataset at ingress.
+    """
     async with serving_apis(scope_search()):
         conversion = await converted(v1_scoped_values())
     conversation = ConversationState(conversation_id="c")
@@ -339,8 +363,9 @@ async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_rea
 
 
 def _unit_served() -> StubDataset:
-    """`_IMPORTED` served in current US dollars, its described part listing constant 2024
-    US dollars alone beside them, where route 7 lists every base year from 1960 to 2025."""
+    """`_IMPORTED` in current US dollars. Its part lists only constant 2024 US dollars beside them,
+    where route 7 lists every base year from 1960 to 2025.
+    """
     current = {"currency": "USD", "prices": "current"}
     constant = {"currency": "USD", "prices": "constant", "base_year": 2024}
     shared = {"relation": "scope", "axis": "unit", "available": True}
@@ -369,14 +394,11 @@ def _unit_served() -> StubDataset:
 
 
 def _unit_card_values(*records: _Json) -> StoredValues:
-    """`_values` of `records`, its card one whose unit can change."""
     card = {"type": "line_chart", "unit_card": {"spec_id": _V1, "args": {}}}
     return replace(_values(*records), components={"card_1": card})
 
 
 async def _moved_to_constant(values: StoredValues, base_year: int) -> object:
-    """The answer to a move of the card of `values`, a converted conversation, to
-    constant `base_year` US dollars: its `UnitMove`, or the HTTP refusal."""
     conversation = ConversationState(conversation_id="c")
     apply_delta(
         conversation,
@@ -415,9 +437,6 @@ async def _moved_to_constant(values: StoredValues, base_year: int) -> object:
 
 
 class _DescribedFirstStub(SearchStub):
-    """A `SearchStub` noting, for each currencies read, the datasets it had answered a
-    describe of."""
-
     def __init__(self, **held: Any) -> None:
         super().__init__(**held)
         self._answered: list[str] = []
@@ -432,8 +451,7 @@ class _DescribedFirstStub(SearchStub):
 
 
 async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> None:
-    """The conversion reads the currencies of the imported dataset once it is described, so
-    its card moves to a base year the described part does not list."""
+    """The described part does not list the base year it moves to."""
     search = _DescribedFirstStub(imports={_V1: _unit_served()})
     async with serving_apis(search):
         conversion = await converted(_unit_card_values(_record(_DAC2A), _record(_DAC2A)))
@@ -460,7 +478,8 @@ async def test_a_converted_part_keeps_prices_the_user_named(
     basis: str, messages: list[str], fixed: bool
 ) -> None:
     """A described part states its unit `held`, whatever the user named, so prices they asked for
-    would take the default of a later chart. The model can name prices in a search too."""
+    would take the default of a later chart.
+    """
     block = copy.deepcopy(_DAC2A)
     block["resolved"]["facets"]["unit"]["request_basis"] = {"currency": "bound", "prices": basis}
     records = [_record(block, user=message) for message in messages]
@@ -471,8 +490,6 @@ async def test_a_converted_part_keeps_prices_the_user_named(
 
 
 class _UnlistedStub(SearchStub):
-    """A `SearchStub` whose route 7 answers 503, or, `silent`, answers nothing."""
-
     def __init__(self, *, silent: bool = False, **held: Any) -> None:
         super().__init__(**held)
         self._silent = silent
@@ -489,9 +506,6 @@ class _UnlistedStub(SearchStub):
 async def test_a_conversation_converts_whole_without_its_currencies(
     silent: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A currencies read that fails, or answers nothing within its deadline, is logged
-    and leaves the conversion whole: the card moves to the unit its described part lists,
-    and to no other."""
     monkeypatch.setattr(convert_module, "CURRENCY_OFFER_DEADLINE_S", 0.05)
     async with serving_apis(_UnlistedStub(silent=silent, imports={_V1: _unit_served()})):
         with caplog.at_level(logging.WARNING):
@@ -532,7 +546,6 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
         (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None, None),
         (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable", None),
         (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited", None),
-        # The route group serving the describe is not mounted, so `/v2` answers its own 404.
         (
             problem(404, "not_found", "stop", "no route"),
             None,
@@ -585,8 +598,6 @@ async def test_a_dataset_described_as_two_parts_becomes_a_history_stub() -> None
 
 
 async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
-    """Two version 1 datasets that differ only by window, imported to one `/v2` dataset,
-    leave one entry under its id, the first's, and a list naming both names it once."""
     other = copy.deepcopy(_DAC2A)
     identity = other["definition"]["identity"]
     identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
@@ -607,7 +618,6 @@ async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
 
 @pytest.mark.parametrize("holder", ["identity", "block", "keyed_block", "scope", "card"])
 async def test_only_a_dataset_whose_part_the_records_use_is_described(holder: str) -> None:
-    """A dataset held by its identity alone is imported, and described when a turn pins it."""
     other = copy.deepcopy(_DAC2A)
     identity = other["definition"]["identity"]
     identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
@@ -642,8 +652,6 @@ async def test_only_a_dataset_whose_part_the_records_use_is_described(holder: st
 async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two version 1 datasets convert one after the other when the process holds one
-    permit: their describes never overlap."""
     monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 1)
     monkeypatch.setattr(convert_module, "_REMOTE_PERMITS", weakref.WeakKeyDictionary())
     other = copy.deepcopy(_DAC2A)
@@ -661,8 +669,6 @@ async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
 
 
 def _windowed(start_year: int) -> _Json:
-    """`_DAC2A` over a window of its own from `start_year`, a version 1 dataset of
-    another id."""
     block = copy.deepcopy(_DAC2A)
     identity = block["definition"]["identity"]
     identity["requested_window"] = {
@@ -677,8 +683,7 @@ def _windowed(start_year: int) -> _Json:
 async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_import(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Six datasets convert while route 7 answers nothing, one call of each kind at a time:
-    the conversion waits one deadline for all six, not one each, and logs each as unread."""
+    """Route 7 answers nothing, and the conversion waits one deadline for all six datasets."""
     monkeypatch.setattr(convert_module, "CURRENCY_OFFER_DEADLINE_S", 0.4)
     monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 1)
     monkeypatch.setattr(convert_module, "CONVERSATION_CONCURRENCY", 1)
@@ -699,7 +704,6 @@ async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_i
             conversion = await converted(_values(_record(*blocks)))
 
     assert conversion.outcome is ConversionOutcome.CONVERTED
-    # Each block names the dataset it was made from too, which converts beside the six.
     imported = set(conversion.aliases.values())
     assert {dataset.id for dataset in datasets} < imported
     unread = [
@@ -713,8 +717,9 @@ async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_i
 async def test_a_describe_that_outlives_a_failed_conversion_starts_no_currencies_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One import raises while another waits for its answer. The conversion ends, and the
-    dataset imported and described after it reads no currencies, which nothing would stop."""
+    """One import raises while another waits for its answer, and nothing would stop a currencies
+    read started after that.
+    """
     answered, described = asyncio.Event(), asyncio.Event()
     read: list[str] = []
 
@@ -748,9 +753,6 @@ async def test_a_describe_that_outlives_a_failed_conversion_starts_no_currencies
 async def test_a_large_history_leaves_a_small_conversation_its_share_of_the_permits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With two process permits, one conversation holds one at most: a conversation of
-    six datasets loading first leaves the other permit to a conversation of one, which
-    converts while the large one still runs."""
     monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 2)
     monkeypatch.setattr(convert_module, "CONVERSATION_CONCURRENCY", 1)
     monkeypatch.setattr(convert_module, "_REMOTE_PERMITS", weakref.WeakKeyDictionary())
@@ -811,7 +813,7 @@ async def test_a_refused_dataset_leaves_every_structured_field_of_the_records() 
     assert moved["candidates"] == [new_id]
     assert moved["readings"][0]["candidates"] == [new_id]
     assert set(moved["warnings"]) == {new_id}
-    # A card keeps the id; a request naming it is refused at ingress.
+    # A card keeps the id, and a request naming it is refused at ingress.
     assert conversion.values.components["card_1"]["unit_card"]["spec_id"] == _GONE
 
 
@@ -829,8 +831,8 @@ async def test_a_failed_import_leaves_the_conversation_unconverted() -> None:
     "open_turn",
     [
         ({"orchestrator:pin_sources": {_V1: _DAC2A}}, copy.deepcopy(_DAC2A)),
-        # A plan awaiting approval, which the cursor holds as JSON text, pinning the
-        # version 1 id: converting it would move the plan's revision under the card.
+        # A plan awaiting approval pins the version 1 id, and converting it would move the plan's
+        # revision under the card.
         (
             {
                 "plan": json.dumps(
@@ -870,9 +872,7 @@ async def test_an_open_turn_holding_a_version_1_dataset_closes_abandoned(
 
 
 async def test_an_abandoned_turn_keeps_its_readings_on_their_imported_datasets() -> None:
-    """An open turn whose reading's block only its cursor holds (`turn_specs`) closes
-    `abandoned` with the reading naming the `/v2` dataset the block's identity imports
-    to, so no version 1 id is left in a record."""
+    """Only the open turn's cursor has the reading's block (`turn_specs`)."""
     values = StoredValues(
         turn_state={
             "turn_index": 0,
@@ -944,7 +944,6 @@ def test_conversation_ids_answer_canonical_in_as_canonical_id() -> None:
 
 
 async def _stored(engine: AsyncEngine, conversation_id: str) -> int:
-    """An unstamped conversation holding one closed turn reading the version 1 block."""
     async with engine.begin() as conn:
         pk = (
             await conn.execute(
@@ -1000,8 +999,8 @@ async def test_a_load_whose_conversion_fails_serves_nothing(pg_engine: AsyncEngi
     assert KEY_CONVERTED not in turn_state
 
 
-# A card stored before the conversion, drawing `_V1` for Uganda as the recipient
-# under its version 1 scope, and the fetch a reading of `_V1` stored the same way.
+# A card stored before the conversion, drawing `_V1` for Uganda, and the fetch a reading of `_V1`
+# stored the same way.
 _UGANDA_SCOPE: Final[_Json] = {"entities": {"destination": ["dcid:country/UGA"]}}
 _SCOPED_CARD: Final[_Json] = {
     "type": "line_chart",
@@ -1012,8 +1011,8 @@ _SCOPED_FETCH: Final[_Json] = {
     "summary": "fetched",
     "args": [{"spec_id": _V1, "stat_vars": "sum", "scope": _UGANDA_SCOPE}],
 }
-# The route 5 `set` and `clear` standing for `_UGANDA_SCOPE` over the definition
-# `_V1` is imported to, which binds a provider and Kenya. The scope names no provider.
+# Route 5's edit for `_UGANDA_SCOPE`. The imported definition binds a provider and Kenya, and the
+# scope names no provider.
 _UGANDA_EDIT: Final[_Json] = {
     "set": {"roles": {"recipient": ["country/UGA"]}},
     "clear": ["roles.provider"],
@@ -1022,7 +1021,6 @@ _COPY: Final = "spec_" + "c" * 32
 
 
 def _uganda_copy(body: Mapping[str, Any]) -> StubDataset | None:
-    """Route 5's copy of `_IMPORTED` for Uganda, for the edit `_UGANDA_EDIT` of it."""
     if dict(body) != {"base": _IMPORTED.id, **_UGANDA_EDIT}:
         return None
     definition = {**_IMPORTED.definition, "roles": {"recipient": ["country/UGA"]}}
@@ -1033,10 +1031,6 @@ def _uganda_copy(body: Mapping[str, Any]) -> StubDataset | None:
 
 
 async def test_a_converted_card_and_chip_load_through_the_strict_models() -> None:
-    """A card and a reading's fetch stored under a version 1 scope convert to the edit
-    route 5 stores for it. The card draws the copy, with its places and its arguments
-    kept, and the turn records the copy's definition. The fetch's arguments hold the
-    edit, which route 5's own model takes over the imported dataset."""
     record = _record(_DAC2A)
     record["readings"][0]["fetch"] = _SCOPED_FETCH
     values = replace(_values(record), components={"card_1": _SCOPED_CARD})
@@ -1063,7 +1057,6 @@ async def test_a_converted_card_and_chip_load_through_the_strict_models() -> Non
     assert reading.fetch is not None
     (args,) = reading.fetch.args
     assert args == {"spec_id": new_id, "stat_vars": "sum", "edit": _UGANDA_EDIT}
-    # The card's fetch, which the next turn's model reads, holds the same edit.
     assert conversion.values.components["card_1"]["fetched_with"] == args
     edit = DatasetEdit.model_validate({"base": args["spec_id"], **args["edit"]})
     assert edit.body() == {"base": new_id, **_UGANDA_EDIT}
@@ -1079,9 +1072,7 @@ def _uganda_copy_definition() -> Mapping[str, Any]:
 async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
     pg_engine: AsyncEngine, down: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A stored card under a version 1 scope whose copy route 5 fails to store, or route
-    6 fails to define, is not converted. The load refuses it retryable, leaves the
-    conversation unstamped, and keeps the card's scope for a later load."""
+    """The conversation stays unstamped and the card keeps its scope, so a later load converts it."""
     clock = await StoreClock.start(pg_engine)
     pk = await _stored(pg_engine, "conv-card")
     async with pg_engine.begin() as conn:
@@ -1097,7 +1088,6 @@ async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
     if down == "route-5":
         search = SearchStub(edits=lambda _: unavailable)
     else:
-        # Route 5 stores the copy and only route 6's read of its definition fails.
         search = SearchStub(edits=_uganda_copy, refuse={_COPY: unavailable})
 
     async with serving_apis(search):
@@ -1121,9 +1111,9 @@ async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
 
 
 async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) -> None:
-    """The load's conversion takes no DDL and not the migrations' advisory lock: it
-    converts while another session holds that lock, and under an event trigger
-    refusing any DDL."""
+    """It converts while another session has the migrations' advisory lock, and under an event
+    trigger refusing any DDL.
+    """
     clock = await StoreClock.start(pg_engine)
     await _stored(pg_engine, "conv-load")
     store = StudioStore(pg_engine, **clock.store_kwargs)
@@ -1162,9 +1152,6 @@ async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) 
 
 
 class _LockProbe(SearchStub):
-    """A `SearchStub` that, at each describe, reads the locks other sessions hold on the
-    `conversations` table and whether conversation `pk`'s row can be locked at once."""
-
     def __init__(self, engine: AsyncEngine, pk: int) -> None:
         super().__init__()
         self._engine, self._pk = engine, pk
@@ -1198,8 +1185,6 @@ class _LockProbe(SearchStub):
 async def test_a_load_asks_dfo_apis_holding_no_lock_or_transaction(
     pg_engine: AsyncEngine, read: str
 ) -> None:
-    """While the conversion's describe runs, no other session holds any lock on the
-    `conversations` table, so no transaction is open on it and its row locks at once."""
     clock = await StoreClock.start(pg_engine)
     pk = await _stored(pg_engine, "conv-load")
     store = StudioStore(pg_engine, **clock.store_kwargs)
@@ -1221,8 +1206,9 @@ async def test_a_load_asks_dfo_apis_holding_no_lock_or_transaction(
 async def test_a_conversation_changed_while_it_converts_converts_again(
     pg_engine: AsyncEngine, changes: int
 ) -> None:
-    """A write landing between the conversion's read and its lock sends the conversion
-    round once more. A second such write leaves the conversation `busy`, unwritten."""
+    """A write lands between the conversion's read and its lock. A second such write leaves the
+    conversation `busy`, unwritten.
+    """
     pk = await _stored(pg_engine, "conv-load")
     calls = 0
 
@@ -1298,8 +1284,6 @@ async def test_a_pool_or_connect_failure_is_refused_retryable(
     assert pending.value.outcome == "error"
 
 
-# A card's stored lineage: the one retrieval of the sum by year of health aid to Kenya, as
-# a plan run recorded it, its version 1 manifest minted for `definition`'s dataset.
 _RECORDED_LINEAGE: Final[_Json] = json.loads(
     (_FIXTURES / "cards/recorded_plan_sum_card.json").read_text()
 )["lineage"][0]
@@ -1307,7 +1291,6 @@ _FRAME_VERSION: Final = _RECORDED_LINEAGE["content_version"]
 
 
 def _v1_lineage(block: _Json) -> _Json:
-    """The recorded card lineage row, its retrieval minted for `block`'s dataset."""
     spec_id = block["spec_id"]
     manifest = copy.deepcopy(_RECORDED_LINEAGE["manifest"])
     manifest["definition"] = copy.deepcopy(block["definition"]) | {"spec_id": spec_id}
@@ -1322,9 +1305,9 @@ def _v1_lineage(block: _Json) -> _Json:
 
 
 async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -> None:
-    """A converted lineage keeps the version 1 pair the version was stored under, which
-    dfo-apis' version routes serve it at. Only the dataset the retrieval asked for moves
-    to the `/v2` dataset it was imported to."""
+    """dfo-apis' version routes serve the version at its version 1 pair, so only the dataset the
+    retrieval asked for moves.
+    """
     stored = _v1_lineage(_DAC2A)
     values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
     async with serving_apis(SearchStub()):
@@ -1353,8 +1336,6 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
 
 
 async def test_a_lineage_mixing_stored_shapes_is_converted_whole() -> None:
-    """An entry holding a version 1 manifest beside a version result that names its dataset
-    by a bare id is kept, with both members read as version results."""
     stored = _v1_lineage(_DAC2A)
     result = version_result(version_facts(dataset=_V1, version=_FRAME_VERSION))
     bare = {**result, "version": {**result["version"], "dataset": _V1}}
@@ -1368,8 +1349,9 @@ async def test_a_lineage_mixing_stored_shapes_is_converted_whole() -> None:
 
 
 async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:
-    """A `spec_id` beside a `content_version` names a stored version, which dfo-apis
-    serves at the pair it was minted as. The card's own dataset moves."""
+    """A `spec_id` beside a `content_version` names a stored version, served at the pair it was
+    minted as.
+    """
     pair = {"spec_id": _V1, "content_version": _FRAME_VERSION}
     values = replace(
         _values(_record(_DAC2A)),
@@ -1450,8 +1432,6 @@ def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
     }
 
 
-# Each reader of a card's lineage, with what it states of the recorded retrieval once the
-# load converted it.
 _READERS: Final = {
     "served_ref": (
         lambda lineage: lineage.lineage[0].served_ref,
@@ -1486,8 +1466,6 @@ _READERS: Final = {
 async def test_each_reader_of_a_loaded_card_lineage_states_its_converted_retrieval(
     pg_engine: AsyncEngine, reader: str
 ) -> None:
-    """A conversation stored with a card whose lineage holds a version 1 manifest loads
-    with that lineage holding a version result, which each reader states."""
     _, lineage, _ = await _loaded_lineage(pg_engine)
     read, expected = _READERS[reader]
 
@@ -1498,10 +1476,9 @@ async def test_each_reader_of_a_loaded_card_lineage_states_its_converted_retriev
 async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_imported_to(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The card on a converted lineage reads its stored version at the version 1 pair and
-    changes the `/v2` dataset. The served version's dataset has no block, and its
-    definition on record is the one it was imported to, so the card draws that dataset
-    over the imported one's block."""
+    """The stored version's dataset has no block, and its definition on record is the one it was
+    imported to.
+    """
     new_id, lineage, state = await _loaded_lineage(pg_engine)
     blocks = card_unit.ConversationBlocks(
         state.turn.specs, state.turns, definitions=state.held_definition
@@ -1511,7 +1488,6 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
     card = card_unit.unit_card(component, lineage, blocks)
 
     assert card is not None
-    # The card draws the served version's dataset, which binds no other places.
     served = parse_retrieved(lineage.lineage[0].manifest).version.dataset.id
     assert (card.spec_id, card.dataset_id, card.places) == (new_id, served, None)
 

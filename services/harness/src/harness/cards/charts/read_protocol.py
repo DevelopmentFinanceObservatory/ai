@@ -1,4 +1,4 @@
-"""How a surface reads a chart's frame for `decide`: `RowReader`, `PLACEMENT_FAULT` and `decide_with_reads`, which runs the reads a decision asks for."""
+"""How a surface reads a chart's frame for `decide`."""
 
 from __future__ import annotations
 
@@ -27,13 +27,10 @@ from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 logger = logging.getLogger(__name__)
 
-# The most reads one decision asks for: the frame's rows, then the members'
-# kinds with the rows once more.
+# The frame's rows, then the members' kinds with the rows once more.
 MOST_READS = 2
 
-# The refusal body of a decision that asked for more reads than `MOST_READS`, a
-# fault inside DFO. It is written for Studio's model, which tells the user; `/mcp`
-# words the refusal in its own sentence.
+# Written for Studio's model, which tells the user. `/mcp` words the refusal differently.
 PLACEMENT_FAULT = (
     "DFO could not place this chart on its frame. This is a fault inside DFO, not "
     "in the call's arguments: drawing this chart again meets the same fault. Do not "
@@ -42,13 +39,9 @@ PLACEMENT_FAULT = (
 
 
 class RowReader(Protocol):
-    """How a surface reads a chart's frame for `decide_with_reads`: its rows under a
-    `PlacementQuery` and its members' kind cells, each None when the read fails or
-    runs out; whether it rolls, which raises the surface's own refusal when that
-    cannot be known; how the plan behind it ranks its members, or why that was not read
-    where a later read may pass; and whether its members' kinds can be read
-    (`ChartFacts.reads_kinds`), which raises the surface's refusal of a read that
-    failed for now."""
+    """How a surface reads a chart's frame. `rows` and `kinds` give None when the read fails or runs
+    out. `rolls` and `reads_kinds` raise the surface's refusal when they cannot be answered.
+    """
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None: ...
 
@@ -62,8 +55,7 @@ class RowReader(Protocol):
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
-        """The exception types by which `rolls` refuses: a read withheld, or one
-        that ran out of time. Any other exception is a fault."""
+        """The exception types by which `rolls` refuses. Any other exception is a fault."""
         ...
 
 
@@ -77,20 +69,13 @@ async def decide_with_reads(
     frame_ref: Mapping[str, Any],
     limits: ChartLimits,
 ) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
-    """`decide` of `request` under `limits`, running each read it asks for
-    through `reader` (`_placed`), with the reads' `Placement` the decision gave.
-    Both Studio's `make_charts` and `/mcp`'s `chart` decide through it.
+    """`decide` of `request`, running each read it asks for through `reader`, with the `Placement`
+    they gave.
 
-    Whether the frame rolls is read once (`ReadsRolls`), kept on `placement`, and
-    counts against no other bound; so is whether its members' kinds can be read
-    (`ReadsKinds`), whose refusal goes up to the caller, and how the plan behind it ranks
-    its members (`ReadsRanking`). A rolls read the reader
-    refuses (`RowReader.refusals`) gives the ask's fallback when it has one, and
-    otherwise its refusal goes up to the caller; any other exception is logged as a
-    fault and raised. A decision that asks for more than `MOST_READS` row reads, or for
-    the rolls, `ReadsKinds` or `ReadsRanking` read a second time, is a fault in `decide`: it
-    is logged at ERROR, naming `frame_ref`, and refused `chart_not_drawn`
-    (`reads_exhausted`)."""
+    A refused rolls read gives the ask's fallback, or else goes up to the caller. Asking for more
+    than `MOST_READS` row reads, or for another read a second time, is a fault in `decide`, logged
+    at ERROR.
+    """
     reads = 0
     rolls_read = placement.rolls is not None
     kinds_known = placement.reads_kinds is not None
@@ -144,16 +129,14 @@ async def decide_with_reads(
 
 
 def _reads_exhausted() -> ChartRefusal:
-    """The refusal of a decision that asked for more reads than it is given."""
     refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
     return ChartRefusal(refusal=refusal, rule="reads_exhausted")
 
 
 async def _placed(reads: Reads, prior: Placement, reader: RowReader) -> Placement:
-    """What `reads` gives: one read of the frame's rows, or the members' kinds and
-    one read with them, kept beside what `prior` already holds, whether the frame
-    rolls included. A kind read, or the read after it, that fails leaves `prior`'s
-    facts, marked as having asked."""
+    """What `reads` gives, beside what `prior` has. A failed kinds read, or the row read after it,
+    leaves `prior`'s facts, marked as having asked.
+    """
     if not reads.kinds:
         return replace(prior, facts=await reader.rows(reads.query), read=True)
     tried = replace(prior, kinds_tried=True)

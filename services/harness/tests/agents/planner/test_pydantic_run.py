@@ -1,11 +1,4 @@
-"""The planner's Pydantic AI run (`harness.agents.planner.pydantic_run.run_planner`) on a scripted
-client.
-
-Each test drives `run_planner` over a few small tools, declared as the served
-planner declares its own (`harness.agents.models.gemini_agent.declared_tool`), whose functions
-say what each call does, so each test reads the run loop alone: what it yields,
-when it stops, what it keeps, and what it logs.
-"""
+"""The planner's Pydantic AI run loop, over a few small tools and a scripted client."""
 
 from __future__ import annotations
 
@@ -54,9 +47,6 @@ def _tool(
     *,
     ends: Callable[[dict[str, Any]], bool] = lambda answer: False,
 ) -> Tool[PlannerDeps]:
-    """A tool whose call answers `answer()` and ends the run when `ends` says its
-    answer does."""
-
     async def call(ctx: RunContext[PlannerDeps], **raw: Any) -> dict[str, Any]:
         result = answer()
         if ends(result):
@@ -70,7 +60,6 @@ def _tool(
 
 
 def _propose(*answers: dict[str, Any]) -> Tool[PlannerDeps]:
-    """A `propose` tool answering `answers` in turn, ending the run on an `ok` one."""
     left = list(answers)
 
     def answer() -> dict[str, Any]:
@@ -114,7 +103,6 @@ def _kinds(items: Sequence[PlannerItem]) -> list[str]:
 
 
 def _answers(*answers: tuple[str, str, dict[str, Any]]) -> PlannerAnswers:
-    """The answers of a response's calls, each given as its tool, id and answer."""
     return PlannerAnswers(
         answers=tuple(
             types.FunctionResponse(id=call_id, name=name, response=answer)

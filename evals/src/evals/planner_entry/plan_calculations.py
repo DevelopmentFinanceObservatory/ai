@@ -1,13 +1,8 @@
 """Write each reference plan's calculations, as the harness compiles the plan today.
 
-`services/data-mcp/tests/get_data/test_reference_plans.py` compiles the verbs of
-`services/analysis-mcp/tests/fixtures/reference_plan_calculations.json` over the datasets
-they read. Neither service imports the harness, so this script writes the file from the
-cases' recordings, with no model call and no network, and
-`evals/tests/planner_entry/test_planner_entry_eval.py` compares each plan with it. A plan
-that calculates nothing has no entry. When a plan does not compile, as with a setting the
-services need unset, the script names the plan and the reason, exits 1 and leaves the file
-as it was.
+data-mcp's `test_reference_plans.py` compiles the verbs in `reference_plan_calculations.json` and
+cannot import the harness, so this script writes the file from the cases' recordings. A plan that
+does not compile exits 1 and leaves the file as it was.
 
     just eval-planner-entry-calculations
 """
@@ -39,10 +34,9 @@ CALCULATIONS = (
 
 
 def calculations(name: str, plan: Plan) -> dict[str, Any] | None:
-    """The calculations of the compiled `plan`, or `None` where it has none: the datasets it
-    reads with their definitions and units, the reading of each, the verbs over them, and
-    those that answer an ask. A frame's columns are its key columns and each side its
-    dataset leaves open."""
+    """`None` where the plan calculates nothing. A frame's columns are its key columns and each side
+    its dataset leaves open.
+    """
     workflow = plan.workflow
     assert workflow is not None
     datasets: dict[str, Any] = {}
@@ -81,11 +75,6 @@ class NotCompiled(Exception):  # noqa: N818 -- the state of one plan, not a faul
 
 
 async def reference_calculations(task: Task) -> dict[str, Any] | None:
-    """The `calculations` of `task`'s reference plan, compiled over its recording.
-
-    Raises:
-        NotCompiled: The plan did not compile.
-    """
     recording = load_recording(task.id)
     calls = TranslationCalls(recording.get("translation") or {}, schemas=await tool_schemas())
     run = await accepted_run(task, recording, task_payloads(task)[0], calls)
@@ -96,7 +85,6 @@ async def reference_calculations(task: Task) -> dict[str, Any] | None:
 
 
 def _reason(error: str | None) -> str | None:
-    """What `error` (`Admitted.error`) says before its traceback."""
     if error is None:
         return None
     return error.partition("\nTraceback ")[0].strip()

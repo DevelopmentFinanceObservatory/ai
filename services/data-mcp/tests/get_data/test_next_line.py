@@ -1,10 +1,6 @@
-"""The `Next:` line of the moves `get_data` puts in its result's `_meta`, rendered from
-the moves as the result carries them, each under the verb that names it
-(`common.moves.jev.start_next_line`, in `_served`). The `/mcp` parent offers the same
-moves as `run_steps` operations (`harness.public_mcp.tools.steps.next_projection`).
-
-A stored version's result carries the moves its rows allow
-(`version_path.read_stored_version`)."""
+"""The `/mcp` parent offers the same moves as `run_steps` operations
+(`harness.public_mcp.tools.steps.next_projection`).
+"""
 
 from __future__ import annotations
 
@@ -42,8 +38,6 @@ from . import test_version_path as version_routes
 
 
 async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult:
-    """`result` with the `Next:` line of the moves its `_meta` carries appended to its
-    digest, each move under the verb that names it."""
     text = text_of(result)
     carried = frame_moves(result.meta)
     if carried is None:
@@ -62,16 +56,11 @@ async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult
     )
 
 
-# A call for the dataset as stored reads the stored version through the `/v2` version
-# routes (`data_mcp.get_data.version_path`), and its two-row frame offers the moves its
-# rows allow.
 _VERSION_LINE = "Next: filter, write_component"
 
 
 @pytest.fixture
 def stored_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    """dfo-apis' storage answers the version's Parquet file at its signed URL, and the
-    frame store is a fresh one."""
     monkeypatch.setattr(
         version_path,
         "storage_transport",
@@ -90,7 +79,6 @@ def stored_version(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _get_version(
     facts: Mapping[str, Any] | None = None, **arguments: object
 ) -> CallToolResult:
-    """`get_data` with no scope, reading the stored version of `facts`."""
     apis = version_routes._apis(
         {
             ("POST", version_routes._VERSIONS): [

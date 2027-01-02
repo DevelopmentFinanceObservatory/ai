@@ -1,15 +1,6 @@
-"""The search digest's entries for each recorded v1 envelope, as v1's digest read them.
-
-`tests/fixtures/v1_digest_entries.json` maps each valid pair's v2 file name in
-`tests/fixtures-v2/manifest.json` to the `DigestEntries` v1's resolve-envelope reader
-gathered from the pair's v1 envelope. data-mcp no longer reads v1 envelopes, so the digest
-equality tests compare `collect_v2` with these recorded entries.
-
-The file encodes a dataclass or `HeldBack` as an object whose `$` member names its class,
-beside its fields; a tuple as a list; and every other value as itself. A recorded member
-the digest class has no field for (scope entries, facet value lines, ambiguous source
-wordings, the no-data gate) is left out when decoding. A no-data entry's `gap`, which v1
-does not state, is read from its `reason`.
+"""Recorded in `tests/fixtures/v1_digest_entries.json`, since data-mcp does not read v1 envelopes.
+An object's `$` member names its class, and a tuple is a list. A recorded member the digest class
+has no field for is left out.
 """
 
 from __future__ import annotations
@@ -52,11 +43,14 @@ def _recorded() -> dict[str, Any]:
 
 
 def names() -> frozenset[str]:
-    """The v2 file names whose v1 entries are recorded."""
     return frozenset(_recorded())
 
 
 def v1_entries(name: str) -> digest.DigestEntries:
-    """The entries v1's digest gathered from the v1 envelope of the pair whose v2 file is
-    `name`."""
-    return _decode(_recorded()[name])
+    """Version 1's `provider` scope axis goes under its `/v2` name."""
+    entries: digest.DigestEntries = _decode(_recorded()[name])
+    for part in entries.parts:
+        for choice in getattr(part.body, "scope_choices", ()):
+            if choice.axis == "provider":
+                object.__setattr__(choice, "axis", "flow_scope")
+    return entries

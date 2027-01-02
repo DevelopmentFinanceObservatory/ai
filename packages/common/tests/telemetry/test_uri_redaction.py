@@ -1,5 +1,3 @@
-"""`common.telemetry.uri_redaction`: credentials cut out of the URIs in exported spans."""
-
 from __future__ import annotations
 
 import json
@@ -20,7 +18,6 @@ from opentelemetry.trace import Status, StatusCode
 
 _ARTIFACT = f"dfo://artifact/spec_{'1' * 32}/cv_2/sha256:{'3' * 64}"
 _SECRET = _ARTIFACT.removeprefix("dfo://artifact")
-# A V4 signed URL of the shape apis mints, and a V2 one.
 _SIGNED_PATH = "https://storage.googleapis.com/dfo-artifacts/working/abc.csv"
 _SIGNED_V4 = (
     f"{_SIGNED_PATH}?X-Goog-Algorithm=GOOG4-RSA-SHA256"
@@ -32,7 +29,6 @@ _SIGNED_V2 = (
     f"{_SIGNED_PATH}?GoogleAccessId=sa%40proj.iam.gserviceaccount.com&Expires=1790000000"
     "&Signature=abc%2Fdef%3D"
 )
-# An AWS presigned URL, an Azure SAS URL and an OAuth access-token URL.
 _AWS_PATH = "https://dfo-exports.s3.eu-west-1.amazonaws.com/working/abc.csv"
 _AWS_PRESIGNED = (
     f"{_AWS_PATH}?X-Amz-Algorithm=AWS4-HMAC-SHA256"
@@ -110,9 +106,8 @@ def test_redact_uris_drops_the_query_of_a_signed_url(url: str, cut: str) -> None
     assert redact_uris(f"fetch {url} now") == f"fetch {cut} now"
 
 
-# A URL in each form a span carries one: written out in free text, in a JSON
-# string with `/`, `&` and `=` escaped, and percent-encoded as the last query
-# value in a request line.
+# In free text, in a JSON string with its separators escaped, and percent-encoded as the last query
+# value.
 _FORMS = [
     pytest.param(lambda url: f"fetch {url} now", id="written"),
     pytest.param(
@@ -222,14 +217,12 @@ def test_redact_uris_drops_the_query_and_fragment_of_any_http_url(uri: str, cut:
 def test_redact_uris_ends_the_path_it_keeps_at_a_query_in_any_form(
     text: str, redacted: str
 ) -> None:
-    """The path kept holds no `?` or `#`, written out, percent-encoded or
-    JSON-escaped, so no query survives in it once decoded."""
+    """No query may survive in the path once it is decoded."""
     assert redact_uris(text) == redacted
 
 
-# URLs whose path or query holds a character RFC 3986 allows unencoded (`'`,
-# `]`, `>`) or a non-ASCII letter, which a serialiser with `ensure_ascii`
-# writes as a `\uXXXX` escape.
+# RFC 3986 allows `'`, `]` and `>` unencoded, and a serialiser with `ensure_ascii` writes a
+# non-ASCII letter as a JSON escape.
 _AWKWARD_URLS = [
     pytest.param(
         "https://en.wikipedia.org/wiki/C\u00f4te_d'Ivoire?access_token=SECRET",
@@ -344,14 +337,11 @@ def test_redact_uris_drops_a_query_that_follows_the_host_or_an_encoded_separator
 def test_redact_uris_keeps_the_punctuation_that_closes_a_url_with_a_query(
     text: str, redacted: str
 ) -> None:
-    """What follows a query up to whitespace or a quote is dropped, except the
-    closing punctuation at its end."""
     assert redact_uris(text) == redacted
 
 
 def test_redact_uris_drops_the_rest_of_a_query_string_after_an_encoded_urls_query() -> None:
-    """A percent-encoded URL runs to whitespace like a written-out one, so a raw
-    `&` in its query cannot end it early."""
+    """A raw `&` in a percent-encoded URL's query cannot end it early."""
     text = f"GET /r?u={quote(_AWS_PRESIGNED, safe='')}&x=1 HTTP/1.1"
     assert redact_uris(text) == f"GET /r?u={quote(_AWS_PATH, safe='')} HTTP/1.1"
 
@@ -394,8 +384,6 @@ def test_redact_uris_cuts_a_uri_with_userinfo_and_drops_the_userinfo(
     assert redact_uris(text) == redacted
 
 
-# Text glued to a URI's left: JSON escapes of a newline, a tab and a non-breaking
-# space, a plain space, a percent-encoded newline, and a word and full stop.
 _GLUED = [
     pytest.param(lambda uri: json.dumps("link:\n" + uri), id="json-newline"),
     pytest.param(lambda uri: json.dumps({"text": "link:\n" + uri}), id="json-object"),
@@ -542,8 +530,7 @@ def test_redact_uris_keeps_a_parenthesis_in_a_signed_urls_path(text: str, redact
     ],
 )
 def test_redact_uris_scans_long_repetitive_text_in_linear_time(text: str) -> None:
-    """A scan that retried a run from each of its characters would take tens of
-    seconds here."""
+    """A scan that retried a run from each of its characters would take tens of seconds."""
     started = time.perf_counter()
     redact_uris(text)
     assert time.perf_counter() - started < 1.0

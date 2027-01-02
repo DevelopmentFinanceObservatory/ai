@@ -1,19 +1,4 @@
-"""Reads a `/v2` answer of data-mcp's `search` into the sources a plan can select.
-
-data-mcp's `search` answers with dfo-apis' route 4 answer under `SEARCH_ANSWER_META_KEY`: one entry in `parts` per part asked, each with
-its own `status`, a `definite` part naming its `dataset`, a `candidates` part its
-`candidates`, and a `no_data` or `unsupported` part its `refusal`. `source_of_answer`
-reads a part, and `source_of_offered_entry` one entry it offers, as a `SelectedSource` from the answer's own
-members and the dataset's stored definition, and `outcome_from_answer` reads the one
-part discovery asks into a `DiscoveryOutcome`, with the readings of an ambiguous
-entity or source its refusal offers (`ambiguous_entity_readings`,
-`ambiguous_source_readings`). `words_unread`
-and `served_years` read a part's refusal and coverage.
-
-`entry_block` holds a part, or an entry it offers, as the stored turn state keeps one
-(the orchestrator's searches, fetch, pins and cards): whole, under `ANSWER_ENTRY_KEY`,
-beside the dataset it names.
-"""
+"""Read a `/v2` answer of data-mcp's `search` into the sources a plan can select."""
 
 from __future__ import annotations
 
@@ -67,11 +52,8 @@ from harness.plan.terms.workflow import (
     UnitInForce,
 )
 
-# The `/v2` name kinds that name a party or a place, whose `about` names the column.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
-# The role column each public entity role of a part's `entity_axes` names.
 _ROLE_COLUMNS = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
-# The name origins of a source the part was asked for, and of one it was asked to leave out.
 _ASKED_SOURCE_ORIGINS = {"asked": "include", "excluded": "exclude"}
 
 
@@ -92,38 +74,27 @@ UNRESOLVED_REFUSALS = frozenset(
         "timed_out",
     }
 )
-"""The route 4 refusal codes of a `no_data` part whose words the answer could not read:
-a source, code, entity, role, unit or variable it resolved to nothing or to several, and
-a read cut off by its deadline. The contract's problem registry gives each `in_answer`
-with action `fix`, or `retry` for `timed_out`. Every other `no_data` refusal read the
-words and found no data for them."""
+"""The `no_data` codes of a part whose words the answer could not read, or whose read timed out.
+Every other `no_data` code read the words and found no data for them.
+"""
 
 
 def words_unread(part: Mapping[str, object]) -> bool:
-    """Whether `part` refused an ask it could not read: `unsupported`, or `no_data` with
-    a refusal in `UNRESOLVED_REFUSALS`."""
     status = part.get("status")
     code = mapping(part.get("refusal")).get("code")
     return status == "unsupported" or (status == "no_data" and code in UNRESOLVED_REFUSALS)
 
 
 def served_years(part: Mapping[str, object]) -> tuple[int, int] | None:
-    """The first and last years `part`'s coverage states it serves; `None` when it
-    states either not as a whole year."""
     coverage = mapping(part.get("coverage"))
     start, end = coverage.get("from"), coverage.get("to")
     return (start, end) if whole(start) and whole(end) else None
 
 
 def years_beside(part: Mapping[str, object], definition: Mapping[str, Any]) -> str | None:
-    """The data line counting the members with data in the year `part`, whose `definition`
-    asks for the latest year, serves and in the years around it, such as "years: 55
-    providers have data for 2025 (served), 64 for 2024, 61 for 2023".
-
-    The counts are the part's `coverage.recent_years`, newest first, on the one side it
-    leaves open. `None` for any other window, for a part leaving no side or both open, for
-    counts that do not differ or leave out the served year, and where the part states none,
-    as an answer of a dfo-apis that predates them does."""
+    """A line counting the members with data in the latest year `part` serves and the years around
+    it.
+    """
     if (identity_window(definition) or {}).get("kind") != "latest":
         return None
     served = served_years(part)
@@ -148,19 +119,14 @@ def years_beside(part: Mapping[str, object], definition: Mapping[str, Any]) -> s
 
 
 def dataset_id(entry: Mapping[str, object]) -> str | None:
-    """The id of the dataset a `/v2` part, candidate or alternative names."""
     return text(mapping(entry.get("dataset")).get("id"))
 
 
 def entry_sentence(entry: Mapping[str, object]) -> str | None:
-    """The sentence a `/v2` part or candidate states, else an alternative's label."""
     return text(entry.get("sentence")) or text(entry.get("label"))
 
 
 def offered_entries(part: Mapping[str, object]) -> list[Mapping[str, Any]]:
-    """The entries `part` offers in place of one dataset, each naming its dataset: a
-    `candidates` part's candidates, a `no_data` part's nearest alternatives, and none on
-    any other status."""
     status = part.get("status")
     if status == "candidates":
         offered = sequence(part.get("candidates"))
@@ -178,13 +144,10 @@ def offered_entries(part: Mapping[str, object]) -> list[Mapping[str, Any]]:
 def source_mentions(
     part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
 ) -> list[dict[str, str]]:
-    """The sources `part`'s names say it was asked for or asked to leave out, each as a
-    `ResolvedSourceMention` row: the words the search sent for it as `text`
-    (`_sent_source`), else its label, its node as `ref`, and its polarity.
+    """The sources `part` was asked for or to leave out, as `ResolvedSourceMention` rows.
 
-    `sent` are the source rows the part was asked with (`text`, and `ref` and
-    `exclude` where stated), so a source the user called "DAC" keeps "DAC" where the
-    answer labels it "OECD DAC2a"."""
+    The words of `sent` win over the answer's label, so a source the user called "DAC" stays "DAC".
+    """
     mentions = []
     for name in sequence(part.get("names")):
         polarity = _ASKED_SOURCE_ORIGINS.get(str(name.get("origin")))
@@ -199,10 +162,7 @@ def source_mentions(
 def _sent_source(
     polarity: str, node: str | None, label: str | None, sent: Sequence[Mapping[str, object]]
 ) -> str | None:
-    """The words of the row of `sent` a source name of `polarity` was asked as: the one
-    row of that polarity stating its `node` as `ref`, else the one row of that polarity,
-    else the one whose words are its `label`, case-folded. `None` when no row or several
-    fit, since the answer's names come in no order and state no row."""
+    """The words a source name was asked as, `None` when no row or several fit."""
     rows = [
         row
         for row in sent
@@ -220,11 +180,10 @@ def _sent_source(
 
 
 def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
-    """The parties and places `part`'s names say it serves, each once by the column it
-    fills (`name_column`), its node and its label; asked names stand for served ones.
-    A group the part reads as its members (a node a name's `member_of` states) is no
-    party it serves; its members are. A group read as the total its dataset publishes
-    (`total_of`) is one party, the total at the total's own node."""
+    """The parties and places `part` serves, each once by column, node and label.
+
+    A group read as its published total is one party at the total's node.
+    """
     names = sequence(part.get("names"))
     expanded = {text(name.get("member_of")) for name in names} - {None}
     totalled = {
@@ -248,9 +207,6 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
 
 
 def provider_reported(part: Mapping[str, object]) -> bool:
-    """Whether the source `part` serves is a table of the provider's own report of its
-    flows: a `source` name of origin `provider_reported`, as the OECD and ONE aid tables
-    are named."""
     return any(
         name.get("kind") == "source" and name.get("origin") == "provider_reported"
         for name in sequence(part.get("names"))
@@ -260,24 +216,11 @@ def provider_reported(part: Mapping[str, object]) -> bool:
 def bound_rows(
     part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
 ) -> tuple[BoundEntity, ...]:
-    """The parties and places the question's words named that `part` bound, one
-    `BoundEntity` per name of origin `asked` stating a node, in the part's order, its
-    refs the node followed, for a set the part reads as its members, by each name whose
-    `member_of` is that node. A name of a kind that is no party or place, and every
-    name the answer assumed, served or the question left out, is no row.
+    """The parties and places the question's words named that `part` bound, in the part's order.
 
-    `sent` are the entity rows the part was asked with, in row order, each as a search
-    request states it: `text`, and `name`, `role` and the node it pins (`node`, or
-    `dcid` as data-mcp's `search` takes it) where stated. A name paired with a row
-    (`_sent_row`) takes the row's words as its text and the row's role: "G7" for the
-    set the answer names "Group of Seven". Its identity is the `name` the row states,
-    else the name's node. A name no row is paired with takes its label, the words that
-    name it. A token's words are no name's: a set the question named one by one holds
-    its words at its first member's node, "Ghana and Kenya" at Ghana's, and that
-    member's label is its own name, "Ghana", even where the member is a group. A part
-    asked with no entity rows, as an answer to an identity or an edit is, states no
-    words of the asker's and binds no rows, so a block compiled from another keeps that
-    block's rows (`harness.plan.search.envelope.with_origin_showing_keys`).
+    A name paired with a row of `sent` takes that row's words and role, and any other its label. A
+    set named one by one has its words at its first member's node, so "Ghana and Kenya" would be
+    read as Ghana's name, and its label is used instead.
     """
     if not sent:
         return ()
@@ -309,11 +252,11 @@ def bound_rows(
 def _sent_row(
     kind: str, node: str, words: Sequence[str | None], sent: Sequence[Mapping[str, object]]
 ) -> Mapping[str, object] | None:
-    """The row of `sent` a name of `kind` at `node`, stated in `words`, was asked as:
-    the one row pinning `node`, else the one row whose role fits `kind` (`_role_fits`),
-    else the one row, of those or of all, whose text or name is one of `words`,
-    case-folded. `None` when no row or several fit, since the answer's names come in no
-    order and state no row."""
+    """The row of `sent` a name was asked as, `None` when no row or several fit.
+
+    The answer's names come in no order and state no row, so the node, role or words have to match
+    one alone.
+    """
     rows = [row for row in sent if text(row.get("text"))]
     fitting = [row for row in rows if _role_fits(text(row.get("role")), kind)]
     stated = {word.casefold() for word in words if word}
@@ -336,25 +279,23 @@ def _sent_row(
 
 
 def _role_fits(role: str | None, kind: str) -> bool:
-    """Whether an entity row sent with `role`, `None` when unstated, can be a name of
-    `kind`: an unstated role fits every kind, and a stated one fits its own kind and a
-    kind on its side of the flow (`flow_side`)."""
+    """Whether an entity row with `role` can be a name of `kind`."""
     if role is None or role.casefold() == kind:
         return True
     side = flow_side(role)
     return side is not None and side == flow_side(kind)
 
 
-# A name's origin ranks it among the names of one kind: what the part reads before what
-# the question asked, since a part lists the asked source beside the one it serves.
+# What the part reads ranks before what was asked, since a part lists the asked source beside the
+# one it serves.
 _ORIGIN_RANK = {"served": 0, "provider_reported": 0, "asked": 2}
 
 
 def _facet_labels(part: Mapping[str, object], kind: str) -> dict[str, str]:
-    """The nodes `part` names under `kind`, each with its label, sorted by node: those it
-    serves or reports from the provider, else those of any other origin, and those the
-    question asked only when no other is named. A node the part was asked to leave out is
-    none of them. The answer's names come in no order, so none stands before another."""
+    """The nodes `part` names under `kind`, sorted, since the answer's names come in no order.
+
+    Nodes the question only asked for come last, and one it left out never.
+    """
     ranked: dict[int, dict[str, str]] = {}
     for name in sequence(part.get("names")):
         node, origin = text(name.get("node")), name.get("origin")
@@ -367,9 +308,10 @@ def _facet_labels(part: Mapping[str, object], kind: str) -> dict[str, str]:
 
 
 def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
-    """The `ref` and `label` of the one node `part` names under `kind` (`_facet_labels`),
-    `None` when it names none or several, since picking one of several sources would credit
-    it with another's figures."""
+    """The one node `part` names under `kind`, `None` when it names several.
+
+    Picking one of several sources would credit it with another's figures.
+    """
     labels = _facet_labels(part, kind)
     if len(labels) != 1:
         return None
@@ -378,10 +320,6 @@ def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
 
 
 def joined_sources(part: Mapping[str, object]) -> str | None:
-    """The labels of the sources `part` serves or reports from the provider, joined in the
-    order of their nodes ("OECD DAC1 and OECD DAC2a"), where it serves several and so names
-    no single one (`named_facet`); `None` otherwise. A source the part was only asked for
-    is none of them."""
     served = [
         name
         for name in sequence(part.get("names"))
@@ -398,38 +336,12 @@ def source_of_answer(
     sent: Sequence[Mapping[str, object]] = (),
     sent_sources: Sequence[Mapping[str, object]] = (),
 ) -> SelectedSource:
-    """`part`, an answered `/v2` part, as the source a plan selects, read from the
-    answer's own members.
+    """`part`, an answered `/v2` part, as the source a plan selects.
 
-    The source is the dataset `part` names, with its sentence, its coverage (`kind`, and the served years as `coverage_window` on an
-    `exact` coverage), whether it has rows, its members' count, its parties and places,
-    the named sets it reads as their members (`answer_groups`), unit and source from
-    its names, with the source's account where it is the provider's own report
-    (`provider_reported`), the publisher codes it is exactly
-    (`answer_exact_codes`), the sources it was asked for or to leave out, and the
-    measure it serves with the other measures it offers (`elected_measure`), and the
-    label of the provider option its scope alternatives hold active (`provider_counted`).
-    Its `measure_label` is the label of its measure name (`measure_label`), and its
-    `concept_label` what the dataset counts within that measure (`concept_label`).
-    Its warnings say
-    where the mint sums or splices the series' components (`sums_components`,
-    `splices_components`). The answer states no definition: `definition`, the one
-    dfo-apis stores for the dataset
-    (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
-    `identity` when given, the roles it asks for member by member, and those the part
-    counts entities on that it binds none of, are the part's open entity axes
-    (`_open_entity_axes`), each with the members the part counts on it (`entity_axes`), and
-    the codes each slot it binds admits are its `slot_codes`
-    (`harness.plan.search.families.definition_slot_codes`).
-    `sent` are the entity rows the part was asked with, in row order; the part's
-    `bound_refs` are the rows it bound for them (`bound_rows`). A part asked with no
-    words, as an answer to an identity is, binds none. `sent_sources` are the source
-    rows it was asked with, whose words its source mentions keep (`source_mentions`).
+    `definition` is the stored one, since the answer states none.
 
     Raises:
-        ValueError: If `part` names no dataset id a source takes, or `definition` binds
-            a slot in a form no reader reads (`families.UnreadSlotBindingError`), which
-            every caller reads as a part no source can be read from.
+        ValueError: `part` names no usable dataset id, or `definition` binds a slot no reader reads.
     """
     fields: dict[str, Any] = {
         "spec_id": dataset_id(part),
@@ -450,13 +362,10 @@ def source_of_answer(
 def source_of_offered_entry(
     entry: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
-    """`entry`, a candidate or alternative a `/v2` part offers, as the source a plan
-    selects: the dataset it names with its sentence, the only things an offered entry
-    states. `definition`, the one dfo-apis stores for the dataset, is the source's
-    `identity` when given.
+    """`entry`, a candidate or alternative, as a source: its dataset and sentence are all it states.
 
     Raises:
-        ValueError: If `entry` names no dataset id a source takes.
+        ValueError: `entry` names no usable dataset id.
     """
     fields: dict[str, Any] = {"spec_id": dataset_id(entry), "sentence": entry_sentence(entry) or ""}
     if definition is not None:
@@ -465,11 +374,6 @@ def source_of_offered_entry(
 
 
 def _selected_source(fields: dict[str, Any]) -> SelectedSource:
-    """`fields` as a `SelectedSource`, its `has_data` read where stated.
-
-    Raises:
-        ValueError: If the fields do not validate as a source.
-    """
     try:
         return SelectedSource(has_data=fields.pop("has_data", None), **fields)
     except ValidationError as exc:
@@ -479,7 +383,6 @@ def _selected_source(fields: dict[str, Any]) -> SelectedSource:
 def _own_source_fields(
     part: Mapping[str, object], *, sent_sources: Sequence[Mapping[str, object]] = ()
 ) -> dict[str, Any]:
-    """What a `/v2` part states of its own dataset, as `SelectedSource` fields."""
     coverage = mapping(part.get("coverage"))
     members = mapping(part.get("members"))
     unit, provenance = named_facet(part, "unit"), named_facet(part, "source")
@@ -531,7 +434,7 @@ def _own_source_fields(
                 text(alternative.get("label"))
                 for alternative in sequence(part.get("alternatives"))
                 if alternative.get("relation") == "scope"
-                and alternative.get("axis") == "provider"
+                and alternative.get("axis") == "flow_scope"
                 and alternative.get("active") is True
             ),
             None,
@@ -540,21 +443,13 @@ def _own_source_fields(
 
 
 def part_entity_roles(part: Mapping[str, object]) -> tuple[str, ...]:
-    """The role columns `part`, a definite `/v2` part, binds parties or places on
-    (`origin`, `destination`, `observationAbout`), sorted."""
     return tuple(sorted({entity["role"] for entity in _entities(part)}))
 
 
 def part_open_entity_axes(
     part: Mapping[str, object], definition: Mapping[str, Any] | None
 ) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes `part`, a definite `/v2` part, leaves open, sorted by column,
-    each with the members the part's `entity_axes` count on it (`None` where they count
-    none). Read with `definition`, its dataset's stored definition, they are the roles
-    the definition asks for member by member and those the part counts entities on
-    that the definition binds none of (`_open_entity_axes`), as `source_of_answer`
-    reads them; with no definition read, the roles the part's `entity_axes` count. A
-    column the part's names bind (`part_entity_roles`) is not open."""
+    """The entity axes `part` leaves open, sorted by column, each with the members it counts on it."""
     bound = set(part_entity_roles(part))
     if definition is not None:
         return _open_entity_axes(part, definition, bound=bound)
@@ -571,24 +466,19 @@ def part_open_entity_axes(
 
 
 def role_column(role: str) -> str:
-    """The role column the public entity role `role` of a `/v2` definition or part fills
-    (`_ROLE_COLUMNS`); a role outside that table, one dfo-apis declares for a dataset of
-    its own, is a column of its own name."""
+    """The role column `role` fills. One dfo-apis declares for a dataset is its column's name."""
     return _ROLE_COLUMNS.get(role, role)
 
 
 def _open_entity_axes(
     part: Mapping[str, object], definition: Mapping[str, Any], *, bound: Collection[str]
 ) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes `part` leaves open, each with the members the part's
-    `entity_axes` count on it, `None` where it counts none: the roles `definition` asks
-    for member by member (`definition_open_axes`), and each role the part counts
-    entities on (`entity_axes`) that neither the definition's `roles` nor the part's
-    names bind. A role in neither `roles` nor `open_roles` reads as the total over it
-    only where the dataset publishes one, which the part then names; where it
-    publishes none, as the CRS publishes no total over providers, and on the place
-    axis, which `open_roles` never lists, the part counts the role's entities and
-    serves one series each."""
+    """The entity axes `part` leaves open, each with the members it counts on it.
+
+    A role in neither `roles` nor `open_roles` is the total over it only where the part names a
+    published one. Otherwise, as for the CRS over providers, the part serves one series per entity,
+    so it is open. `open_roles` never lists the place axis.
+    """
     counts: dict[str, int | None] = {}
     for axis in sequence(part.get("entity_axes")):
         if (column := _ROLE_COLUMNS.get(str(axis.get("role")))) is not None:
@@ -606,13 +496,7 @@ def _open_entity_axes(
 def definition_open_axes(
     definition: Mapping[str, Any], *, bound: Collection[str] = ()
 ) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes a `/v2` dataset whose stored definition is `definition` leaves
-    open: each public role its `open_roles` asks for member by member, as the role
-    column it fills (`_ROLE_COLUMNS`), sorted, with no member count, which the
-    definition does not state. A role outside that table, one dfo-apis declares for a
-    dataset of its own, is a column of its own name. A column a part's names bind
-    (`bound`) is not open. A role in neither `roles` nor `open_roles` reads as the total
-    over that role, so it is bound to that total and not open."""
+    """The entity axes `definition` asks for member by member, less those a part's names bind."""
     columns = {role_column(role) for role in strings(definition.get("open_roles"))}
     return tuple(OpenEntityAxis(column=column) for column in sorted(columns - set(bound)))
 
@@ -620,15 +504,10 @@ def definition_open_axes(
 def block_source(
     block: Mapping[str, Any], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
-    """The source `block`, a held spec block, states (`source_from_spec_block`): for a
-    block keeping a `/v2` part (`ANSWER_ENTRY_KEY`, an entry stating its `status`), the
-    part read with the definition dfo-apis stores for its dataset, with the rows of the
-    search that carried it (`_bound_refs`, which `harness.pipeline.answer_digest`
-    writes) as its `bound_refs`; for a block keeping an entry the part offers, its
-    dataset and sentence.
+    """The source `block` states.
 
     Raises:
-        ValueError: If the block does not read as a source.
+        ValueError: The block does not read as a source.
     """
     part = block.get(ANSWER_ENTRY_KEY)
     if not isinstance(part, Mapping) or part.get("status") is None:
@@ -637,9 +516,9 @@ def block_source(
 
 
 def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
-    """The publisher codes `part`'s code names state with `exact` true, stripped and
-    upper-cased, in answer order, as the resolve route's `exact_codes` reads them. A code
-    name with any other `exact` proves nothing about the dataset."""
+    """The publisher codes `part` states as `exact`. Any other code proves nothing about the
+    dataset.
+    """
     codes = (
         text(name.get("text"))
         for name in sequence(part.get("names"))
@@ -649,10 +528,6 @@ def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def measure_label(part: Mapping[str, object]) -> str | None:
-    """The label of the measure `part` serves: the one label its `measure` names that state
-    a node hold, else the one its `measure` names hold. `None` when no name states the
-    measure, or several labels are left. A part that serves another measure than the one
-    asked names the asked one too, with no node, and its names come in no order."""
     names = [
         name
         for name in sequence(part.get("names"))
@@ -665,18 +540,15 @@ def measure_label(part: Mapping[str, object]) -> str | None:
     return labels.pop() if len(labels) == 1 else None
 
 
-# What a `slot` name is `about` where it says how a flow is counted: at which stage, and
-# net or gross.
 _COUNTED_HOW = frozenset({"how:financialFlowType", "how:nettingBasis"})
 
 
 def concept_label(part: Mapping[str, object]) -> str | None:
-    """What the dataset `part` serves counts within its measure, in words: the labels of
-    its `slot` names, which name every code the dataset binds ("health and population
-    policy, programme, and reproductive health"), else the concept an active scope option
-    states. The names come first, since an option's concept may name a grouping by one of
-    its members ("health" for both). The stage of a flow and its netting are left out: they
-    are how it is counted, which the measure says. `None` when the part states neither."""
+    """What the dataset counts within its measure, in words.
+
+    Slot names come before a scope option's concept, which may name a grouping by one of its members
+    ("health" for "health and population policy").
+    """
     labels = {
         label
         for name in sequence(part.get("names"))
@@ -700,9 +572,6 @@ def concept_label(part: Mapping[str, object]) -> str | None:
 
 
 def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative, ...]:
-    """Each `measure` alternative `part` offers, another measure on the axis it names,
-    in the part's order. An alternative naming no axis or dataset offers nothing to
-    switch to and is left out."""
     return tuple(
         MeasureAlternative(spec_id=spec_id, label=alt_label, axis=axis)
         for alternative in sequence(part.get("alternatives"))
@@ -714,9 +583,6 @@ def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative
 
 
 def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
-    """The measure `part` serves (`measure_label`), with each `measure` alternative it
-    offers as another measure (`measure_alternatives`); `None` when no name states the
-    measure."""
     label = measure_label(part)
     if label is None:
         return None
@@ -724,10 +590,6 @@ def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
 
 
 def entry_block(entry: Mapping[str, object]) -> dict[str, Any]:
-    """`entry`, an answered `/v2` part or a candidate or alternative one offers, as the
-    turn state holds it: its dataset id as `spec_id` and `entry` whole under
-    `ANSWER_ENTRY_KEY`, with the sources a part was asked for or to leave out under
-    `_resolved_sources`."""
     block: dict[str, Any] = {"spec_id": dataset_id(entry), ANSWER_ENTRY_KEY: dict(entry)}
     if mentions := source_mentions(entry):
         block["_resolved_sources"] = mentions
@@ -735,20 +597,16 @@ def entry_block(entry: Mapping[str, object]) -> dict[str, Any]:
 
 
 def whole(value: object) -> TypeIs[int]:
-    """Whether `value` is a whole number; a JSON `true` is none."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
 def part_warnings(
     answer: Mapping[str, object], part: Mapping[str, object]
 ) -> list[Mapping[str, Any]]:
-    """The answer's own warnings, then `part`'s, as the answer states them."""
     return [*sequence(answer.get("warnings")), *sequence(part.get("warnings"))]
 
 
 def answered_gap(answer: Mapping[str, object], part: Mapping[str, object]) -> Gap:
-    """Why `part` of `answer` has no series (`common.mcp.search_gap.part_gap`), read from
-    its refusal and the warnings that concern the part itself."""
     own, _ = split_withheld(part_warnings(answer, part), offered_entries(part))
     code = text(mapping(part.get("refusal")).get("code"))
     return part_gap(code, [warning_code(warning) for warning in own])
@@ -762,27 +620,9 @@ def outcome_from_answer(
 ) -> DiscoveryOutcome:
     """Read a single-part `/v2` answer into a `DiscoveryOutcome`.
 
-    A `definite` part is one source, a `candidates` part one per candidate and a
-    `no_data` part one per nearest alternative, each read from the answer
-    (`source_of_answer`, `source_of_offered_entry`), beside its block (`entry_block`). A
-    `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
-    only), its detail the outcome's `detail`, and why it has no series the outcome's `gap`
-    (`answered_gap`, `no_data` only). Each warning names the dataset it is about
-    as its `spec_id`, and the part's are followed by those that an offered entry's figures
-    are withheld (`common.mcp.warning_audience.split_withheld`). A `no_data` part refused
-    `entity_ambiguous` states its readings as `ambiguous_entities`
-    (`ambiguous_entity_readings`, each about the one of `entities`, the entity rows the
-    part was asked with in row order, at its row), and one refused `source_ambiguous`
-    or `source_code_ambiguous` as `ambiguous_sources` (`ambiguous_source_readings`).
-    `request` is the search part the answer answers, where the caller sent one: a
-    `definite` source binds the rows its part bound for the request's `entities`
-    (`bound_rows`), and its source mentions keep the words of the request's `sources`
-    (`source_mentions`); its block holds both, under `_bound_refs` and
-    `_resolved_sources`.
-
     Raises:
-        ValueError: If the answer does not carry exactly one part, the part's status is
-            not one `search` documents, or a `definite` part names no dataset.
+        ValueError: The answer does not have one part of a documented status, or a `definite` part
+            names no dataset.
     """
     parts = sequence(answer.get("parts"))
     if len(parts) != 1:
@@ -843,10 +683,6 @@ def outcome_from_answer(
 
 
 def _with_asked(block: dict[str, Any], source: SelectedSource) -> dict[str, Any]:
-    """`block` holding what `source`, read from the same entry, kept of the words sent:
-    its rows under `_bound_refs` and its source mentions under `_resolved_sources`, as
-    `harness.plan.search.envelope.source_from_spec_block` reads them; a key `source`
-    holds none of is left as it is."""
     if source.bound_refs:
         block["_bound_refs"] = [row.model_dump(mode="json") for row in source.bound_refs]
     if source.resolved_sources:
@@ -857,16 +693,11 @@ def _with_asked(block: dict[str, Any], source: SelectedSource) -> dict[str, Any]
     return block
 
 
-# The refusal codes of a part whose source wording, or publisher code, several sources
-# answer, and of one whose entity wording several graph nodes answer.
 SOURCE_AMBIGUITY_CODES = frozenset({"source_ambiguous", "source_code_ambiguous"})
 ENTITY_AMBIGUITY = "entity_ambiguous"
 
 
 def _edit_asks(refusal: Mapping[str, object]) -> list[tuple[str, Mapping[str, Any]]]:
-    """Each `edit` alternative of `refusal` that re-asks one part, as its label and
-    that part, in the refusal's order. An edit stating no label or no one part offers
-    no reading and is left out."""
     asks = []
     for alternative in sequence(refusal.get("alternatives")):
         parts = sequence(mapping(alternative.get("ask")).get("parts"))
@@ -879,17 +710,10 @@ def _edit_asks(refusal: Mapping[str, object]) -> list[tuple[str, Mapping[str, An
 def ambiguous_entity_readings(
     refusal: Mapping[str, object], *, entities: Sequence[EntityKey]
 ) -> tuple[AmbiguousEntityReading, ...]:
-    """The readings of each entity an `entity_ambiguous` refusal could not tie to one
-    graph node, from its `edit` alternatives.
+    """The readings of each entity an `entity_ambiguous` refusal could not tie to one graph node.
 
-    Each alternative re-asks the part with one entity row set to one `node`, labelled
-    by that reading. A row is known by its position, so two rows written alike stay two
-    ("aid from Congo to Congo"), and the row at position `i` is `entities[i]`, the
-    requirement entity sent there. A row's candidates are the distinct nodes the
-    alternatives set on it, in their order, each labelled by the first alternative
-    setting it. A row holding one node in every alternative is an entity the ask pinned,
-    which the alternatives echo, and a row past `entities` is no requirement entity;
-    neither gives a reading.
+    A row is known by its position, so two written alike stay two. One with the same node in every
+    alternative was pinned by the ask, and gives no reading.
     """
     rows: dict[int, dict[str, str]] = {}
     for label, ask in _edit_asks(refusal):
@@ -910,18 +734,11 @@ def ambiguous_entity_readings(
 
 
 def ambiguous_source_readings(refusal: Mapping[str, object]) -> tuple[AmbiguousSourceReading, ...]:
-    """The readings of each source wording, or publisher code, a `source_ambiguous` or
-    `source_code_ambiguous` refusal could not tie to one source, from its `edit`
-    alternatives.
+    """The readings of each source wording, or publisher code, a refusal could not tie to one
+    source.
 
-    Each alternative re-asks the part with one source `node` on the mention of a
-    wording, labelled by that source. A mention stating no `text` is the part's
-    publisher `code` read as one source, and is known by that code. A mention is known
-    by its wording and whether it is excluded, so an excluded source the alternatives
-    echo stays apart from the included one they vary. A wording's candidates are the
-    distinct nodes the alternatives set on it, in their order; one holding one node in
-    every alternative is a source the ask pinned and gives no reading. The answer states
-    no kind of reference, so each candidate's `kind` is unset.
+    A mention is known by its wording and whether it is excluded. One with a single node in every
+    alternative was pinned by the ask, and gives no reading.
     """
     wordings: dict[tuple[str, bool], dict[str, str]] = {}
     for label, ask in _edit_asks(refusal):
@@ -943,10 +760,9 @@ def ambiguous_source_readings(refusal: Mapping[str, object]) -> tuple[AmbiguousS
 
 
 def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]:
-    """The runs of years the `/v2` part the spec `block` keeps states its sources hold
-    back or served (`coverage.held_back_runs`), each a partly reported run where it says
-    `partial` and a projected one otherwise; empty for no block, a block keeping no part,
-    or no runs. A run that does not read as one is dropped with a warning."""
+    """The runs of years the part in `block` states its sources hold back. An unreadable run is
+    dropped.
+    """
     part = (block or {}).get(ANSWER_ENTRY_KEY)
     coverage = part.get("coverage") if isinstance(part, Mapping) else None
     spec_id = (block or {}).get("spec_id")
@@ -957,13 +773,7 @@ def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]
 
 
 def unit_in_force(part: Mapping[str, object]) -> UnitInForce | None:
-    """The unit `part`, a `/v2` part, is served in, as the active option of its unit
-    axis states it on `params.unit` (dfo-apis' unit in force): `currency`, `prices` and,
-    at constant prices, `base_year`. `None` where the part leaves it unstated: a part
-    with no other unit lists no unit option, and an active option labelled by its own
-    name, a served unit whose currency or price basis the part does not state, or by
-    another definition, states no `params.unit`. A stated unit that is not one reads
-    as none."""
+    """The unit `part` is served in, `None` where it does not state it."""
     active = next(
         (
             alternative

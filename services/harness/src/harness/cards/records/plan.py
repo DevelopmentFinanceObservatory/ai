@@ -1,24 +1,6 @@
-"""What one Studio turn planned and what its searches read, as records and text.
-
-`PlanRecord` is a compiled `harness.plan.model.plan.Plan` reduced to what a model needs
-to answer for the plan afterwards: the question, the period and whether the
-planner assumed it, each source by name and spec_id with its coverage and
-where it came from, each decision with who settled it and why, the
-revision, the outputs, and one line per step. `SearchReading` is one part of
-a `search` result as `harness.pipeline.answer_digest.answer_digest` builds it, plus
-the facts a later `fetch` of its spec_id adds.
-
-A family of StatVars appears as a count, and no rendering of either record
-inlines a StatVar dcid. The identities a record keeps for later pins
-(`PlanSource.identity`, a scope's identities) can name one, and no
-rendering reads them.
-
-`PlanRecord.render` and `render_readings` are deterministic and take a
-character budget. Over budget they shed detail in the fixed order each
-docstring states (shortening text, folding steps, sources or readings into
-a count) and say what they folded, so a shed field leaves a trace. A text
-still over budget after the last level is cut with
-`harness.plan.model.text.CUT_MARKER`.
+"""What one Studio turn planned and what its searches read, as records and text. No rendering names
+a StatVar dcid. Over budget a rendering sheds detail in a fixed order and says what it folded, so
+a shed field leaves a trace.
 """
 
 from __future__ import annotations
@@ -62,11 +44,9 @@ from harness.plan.search.families import stat_var_count
 from harness.plan.terms.records import ResolvedSourceMention, StrictModel
 from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
 
-# How many characters of a decision rationale or warning detail, a reading's
-# sentence, or a candidate's label the first shortening level keeps.
+# How many characters of a rationale, warning detail, sentence or label the first level keeps.
 _RATIONALE_CUT = 80
 
-# A revision is a SHA-256 hex digest; this many characters name it in text.
 _REVISION_CHARS = 12
 
 
@@ -146,9 +126,7 @@ class PlanSource(StrictModel):
 
 
 class PlanSeries(NamedTuple):
-    """What a series a plan reads a part through states: `part`, the spec_id search gave the
-    part, and `options`, the scope alternatives of the series' own block, `None` when the
-    block states none."""
+    """The spec_id Search gave the part, and the scope alternatives of the series' block."""
 
     part: str
     options: PartAlternatives | None
@@ -263,24 +241,9 @@ class PlanRecord(StrictModel):
         aligned_bases: Mapping[str, AlignedBasis] | None = None,
         series: Mapping[str, PlanSeries] | None = None,
     ) -> PlanRecord:
-        """Build the record of compiled `plan`.
-
-        Args:
-            plan: A plan carrying a translation and a workflow.
-            searched: Spec ids the turn's `search` calls returned.
-            failed_steps: The ids of the steps the run's stop landed on, if any.
-            run_id: The run the plan executed as, if the ledger admitted one.
-            windowed_from: The spec_id each windowed copy the plan pins was
-                copied from, by the copy's spec_id (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`).
-            aligned_from: The pins the inputs alignment moved onto each compile
-                state, by the compile's spec_id (`aligned_from`).
-            aligned_bases: How each of those compiles counts the inputs moved
-                onto it, by the compile's spec_id (`aligned_basis`).
-            series: The part each source serves in the conversation's unit for it, by
-                the source's spec_id (`PlanSeries`).
-
-        A source's origin is `search` when `searched` names it, else
-        `translator`.
+        """Build the record of a compiled `plan`. `windowed_from`, `aligned_from` and
+        `aligned_bases` are keyed by the spec_id of the copy or compile the plan pins, and
+        `series` by the source's.
         """
         assert plan.workflow is not None, "PlanRecord needs a compiled plan"
         shown = steps_.shown_plan(plan)
@@ -334,27 +297,14 @@ class PlanRecord(StrictModel):
         )
 
     def with_run_status(self, runs: Mapping[str, RunStatus]) -> PlanRecord:
-        """The record with an `EXECUTING` status replaced by its run's.
-
-        `runs` maps run ids to their status in the run ledger. A run that an
-        earlier turn left unfinished and a later one carried on finishes
-        after its record was written, so the ledger states it now
-        (`plan_status_of`). A record with another status, or whose run
-        `runs` does not hold, is returned as it is.
-        """
+        """A run a later turn carried on finishes after its record was written."""
         run = runs.get(self.run_id) if self.run_id is not None else None
         if self.status is not PlanStatus.EXECUTING or run is None:
             return self
         return self.model_copy(update={"status": plan_status_of(run)})
 
     def digest_line(self) -> str:
-        """The record as one line for the conversation digest.
-
-        Segments, separated by ` | `: each period and its basis; each
-        decision the planner assumed, with its rationale cut to 80
-        characters; each source by spec_id and name with its coverage and
-        origin; each decline with its code. Unbounded, since the digest cuts it.
-        """
+        """The record as one line for the conversation digest, which cuts it."""
         segments = ["; ".join(f"period {p.start}-{p.end}, {period_basis(p)}" for p in self.periods)]
         assumed = [
             f"{d.slot} = {d.chosen}: {cut(d.rationale, _RATIONALE_CUT)}"
@@ -376,16 +326,8 @@ class PlanRecord(StrictModel):
         return " | ".join(segment for segment in segments if segment)
 
     def source_readings(self, *, observed_at: datetime) -> tuple[SearchReading, ...]:
-        """A reading for each source no `search` of the turn returned.
-
-        A source the translator discovered is otherwise in no ledger, so a
-        later turn's planner would never be shown it
-        (`harness.turn.conversation.state.ConversationState.prior_ledger_state`). The
-        reading carries no spec block, so a later pin of it is confirmed by
-        a fresh search. The reading states the source's measure, spec_id,
-        coverage kind, origin, how it is counted, the other counts it
-        offers (`ElectedMeasure.other_counts`) and, when the record states
-        coverage, its window.
+        """A reading for each source no `search` of the turn returned. A source the translator
+        discovered is otherwise in no ledger, so a later turn's planner would never be shown it.
         """
         return tuple(
             SearchReading(
@@ -419,18 +361,8 @@ class PlanRecord(StrictModel):
         )
 
     def render(self, *, budget: int) -> str:
-        """The record as text of at most `budget` characters.
-
-        Sections run header, periods, asks, declines, decisions, warnings,
-        sources, outputs, steps. Asks and declines are never shed. Over
-        budget the record sheds detail in `_SHED` order, one more each try, until it
-        fits: steps other than outputs and the failed step folded into a
-        count; outputs folded too; source measures dropped; sources folded
-        into a count; rationales and warning details cut to 80 characters;
-        then dropped, leaving each decision's choice and each warning's
-        code. Text still over budget is cut to `budget`, which takes the
-        steps, outputs and sources line before any warning, decision,
-        decline or ask.
+        """The record as text of at most `budget` characters, shedding detail in `_SHED` order. Asks
+        and declines are never shed, and a last cut takes steps, outputs and sources before them.
         """
         text = ""
         for level in range(len(_SHED) + 1):
@@ -509,8 +441,6 @@ class PlanRecord(StrictModel):
 
 
 def plan_status_of(status: RunStatus) -> PlanStatus:
-    """The plan status a record states for a run at `status`: `COMPLETED`
-    or `FAILED` once the run is, else `EXECUTING`."""
     return _PLAN_STATUS_OF_RUN.get(status, PlanStatus.EXECUTING)
 
 
@@ -520,7 +450,7 @@ _PLAN_STATUS_OF_RUN = {
 }
 
 
-# What `PlanRecord.render` sheds over budget, in order. Each try sheds one more.
+# In order: each try sheds one more.
 _SHED = (
     "fold_steps",
     "fold_outputs",
@@ -548,10 +478,8 @@ def _sources(
     aligned_bases: Mapping[str, AlignedBasis],
     series: Mapping[str, PlanSeries],
 ) -> tuple[PlanSource, ...]:
-    """One entry per distinct spec_id the workflow retrieves, in binding order.
-
-    A windowed copy of a compile, and a series serving one in another unit, takes the
-    stated pins and the basis of that compile, the series' own scope alternatives in it.
+    """One entry per distinct spec_id the workflow retrieves. A windowed copy of a compile, and a
+    series serving one in another unit, takes that compile's stated pins and basis.
     """
     assert plan.workflow is not None
     measures = {
@@ -630,9 +558,6 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
 
 
 def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
-    """Each ask `plan` carries, in the words its card shows
-    (`harness.cards.plan_card.display.shown_asks`), with the steps answering it or its decline
-    (`harness.cards.plan_card.steps`)."""
     return tuple(
         PlanAsk(
             ask=ask,

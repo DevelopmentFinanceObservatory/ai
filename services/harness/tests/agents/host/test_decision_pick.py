@@ -1,17 +1,6 @@
-"""A replan for the option the user picked on the plan card holds that pick.
-
-The planner adapter records the pick for the entry
-(`harness.plan.state.plan_slots.DECISION_PICK_STATE_KEY`), with the scope the card gave the replan
-(`DecisionPick.on_card`, as `harness.agents.host.decision_pick.decision_pick` reads it off the
-card). `propose_plan` admits a plan only when it keeps
-every other requirement exactly as the card had it, ids and citations
-included, keeps every decision of the user's and every one a kept
-requirement cites unchanged, cited and uncontradicted, replaces the card's
-requirements citing the picked decision with requirements that read
-something else, and states the picked option fixing something
-(`harness.agents.planner.submit.chain._picked_decision`). That decision is recorded as the
-user's. Anything else is refused `USER_PICK_NOT_HELD`, whatever the session
-records of the user's words, since a pick is none.
+"""A replan for the option the user picked on the plan card must keep that pick, every requirement
+that does not cite it and every other decision of the user's. Anything else is refused
+`USER_PICK_NOT_HELD`.
 """
 
 from __future__ import annotations
@@ -113,8 +102,6 @@ DONOR_SCOPE = Decision(
         )
     ),
 )
-# The user's own decision, which only the DAC total cites: a plan that ranks
-# the donors leaves it with no citation.
 USER_YEAR = Decision(
     slot="year",
     description="Which year the figure reads.",
@@ -130,8 +117,6 @@ TOP_TEN = DONOR_SCOPE.model_copy(
         "fixes": DecisionFixes(limit=10),
     }
 )
-# The DAC total's decision under the picked label, listing the period beside
-# the entities, so its fixes differ from the card's though it reads the same.
 RELABELLED_WIDER = DONOR_SCOPE.model_copy(
     update={
         "chosen": "the top 10 donors",
@@ -156,7 +141,6 @@ def _dac_total() -> DatasetRequirement:
 
 
 def _pick_top_ten(ctx: Any) -> None:
-    """Record, for the entry, the pick of the top 10 donors on the card the plan in `ctx` shows."""
     card = load_plan(ctx.state)
     assert card is not None
     pick = decision_pick(
@@ -171,7 +155,6 @@ def _pick_top_ten(ctx: Any) -> None:
 
 
 def _ranked_donors() -> list[Any]:
-    """The top 10 donors to Kenya over every donor, the plan the pick asks for."""
     return [
         DatasetRequirement(
             id="aid",
@@ -197,7 +180,6 @@ def _ranked_donors() -> list[Any]:
 
 
 def _context() -> Any:
-    """The part of a tool call's context `propose_plan` reads, holding no asks."""
     return SimpleNamespace(
         state={ASKS_STATE_KEY: []},
         function_call_id=None,
@@ -212,8 +194,6 @@ def _propose_plan(ctx: Any, **arguments: Any) -> dict[str, Any]:
 
 
 def _recorded_dac_total(ctx: Any, decision: Callable[..., Decision]) -> dict[str, Any]:
-    """Record the DAC-total plan, with the response the session holds for it,
-    so the user has said nothing since."""
     first = _propose_plan(
         ctx,
         question="how much aid does Kenya get",
@@ -229,8 +209,6 @@ def _recorded_dac_total(ctx: Any, decision: Callable[..., Decision]) -> dict[str
 def test_a_pick_that_changes_the_plans_shape_is_admitted_as_the_users(
     decision: Callable[..., Decision],
 ) -> None:
-    """The pick moves the DAC total to a rank of the top 10 over every donor,
-    read over the user's year, and the picked decision is theirs."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -294,11 +272,7 @@ def test_a_pick_that_changes_the_plans_shape_is_admitted_as_the_users(
 def test_a_plan_that_does_not_state_the_pick_is_refused(
     decision: Callable[..., Decision], patch: dict[str, Any], stated: str | None, kept: str
 ) -> None:
-    """A plan carrying or restating the DAC total, or dropping the decision,
-    is refused. So is the DAC total under the picked label, however many
-    fields the decision lists, whatever the requirement is called, and
-    whatever it adds beside it: a requirement still reads what the DAC total
-    read, and the refusal names it."""
+    """The DAC total under the picked label still reads what the card's did."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -345,10 +319,7 @@ def test_a_plan_that_does_not_state_the_pick_is_refused(
 def test_a_restated_pick_its_requirements_fix_nothing_of_is_refused_saying_so(
     decision: Callable[..., Decision],
 ) -> None:
-    """The plan states the picked option, cited only by the donors to Kenya,
-    which state no rank's limit: the decision
-    fixes nothing, and the refusal says the requirements citing it fix none
-    of what it names."""
+    """The donors to Kenya state no rank's limit, so the decision fixes nothing."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -367,8 +338,6 @@ def test_a_restated_pick_its_requirements_fix_nothing_of_is_refused_saying_so(
 
 
 def _year_kept(period: Period) -> list[Any]:
-    """`_ranked_donors` with the donors read over `period`, each requirement
-    citing the picked decision and the user's year, as the DAC total did."""
     aid, top = _ranked_donors()
     return [
         aid.model_copy(
@@ -402,8 +371,6 @@ def _year_kept(period: Period) -> list[Any]:
 def test_a_pick_releases_no_user_decision_the_new_plan_still_rests_on(
     decision: Callable[..., Decision], patch: dict[str, Any]
 ) -> None:
-    """The pick speaks for its own slot. Another user decision the new plan
-    still cites, or whose requirement it keeps, stands as the user made it."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -423,9 +390,6 @@ def test_a_pick_releases_no_user_decision_the_new_plan_still_rests_on(
 def test_a_pick_releases_no_user_decision_of_a_requirement_it_did_not_change(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user's year rests on a requirement that does not cite the picked
-    decision. A replan that renames that requirement and drops the year from
-    it is refused for leaving that requirement off."""
     ctx = _context()
     gross = _dac_total().model_copy(
         update={"id": "gross", "decision_ids": ("measure", "year"), "measure": "gross ODA"}
@@ -475,10 +439,6 @@ def test_a_pick_releases_no_user_decision_of_a_requirement_it_did_not_change(
 def test_a_pick_releases_no_other_user_decision(
     decision: Callable[..., Decision], picked: Decision
 ) -> None:
-    """The user's year fixes a period. A replan that drops the DAC total, and
-    with it the only citation of the year, while reading the donors over
-    2022 under the picked decision is refused, whatever fields that decision
-    lists: the pick speaks for its own slot alone."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -508,10 +468,7 @@ def test_a_pick_releases_no_other_user_decision(
 def test_a_pick_listing_entities_releases_no_user_decision_fixing_the_recipient(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user's own decision fixes who the DAC total is about. A replan
-    for the pick that reads the donors to Ghana under the picked decision,
-    listing its entities, is refused: the pick does not speak for the
-    recipient."""
+    """The user's decision fixes who the DAC total is about."""
     ctx = _context()
     recipient = USER_YEAR.model_copy(
         update={
@@ -574,9 +531,6 @@ def test_a_pick_listing_entities_releases_no_user_decision_fixing_the_recipient(
 def test_a_later_proposal_of_the_pick_replan_holds_the_pick_against_the_plan_picked_on(
     decision: Callable[..., Decision], restated: Decision
 ) -> None:
-    """A draft holding the pick is admitted. A later proposal of the same
-    replan that returns the DAC total under the picked label is refused,
-    though the plan it amends already states that label."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -620,11 +574,7 @@ def test_a_later_proposal_of_the_pick_replan_holds_the_pick_against_the_plan_pic
 def test_a_pick_holds_the_users_decisions_whatever_the_session_records(
     decision: Callable[..., Decision], recorded: Callable[[dict[str, Any]], list[Any]]
 ) -> None:
-    """The card shows a plan the session holds no `propose_plan` response
-    for, as after a scope switch revised it in code, or one a later version's
-    response follows, as after a failed pick replan put it back. A replan
-    reading the donors over 2022 and dropping the user's year is refused all
-    the same: the pick is no word of the user's."""
+    """As after a scope switch revised the plan in code, or a failed pick replan put it back."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     ctx.records = recorded(first)
@@ -654,7 +604,6 @@ def test_a_pick_holds_the_users_decisions_whatever_the_session_records(
 
 
 def _prior_total() -> DatasetRequirement:
-    """The DAC total for 2021, which does not cite the picked decision."""
     return _dac_total().model_copy(
         update={
             "id": "dac_prior",
@@ -704,10 +653,6 @@ def _prior_total() -> DatasetRequirement:
 def test_a_pick_replan_may_change_only_the_requirements_citing_the_picked_decision(
     decision: Callable[..., Decision], patch: dict[str, Any], kept: str
 ) -> None:
-    """The card states the DAC total for 2023, citing the picked decision,
-    and for 2021, not citing it. A replan that moves the picked decision's
-    citation onto the 2021 total, or edits or removes that total, is refused
-    naming it, and the refusal says what the replan may change."""
     ctx = _context()
     first = _propose_plan(
         ctx,
@@ -737,8 +682,6 @@ def test_a_pick_replan_may_change_only_the_requirements_citing_the_picked_decisi
 def test_a_pick_replan_keeping_the_rest_of_the_card_is_admitted(
     decision: Callable[..., Decision],
 ) -> None:
-    """The DAC total for 2023 becomes the top 10 donors read over the user's
-    year, and the 2021 total the card also states is carried as it was."""
     ctx = _context()
     first = _propose_plan(
         ctx,
@@ -767,10 +710,6 @@ def test_a_pick_replan_keeping_the_rest_of_the_card_is_admitted(
 def test_a_replacing_requirement_cites_the_users_decisions_the_replaced_ones_cited(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user's year is cited by the DAC total and by the gross total the
-    pick leaves alone. A replan whose donors read 2022 without citing the
-    year is refused, naming the donors, though the year still stands on the
-    gross total."""
     ctx = _context()
     gross = _dac_total().model_copy(
         update={"id": "gross", "decision_ids": ("measure", "year"), "measure": "gross ODA"}
@@ -803,9 +742,6 @@ def test_a_replacing_requirement_cites_the_users_decisions_the_replaced_ones_cit
 
 
 def test_a_landed_pick_can_be_picked_back(decision: Callable[..., Decision]) -> None:
-    """The top 10 donors replace the DAC total, and the user then picks the
-    DAC total back on the new card. Every requirement the first replan added
-    cites the pick, so the second replaces them all and is admitted."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     _pick_top_ten(ctx)
@@ -846,10 +782,6 @@ def test_a_landed_pick_can_be_picked_back(decision: Callable[..., Decision]) -> 
 def test_a_contradicted_decision_is_named_not_the_kept_requirement_it_sits_on(
     decision: Callable[..., Decision],
 ) -> None:
-    """The planner's prices decision is cited by the DAC total and by the
-    2021 total the pick leaves alone. Donors read at constant prices under it
-    are refused naming the prices decision, which the replan contradicted,
-    and not the 2021 total, which it never touched."""
     ctx = _context()
     prices = Decision(
         slot="prices",
@@ -897,11 +829,7 @@ def test_a_contradicted_decision_is_named_not_the_kept_requirement_it_sits_on(
 async def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_derives_for_it() -> (
     None
 ):
-    """The card shares US multilateral ODA over the US total, and admission
-    gave the share a caveat that its inputs count different providers. A pick
-    replacing the numerator, under its own id, with the US total leaves the
-    share as the planner wrote it, and is admitted though admission drops
-    the caveat it derived."""
+    """Admission drops the caveat it derived for the share."""
     first = _dac_countries("first", _US_MULTILATERAL)
     part = Decision(
         slot="part",
@@ -914,7 +842,6 @@ async def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admissio
     )
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
     )
@@ -967,9 +894,7 @@ async def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admissio
 
 
 def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
-    """The plan the pick above records, US total ODA as a share of itself, proposed
-    by the planner with no pick held: nothing the user chose put the sides on one
-    series, so the share is refused for the planner to redraft."""
+    """US total ODA as a share of itself."""
     part = Decision(
         slot="part",
         description="Which figure leads the share.",
@@ -1005,10 +930,7 @@ def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
 
 
 async def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
-    """The card shares US multilateral ODA over the US total in 2019, both inputs
-    citing the year. The user picks 2018, and the replan rewrites both inputs, pinning
-    each on the US total. The pick moved only the year; the planner put the two sides
-    on one series, so the share is refused."""
+    """The pick moved only the year."""
     year = Decision(
         slot="year",
         description="Which year the share reads.",
@@ -1021,7 +943,6 @@ async def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> No
     cited = {"decision_ids": ("measure", "year")}
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
     )
@@ -1073,10 +994,7 @@ async def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> No
 
 
 async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None:
-    """The user's pick put the first share's numerator on the US total, a share of
-    itself admitted as theirs. A second pick, of the year a second share's inputs
-    cite, keeps the first share as the card holds it, which the planner may not
-    change, so the replan is admitted."""
+    """The first pick's share of itself was admitted as the user's."""
     first = _dac_countries("first", _US_MULTILATERAL)
     part = Decision(
         slot="part",
@@ -1101,7 +1019,6 @@ async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -
     fourth = _dac_countries("fourth", _US_TOTAL).model_copy(update=cites_year)
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
     )
@@ -1175,9 +1092,7 @@ async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -
 @pytest.mark.parametrize(
     ("reads", "refused"),
     [
-        # The replan points the numerator's mean at the denominator's input: the share
-        # step and its denominator are kept, but a step between them was rewritten
-        # onto the denominator's series.
+        # The numerator's mean between them now reads the denominator's series.
         pytest.param("second", True, id="rewired-onto-the-denominator"),
         pytest.param("first", False, id="kept-on-its-input"),
     ],
@@ -1185,11 +1100,9 @@ async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -
 async def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused(
     reads: str, refused: bool
 ) -> None:
-    """The card divides US multilateral ODA summed over its years by the US total's
-    mean. The user picks the mean for the numerator too, and the replan rewrites the
-    numerator's step. Read from the total, both sides are the total's mean, a share of
-    itself the pick did not make, and it is refused; read from its own input, the
-    share is admitted."""
+    """Read from the total, both sides are the total's mean, a share of itself the pick did not
+    make.
+    """
     how = Decision(
         slot="how",
         description="How the numerator folds its years.",
@@ -1208,7 +1121,6 @@ async def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_r
     )
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
     )
@@ -1266,7 +1178,6 @@ async def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_r
         assert result["outcome"] == Outcome.OK.value, result
 
 
-# A ranking decision whose options differ only in how many donors it keeps.
 RANKING = Decision(
     slot="donor_scope",
     description="How many of the largest donors to rank.",
@@ -1281,9 +1192,7 @@ RANKING = Decision(
 def test_a_pick_keeping_part_of_what_it_replaces_unchanged_is_admitted(
     decision: Callable[..., Decision],
 ) -> None:
-    """The top 10 donors become the top 5: the donors the ranking reads stay
-    as they were and only the ranking's limit moves. Part of what the card's
-    requirements citing the pick read survives, and the replan is admitted."""
+    """Only the ranking's limit moves."""
     ctx = _context()
     first = _propose_plan(
         ctx,
@@ -1336,11 +1245,7 @@ def test_a_pick_keeping_part_of_what_it_replaces_unchanged_is_admitted(
 async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compiles(
     decision: Callable[..., Decision],
 ) -> None:
-    """France's aid to Kenya, pinned to Search's answer and recorded over the
-    plan's years as a windowed copy, is summed by year under a planner
-    decision. Picking the average replaces the sum with one citing the
-    user's year as the sum did, though it states no period: the year and the pin settle as
-    they were, and the plan still translates and compiles."""
+    """The average cites the user's year, though it states no period."""
     shape = Decision(
         slot="shape",
         description="How to combine each year's flows.",
@@ -1451,11 +1356,7 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     "pin", [pytest.param(TOTAL, id="onto-another-pin"), pytest.param(HEALTH, id="same-pin")]
 )
 def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) -> None:
-    """US health aid is read as bilateral aid only, a scope the user's words
-    set, so admission cites the user's scope choices from it. Picking the
-    later years moves it to 2020-2024 on its own pin or on the US total's,
-    citing only what the planner writes: admission carries or drops the
-    scope choices with the pin, so the replan is admitted."""
+    """Admission writes the user's scope choices on the pin and keeps them with it."""
     years = Decision(
         slot="part",
         description="Which years.",
@@ -1479,8 +1380,8 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
-        provider_block(TOTAL, narrow=False, active="provider:inclusive"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"),
+        provider_block(TOTAL, narrow=False, active="flow_scope:inclusive"),
     )
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
@@ -1540,10 +1441,7 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
 def test_a_pick_whose_decision_settles_to_the_cards_value_is_refused(
     decision: Callable[..., Decision], top: dict[str, Any], listed: dict[str, Any]
 ) -> None:
-    """The user picks the top 5 donors, and the replan ranks 10 another way.
-    The requirements citing the decision still settle the limit and the
-    population the card's option fixed, so the plan would rank 10 donors
-    under the label of 5: refused, whatever other field the decision lists."""
+    """The plan would rank 10 donors under the label of 5."""
     ctx = _context()
     first = _propose_plan(
         ctx,
@@ -1587,8 +1485,6 @@ def test_a_pick_whose_decision_settles_to_the_cards_value_is_refused(
 
 
 def _two_years() -> tuple[Decision, Decision, list[DatasetRequirement]]:
-    """A planner prices decision over the DAC total for the user's 2023 and
-    for their base year 2015, each total citing its own year."""
     prices = Decision(
         slot="prices",
         description="Which prices the figures are in.",
@@ -1627,10 +1523,7 @@ def _two_years() -> tuple[Decision, Decision, list[DatasetRequirement]]:
 def test_a_pick_over_figures_citing_different_user_years_keeps_each_year_cited(
     decision: Callable[..., Decision], cites_base: bool, outcome: Outcome
 ) -> None:
-    """The user fixed 2023 and a 2015 base, each cited by one total. Picking
-    constant prices restates both totals: each citing its own year is
-    admitted, and one dropping the base year from every total is refused,
-    naming the base year."""
+    """One total is for the user's 2023 and one for a 2015 base."""
     prices, base, totals = _two_years()
     ctx = _context()
     first = _propose_plan(
@@ -1683,11 +1576,6 @@ def test_a_pick_over_figures_citing_different_user_years_keeps_each_year_cited(
 def test_a_pick_may_keep_what_it_replaces_as_the_input_of_a_new_figure(
     decision: Callable[..., Decision], card_fixes: DecisionFixes, picked_fixes: DecisionFixes
 ) -> None:
-    """ "The DAC total" becomes "as a share of all aid to Kenya": the DAC
-    total stays, unchanged, as the share's numerator, and the picked option
-    fixes the measure both totals read. The plan no longer ends in the DAC
-    total, and the entities the card's option fixed no longer settle, so the
-    replan is admitted, though the unit both options fix stays as it was."""
     shown_as = DONOR_SCOPE.model_copy(
         update={"options": ["the DAC total", "as a share of all aid to Kenya"], "fixes": card_fixes}
     )
@@ -1744,9 +1632,7 @@ def test_a_pick_may_keep_what_it_replaces_as_the_input_of_a_new_figure(
 def test_a_pick_this_release_cannot_read_is_refused_and_nothing_is_recorded(
     decision: Callable[..., Decision],
 ) -> None:
-    """The entry holds a pick an earlier release wrote, which states no fixes.
-    Read as no pick it would let the replan change anything, so the replan
-    is refused and the plan stays as the card showed it."""
+    """Read as no pick, it would let the replan change anything."""
     ctx = _context()
     first = _recorded_dac_total(ctx, decision)
     ctx.state[DECISION_PICK_STATE_KEY] = {
@@ -1791,11 +1677,6 @@ def test_a_pick_this_release_cannot_read_is_refused_and_nothing_is_recorded(
 def test_a_landed_shape_pick_can_be_picked_back(
     decision: Callable[..., Decision], card_fixes: DecisionFixes, picked_fixes: DecisionFixes
 ) -> None:
-    """The share of all aid to Kenya lands for the DAC total, and the user
-    picks the DAC total back. The replan drops the share and its denominator
-    and keeps the DAC total, which reads the measure and unit the share's
-    decision settled: a change of shape, admitted though those fields keep
-    their values."""
     shown_as = DONOR_SCOPE.model_copy(
         update={"options": ["the DAC total", "as a share of all aid to Kenya"], "fixes": card_fixes}
     )
@@ -1878,13 +1759,6 @@ def test_a_landed_shape_pick_can_be_picked_back(
 def test_a_pick_replan_keeps_the_users_prices_choice(
     constant_pin: bool, unit: Unit | None, restates: bool, refused: ProblemCode | None
 ) -> None:
-    """The user chose constant prices for French aid to Kenya, route 5's copy of
-    the part in constant 2023 US dollars, then picked other years on the card. The prices decision is admission's to write and
-    cite, so the replan need not cite it, and the pick does not release the
-    choice: a replan in constant prices lands citing it, whatever decision it
-    drafts under the user's prices slot, and one stating no unit is refused
-    as dropping it. The earlier years the pick leaves alone are kept as the
-    card stated them, their citation of the user's decision included."""
     years = Decision(
         slot="years",
         description="Which years.",
@@ -1937,7 +1811,6 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     assert pick is not None
     save_decision_pick(ctx.state, pick)
 
-    # A restatement of the user's choice that fixes the unit.
     restated = Decision(
         slot=priced,
         description="Price basis chosen by user",
@@ -1977,7 +1850,6 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
 
 
 def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
-    """The approval card's answer switching row `choice_id` to option `option_id`."""
     return user_answer("int_approve", {"switch": {"choice_id": choice_id, "option_id": option_id}})
 
 
@@ -2019,11 +1891,7 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
     unit: Unit | None,
     code: ProblemCode | None,
 ) -> None:
-    """The user answered the prices question about French aid to Kenya, then
-    switched the card's prices row. The switch is a new answer for the part:
-    the replan in the picked prices lands citing it, its constant series route
-    5's copy of the part in constant 2023 US dollars, and constant prices with
-    no constant series shown hand the turn back for a search."""
+    """With no constant series shown, constant prices return the turn for a search."""
     ctx = _FakeToolContext()
     edits = Route5Edits()
     gross = show_part(ctx, edits)
@@ -2098,13 +1966,7 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
 
 
 def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -> None:
-    """The user answered current prices for the gross part, and the card reads
-    it over every year and over 2020-2024: the gross dataset, and route 5's copy
-    of that dataset over 2020-2024, two windows of one measure, both citing the
-    one prices row. The user switched that row to constant prices. The switch
-    holds both windows: a replan leaving the later window in current prices is
-    refused, and one stating both in constant prices, each through route 5's
-    copy in constant 2023 US dollars, lands with both citing the row."""
+    """Both reads cite the one prices row."""
     recent_period = Period(start=2020, end=2024)
     ctx = _FakeToolContext()
     edits = Route5Edits()
@@ -2195,12 +2057,11 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
 
 
 def test_no_pick_is_built_for_a_scope_choice_admission_writes() -> None:
-    """A decision `propose_plan` writes other than the user's prices, a scope
-    choice here, builds no pick from the card."""
+    """Only the user's prices, among the decisions `propose_plan` writes, build a pick."""
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"),
     )
     card = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -2250,10 +2111,7 @@ def test_no_pick_is_built_for_a_scope_choice_admission_writes() -> None:
 
 
 def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() -> None:
-    """The user answered current prices with no constant series shown, then
-    switched the card's prices row to constant: that replan ends on
-    `prices_unserved`, and the card keeps current prices. A later switch of
-    the years row is held to the card's current prices, so it lands."""
+    """A later switch of the years is checked against the card's current prices."""
     years = Decision(
         slot="years",
         description="Which years.",
@@ -2341,10 +2199,6 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
 
 
 def test_a_whole_unit_prices_row_is_one_row_the_card_cannot_switch() -> None:
-    """The user chose current euros for the gross part, and the plan on the
-    series Search re-read in them records that choice in words as one
-    decision on the part. The card offers that row no other prices: a switch
-    naming it makes no pick."""
     ctx = _FakeToolContext()
     show_parts(ctx, _offering_constant(), _constant_block(), _read_in(_EUR_READ, _EUR))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)

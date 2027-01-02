@@ -1,11 +1,6 @@
-"""The refusal of a failed dfo-apis `/v2` call, read from its RFC 9457 problem
-(`common.apis.v2_problem`).
-
-`refusal_for_v2_error` refuses under the problem's own code, with what dfo-apis said and its
-`action` (`data_mcp.refusals.refusal.from_upstream_error`). A `derive_step_invalid` refuses
-under its `cause`, the derive step's own reason (such as `quotient_of_zero_denominator`),
-which the refusal tables and their readers key on. A cause `DERIVE_CAUSES` does not hold
-refuses under `derive_step_invalid` itself, which they know.
+"""The refusal of a failed dfo-apis `/v2` call, read from its RFC 9457 problem. A
+`derive_step_invalid` refuses under its `cause`, which the refusal tables and their readers key
+on, or under that code for a cause outside `DERIVE_CAUSES`.
 """
 
 from __future__ import annotations
@@ -23,10 +18,9 @@ from data_mcp.upstream.errors import UpstreamError, v2_upstream_error
 
 logger = logging.getLogger(__name__)
 
-# The code under which `/v2` derive refuses a step, its reason in `cause`.
 DERIVE_STEP_INVALID = "derive_step_invalid"
 
-# The causes the `/v2` problem registry lists for `derive_step_invalid`.
+# Must match the causes the `/v2` problem registry lists for `derive_step_invalid`.
 DERIVE_CAUSES = frozenset(
     {
         "breakdown_label_ambiguous",
@@ -63,6 +57,7 @@ DERIVE_CAUSES = frozenset(
         "series_counted_twice",
         "several_members",
         "share_of_grain_mismatch",
+        "share_of_itself",
         "share_of_key_unknown",
         "share_of_key_unmatched",
         "share_of_zero_denominator",
@@ -76,7 +71,6 @@ DERIVE_CAUSES = frozenset(
 
 
 def problem_of(exc: UpstreamError) -> V2Problem | None:
-    """The `/v2` problem `exc` answered, `None` for a transport error or any other body."""
     return exc.problem
 
 
@@ -86,12 +80,10 @@ def relayed(
     exc: UpstreamError | None = None,
     pointer_of: Callable[[str], str] | None = None,
 ) -> UpstreamError:
-    """`problem`, answered by the call that failed with `exc` (`None` for a problem a
-    failed job states), as an `UpstreamError` (`v2_upstream_error`).
-    A `derive_step_invalid` that names a cause of `DERIVE_CAUSES` relays under that cause as
-    its code. Its `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
-    parameter or header and stays as stated. A trace id and a wait the document leaves out
-    are `exc`'s."""
+    """`exc` is `None` for a problem a failed job states. `pointer_of` rebases the `pointer` only: a
+    `parameter` is a query parameter or header. A trace id and a wait the document leaves out are
+    `exc`'s.
+    """
     if problem.code == DERIVE_STEP_INVALID and problem.cause in DERIVE_CAUSES:
         problem = replace(problem, code=problem.cause, cause=None)
     rebased = (
@@ -118,14 +110,10 @@ def refusal_for_v2_error(
     route: tuple[str, str] | None = None,
     pointer_of: Callable[[str], str] | None = None,
 ) -> ToolRefusal:
-    """`tool`'s refusal of a failed `/v2` call.
-
-    `route` is the call's method and path template, given when dfo-apis may leave the
-    route's group unmounted. A 404 saying the group is not mounted
-    (`absent_route_group`) refuses as `capability_unavailable` naming the setting and
-    logs an error, since no retry mends a misconfigured deployment. A `/v2` problem
-    refuses under its own code (`relayed`). Any other failure refuses
-    as `from_upstream_error` does."""
+    """Give `route`, the method and path template, when dfo-apis may leave the route's group
+    unmounted. A 404 that says so refuses as `capability_unavailable` and logs an error, since no
+    retry mends a misconfigured deployment.
+    """
     problem = problem_of(exc)
     code = problem.code if problem is not None else exc.code
     if (
@@ -141,6 +129,5 @@ def refusal_for_v2_error(
 
 
 def refusal_for_v2_problem(problem: V2Problem, *, tool: str) -> ToolRefusal:
-    """`tool`'s refusal of `problem`, a `/v2` problem a failed job states with its own
-    `status`, as `refusal_for_v2_error` refuses an answered one."""
+    """For a problem a failed job states with its `status`."""
     return from_upstream_error(relayed(problem), tool=tool)

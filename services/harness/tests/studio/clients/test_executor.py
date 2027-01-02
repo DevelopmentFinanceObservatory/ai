@@ -1,11 +1,6 @@
-"""Tests for `harness.studio.clients.resolver.McpResolver` and `McpExecutor`, which call
-data-mcp and presentation-mcp in process (`harness.pipeline.surface.parent.call_child`).
+"""`McpResolver` and `McpExecutor`, which call data-mcp and presentation-mcp in process.
 
-Most tests answer each child call from a stand-in client
-(`tests.support.studio.stand_in_child`), so one script drives the executor's real call path: the
-vouched executor, the call's deadline, caller and `_meta`. Tests that need a
-child's own reading serve a probe server, or the real one, in its place
-(`_serve`).
+Most tests answer child calls from a stand-in client, so a script drives the real call path.
 """
 
 from __future__ import annotations
@@ -28,6 +23,7 @@ import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import mcp.types as mt
 import pytest
+from common.apis import versions
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -127,8 +123,6 @@ from ...support.pipeline.version_results import RECORDED_VERSION, version_facts,
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
-# --- a call's request timeout is raised tagged so `stream_fatal` can recognise it --
-
 
 def test_a_request_timeout_is_raised_tagged_with_its_tool_name() -> None:
     error = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
@@ -143,9 +137,7 @@ def test_a_request_timeout_is_raised_tagged_with_its_tool_name() -> None:
 
 
 def test_a_request_timeout_is_keyed_by_its_arguments_too() -> None:
-    """Two different calls to the same tool must not collide in the
-    conversation's repeat-timeout memory -- only the identical call again
-    should."""
+    """Only the identical call again may hit the conversation's repeat-timeout memory."""
     same_a = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
     same_b = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
     different = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
@@ -176,9 +168,7 @@ def test_a_non_timeout_mcp_error_is_raised_untouched() -> None:
 async def test_empty_parts_list_refuses_before_the_search_call(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`search` must not be sent an empty `parts`, which its schema rejects
-    with a raw MCP validation failure. The refusal carries a usable code
-    instead, and fires before any call to data-mcp."""
+    """The schema would reject an empty `parts` with a raw MCP validation failure."""
     client = scripted_presentation_client([])
     resolver = McpResolver(settings=Settings())
 
@@ -192,8 +182,6 @@ async def test_empty_parts_list_refuses_before_the_search_call(
 async def test_a_search_sends_its_parts_alone(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`search` is sent `parts` and nothing else, so no words ride beside them
-    for Search to echo."""
     client = scripted_presentation_client(
         [SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)]
     )
@@ -207,8 +195,6 @@ async def test_a_search_sends_its_parts_alone(
 
 
 async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
-    """The `_meta` of a `search` for aid that `caller` makes in process: `InProcessCalls`
-    (the Studio resolver) or the Studio surface (discovery and the planner's reads)."""
     arguments = {"parts": [{"variable": "aid"}]}
     if caller == "in_process_calls":
         calls = resolver_.InProcessCalls(
@@ -229,8 +215,6 @@ _V2_ANSWER = (
 def _serving_v2_answer(
     monkeypatch: pytest.MonkeyPatch, answer: Mapping[str, Any]
 ) -> list[httpx2.Request]:
-    """Answer route 4 with `answer`, the resolve route with an envelope, and every other
-    route with a 404; the requests made, in order."""
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
@@ -262,9 +246,6 @@ def _serving_v2_answer(
 async def test_an_in_process_search_reads_the_answer_route_with_the_v2_answer_on(
     monkeypatch: pytest.MonkeyPatch, caller: str
 ) -> None:
-    """With data-mcp's `search` reading the `/v2` answer route, the harness's own calls of
-    it, the Studio resolver's and the surface discovery calls on, post route 4 and carry
-    its answer."""
     answer = json.loads(_V2_ANSWER.read_text())
     seen = _serving_v2_answer(monkeypatch, answer)
     try:
@@ -279,8 +260,6 @@ async def test_an_in_process_search_reads_the_answer_route_with_the_v2_answer_on
 async def test_the_resolver_digests_the_v2_answer_and_sends_the_context_as_its_member(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With the `/v2` answer on, the Studio resolver posts its context as route 4's
-    `context` and digests the answer: the part's dataset id, sentence and served years."""
     answer = json.loads(_V2_ANSWER.read_text())
     seen = _serving_v2_answer(monkeypatch, answer)
     carried = {
@@ -317,10 +296,7 @@ async def test_the_resolver_digests_the_v2_answer_and_sends_the_context_as_its_m
 async def test_the_executor_refuses_an_analysis_tool_as_unknown(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """Analysis verbs (`aggregate` and friends) reach analysis-mcp through the
-    execute node's `ToolSurface`, not through `McpExecutor` -- this module
-    never routes them. Asked for one anyway, it refuses cleanly and calls no
-    child."""
+    """Analysis verbs reach analysis-mcp through the execute node's `ToolSurface`."""
     client = scripted_presentation_client([])
     executor = McpExecutor(settings=Settings())
 
@@ -340,8 +316,6 @@ async def test_the_executor_refuses_an_analysis_tool_as_unknown(
 
 
 def _presentation_result(refusal: Refusal, *, tool: str = "write_component") -> SimpleNamespace:
-    """`refusal` as presentation-mcp's server answers it, in the shape the
-    executor's client reads."""
     result = tools._refusal_result(refusal, tool=tool)
     return SimpleNamespace(
         is_error=True,
@@ -374,11 +348,7 @@ def _presentation_result(refusal: Refusal, *, tool: str = "write_component") -> 
 def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice_text(
     refusal: Refusal,
 ) -> None:
-    """The violated constraint id lives only in presentation-mcp's display text,
-    which its envelope writes into the message. It rides along as `advice`
-    beside the platform's own detail, and `fix` holds only mergeable values,
-    none here, so nothing that merges mapping fixes sees a request_invalid's
-    arguments or a string. A pointer the envelope states rides beside it."""
+    """The violated constraint is only in the display text. `fix` has mergeable values alone."""
     result = _presentation_result(refusal)
 
     outcome = presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")
@@ -418,27 +388,20 @@ def test_a_refusal_with_no_structured_body_is_still_a_service_refusal() -> None:
     assert refusal["message"] == "argument validation failed"
 
 
-# The stand-in each child answers through (`_answer_with`), read at each call.
 _STAND_IN: dict[str, Any] = {}
 
 
 @pytest.fixture(autouse=True)
 def _children_answer_as_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every child a resolver or executor calls answers through the stand-in client
-    the test installs (`_answer_with`), unless the test serves a server of its own
-    (`_serve`)."""
     serve_children(monkeypatch, lambda: _STAND_IN["client"])
 
 
 def _answer_with(monkeypatch: pytest.MonkeyPatch, client: Any) -> None:
-    """Answer every child call from `client`, a `Client.call_tool` stand-in."""
     monkeypatch.setitem(_STAND_IN, "client", client)
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
-    """Serve every child call from `server`, as the child the executor calls
-    through its vouched executor. A resolver or executor picks its children as it
-    is built."""
+    """A resolver or executor picks its children as it is built, so serve first."""
     monkeypatch.setattr(resolver_, "_child_server", lambda _name: server)
 
 
@@ -446,9 +409,6 @@ def _serve(monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
 async def scripted_presentation_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Callable[[list[Any]], _ScriptedMcpClient]]:
-    """Makes every child answer as a `_ScriptedMcpClient` that answers `script`,
-    one result per call, and returns it."""
-
     def _install(script: list[Any]) -> _ScriptedMcpClient:
         client = _ScriptedMcpClient(script)
         _answer_with(monkeypatch, client)
@@ -465,7 +425,6 @@ async def _timing_for_writes(
     window: dict[str, Any] | None = None,
     saved: Mapping[tuple[str, str], FrameRef] | None = None,
 ) -> AsyncIterator[list[str]]:
-    """Certify fixed native frame pairs for a card test with a scripted child."""
     asked: list[str] = []
 
     def answer(request: httpx2.Request) -> httpx2.Response:
@@ -507,9 +466,7 @@ def _tool_result(body: dict[str, Any], *, meta: dict[str, Any] | None = None) ->
 def _component_result(
     body: dict[str, Any], *, meta: dict[str, Any] | None = None
 ) -> SimpleNamespace:
-    """A `write_component` or `describe_component` result, as presentation-mcp answers
-    one: `body` in `_meta` under `COMPONENT_REPLY_META_KEY` beside `meta`, and no
-    `structuredContent`."""
+    """As presentation-mcp answers one: `body` in `_meta`, and no `structuredContent`."""
     return SimpleNamespace(
         is_error=False,
         structured_content=None,
@@ -519,16 +476,12 @@ def _component_result(
 
 
 def _retrieved(frame_ref: Mapping[str, str]) -> dict[str, Any]:
-    """The version result of a retrieval whose frame is `frame_ref`, the version's own
-    pair."""
     return version_result(
         version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
     )
 
 
 def _write_result(envelope: dict[str, Any] | None) -> SimpleNamespace:
-    """A `write_component` result, with the payload and the resolved revision (when
-    given) in `_meta`."""
     return _component_result(
         {"component_id": "cmp_1", "revision": 1, "fact_summary": {}},
         meta=None if envelope is None else {RESOLVED_PAYLOAD_META_KEY: envelope},
@@ -538,9 +491,7 @@ def _write_result(envelope: dict[str, Any] | None) -> SimpleNamespace:
 async def test_the_executor_puts_the_resolved_revision_in_the_payload_verbatim(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A revise patch names neither type nor frame. The envelope answers
-    both, becomes the wire `payload` unchanged, and no second presentation
-    call is made."""
+    """A revise patch names neither type nor frame. The envelope answers both."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=frame_ref
@@ -630,10 +581,7 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
     platform_window: dict[str, str] | None,
     window: dict[str, str] | None,
 ) -> None:
-    """The platform states no window for a bar chart of entities at one
-    period. The wire fact summary then reads one from the chart's own axis,
-    so a client that plots from the fact summary has the period to plot. A
-    window the platform states is kept, and a card with no axis has none."""
+    """The platform states no window for a bar chart of entities at one period."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     written = _write_result(envelope_for(frame_ref))
     if platform_window is not None:
@@ -653,8 +601,7 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
 async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_apis_serves(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A retrieval read with place types is held under a `content_version` of its own,
-    which the version routes do not serve. The card lists the version's own pair."""
+    """The version routes do not serve the `content_version` it is stored under."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=typed)
@@ -677,10 +624,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
 async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_dfo_apis_serves(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`get_data` names a retrieval read with place types by its version's own pair,
-    beside the pair the store holds it under, and a card drawn on the version's
-    pair finds the retrieval's lineage. The turn hears the spec fetched, then
-    drawn, and reads the result's note on a breakdown with one group."""
+    """`get_data` names the version's pair beside the one the store uses."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
     manifest = _cited(minted, "World Bank") | {"frame_ref": typed, "breakdown_note": "One group."}
@@ -712,10 +656,7 @@ async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_df
 async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """presentation-mcp carries a create's payload and its token in `_meta` alone, with
-    no `structuredContent` and only model text in `content`. The token rides beside
-    the component on the outcome, for the recorder to store, and is not in the
-    component or the result's own `_meta`."""
+    """The recorder stores the token, which neither the component nor the `_meta` may have."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", frame_ref=frame_ref)
     written = _write_result(envelope)
@@ -750,8 +691,7 @@ def test_a_timeout_key_leaves_the_write_token_out() -> None:
 async def test_the_executor_asks_presentation_mcp_for_no_text_projection_on_every_write(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The event stream carries the render, so every write, create or
-    revise, sends `include_projection: none` beside the caller's own args."""
+    """The event stream has the render already."""
     client = scripted_presentation_client([_write_result(None), _write_result(None)])
     executor = McpExecutor(settings=Settings())
     create = {"intent": {"type": "line_chart", "title": "t"}}
@@ -770,9 +710,7 @@ async def test_the_executor_asks_presentation_mcp_for_no_text_projection_on_ever
 async def test_the_executor_asks_presentation_mcp_for_no_projection_or_image_on_a_describe(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The harness reads a describe's structured content alone, so the text
-    lead and the chart image presentation-mcp sends its undeclared client
-    are switched off, as they are for a write."""
+    """The harness reads a describe's structured content alone."""
     client = scripted_presentation_client([_write_result(None)])
     executor = McpExecutor(settings=Settings())
     args = {"component_id": "cmp_1"}
@@ -786,9 +724,7 @@ async def test_the_executor_asks_presentation_mcp_for_no_projection_or_image_on_
 async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`describe_component` carries the stored revision's resolved payload in
-    `_meta`, and its `change.basis` labels are the periods a title may not
-    name when the stored intent states that basis against the latest data."""
+    """Its `change.basis` labels are the periods a title may not name when the basis is relative."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision("stat_card", component_id="cmp_1", frame_ref=frame_ref)
     latest = envelope["component"]["change"]["basis"][1]
@@ -820,9 +756,7 @@ async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
 async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A patch that replaces `change` with a relative basis keeps the stored
-    title, and is refused after the write when that title names a period the
-    new revision resolved."""
+    """The title is refused after the write, since only the new revision resolves the basis."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision(
         "stat_card", component_id="cmp_1", frame_ref=frame_ref, title="Aid in 2024"
@@ -854,9 +788,6 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
 async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """Another select can move the latest period of a card whose window is
-    relative, so the stored title is judged after the write against the window
-    the new revision resolved, which the stored one did not reach."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", frame_ref=frame_ref)
     relative = {
@@ -931,8 +862,7 @@ async def test_a_card_after_restart_uses_the_certified_window(
 async def test_the_executor_refuses_a_write_whose_result_carries_no_resolved_revision(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A platform that stores the card but sends no envelope leaves nothing
-    to draw, so the card is withheld under the harness's own code."""
+    """A platform that stores the card but sends no envelope leaves nothing to draw."""
     client = scripted_presentation_client([_write_result(None)])
     executor = McpExecutor(settings=Settings())
 
@@ -951,9 +881,7 @@ async def test_the_executor_refuses_a_write_whose_result_carries_no_resolved_rev
 async def test_the_executor_withholds_a_card_with_no_linked_lineage_as_a_harness_refusal(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The platform accepts the write, but no source manifest is linked to the
-    frame it names, so the card is withheld. The refusal is the harness's own
-    decision and carries origin `harness`."""
+    """The platform accepted the write, so the refusal has origin `harness`."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     client = scripted_presentation_client(
         [_write_result(resolved_revision("line_chart", frame_ref=frame_ref))]
@@ -974,20 +902,16 @@ async def test_the_executor_withholds_a_card_with_no_linked_lineage_as_a_harness
 
 
 class _CardLineages:
-    """The lineages a conversation's card writes commit, read back as
-    `StudioStore.card_lineage` reads them: card `component_id`'s own row, else
-    one drawn from `frame`, else one whose write named it, latest first."""
+    """Read back as `StudioStore.card_lineage` does: the card's row, `frame`'s, or the write's."""
 
     def __init__(self) -> None:
         self.committed: list[CardLineage] = []
         self.reads: list[dict[str, Any]] = []
-        # Raised by every read when set: a row that does not decode, a fault.
+        # Raised by every read when set.
         self.raises: Exception | None = None
-        # How long each read takes.
         self.delay_s = 0.0
 
     def commit(self, card: CardLineage) -> None:
-        """A card write's commit: the first row for a card stands."""
         if all(row.component_id != card.component_id for row in self.committed):
             self.committed.append(card)
 
@@ -1019,12 +943,10 @@ class _CardLineages:
 
 _FRAME_F = {"spec_id": "spec_" + "6" * 32, "content_version": "cv_" + "6" * 32}
 _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
-# A frame no card was drawn from.
 _FRAME_G = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "b" * 32}
 
 
 def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
-    """`get_data`'s result for the version `ref` names, cited to `source`."""
     facts = version_facts(
         dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
     )
@@ -1032,7 +954,6 @@ def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
 
 
 def _drawn_on_f() -> ProvenanceStore:
-    """A store holding frame F, resting on two retrievals whose step declared one StatVar."""
     conversation = current_conversation_id.get()
     store = ProvenanceStore()
     sources = []
@@ -1058,12 +979,10 @@ def _written_on_f(component_id: str, *, revision: int = 1) -> SimpleNamespace:
 async def test_a_revise_of_a_card_with_no_lineage_row_borrows_the_row_of_a_card_on_its_frame(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """Card X was drawn on frame F before lineages were stored, and card Y
-    later drawn on F stored F's. A fresh executor revises X, naming F as Edit
-    Card does: one read finds no row of X's and Y's row for F, and X is drawn
-    with Y's sources and count. A revise of Y on the instance that drew it,
-    which holds F, reads nothing and carries no lineage. X's revise, whose
-    read found no row of X's own, carries X's for its write to commit."""
+    """Card X was drawn on frame F before lineages were stored, and card Y later.
+
+    A revise of X commits Y's lineage as X's. A revise of Y where it was drawn reads nothing.
+    """
     client = scripted_presentation_client(
         [
             _written_on_f("cmp_y"),
@@ -1085,7 +1004,6 @@ async def test_a_revise_of_a_card_with_no_lineage_row_borrows_the_row_of_a_card_
     revised_x = await fresh(tool="write_component", args={"component_id": "cmp_x", **revise})
     revised_y = await drawing(tool="write_component", args={"component_id": "cmp_y", **revise})
 
-    # The frame the caller read rides no call to the platform.
     assert client.calls == ["write_component"] * 3
     assert all(CARD_FRAME_KEY not in arguments for arguments in client.arguments)
     assert lineages.reads == [{"component_id": "cmp_x", "frame": _KEY_F}]
@@ -1103,9 +1021,7 @@ async def test_a_revise_of_a_card_with_no_lineage_row_borrows_the_row_of_a_card_
 async def test_a_card_on_a_bare_spec_id_the_platform_resolves_to_a_held_frame_draws(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """An intent naming a bare `spec_` id names no pair the executor can look
-    up, so nothing is read and the write goes on. The platform resolves it to
-    a frame the store holds, and the card draws."""
+    """A bare id names no pair to look up, so nothing is read before the write."""
     scripted_presentation_client([_written_on_f("cmp_1")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     lineages = _CardLineages()
@@ -1162,10 +1078,7 @@ async def test_a_write_whose_lineage_cannot_be_restored_goes_on_as_with_no_linea
     args: dict[str, Any],
     fault: Exception | str | None,
 ) -> None:
-    """Restoring is best effort. Whether no card on the frame has a row or the
-    read fails, however it fails, the write is sent and comes back exactly as
-    it does from an executor with no lineage store: here, a card withheld
-    for a frame with no lineage."""
+    """Restoring is best effort: the write is sent whatever the read does."""
     monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 0.05)
     client = scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_1")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
@@ -1192,10 +1105,7 @@ async def test_a_write_whose_lineage_cannot_be_restored_goes_on_as_with_no_linea
 async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_the_write(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The write names frame N, which the store holds, and the platform draws
-    the card from F, which it lacks (evicted, or never held here). Once the
-    write returns, one read by F restores the stored lineage and the card
-    draws with it."""
+    """The write names N and the platform draws from F, which the store lacks."""
     scripted_presentation_client([_written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     conversation = current_conversation_id.get()
@@ -1227,10 +1137,7 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
 async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_raised(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A card drawn on frame F, whose step raised `reporters_summed`, commits
-    that warning with its lineage. A second card on F, drawn by an executor
-    whose store lacks F, restores the stored lineage and states the warning
-    even without a saved derivation in the materialisation store."""
+    """The executor's store lacks F, and the materialisation store has no saved derivation."""
     scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     conversation = current_conversation_id.get()
@@ -1264,8 +1171,6 @@ async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_
 
 
 async def test_a_derived_dataset_states_the_warnings_of_its_version() -> None:
-    """The warnings come from what the stored frame's version states of how it was made, in
-    the words of their `detail`. One that states none is left out."""
     ref = FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "6" * 32)
     stated = {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."}
     trace = MaterialisationTrace(
@@ -1294,9 +1199,7 @@ async def test_a_derived_dataset_states_the_warnings_of_its_version() -> None:
 async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The write names F, which neither the store nor any card holds, and the
-    platform draws the card from F: the read before the write found nothing,
-    so none follows it."""
+    """The read before the write found nothing for F, so none follows it."""
     scripted_presentation_client([_written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     lineages = _CardLineages()
@@ -1314,8 +1217,7 @@ async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
 
 
 class _StalledLineages(_CardLineages):
-    """A store whose connection stalls: the read hangs, and so does its
-    cleanup once the read is cancelled."""
+    """The read hangs, and so does its cleanup once the read is cancelled."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1334,9 +1236,7 @@ async def test_a_lineage_read_on_a_stalled_connection_returns_at_its_budget(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The write waits for the read at most its budget, however long the
-    cancelled read takes to clean up; the cleanup runs on in the
-    background."""
+    """The cancelled read's cleanup runs on in the background."""
     monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 0.05)
     scripted_presentation_client([_written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
@@ -1363,9 +1263,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A retried write the platform stored with 0.05 s of its call deadline
-    left draws its card even when the read of its resolved frame takes
-    longer: the read runs once the retried call has returned."""
+    """The retried write leaves 0.05 s of its deadline, and the read takes longer."""
     monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 2.0)
     scripted_presentation_client(
         [
@@ -1411,9 +1309,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
 async def test_a_revise_that_read_its_cards_own_row_commits_no_lineage(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The restore read found card X's own row, so X's lineage is stored and
-    its write carries none. A card whose read found another card's row
-    carries its own (`test_a_revise_of_a_card_with_no_lineage_row_...`)."""
+    """The card's lineage is stored already."""
     scripted_presentation_client([_written_on_f("cmp_x", revision=2)])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     lineage_f = _drawn_on_f().get(conversation=current_conversation_id.get(), **_FRAME_F)
@@ -1439,10 +1335,7 @@ async def test_a_revise_that_read_its_cards_own_row_commits_no_lineage(
 async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_either_pair(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A retrieval minted with extra columns is named by its `frame_ref` and
-    served under the manifest's own pair, which the platform draws the card
-    from. The card's row keeps both, so a fresh executor writing on either
-    pair restores the card's lineage."""
+    """It is stored under its `frame_ref` and served under the manifest's pair."""
     served = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
     named = {"spec_id": served["spec_id"], "content_version": "cv_" + "a" * 32}
     manifest = _cited(served, "src:9") | {"frame_ref": named}
@@ -1552,9 +1445,7 @@ async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
 
 
 class _ScriptedMcpClient:
-    """A `Client.call_tool` stand-in that runs through a scripted list of
-    outcomes, one per call: an exception is raised, anything else is
-    returned."""
+    """One outcome per call: an exception is raised, and anything else returned."""
 
     def __init__(self, script: list[Any]) -> None:
         self._script = list(script)
@@ -1597,13 +1488,10 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
     outcome: str,
     background: bool,
 ) -> None:
-    """A `get_data` that times out, whose child fails, or that is cancelled
-    raises and adds one `dfo.tool_result` observation naming how it ended. That
-    holds for a run's call and an early mint's (`get_data_in_background`, marked
-    background) alike, and for one whose caller cannot be named
-    (`transport_failed`). An early mint whose segment has ended starts a flush of
-    its root and does not wait for it. A timeout is the call's own deadline
-    expiring, and a cancel is its caller's."""
+    """For a run's call, an early mint, and a caller that cannot be named.
+
+    An early mint whose segment has ended starts a flush and does not wait for it.
+    """
     events: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -1640,8 +1528,7 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
         asyncio.CancelledError,
     )
     if outcome == "transport_failed" and not on_connect:
-        # The scripted fault, raised in the child, reaches the call as the
-        # server's internal error, as an exception escaping a child's tool does.
+        # An exception escaping the child's tool reaches the call as the server's internal error.
         raises = (MCPError,)
     with pytest.raises(raises) as raised_info:
         if hangs:
@@ -1665,9 +1552,6 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An early mint's answer adds one `dfo.tool_result` marked background,
-    naming its spec, and the turn hears no fetched spec from it. The call
-    only warms the frame its run fetches later."""
     events: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -1700,9 +1584,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
 def _assembled_summary(
     *, drawn: int, resolved: int, series_cut: int
 ) -> tuple[ProvenanceStore, dict[str, Any], dict[str, Any]]:
-    """Assemble a card over a retrieval whose frame carries `resolved` StatVars and
-    whose chart draws the first `drawn`; returns the store, the envelope and the
-    platform facts."""
+    """The frame has `resolved` StatVars and the chart draws the first `drawn`."""
     refs = [f"dcid:Count_{i}" for i in range(resolved)]
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
@@ -1724,8 +1606,6 @@ def _assembled_summary(
 async def _assembled_component(
     executor: McpExecutor, *, reply: dict[str, Any], envelope: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """The wire component `_assemble_component` builds, or `None` when it
-    refuses."""
     assembled = await executor._assemble_component(reply=reply, envelope=envelope)
     return assembled.component if assembled is not None else None
 
@@ -1774,14 +1654,12 @@ _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is
 
 
 def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
-    """`get_data`'s result for the version `ref` names, raising `warnings`."""
     facts = version_facts(dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings)
     return version_result(facts)
 
 
 async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_it() -> None:
-    """One code states every reason, so the card keeps each message of it, and takes the
-    step's messages over the ones stored with the frame's version."""
+    """One code states every reason. The step's messages win over the stored version's."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     derived = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
     left_out = {"code": "members_left_out", "severity": "warn"}
@@ -1872,9 +1750,7 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_version(
 async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A card over a frame an analysis verb derived from one retrieval tells
-    the turn it drew the retrieval's spec, the one the datasets door serves,
-    and not the derived frame's own."""
+    """The datasets door serves the retrieval's spec, not the derived frame's."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     store = ProvenanceStore()
@@ -1906,9 +1782,6 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
 
 
 async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> None:
-    """A family frame of 461 StatVars filtered to one: the card over the
-    derived frame counts the one StatVar its producing step declared, and a
-    card over the retrieval's own frame counts the 461 its version result states."""
     store, root_envelope, facts = _assembled_summary(drawn=1, resolved=461, series_cut=0)
     root = root_envelope["provenance"]["inputs"][0]
     derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
@@ -1955,8 +1828,8 @@ async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     assert with_defaults["fact_summary"]["defaults"] == [
         {"pointer": "/intent/select", "detail": "Drew every recipient."}
     ]
-    # The strict wire model sees only the members `wire_fact_summary` names, so a
-    # member the platform adds later does not break the frame.
+    # The strict wire model sees only the members `wire_fact_summary` names, so one the platform
+    # adds later does not break the frame.
     FactSummary.model_validate(with_defaults["fact_summary"])
 
 
@@ -2001,10 +1874,7 @@ async def test_the_period_members_reach_the_card_frames_alone(
     body_period: dict[str, object],
     frame_period: dict[str, object],
 ) -> None:
-    """The period members a `write_component` result carries in `_meta` under
-    `PERIOD_META_KEY` ride the `component.created` and `component.revised`
-    frames' `fact_summary`, and neither the stored entry nor the planner's
-    canvas digest holds them. Members in the model vocabulary are not read."""
+    """The stored entry and the planner's canvas digest must not have them."""
     store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
     meta: dict[str, Any] = {RESOLVED_PAYLOAD_META_KEY: envelope}
     if meta_period is not None:
@@ -2080,7 +1950,7 @@ async def test_the_component_warnings_ride_the_card_as_the_platform_states_them(
 async def test_the_component_description_rides_the_card_as_the_platform_gives_it(
     given: dict[str, object], carried: bool
 ) -> None:
-    """A description that is no object costs the card nothing but the description."""
+    """A description that is no object costs the card nothing else."""
     store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
     executor = McpExecutor(settings=Settings(), provenance=store)
     reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **given}
@@ -2151,9 +2021,7 @@ async def test_the_platform_unit_reaches_the_wire_fact_summary_as_it_is(unit: ob
 async def test_a_stored_card_the_frame_cannot_be_built_from_is_refused_naming_the_card(
     args: dict[str, Any], fault: dict[str, Any], refused: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A create must satisfy `component.created`, a revise `component.revised`.
-    The refusal is `do_not_retry`, names the component and is logged once at
-    ERROR without the stored values."""
+    """The log line leaves out the stored values."""
     store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
     executor = McpExecutor(settings=Settings(), provenance=store)
     component = await _assembled_component(
@@ -2186,8 +2054,8 @@ async def test_each_series_states_the_periods_of_its_first_and_last_values() -> 
     facts["series"][0] |= {"point_count": 3, "first_value": "173.6", "last_value": "60.1"}
     envelope["component"]["series"] = [
         {
-            # Missing points at both ends: the first and last values fall inside
-            # the window, and only their two periods leave the points.
+            # The first and last values fall inside the window, so only their periods leave the
+            # points.
             "id": "s0",
             "points": [
                 {"period": "1960", "status": "missing"},
@@ -2197,13 +2065,12 @@ async def test_each_series_states_the_periods_of_its_first_and_last_values() -> 
                 {"period": "2024", "status": "missing"},
             ],
         },
-        # The first observed point carries no period: its period is withheld,
-        # never borrowed from the next point.
+        # The first point's period is withheld, never borrowed from the next point.
         {"id": "s1", "points": [{"value": 10.0}, {"period": "2020", "value": 20.0}]},
         # A repeated id cannot say which series a period belongs to.
         {"id": "s2", "points": [{"period": "2001", "value": 1.0}]},
         {"id": "s2", "points": [{"period": "2002", "value": 2.0}]},
-        # No point carries a period.
+        # No point has a period.
         {"id": "s3", "points": [{"category": "Health", "value": 4.0}]},
     ]
     executor = McpExecutor(settings=Settings(), provenance=store)
@@ -2228,13 +2095,8 @@ async def test_each_series_states_the_periods_of_its_first_and_last_values() -> 
     FactSummary.model_validate(component["fact_summary"])
 
 
-# --- progress: a get_data call's progress reaches the caller ----------------
-
-
 def _reporting_data_mcp() -> FastMCP:
-    """A data-mcp stand-in whose `get_data` reports twice before it answers, to the
-    in-process call's sink, as data-mcp's `get_data` does
-    (`common.service.supplied_call.supplied_progress`)."""
+    """`get_data` reports twice to the in-process call's sink before it answers."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="get_data")
@@ -2256,8 +2118,6 @@ def _reporting_data_mcp() -> FastMCP:
 async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The direct-fetch path: `McpExecutor` passes `on_progress` to the
-    `get_data` call."""
     _serve(monkeypatch, _reporting_data_mcp())
     executor = McpExecutor(settings=Settings())
     reports: list[ProgressReport] = []
@@ -2294,12 +2154,10 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
     ],
     ids=["queued", "unavailable"],
 )
-async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
+async def test_a_background_get_data_starts_the_build_once_and_waits_for_none(
     monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response, outcome: str
 ) -> None:
-    """Through the real data-mcp to a fake apis: the background call sends the version
-    request once with `Prefer: wait=0`, and a run's own `get_data` call sends the same
-    request and waits for the version."""
+    """The background call sends the request in the form dfo-apis starts a guest's build on."""
     prefers: list[str | None] = []
     paths: list[str] = []
 
@@ -2307,7 +2165,7 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
         paths.append(request.url.path)
         prefers.append(request.headers.get("Prefer"))
         if request.method == "GET":
-            # The run's own call reads the job, which ends failed.
+            # The run's call reads the job, which ends failed.
             failed = v2_contract.problem("not_found")
             return httpx2.Response(
                 200,
@@ -2326,26 +2184,22 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:
         background = await executor.get_data_in_background({"spec_id": "spec_" + "1" * 32})
-        assert prefers == ["wait=0"]
+        assert prefers == [f"wait={versions.GUEST_START_WAIT_S}"]
         await executor(tool="get_data", args={"spec_id": "spec_" + "1" * 32})
     finally:
         client_holder.set_client(None)
 
     assert background == outcome
     assert paths[:2] == [f"/v2/datasets/spec_{'1' * 32}/versions"] * 2
-    assert prefers[1] != "wait=0"
+    assert prefers[1] != prefers[0]
 
 
 async def _no_sleep(_seconds: float) -> None:
     return None
 
 
-# --- the Activity feed's one-line get_data summary --------------------------
-
-
 def _recorded_result(**coverage: Any) -> dict[str, Any]:
-    """`get_data`'s result over the recorded version (`RECORDED_VERSION`), its coverage
-    changed by `coverage`."""
+    """Its coverage is changed by `coverage`."""
     facts = copy.deepcopy(RECORDED_VERSION)
     facts["coverage"] |= coverage
     return version_result(facts)
@@ -2404,11 +2258,6 @@ def test_retrieval_summary_refuses_a_body_that_is_not_a_version_result(
         retrieval_summary(body)
 
 
-# --- a `search` success carries route 4's answer in `_meta`. ----------------------
-# `structuredContent` is the small answer a host may show a model, and the
-# resolver never reads it.
-
-
 async def test_the_resolver_refuses_a_search_success_that_carries_no_answer(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -2425,12 +2274,7 @@ async def test_the_resolver_refuses_a_search_success_that_carries_no_answer(
         await resolver(parts=[{"variable": "x"}])
 
 
-# --- a `retry_after_delay` refusal is retried on the executor's own policy ---
-
-
 class _Sleeps:
-    """Records the waits the executor asks for instead of waiting."""
-
     def __init__(self) -> None:
         self.delays: list[float] = []
 
@@ -2439,8 +2283,6 @@ class _Sleeps:
 
 
 def _data_refusal(retry_mode: str, *, retry_after_s: float | None = 2.0) -> SimpleNamespace:
-    """A data-mcp refusal as the MCP client returns it: an error result
-    whose structured content is the refusal body."""
     body: dict[str, Any] = {
         "code": "service_unavailable",
         "retry_mode": retry_mode,
@@ -2454,7 +2296,6 @@ def _data_refusal(retry_mode: str, *, retry_after_s: float | None = 2.0) -> Simp
 def _presentation_refusal(
     retry: str, *, code: str = "service_unavailable", fix: dict[str, Any] | None = None
 ) -> SimpleNamespace:
-    """A presentation-mcp refusal as its server answers it."""
     return _presentation_result(
         Refusal(
             error=code,
@@ -2469,9 +2310,8 @@ def _presentation_refusal(
 async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    # A frame read with its places' types is held under a content_version of its own,
-    # which `get_data` states as `frame_ref` beside the version. The result names the
-    # version's own pair, which apis serves to describe_frame and charts.
+    # A frame read with place types has another content_version, stated as `frame_ref`. The result
+    # names the version's pair, which apis serves.
     version = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     frame_ref = {"spec_id": version["spec_id"], "content_version": "cv_" + "2" * 32}
     manifest = _cited(version, "World Bank") | {"frame_ref": frame_ref}
@@ -2581,8 +2421,7 @@ async def test_the_executor_retries_no_other_retry_mode(
 
 
 class _SlowRefusalClient(_ScriptedMcpClient):
-    """`_ScriptedMcpClient`, whose every call moves `clock` on by `seconds`
-    before it answers."""
+    """Every call moves `clock` on by `seconds` before it answers."""
 
     def __init__(self, script: list[Any], *, clock: FakeClock, seconds: float) -> None:
         super().__init__(script)
@@ -2611,11 +2450,10 @@ class _SlowRefusalClient(_ScriptedMcpClient):
 @pytest.mark.parametrize(
     ("call_seconds", "calls"),
     [
-        # A row-budget refusal answers at once: 0.2 s spent, and a 2-4 s wait
-        # fits the 180 s deadline many times over.
+        # A row-budget refusal answers at once, so a 2-4 s wait fits the 180 s deadline.
         pytest.param(0.2, 2, id="a-fast-refusal-is-retried"),
-        # An unanswered mint answers near the deadline: 179 s spent, and no
-        # wait of at least 2 s fits in the second left.
+        # An unanswered mint answers near the deadline, and no wait of at least 2 s fits in the
+        # second left.
         pytest.param(179.0, 1, id="a-refusal-near-the-deadline-is-not"),
     ],
 )
@@ -2670,8 +2508,7 @@ class _HangingRetryClient(_ScriptedMcpClient):
 async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The cut-off attempt leaves a `timeout` `dfo.tool_result` beside the
-    first attempt's refusal, so every `get_data` attempt is recorded."""
+    """The cut-off attempt is recorded as `timeout` beside the first attempt's refusal."""
     events: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -2704,8 +2541,7 @@ async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
 async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not_the_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The cut-off retry was sent, so the platform may have stored the write: the
-    call ends as a first attempt's timeout does, never with the earlier busy refusal."""
+    """The platform may have stored the cut-off write, so the busy refusal would mislead."""
     clock = FakeClock()
     client = _HangingRetryClient(
         [_presentation_refusal("retry_after_delay", fix={"rows_requested": 250_000})]
@@ -2734,8 +2570,7 @@ async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not
 async def test_a_retrieval_with_no_observations_reports_its_row_count_and_warnings(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """A version whose rows are none states zero rows and an `empty_result` warning;
-    the outcome carries both, so a caller can tell it from data."""
+    """A caller can then tell it from data."""
     spec_id = "spec_" + "1" * 32
     warning = {
         "code": "empty_result",
@@ -2754,9 +2589,6 @@ async def test_a_retrieval_with_no_observations_reports_its_row_count_and_warnin
     assert outcome["warnings"] == [warning]
 
 
-# --- each call's deadline, timeout and child readings ---------------------
-
-
 @pytest.mark.parametrize(
     ("tool", "args", "deadline_s"),
     [
@@ -2772,8 +2604,6 @@ async def test_a_call_runs_under_its_tools_own_deadline(
     args: dict[str, Any] | None,
     deadline_s: float,
 ) -> None:
-    """Each call is bounded by its tool's pinned deadline, else the configured
-    default (`harness.agents.host.surface.studio_deadlines`)."""
     deadlines: list[float] = []
     real_call_child = resolver_.call_child
 
@@ -2800,9 +2630,7 @@ async def test_a_call_runs_under_its_tools_own_deadline(
 async def test_a_call_past_its_deadline_raises_the_timeout_and_cancels_the_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The deadline ends the call with an `_McpTimeoutError` naming the tool and
-    the call, which `harness.studio.translate.fatal` reads, and the child's tool is
-    cancelled."""
+    """`harness.studio.translate.fatal` reads the tool and the call off the error."""
     ended: list[str] = []
     presentation = FastMCP(name="presentation-mcp")
 
@@ -2844,10 +2672,6 @@ _PARITY_WRITE_TOKEN = "wt_" + "4" * 32
 
 
 class _ChildSees(Middleware):
-    """Outermost on a child: records what each call carries as the child's own
-    readers read it, then answers as the test scripts it without running the tool.
-    A foreground `get_data` reports progress through the relay the real tool uses."""
-
     def __init__(self) -> None:
         self.seen: list[dict[str, Any]] = []
 
@@ -2875,7 +2699,6 @@ class _ChildSees(Middleware):
 
 
 def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
-    """What the scripted child answers `tool` with."""
     if tool == "search":
         answer = json.loads(_V2_ANSWER.read_text())
         return ToolResult(structured_content={}, meta={SEARCH_ANSWER_META_KEY: answer})
@@ -2900,9 +2723,7 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
 
 @contextmanager
 def _turn_session() -> Iterator[None]:
-    """Run the block as a turn whose Langfuse session, user and tags ride each MCP
-    call's `_meta` (`common.telemetry.tracing.turn_call_meta`), as a turn segment on the
-    Langfuse backend holds them."""
+    """As a turn segment on the Langfuse backend sets them."""
     meta = {
         SESSION_META_KEY: "sess-1",
         USER_META_KEY: "user-1",
@@ -2916,7 +2737,6 @@ def _turn_session() -> Iterator[None]:
 
 
 def _without_clock(outcome: dict[str, Any]) -> dict[str, Any]:
-    """`outcome` without the time its card's provenance was generated at."""
     component = outcome.get("component")
     if not isinstance(component, dict):
         return outcome
@@ -2926,18 +2746,13 @@ def _without_clock(outcome: dict[str, Any]) -> dict[str, Any]:
 
 
 def _real_child(name: str) -> FastMCP:
-    """The real child server `name`, which the composed app's lifespan starts."""
     return data_mcp if name == "data-mcp" else presentation_mcp_server.mcp
 
 
 async def test_one_turn_sends_each_child_what_its_readers_read(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """One scripted turn, a search with conversation context, a fetch, an early mint,
-    and a card's create and revise, runs on the composed app's real children. Each
-    child reads the caller, turn, harness mark, Langfuse session, search context,
-    mint admission, writer and view support the call carries, and the caller gets
-    the results."""
+    """The turn is a search, a fetch, an early mint, and a card's create and revise."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
     monkeypatch.setattr(resolver_, "_child_server", _real_child)
     settings = Settings(mcp_api_token=_PARITY_TOKEN)
@@ -3014,8 +2829,6 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
 
 
 class _Raises(Middleware):
-    """Raises `raised` on every call, as a fault in a child's own middleware would."""
-
     def __init__(self, raised: BaseException) -> None:
         self.raised = raised
 
@@ -3029,8 +2842,7 @@ class _Raises(Middleware):
 
 
 class _Hangs(Middleware):
-    """Holds every call until it is cancelled, and notes the cancel. With
-    `answers_the_cancel`, it then raises a `RuntimeError` in the cancel's place."""
+    """Notes the cancel. With `answers_the_cancel`, it raises a `RuntimeError` in its place."""
 
     def __init__(self, *, answers_the_cancel: bool = False) -> None:
         self.cancelled = 0
@@ -3061,9 +2873,6 @@ def _raising_describe_frame(frame_ref: dict[str, Any]) -> None:
 
 
 async def _classified(call: Callable[[], Awaitable[Any]]) -> tuple[Any, ...]:
-    """How `call` ended, as its caller classifies it: the outcome it returned, or
-    the class of what it raised, its MCP error code, its text and whether it is
-    transient."""
     try:
         return ("returned", await call())
     except (Exception, asyncio.CancelledError) as exc:
@@ -3083,7 +2892,7 @@ def _unnamed_caller() -> CallerTurn:
     raise LookupError("no conversation turn is set")
 
 
-# What each fault in the parity test raises in the child's middleware, by name.
+# By name, what each fault raises in the child's middleware.
 _MIDDLEWARE_RAISES: dict[str, Callable[[], BaseException]] = {
     "middleware-raises": lambda: RuntimeError("the child's middleware failed"),
     "middleware-raises-timeout-error": lambda: TimeoutError("an upstream read timed out"),
@@ -3121,12 +2930,11 @@ _FAULTS = (
 async def _classified_call(
     fault: str, base: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[tuple[Any, ...], int]:
-    """How a call to a real child with `fault` ends, and how many times the child
-    saw the call cancelled."""
+    """Returns the ending and how many times the child saw the call cancelled."""
     child, kind = fault.split("-", 1)
     server = data_mcp if child == "data" else presentation_mcp_server.mcp
-    # Short only where the call is held: a refused call's traceback is logged
-    # before it answers, which can take longer.
+    # Short only where the call hangs: a refused call's traceback is logged first, which can take
+    # longer.
     held = kind.startswith("hangs-past-its-deadline")
     deadline_s = 0.3 if held else 30.0
     hangs = _Hangs(answers_the_cancel=kind.endswith("raises-on-the-cancel"))
@@ -3175,14 +2983,11 @@ async def _classified_call(
 async def test_a_failing_child_is_classified_by_how_it_failed(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """The real data-mcp and presentation-mcp children, in the composed app: a tool
-    that raises answers as an error result, an
-    exception that escapes a child's middleware raises the server's JSON-RPC
-    internal error, which is no transient fault whatever was raised, an `MCPError`
-    that escapes it keeps its code (`REQUEST_TIMEOUT` as `_McpTimeoutError`), a
-    caller that cannot be named raises what naming it raised, and a call held past
-    its deadline raises `_McpTimeoutError` and is cancelled in the child. One app serves every
-    case, since each app's start and stop costs seconds; the 22 calls take about 5 s."""
+    """An exception that escapes a child's middleware is an internal error. An `MCPError` keeps its
+    code.
+
+    One app serves every case, since each start and stop costs seconds.
+    """
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
     monkeypatch.setattr(resolver_, "_child_server", _real_child)
     base = Settings(mcp_api_token=_PARITY_TOKEN)
@@ -3193,8 +2998,8 @@ async def test_a_failing_child_is_classified_by_how_it_failed(
         for fault in _FAULTS:
             outcomes[fault] = await _classified_call(fault, base, monkeypatch)
 
-    # The class raised, its MCP error code, whether it is transient, and the
-    # `dfo.tool_result` outcomes recorded (`get_data` records its failures).
+    # The class raised, its MCP error code, whether it is transient, and the recorded
+    # `dfo.tool_result` outcomes.
     internal_error = ("MCPError", INTERNAL_ERROR, False)
     timed_out = ("_McpTimeoutError", REQUEST_TIMEOUT, True)
     failed = ("transport_failed",)
@@ -3209,14 +3014,12 @@ async def test_a_failing_child_is_classified_by_how_it_failed(
         "data-middleware-raises-request-timeout": (*timed_out, ("timeout",)),
         "data-middleware-raises-its-own-code": ("MCPError", -32021, False, failed),
         "data-middleware-raises-validation-error": ("MCPError", INVALID_PARAMS, False, failed),
-        # Its handler ends with no answer, which a server answers with an
-        # HTTP error.
+        # Its handler ends with no answer, which a server answers with an HTTP error.
         "data-middleware-cancels-itself": (*internal_error, failed),
         "data-caller-unnamed": ("LookupError", None, False, failed),
         "data-hangs-past-its-deadline": (*timed_out, ("timeout",)),
         "presentation-hangs-past-its-deadline": (*timed_out, ()),
-        # Past the deadline the call has timed out, whatever the child then
-        # raises.
+        # Past the deadline the call has timed out, whatever the child then raises.
         "data-hangs-past-its-deadline-and-raises-on-the-cancel": (*timed_out, ("timeout",)),
     }
     for fault, (classified, cancelled) in outcomes.items():

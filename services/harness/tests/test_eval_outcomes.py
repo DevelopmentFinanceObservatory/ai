@@ -1,39 +1,9 @@
-"""Proves each eval case's expected outcome is reachable, with no model.
+"""Proves, with no model, that the real translator tools can reach each eval case's expected
+outcome. Nothing else checks that an expectation is reachable against the canned discovery.
 
-A case states the tool response it expects, and nothing else checks that the
-expectation is one the real tools can produce against the canned discovery
-stub -- an author could type a spec_id that discovery never returns, or a
-`group_by` the requirement doesn't state. The translation cases run no model
-at all, so this module is the only thing that checks them.
-
-For every case in `fixtures/plan/harness-translator-v1.evalset.json`, it loads the seeded
-plan and drives the real `discover_source` and
-`propose_operations`/`return_to_planner` functions
-(`harness.agents.planner.translate.core.build_translator_core`, the same three translation drives
-directly, in Python) against `tests.support.discovery_stub.EvalSurface`
-on a fake call context (`FakeToolContext`), and asserts the result against the
-case's own expected `tool_responses` entry with
-`tests.support.outcome_metric.matches_subset`.
-
-A mapping case's translation is built by `mirror`: one `retrieve` per dataset
-requirement, naming the spec_id discovery found for it, and one operation of
-the same kind per derived requirement, naming its calculation fields and
-resolving its inputs through the requirement id -> operation id map `mirror`
-builds as it walks the plan's requirements in order. Terminals are the
-operations for requirements nothing else reads. This is model-free: the
-translator's own judgement (which operation carries out which decision) is
-not what is being tested here, only that a translation shaped exactly like
-the plan's requirements is one `propose_operations` accepts and produces the
-outcome the eval case expects.
-
-A referral case cannot be driven the same way -- there is no "correct"
-translation to mirror, since the point is that none exists. Instead this
-module drives discovery (and, for a case whose data is fine but a
-requirement is unmeetable, a `propose_operations` attempt) far enough to read
-the `action` the tools themselves recommend, and asserts that action names
-the referral kind and target the case expects, then calls `return_to_planner`
-with exactly that action to reach the outcome and check it the same way as a
-mapping case.
+A mapping case is driven by `mirror`. A referral case has no correct translation, so discovery, or a
+proposal, is driven until the tools recommend an `action`, which must be the referral the case
+expects.
 """
 
 from __future__ import annotations
@@ -93,12 +63,6 @@ _TRANSLATOR_CASES = _cases(_TRANSLATOR_CASES_FILE)
 
 
 class FakeToolContext:
-    """A minimal stand-in for the context a planner tool call runs on
-    (`.planner_tools`): `.state`, `.function_call_id` and `.records` are
-    read (the latter two by `harness.agents.planner.call.
-    elected_spec_ids`, which `propose_plan` checks a `resolved_by=user`
-    source pin against)."""
-
     def __init__(self) -> None:
         self.state: dict[str, str] = {}
         self.function_call_id = None
@@ -126,34 +90,19 @@ def _core() -> TranslatorCore:
 
 
 async def _translate(context: FakeToolContext) -> dict[str, Any]:
-    """The `translation` a `propose_plan` answers the planner with on `context`'s plan."""
     return await build_translate(surface=EvalSurface())(FakeCall(context.state))
 
 
 def mirror(plan: Plan, spec_ids: dict[str, str]) -> Translation:
-    """Build the translation that mirrors `plan`'s requirements one to one.
+    """The translation that mirrors `plan`'s requirements one to one.
 
-    One `retrieve` per dataset requirement, naming `spec_ids[requirement.id]`;
-    one operation of the same kind per derived requirement, naming that
-    requirement in `requirement_id` and repeating its calculation fields
-    exactly. Inputs are resolved through the requirement id -> operation id
-    map this function builds as it walks `plan.evidence_requirements`, which
-    it assumes lists a requirement before anything that reads it -- true of
-    every plan this module drives, since `harness.plan.model.plan` requires the
-    requirement graph to be a DAG and every eval case lists dataset
-    requirements first.
+    It assumes a requirement is listed before anything that reads it, as every eval case does.
+    Terminals are the operations of requirements nothing else reads.
 
     Args:
-        plan: The plan to mirror. Every requirement kind it states has to be
-            one this function handles (dataset, aggregate, growth, comparison,
-            share_of, quotient_of); anything else raises `NotImplementedError`, since no
-            eval case here needs it.
-        spec_ids: The spec_id discovery found for each dataset requirement,
-            keyed by requirement id.
-
-    Returns:
-        A `Translation` naming one operation per requirement, terminals set
-        to the operations for requirements nothing else reads.
+        plan: The plan to mirror. A requirement kind no eval case has raises
+            `NotImplementedError`.
+        spec_ids: The spec_id discovery found, by dataset requirement id.
     """
     op_id_by_requirement: dict[str, str] = {}
     operations: list[Operation] = []
@@ -240,11 +189,6 @@ def _build_operation(
 async def _discover_definite(
     core: TranslatorCore, context: FakeToolContext, requirement_id: str
 ) -> str:
-    """Run `discover_source` for `requirement_id` and return the spec_id a `definite` answer named.
-
-    Fails the test outright if the answer is not `definite`, since every
-    mapping case's requirements are ones the canned stub resolves outright.
-    """
     result = await core.discover_source(requirement_id=requirement_id, state=context.state)
     assert result["outcome"] == "ok", result
     assert result["status"] == "definite", result
@@ -253,10 +197,6 @@ async def _discover_definite(
 
 
 async def _propose_mapping_case(case_id: str) -> FakeToolContext:
-    """Propose the mirror of `case_id`'s plan and check it against the case's expectation.
-
-    Returns the context, whose plan state now holds the compiled workflow.
-    """
     case = _TRANSLATOR_CASES[case_id]
     plan = _plan_from(case)
     context = _context_holding(plan)
@@ -277,7 +217,6 @@ async def _propose_mapping_case(case_id: str) -> FakeToolContext:
 
 
 def _last_step(context: FakeToolContext) -> WorkflowStep:
-    """The final step of the workflow `propose_operations` compiled into `context`."""
     workflow = Plan.model_validate_json(context.state[PLAN_STATE_KEY]).workflow
     assert workflow is not None
     return workflow.steps[-1]
@@ -380,9 +319,8 @@ async def test_a_keyed_share_divides_each_debtors_service_by_its_own_exports() -
 
 
 async def test_the_share_of_form_of_a_per_head_figure_is_referred_for_repair() -> None:
-    # A share_of divides a part by its whole in one unit. The per-head plan's
-    # sides hold US dollars and a unit-less count, so the compiler sends it
-    # back to the planner with the verb that does divide them.
+    # A share_of divides a part by its whole in one unit, and these sides are US dollars and a
+    # unit-less count.
     case = _TRANSLATOR_CASES["maps-a-per-head-figure-with-a-unit-less-denominator"]
     plan = _plan_from(case)
     plan = plan.model_copy(
@@ -461,10 +399,8 @@ async def test_the_several_sources_referral_is_reachable() -> None:
 
 @pytest.mark.parametrize("case_id", sorted(_TRANSLATOR_CASES))
 def test_a_seeded_plan_is_one_propose_plan_records(case_id: str) -> None:
-    # A seeded plan reaches the translator without passing `propose_plan`,
-    # which holds a draft to rules `Plan` alone does not, such as the words
-    # an entity's `role` takes. Each case's plan is proposed as the model
-    # would state it, so a case rests on no plan the planner could not write.
+    # A seeded plan reaches the translator without passing `propose_plan`, which has rules `Plan`
+    # alone does not. Proposing each plan shows the planner could have written it.
     plan = _plan_from(_TRANSLATOR_CASES[case_id])
 
     proposed = call_planner_tool(
@@ -483,10 +419,6 @@ def test_a_seeded_plan_is_one_propose_plan_records(case_id: str) -> None:
 
 
 def test_plan_status_is_draft_for_every_seeded_case() -> None:
-    # A sanity check on this module's own fixtures: every plan these tests
-    # drive `discover_source`/`propose_operations` against has to be a
-    # draft, or `current_draft` refuses it before any of the assertions
-    # above get to run.
     for case in _TRANSLATOR_CASES.values():
         seeded = case.get("session_input", {}).get("state", {}).get("planner:plan")
         if seeded is not None:

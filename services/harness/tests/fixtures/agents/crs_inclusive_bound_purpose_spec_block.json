@@ -446,9 +446,9 @@
           "rule": "measure_basis_convention"
         },
         {
-          "active": "provider:inclusive",
-          "axis": "provider",
-          "id": "spec_430984487f1e5b573c63dcd8d36a83d3:provider",
+          "active": "flow_scope:inclusive",
+          "axis": "flow_scope",
+          "id": "spec_430984487f1e5b573c63dcd8d36a83d3:flow_scope",
           "options": [
             {
               "availability": {
@@ -460,7 +460,7 @@
                 "scope": "bilateral"
               },
               "label": "bilateral flows only",
-              "option_id": "provider:bilateral"
+              "option_id": "flow_scope:bilateral"
             },
             {
               "availability": {
@@ -473,7 +473,7 @@
                 "scope": "inclusive"
               },
               "label": "bilateral plus imputed multilateral",
-              "option_id": "provider:inclusive"
+              "option_id": "flow_scope:inclusive"
             }
           ],
           "provenance": "default",

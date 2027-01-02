@@ -23,25 +23,19 @@ from harness.plan.terms.operations import (
 )
 from harness.plan.terms.workflow import Binding, SelectedSource
 
-# What `Build` writes for one step: its literal arguments and its bindings.
+# One step's literal arguments and its bindings.
 Arguments = tuple[dict[str, JsonValue], dict[str, Binding]]
 
-# What a single-input chain rests on: the source discovery selected for its
-# retrieval, and the dataset requirement that retrieval carries out.
+# What a single-input chain rests on.
 Upstream = tuple[SelectedSource, DatasetRequirement]
 
-# Operations that read exactly one other operation, and so can be walked
-# through to find the dataset requirement (or source) a chain rests on.
+# Operations that read exactly one other, and so can be walked through to what a chain rests on.
 SINGLE_INPUT = (AggregateOperation, GrowthOperation, RankOperation, FilterOperation)
 
 
 class Parties(NamedTuple):
-    """The parties a frame still holds on the donor and recipient columns
-    (`Build._parties_behind`).
-
-    `sources` is the source of each dataset requirement the frame rests on, by its
-    id. `kept` holds, for each such requirement and donor or recipient column its
-    source resolves entities on, the refs of those entities still on the frame.
+    """The parties a frame still has on the donor and recipient columns. `sources` is by requirement
+    id, and `kept` by requirement and column.
     """
 
     sources: Mapping[str, SelectedSource]
@@ -66,33 +60,26 @@ class _PerRowUnit(Enum):
 
 @dataclass(frozen=True, slots=True)
 class StatVarPart:
-    """The part of a composed unit a side declaring no unit gives: its StatVar."""
+    """What a side declaring no unit gives a composed unit: its `StatVar`."""
 
     stat_var: str
 
 
 @dataclass(frozen=True, slots=True)
 class ComposedUnit:
-    """The unit of a `quotient_of` result: each side's unit, or its StatVar when it declares none.
-
-    A part is never `None`.
-    """
+    """The unit of a `quotient_of` result. A part is never `None`."""
 
     numerator: JsonValue | StatVarPart
     denominator: JsonValue | StatVarPart
 
 
-# The unit cells of a frame, as `frame_unit` reads them ahead of the fetch:
-# one value, `None` when its source declares no unit, or a unit per row.
+# A frame's unit cells: one value, `None` when its source declares no unit, or a unit per row.
 type FrameUnit = JsonValue | Literal[_PerRowUnit.PER_ROW]
 
 
 def axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
-    """The phrase the plan writes to name each of `columns`, sorted, for an issue's reason.
-
-    A column's phrase is its role. A place column whose entities state no
-    role carries its literal column as `role`, which `Plan` refuses as an
-    axis, so it reads as `PLACE_PHRASE`.
+    """The phrase the plan writes to name each of `columns`, sorted. A place column whose entities
+    state no role reads as `PLACE_PHRASE`, since `Plan` refuses its literal column as an axis.
     """
     return sorted(
         {
@@ -106,17 +93,9 @@ def axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
 def frame_unit(source: SelectedSource) -> FrameUnit:
     """The unit a frame fetched from `source` declares, as far as it is known ahead.
 
-    A definition that binds its unit by request (`definition_unit_request`: a `/v2`
-    definition's `unit`, a resolve identity's `facets.unit.request`) is converted on
-    fetch, so its frame denotes that request object; its cells extend it at constant
-    prices with whose prices deflated the amount (`deflation_basis`), so it pins no
-    side (`_unit_pins`). A
-    definition whose request names its currency by entity role resolves a
-    currency per row, which no single pin covers, so it is
-    `_PerRowUnit.PER_ROW`, as is a source whose unit varies per series
-    (`unit_per_series`): analysis-mcp reads each side's unit from its own rows
-    once sliced. Any other definition serves its source's own unit ref, `None`
-    when the source declares no unit.
+    A unit bound by request is the request object, though at constant prices the cells add whose
+    prices deflated the amount, so it pins no side. `_PerRowUnit.PER_ROW` when the request names its
+    currency by entity role or the unit varies per series, since no single pin covers the rows.
     """
     request = definition_unit_request(source.identity)
     if request is None:
@@ -129,12 +108,9 @@ def frame_unit(source: SelectedSource) -> FrameUnit:
 
 
 def denoted_unit(source: SelectedSource) -> Unit | None:
-    """The currency, price basis and base year the one unit of a frame fetched from `source`
-    (`frame_unit`) denotes, whether the frame states it as a request object or as a unit ref;
-    `None` when it holds several, states none, or one of these is not known.
-
-    A ref such as `USDollar` names its currency alone. Its prices are those the source's part
-    or its measure states (`harness.pipeline.prices.source_unit`).
+    """The currency, price basis and base year `source`'s unit denotes, or `None` when it has
+    several, states none, or one of these is not known. A ref such as `USDollar` names its
+    currency alone, and its prices are those the part or measure states.
     """
     unit = frame_unit(source)
     try:
@@ -149,20 +125,15 @@ def denoted_unit(source: SelectedSource) -> Unit | None:
 
 
 def canonical_key(operation: Operation) -> tuple[str, str]:
-    """The order operations compile in: by requirement, then by id, which is unique once indexed."""
+    """By requirement, then by id, which is unique once indexed."""
     return operation.requirement_id, operation.id
 
 
 def axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedRole | None:
-    """The literal column `axis` names among `columns`, or the lone one when `axis` is `None`.
+    """The column `axis` names, or the lone one when `axis` is `None`. It must match
+    `harness.plan.shapes.rules.select_role`.
 
-    A column-for-column mirror of `harness.plan.shapes.rules.select_role` over the
-    compiler's own `ResolvedRole`s, by the same `harness.plan.shapes.rules.role_named`:
-    `None` when `axis` does not resolve,
-    which every caller reads as "already reported" -- `_check_rank`'s
-    `RANK_AXIS_REQUIRED` when several columns and none named, or
-    `harness.plan.shapes.rules.rejects`'s own `INPUT_SHAPE_UNSUPPORTED` when `axis`
-    names nothing the input carries.
+    `None` when `axis` does not resolve, which every caller reads as already reported.
     """
     if axis is None:
         return columns[0] if len(columns) == 1 else None

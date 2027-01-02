@@ -1,13 +1,7 @@
 """The model call that writes a Studio session's title.
 
-`TitleWriter` is one plain-text call on google.genai's async client: the
-user's latest question, the earlier ones and the current title in, one short
-line out. It runs beside the turn, outside the turn's budget
-(`harness.turn.budget`), and is bounded by `TITLE_LIMIT_S`. A call that fails or
-gives no usable title is made once more, on the fallback model, unless Gemini
-blocked the prompt. Its `chat <model>` span carries the attributes the other
-model calls' spans do, and neither the span nor any log line holds the questions
-or the title.
+It runs beside the turn, outside the turn's budget, so `TITLE_LIMIT_S` bounds it. Neither its span
+nor any log line has the questions or the title.
 """
 
 from __future__ import annotations
@@ -27,21 +21,17 @@ from harness.agents.models.usage import log_usage
 from harness.pipeline.surface.context import note_model_usage
 from harness.wire.frames import SESSION_TITLE_MAX_CHARS
 
-# The agent name the title call's span carries.
 TITLE_AGENT_NAME: Final = "dfo_title"
 
-# How long each model's call may run. The default model answers in about a second.
 TITLE_LIMIT_S: Final = 3.0
 
-# The HTTP timeout, which google.genai also sends Gemini as the request's
-# deadline. Gemini refuses a deadline under 10 s, so `TITLE_LIMIT_S` is held
-# on this side.
+# google.genai also sends this to Gemini as the request's deadline, and Gemini refuses one under 10
+# s, so `TITLE_LIMIT_S` is applied on this side.
 _HTTP_TIMEOUT_MS: Final = 10_000
 
 _TEMPERATURE: Final = 0.2
 _MAX_OUTPUT_TOKENS: Final = 60
 
-# The pairs of quotation marks a model may wrap a title in.
 _QUOTES: Final = frozenset(
     {('"', '"'), ("'", "'"), ("\u201c", "\u201d"), ("\u2018", "\u2019"), ("`", "`")}
 )
@@ -72,9 +62,9 @@ _tracer = trace.get_tracer("harness.title")
 
 
 def title_content(question: str, earlier: Sequence[str], title: str | None) -> str:
-    """What the model reads: the session's current `title`, which holds places and
-    a measure asked about before the `earlier` questions, then those listed, oldest
-    first, then `question` set apart as the latest."""
+    """What the model reads. The `title` is first, since it has places and a measure asked about
+    before the `earlier` questions.
+    """
     parts = []
     if title is not None:
         parts.append(f"Current title:\n{title}")
@@ -86,17 +76,14 @@ def title_content(question: str, earlier: Sequence[str], title: str | None) -> s
 
 
 def _without_stop(line: str) -> str:
-    """`line` without its final full stop, unless its last word holds another,
-    as `U.S.` does."""
     return line if _ABBREVIATION_END.search(line) else line.removesuffix(".").rstrip()
 
 
 def clean_title(reply: str) -> str | None:
-    """The title in the model's `reply`: its first line without wrapping
-    quotation marks or a final full stop (`_without_stop`), each space a plain one,
-    or `None` when that is empty, longer than `SESSION_TITLE_MAX_CHARS`, or holds a
-    character that is neither printable nor one of `_JOINERS`. Postgres refuses a NUL
-    in the turn's closing write."""
+    """The title in the model's `reply`, or `None` when its first line is empty, longer than
+    `SESSION_TITLE_MAX_CHARS`, or has a character that is neither printable nor one of
+    `_JOINERS`. Postgres refuses a NUL in the turn's closing write.
+    """
     line = _without_stop(" ".join(reply.strip().partition("\n")[0].split()))
     if len(line) > 1 and (line[0], line[-1]) in _QUOTES:
         line = _without_stop(line[1:-1].strip())
@@ -109,16 +96,12 @@ class PromptBlockedError(Exception):
 
 
 def _fault(exc: Exception) -> dict[str, object]:
-    """The type of `exc`, and the HTTP status Gemini gave."""
     status = {"status": exc.code} if isinstance(exc, errors.APIError) else {}
     return {"error": type(exc).__name__, **status}
 
 
 class TitleWriter:
-    """Writes a session's title with the first of `model_names` that gives a
-    usable one, each asked once. The first call builds the one genai client with
-    `client`, off the event loop, so building a writer needs no key. `aclose`
-    closes the client."""
+    """Writes a title with the first model that gives a usable one."""
 
     def __init__(self, *, model_names: Sequence[str], client: Callable[[], Client]) -> None:
         self._model_names = tuple(model_names)
@@ -128,9 +111,8 @@ class TitleWriter:
     async def __call__(
         self, question: str, earlier: Sequence[str], title: str | None
     ) -> str | None:
-        """The title for `question`, read with the `earlier` ones and the
-        session's current `title`, or `None` when the last model's reply holds no
-        usable title (`clean_title`) or was cut short.
+        """The title for `question`, or `None` when the last model's reply has no usable title or
+        was cut short.
 
         Raises:
             PromptBlockedError: Gemini blocked the prompt.
@@ -156,7 +138,7 @@ class TitleWriter:
         return await self._written(contents, model_name=last)
 
     async def aclose(self) -> None:
-        """Close the client, when a call built one. No call may be running."""
+        """No call may be running."""
         if self._client is None:
             return
         [client] = await asyncio.gather(self._client, return_exceptions=True)
@@ -165,16 +147,15 @@ class TitleWriter:
             client.close()
 
     async def _shared_client(self) -> Client:
-        """The one client. A cancelled call leaves its build running for the next
-        call, and a build that failed is tried again."""
+        """The one client. A cancelled call leaves its build running for the next call, and a build
+        that failed is tried again.
+        """
         built = self._client
         if built is None or (built.done() and (built.cancelled() or built.exception())):
             built = self._client = asyncio.create_task(asyncio.to_thread(self._build))
         return await asyncio.shield(built)
 
     async def _written(self, contents: str, *, model_name: str) -> str | None:
-        """The usable title in `model_name`'s reply to `contents`, or `None` when it
-        holds none or did not run to its end."""
         config = types.GenerateContentConfig(
             system_instruction=TITLE_INSTRUCTION,
             temperature=_TEMPERATURE,

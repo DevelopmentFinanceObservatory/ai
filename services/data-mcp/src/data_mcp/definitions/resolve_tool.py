@@ -1,19 +1,8 @@
-"""The `resolve_definition` tool: one stored dataset, edited on dfo-apis' route 5 and
-described on route 4.
+"""The `resolve_definition` tool: one stored dataset, edited on dfo-apis' route 5 and described on
+route 4. Neither makes a model call.
 
-The harness calls it for each Search result a Studio turn starts from, and for a scope
-choice it switches. A call with `scope_options`, `set` or `clear` posts the edit route 5
-takes (`POST /v2/datasets`, `{base, options?, set?, clear?}`), with `spec_id` as its base
-and `scope_options` as its `options`, and
-dfo-apis stores the dataset the edit makes with no model call. The tool then describes
-that dataset through the answer route (`POST /v2/search/resolve`, `{"base": id}`), which
-makes no model call either, and returns its id and sentence, with the answer in `_meta`
-under `SEARCH_ANSWER_META_KEY`. A call with none of the three describes `spec_id` as it
-stands, since route 5 refuses an edit that changes nothing. dfo-apis writes the
-definition row of every dataset id the answer names, so nothing is stored here.
-
-A share's whole is route 5's `whole`, which the harness posts itself
-(`harness.plan.search.dataset_edit.whole_answer`).
+A call with no edit describes `spec_id` as it stands, since route 5 refuses an edit that changes
+nothing.
 """
 
 from __future__ import annotations
@@ -38,19 +27,16 @@ TOOL = "resolve_definition"
 
 DATASETS_ROUTE = "/v2/datasets"
 
-# The wall-clock budget of one call, the edit and the describe together, and the read
-# timeout of each. A describe reads the dataset's members, which may walk a family's whole
-# subject set, so the read waits 95 s and the budget leaves room for the connect. The
-# harness's `resolve_definition` call timeout (`harness.pipeline.surface.capabilities`)
-# sits above the budget.
+# The budget of one call, the edit and the describe together, and the read timeout of each. A
+# describe may walk a family's whole subject set. The harness's `resolve_definition` call timeout
+# must stay above this.
 RESOLVE_READ_TIMEOUT_S = 95.0
 RESOLVE_CALL_BUDGET_S = 100.0
 
-# Route 5's scope option ids (`Edit.options`): an axis and its option, such as
-# `provider:inclusive` or `measure_basis:gross`.
-OPTION_PATTERN = r"^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+# Route 5's scope option ids, an axis and its option, such as `flow_scope:inclusive`.
+OPTION_PATTERN = r"^(sector|region|measure_basis|flow_scope|donor|recipient):[A-Za-z0-9_+]+$"
 
-# Route 5's body members the tool names otherwise; `set` and `clear` keep their names.
+# `set` and `clear` keep their names.
 _ARGUMENT_OF_EDIT_MEMBER = {"base": "spec_id", "options": "scope_options"}
 
 
@@ -61,8 +47,6 @@ def edit_request(
     set: dict[str, Any] | None = None,
     clear: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Route 5's edit body of `spec_id` under `options`, `set` and `clear`, each member
-    present when given, or `None` when none is given."""
     body: dict[str, Any] = {"base": spec_id}
     if options:
         body["options"] = list(options)
@@ -74,9 +58,7 @@ def edit_request(
 
 
 def argument_pointer_of(pointer: str) -> str:
-    """A pointer into route 5's edit body as a pointer into the tool's arguments:
-    `/base` is `/spec_id`, `/options/0` is `/scope_options/0`, and `set` and `clear`
-    keep their names."""
+    """A pointer into route 5's edit body as a pointer into the tool's arguments."""
     steps = pointer.split("/")
     if len(steps) >= 2:
         steps[1] = _ARGUMENT_OF_EDIT_MEMBER.get(steps[1], steps[1])
@@ -96,7 +78,7 @@ async def resolve_definition(
         Field(
             description=(
                 "Scope option ids to switch on, at most one per axis, such as "
-                "provider:inclusive or measure_basis:gross: the `id` of a scope "
+                "flow_scope:inclusive or measure_basis:gross: the `id` of a scope "
                 "alternative Search lists. Every axis not named keeps the option the "
                 "dataset has."
             ),
@@ -168,8 +150,6 @@ async def resolve_definition(
 
 
 async def _post_edit(body: dict[str, Any], *, deadline: CallDeadline) -> str | ToolResult:
-    """The id of the dataset route 5 stores for the edit `body`, or the refusal
-    `ToolResult` the tool returns in its place."""
     try:
         response = await get_client().request(
             "POST",

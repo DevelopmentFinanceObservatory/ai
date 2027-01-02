@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import socket
 import struct
 from collections.abc import AsyncIterator, Iterator, Mapping
@@ -47,15 +48,8 @@ async def test_per_call_timeout_override_reaches_the_request() -> None:
     async with _client(handler) as client:
         await client.request("GET", _DATASET, route=_DATASET_ROUTE, timeout=42.5)
 
-    # Assert all four deadlines, not just `read`. `httpx2` expands a bare
-    # float into every deadline at once, so an override that only pinned
-    # `read` would silently raise `connect` to match and leave an
-    # unreachable apis hanging for a full read timeout per attempt.
-    # `read` is `min(attempt_timeout, remaining)` against the call's
-    # wall-clock deadline, and 42.5 exceeds the default retry budget, so
-    # `remaining` is chosen: 42.5 less the real time elapsed since the
-    # deadline was set, which a loaded machine can stretch past any relative
-    # tolerance, and which stays far under a second.
+    # `httpx2` expands a bare float into all four deadlines, so an unreachable apis would hang for a
+    # full read timeout.
     timeout = requests[0].extensions["timeout"]
     assert timeout["connect"] == 1.0
     assert 41.5 < timeout["read"] <= 42.5
@@ -64,7 +58,6 @@ async def test_per_call_timeout_override_reaches_the_request() -> None:
 
 
 async def test_default_timeout_uses_the_configured_read_deadline() -> None:
-    """Omitting `timeout` leaves `upstream_read_timeout_s` in force."""
     requests, handler = _counting_handler(httpx2.Response(200, json=dataset(_SPEC)))
     settings = _settings(upstream_connect_timeout_s=2.0, upstream_read_timeout_s=7.0)
 
@@ -101,8 +94,7 @@ async def test_transport_error_every_attempt_raises_after_max_attempts() -> None
 async def test_an_answer_with_no_problem_body_is_read_by_its_status(
     status: int, attempts: int
 ) -> None:
-    """A proxy's 408 or 429, and any 5xx, is repeated after the wait its `Retry-After`
-    states; any other 4xx stops."""
+    """A proxy may answer a 408 or 429 with no problem body."""
     proxy = httpx2.Response(status, content=b"slow down", headers={"Retry-After": "1"})
     calls, handler = _counting_handler(off_contract(proxy, reason="a proxy's reply, not dfo-apis'"))
     delays, sleep = _recording_sleep()
@@ -122,13 +114,7 @@ async def test_an_answer_with_no_problem_body_is_read_by_its_status(
 
 
 async def test_an_attempt_that_outlives_the_budget_stops_the_loop() -> None:
-    """A single attempt run past the call's wall-clock budget is cut off rather than left to retry to exhaustion.
-
-    The handler awaits for real, since a synchronous one returns instantly
-    regardless of how long `upstream_read_timeout_s` or
-    `upstream_retry_budget_s` are configured and could never reproduce an
-    attempt actually overrunning the budget.
-    """
+    """The handler awaits for real, since a synchronous one could never overrun the budget."""
     calls = 0
 
     async def handler(_request: httpx2.Request) -> httpx2.Response:
@@ -168,17 +154,12 @@ async def test_mint_route_passes_retry_false_and_is_attempted_once() -> None:
             )
 
     assert len(calls) == 1
-    # `pytest.approx`, not exact, for the same reason as
-    # `test_per_call_timeout_override_reaches_the_request`. 125.0 exceeds
-    # the default retry budget, so the read timeout actually sent is
-    # `remaining`, trimmed by whatever real time already elapsed.
     assert calls[0].extensions["timeout"]["read"] == pytest.approx(125.0)
 
 
 async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Pin jitter to its upper bound so the recorded delays are deterministic.
     monkeypatch.setattr("common.http.random.uniform", lambda _low, high: high)
     calls, handler = _counting_handler(problem_response("service_unavailable"))
     delays, sleep = _recording_sleep()
@@ -247,12 +228,13 @@ async def test_default_accept_header_requests_the_buffered_body() -> None:
         await client.request("GET", _DATASET, route=_DATASET)
 
     assert requests[0].headers["accept"] == DEFAULT_ACCEPT_HEADER == "application/json"
+    # dfo-apis logs a client of this form alone, and the usage counts match the name.
+    assert re.fullmatch(r"dfo-data-mcp/[^\s()]+", requests[0].headers["x-dfo-client"])
 
 
 async def test_call_span_carries_the_status_when_the_call_fails(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """The failure path is the one worth tracing, so it carries the status too."""
     _, handler = _counting_handler(problem_response("request_invalid"))
 
     async with _client(handler) as client:
@@ -266,7 +248,6 @@ async def test_call_span_carries_the_status_when_the_call_fails(
 
 
 async def test_error_carries_what_the_call_already_spent() -> None:
-    """`retry_after_delay`'s interval derives from the attempts and the time spent."""
     calls, handler = _counting_handler(
         problem_response("service_unavailable", headers={"Retry-After": "0"})
     )
@@ -278,22 +259,12 @@ async def test_error_carries_what_the_call_already_spent() -> None:
             await client.request("GET", _DATASET, route=_DATASET)
 
     assert exc_info.value.attempts == len(calls) == 3
-    # A lower bound of zero would hold for any float, including the 0.0 the
-    # field is initialised to, so it would pass even if the retry loop never
-    # filled it in. The clock is monotonic and three round trips separate the
-    # two readings, so a strict bound is what actually proves it was set.
+    # The field is initialised to 0.0, so only a strict bound shows the retry loop set it.
     assert exc_info.value.elapsed_s > 0.0
 
 
 async def test_a_near_zero_budget_still_raises_a_typed_error() -> None:
-    """Every failure leaves this client as an `UpstreamError`, misconfiguration included.
-
-    `Settings` refuses a literal `0.0` for `upstream_retry_budget_s` /
-    `upstream_read_timeout_s` (both are wait bounds, per `Settings`' own docstring),
-    so this exercises the smallest value it still accepts: real wall-clock time
-    spent constructing `budget` already exceeds it, the same "expired before any
-    attempt" path a literal zero used to reach.
-    """
+    """The smallest budget `Settings` accepts."""
     calls, handler = _counting_handler(httpx2.Response(200, json=dataset(_SPEC)))
     settings = _settings(upstream_retry_budget_s=1e-9, upstream_read_timeout_s=1e-9)
 
@@ -305,7 +276,6 @@ async def test_a_near_zero_budget_still_raises_a_typed_error() -> None:
 
 
 async def test_a_first_attempt_failure_reports_one_attempt() -> None:
-    """A refusal raised immediately is distinguishable from one that exhausted retries."""
     calls, handler = _counting_handler(problem_response("request_invalid"))
 
     async with _client(handler) as client:
@@ -323,8 +293,8 @@ async def test_deadline_shorter_than_the_attempt_timeout_cuts_the_read_timeout()
     async with _client(handler) as client:
         await client.request("GET", _DATASET, route=_DATASET, timeout=50.0, deadline=deadline)
 
-    # Exact: the fake clock stands still, so the deadline leaves exactly 2s,
-    # well inside the call's own ~50s budget.
+    # Exact: the fake clock stands still, so the deadline leaves exactly 2 s, well inside the call's
+    # ~50 s budget.
     assert requests[0].extensions["timeout"]["read"] == 2.0
 
 
@@ -346,7 +316,7 @@ async def test_deadline_shortens_a_non_retryable_mint_below_its_own_timeout() ->
 
 
 async def test_deadline_stops_retries_the_retry_budget_would_allow() -> None:
-    """Each attempt spends a second on the fake clock, so a 2.5s deadline admits three."""
+    """Each attempt spends a second on the fake clock, so a 2.5 s deadline admits three."""
     clock = FakeClock()
     calls = 0
 
@@ -366,7 +336,6 @@ async def test_deadline_stops_retries_the_retry_budget_would_allow() -> None:
 
     assert calls == 3
     assert exc_info.value.attempts == 3
-    # The last real refusal survives; the deadline only stopped a fourth try.
     assert exc_info.value.status == 503
 
 
@@ -386,7 +355,7 @@ async def test_a_passed_deadline_raises_a_transport_error_without_calling_upstre
 
 
 async def test_an_attempt_that_outlives_the_deadline_raises_a_transport_error() -> None:
-    """The handler awaits for real, since `MockTransport` ignores httpx2's own timeouts."""
+    """The handler awaits for real, since `MockTransport` ignores httpx2's timeouts."""
     calls = 0
 
     async def handler(_request: httpx2.Request) -> httpx2.Response:
@@ -410,8 +379,6 @@ async def test_an_attempt_that_outlives_the_deadline_raises_a_transport_error() 
     assert exc_info.value.elapsed_s < 0.5
 
 
-# The caller ------------------------------------------------------------------------
-
 _PRINCIPAL = "caller-principal-secret"
 _ADDRESS = "ip:" + "0123456789abcdef" * 2
 _CONVERSATION = "conversation:" + "fedcba9876543210" * 2
@@ -422,12 +389,10 @@ _IDENTITY_HEADERS = (
     SURFACE_HEADER,
     USER_AGENT_HEADER,
     MCP_CLIENT_HEADER,
-    "x-dfo-client",
 )
 
 
 def _inbound(caller: str) -> Request:
-    """The MCP request a tool call arrived on, from `caller` with `_USER_AGENT`."""
     headers = [(CALLER_HEADER, caller), ("user-agent", _USER_AGENT)]
     return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers]})
 
@@ -442,7 +407,6 @@ _EXTERNAL = {
     SURFACE_HEADER: "mcp",
     USER_AGENT_HEADER: _USER_AGENT,
 }
-# dfo-apis reads Studio from the caller's prefix, so a conversation sends no surface.
 _STUDIO = {
     CALLER_PRINCIPAL_HEADER: _PRINCIPAL,
     CALLER_HEADER: _CONVERSATION,
@@ -462,8 +426,6 @@ _STUDIO = {
 async def test_a_dfo_apis_call_names_its_caller_beside_the_principal(
     caller: str, principal: str | None, sent: dict[str, str]
 ) -> None:
-    """`request` attaches `caller_headers`. The caller-form table is in
-    `common`'s `test_caller`."""
     requests, handler = _counting_handler(httpx2.Response(200, json=dataset(_SPEC)))
 
     async with _client(handler, settings=_settings(dfo_caller_principal=principal)) as client:
@@ -473,11 +435,7 @@ async def test_a_dfo_apis_call_names_its_caller_beside_the_principal(
     assert [_identity(request) for request in requests] == [sent]
 
 
-# `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.
-
-
 async def _read_request(reader: asyncio.StreamReader) -> None:
-    """Read one whole HTTP/1.1 request, its body sized by `Content-Length`."""
     head = await reader.readuntil(b"\r\n\r\n")
     length = next(
         (
@@ -492,8 +450,6 @@ async def _read_request(reader: asyncio.StreamReader) -> None:
 
 @contextlib.asynccontextmanager
 async def _silent_server() -> AsyncIterator[tuple[int, asyncio.Event]]:
-    """A local HTTP server that reads each whole request and never answers. Yields its
-    port and an event set once a request body has arrived."""
     received = asyncio.Event()
     writers: list[asyncio.StreamWriter] = []
 
@@ -514,8 +470,7 @@ async def _silent_server() -> AsyncIterator[tuple[int, asyncio.Event]]:
 
 @contextlib.contextmanager
 def _refusing_port() -> Iterator[int]:
-    """A local port held by a bound socket that never listens, so every connection to
-    it is refused and no other test can take the port while it is held."""
+    """The socket is bound and never listens, so no other test can take the port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
         held.bind(("127.0.0.1", 0))
         yield held.getsockname()[1]
@@ -581,11 +536,10 @@ _OK = (
 
 @contextlib.asynccontextmanager
 async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tuple[int, list[int]]]:
-    """A local HTTP/1.1 server that answers the first request on each connection 200
-    and keeps the connection alive, then reads the next request on it whole and closes
-    the connection with no answer, as a server does that drops an idle keep-alive
-    connection just as a request is written onto it. `reset` closes with a TCP reset,
-    and otherwise with a FIN. Yields its port and the requests each connection read."""
+    """It answers the first request on each connection, then reads the next one whole and closes
+    with no answer, as a server does that drops an idle connection. `reset` closes with a TCP
+    reset, and otherwise with a FIN.
+    """
     requests_read: list[int] = []
     writers: list[asyncio.StreamWriter] = []
 
@@ -620,9 +574,7 @@ async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tup
 async def test_a_retried_get_on_a_dropped_pooled_connection_logs_no_unanswered_body(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Only a request that reports its body sent (`on_sent`) is counted by the
-    `upstream.body_unanswered` line, which is the mint case. A GET the server dropped
-    is retried on a new connection and logs nothing."""
+    """Only a request that reports its body sent (`on_sent`) is counted."""
     caplog.set_level(logging.WARNING, logger="data_mcp.upstream.client")
     async with (
         asyncio.timeout(5.0),
@@ -650,10 +602,7 @@ async def test_a_retried_get_on_a_dropped_pooled_connection_logs_no_unanswered_b
 async def test_a_post_onto_a_pooled_connection_the_server_dropped_counts_as_sent_and_is_logged(
     caplog: pytest.LogCaptureFixture, reset: bool, error: str
 ) -> None:
-    """A body written onto a reused keep-alive connection the server then closes, with
-    no response byte, may have reached apis, so `on_sent` reports it and the mint keeps
-    its slot. The POST is not sent again, and one `upstream.body_unanswered` line names
-    the reused connection, so the case can be counted."""
+    """The body may have reached apis, so the POST is not sent again."""
     caplog.set_level(logging.WARNING, logger="data_mcp.upstream.client")
     sent: list[str] = []
     async with (

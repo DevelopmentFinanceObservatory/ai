@@ -1,9 +1,3 @@
-"""Validate verb op-specs and run them.
-
-A call computes a derived dataset over `/v2` frames. The reply contains the verb result,
-its digest with Graph cell labels, and its available moves.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,10 +47,6 @@ logger = logging.getLogger(__name__)
 
 
 def build_op_spec_or_refusal[T: BaseModel](build: Callable[[], T]) -> T | ToolResult:
-    """Call `build` -- a verb's own op-spec constructor, bound to its
-    already-parsed parameters -- catching the `pydantic.ValidationError`
-    every verb maps to the identical `op_spec_invalid` refusal.
-    """
     try:
         return build()
     except ValidationError as exc:
@@ -67,14 +57,7 @@ _MAX_RENDERED_INPUT_CHARS = 80
 
 
 def _render_validation_errors(exc: ValidationError) -> str:
-    """One line per error in `exc`, each carrying the dotted field location
-    and the message, plus the offending input when its own repr is short
-    enough to stay readable. Pydantic's own `ValidationError.__str__` also
-    prepends a "N validation errors for `<ClassName>`" header naming the
-    internal model class and appends a link to pydantic's own error-code
-    docs per error -- neither belongs in a refusal a caller reads, so this
-    renders the errors itself instead of calling that method.
-    """
+    """Without the model class name and documentation links that `ValidationError.__str__` adds."""
     lines = []
     for error in exc.errors():
         location = ".".join(str(part) for part in error["loc"])
@@ -88,16 +71,15 @@ def _render_validation_errors(exc: ValidationError) -> str:
 
 
 def _seconds_left(reserve_s: float = 0.0) -> float | None:
-    """The seconds the call's deadline leaves once `reserve_s` is kept back, or `None`
-    for a call with no deadline (`common.service.call_limit.current_call_deadline`)."""
+    """`None` for a call with no deadline."""
     deadline = current_call_deadline()
     return None if deadline is None else deadline.remaining() - reserve_s
 
 
 async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, what: str) -> T:
-    """What `work` answers when it ends with `reserve_s` of the call's deadline still left,
-    else `missed`, logging that `what` was cut short. A call with no deadline waits for
-    `work`, and a `TimeoutError` of `work`'s own propagates."""
+    """`missed` when `work` does not end with `reserve_s` of the call's deadline left. A
+    `TimeoutError` that `work` raises propagates.
+    """
     limit = asyncio.timeout(_seconds_left(reserve_s))
     try:
         async with limit:
@@ -109,18 +91,16 @@ async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, wh
         return missed
 
 
-# How long before the call's deadline the cell label read must end, so its own deadline
-# fires before `_by_deadline`'s and the batches that answered keep their labels. Leaving
-# the task group and building the labels takes well under a millisecond; 0.1 s also
-# covers the loop running late on a busy instance.
+# The label read must end before the call's deadline, so its deadline fires before `_by_deadline`'s
+# and the batches that answered keep their labels. The margin covers the loop running late on a busy
+# instance.
 _LABELS_BEFORE_DEADLINE_S = 0.1
 
 
 def _label_deadline_at() -> float:
-    """The instant, on the running loop's clock, by which the cell label read ends:
-    `LABELS_READ_DEADLINE_S` from now, or `_LABELS_BEFORE_DEADLINE_S` before the call's
-    deadline when that is sooner. The call's deadline runs on its own clock, so the time
-    it leaves is measured now and added to the loop's."""
+    """On the running loop's clock. The call's deadline runs on another one, so the time it leaves
+    is measured now and added to the loop's.
+    """
     read_s = LABELS_READ_DEADLINE_S
     left = _seconds_left(_LABELS_BEFORE_DEADLINE_S)
     if left is not None:
@@ -135,7 +115,6 @@ async def run_on_runner(
     newest: Collection[str] = (),
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
 ) -> ToolResult:
-    """Compute `op_spec`, reading each input frame's verdict once per call."""
     with lookups_for_call():
         frames = await analysis_frames(op_spec, newest=newest)
         if isinstance(frames, ToolRefusal):
@@ -144,14 +123,12 @@ async def run_on_runner(
 
 
 def _derive_deadline(apis: DerivedApis) -> CallDeadline:
-    """The deadline of a derived dataset: `apis`' own, or the caller's where that is sooner."""
     left = _seconds_left(LABELS_READ_DEADLINE_S)
     return CallDeadline.after(apis.timeout_s if left is None else min(left, apis.timeout_s))
 
 
 async def run_calculation(steps: Sequence[VerbStep]) -> ToolResult:
-    """The reply of `calculate`: the last of `steps`, computed with the others, whose results
-    it reads by their `ref`, as one derived dataset."""
+    """The reply of the last of `steps`, computed with the others as one derived dataset."""
     results = [step.ref for step in steps]
     versions: dict[tuple[str, str], Read] = {}
     with lookups_for_call():
@@ -184,8 +161,6 @@ async def _run_on_versions(
     refine: Callable[[ToolRefusal], ToolRefusal] | None,
     under: Sequence[VerbStep] = (),
 ) -> ToolResult:
-    """The reply of `op_spec` over `/v2` frames, computed with `under` as one derived dataset
-    (`analysis_mcp.derive.run.run_derived`), in the form a runner reply has."""
     apis = derived_apis_holder.get()
     deadline = _derive_deadline(apis)
     answer = await run_derived(
@@ -239,7 +214,6 @@ async def _run_on_versions(
 
 
 async def _read_labels(cells: Sequence[Cell]) -> CellLabels:
-    """The labels of `cells`, those read before the call's deadline."""
     return await _by_deadline(
         label_cells(
             cells,
@@ -255,9 +229,7 @@ async def _read_labels(cells: Sequence[Cell]) -> CellLabels:
 
 
 def _digest_lists() -> DigestLists | None:
-    """How the request asks the digest to print its lists: Studio's in-process verb
-    calls send `DIGEST_LISTS_META_KEY` (`harness.agents.host.surface.digest_lists_meta`);
-    `None` for any other call, which prints every list whole."""
+    """`None` prints every list whole. Studio's in-process verb calls send the key."""
     if not in_process_call():
         return None
     return DigestLists.of((call_meta() or {}).get(DIGEST_LISTS_META_KEY))

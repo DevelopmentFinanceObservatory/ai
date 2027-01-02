@@ -1,19 +1,10 @@
-"""`propose_plan` against the provider option each dataset requirement declares.
+"""`propose_plan` against the provider option each dataset requirement declares
+(`DatasetRequirement.scope_options`).
 
-The planner declares the option the user's words ask a figure to count
-(`DatasetRequirement.scope_options`). Admission counts the pin on it
-(`harness.agents.planner.submit.alignment.bases.declared_claims`), refuses a pin that cannot
-count it, refuses a share, quotient or comparison only some of whose inputs declare one
-(`half_declared`), refuses a sum adding such a requirement to imputed multilateral
-aid (`_stated_summed`), and writes a line on the plan card's provider row where the
-figure and the user's words part (`_provider_line`). Search's reader reads the turn's
-words once (`harness.pipeline.stated_scope`).
-
-The reader answers each text as dfo-apis' route recorded it
-(`fixtures/agents/stated_scope_readings.json`), through `LiveApisClient`. The G7 blocks are
-the ones dev Search answered for "Show G7 aid to Africa as a share of G7 aid to all
+The reader answers each text as dfo-apis' route recorded it (`stated_scope_readings.json`). The G7
+blocks are the ones dev Search answered for "Show G7 aid to Africa as a share of G7 aid to all
 developing countries each year from 1970 to 2024, including imputed multilateral aid"
-(`fixtures/agents/g7_inclusive_share_spec_blocks.json`); the US blocks are `basis_alignment`'s.
+(`g7_inclusive_share_spec_blocks.json`).
 """
 
 from __future__ import annotations
@@ -153,13 +144,12 @@ _SEPARATELY = (
 _DEBT = "How much do African countries owe to bilateral creditors?"
 _LATER = "Extend it to 2025."
 
-_INCLUSIVE = "provider:inclusive"
-_BILATERAL = "provider:bilateral"
-_CONTRIBUTIONS = "provider:contributions"
+_INCLUSIVE = "flow_scope:inclusive"
+_BILATERAL = "flow_scope:bilateral"
+_CONTRIBUTIONS = "flow_scope:contributions"
 
 
 def _block(name: str) -> dict[str, Any]:
-    """A copy of the recorded G7 spec block `name`."""
     return copy.deepcopy(_RECORDED[name])
 
 
@@ -171,9 +161,6 @@ DAC1 = _spec("dac1")
 
 
 class _Context:
-    """The context a planner tool call runs on (`..planner_tools`): the turn's
-    state, its transcript and the served call's id."""
-
     def __init__(self, *records: AgentRecord) -> None:
         self.state: dict[str, Any] = {}
         self.records = list(records)
@@ -182,8 +169,6 @@ class _Context:
 
 
 class _Reader:
-    """The protected stated-scope read over the recorded readings, or a problem."""
-
     def __init__(
         self,
         *,
@@ -231,15 +216,14 @@ def _native_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
 
 
-# Search's compile of a recorded DAC2a bilateral part on provider:inclusive, by the
-# part's name.
+# Search's compile of a recorded DAC2a bilateral part on `flow_scope:inclusive`, by the part's name.
 _RECORDED_COMPILES = {"africa_bilateral": "africa_inclusive", "g7_bilateral": "g7_inclusive"}
 
 
 def _switched(origin: Mapping[str, Any], option_id: str, options: Sequence[str]) -> dict[str, Any]:
-    """`origin` compiled on `option_id`, as Search answers a compile on the scope
-    `options`: a spec_id of its own, its provider choice explicit on the option and
-    its compiled identity binding it, so it reads another series."""
+    """A `spec_id` of its own, since its compiled identity binds the option and so reads another
+    series.
+    """
     block = copy.deepcopy(dict(origin))
     digest = hashlib.sha256(f"{origin['spec_id']}:{option_id}".encode()).hexdigest()
     spec_id = f"spec_{digest[:32]}"
@@ -258,20 +242,16 @@ def _switched(origin: Mapping[str, Any], option_id: str, options: Sequence[str])
         for option in options
     ]
     for choice in scope["choices"]:
-        if choice["axis"] == "provider":
+        if choice["axis"] == "flow_scope":
             choice["active"], choice["provenance"] = option_id, "explicit"
     return block
 
 
 class _Search:
-    """A tool surface whose `resolve_definition` compiles a pin of `blocks` on the
-    scope options posted (`{spec_id, scope_options}`, route 5's edit), its provider
-    option the one the compile counts: a recorded DAC2a part on provider:inclusive as dev Search
-    did (`_RECORDED_COMPILES`), any other as `_switched` makes it. With `refusal`, it
-    refuses every compile, or, with `refusing` too, each compile posting that option.
-    With `then`, every compile after the first answers that refusal instead, and with
-    `empty`, every compile answers no part. Each call's arguments are recorded in
-    `calls`."""
+    """With `refusal`, every compile is refused, or, with `refusing` too, each compile posting that
+    option. With `then`, every compile after the first answers that refusal instead. With
+    `empty`, every compile answers no part.
+    """
 
     def __init__(
         self,
@@ -311,7 +291,7 @@ class _Search:
             return compiled_answer(copy.deepcopy(held), self.definitions)
         if self.refusal is not None and (self.refusing is None or self.refusing in posted):
             return ToolCallResult(is_error=True, structured_content=dict(self.refusal))
-        (option_id,) = [option for option in posted if option.startswith("provider:")]
+        (option_id,) = [option for option in posted if option.startswith("flow_scope:")]
         (origin,) = [block for block in self.blocks if block["spec_id"] == arguments["spec_id"]]
         name = next((n for n in _RECORDED_COMPILES if _spec(n) == origin["spec_id"]), None)
         compiled = (
@@ -323,19 +303,16 @@ class _Search:
 
 
 def _show(ctx: _Context, *blocks: Mapping[str, Any]) -> None:
-    """Record the datasets of `blocks`, recorded spec blocks, as the settled `/v2` parts
-    the planner was shown this entry (`held_part`)."""
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
 def _show_switched(ctx: _Context, block: Mapping[str, Any]) -> None:
-    """Record the dataset of `block` as the `/v2` part a switch of its provider row on
-    the plan card stored: its block records the provider axis as switched
-    (`SETTLED_AXES_BLOCK_KEY`), as `harness.graph.nodes.switch` marks the digest of
-    the dataset its edit stored."""
+    """The block records the provider axis as switched (`SETTLED_AXES_BLOCK_KEY`), as
+    `harness.graph.nodes.switch` marks it.
+    """
     held = held_part(block)
     assert held.block is not None
-    view = {**held.block, SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    view = {**held.block, SETTLED_AXES_BLOCK_KEY: {"flow_scope": SWITCHED}}
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held.model_copy(update={"block": view})})
 
 
@@ -352,10 +329,7 @@ async def _propose(
     question: str | None = None,
     apis: bool = True,
 ) -> dict[str, Any]:
-    """`propose_plan` on `ctx` with the turn's words `words`, Search's compiles
-    through `surface` and its reader of stated scope `reader`. With `apis` false the
-    process holds no dfo-apis client: the tool installs none (`planner_tools`'s
-    `apis`)."""
+    """With `apis` false the process has no dfo-apis client."""
     surface = surface if surface is not None else _Search()
     reader = reader if reader is not None else _Reader()
     tools = planner_tools(surface=surface, stated_scope=reader.reader(), apis=apis)
@@ -389,8 +363,7 @@ def _dataset(
     declares: str | None = None,
     **fields: Any,
 ) -> dict[str, Any]:
-    """A dataset requirement pinning `pin`, from `donor`, to `recipient` where given,
-    declaring the provider option `declares` where given."""
+    """`declares` is the provider option."""
     entities = [{"name": donor, "role": "donor"}]
     if recipient is not None:
         entities.append({"name": recipient, "role": "recipient"})
@@ -419,8 +392,7 @@ def _share(
 
 
 def _pins(ctx: _Context) -> dict[str, str | None]:
-    """The pin each dataset requirement of the plan on record reads, by id, a pin
-    put on the requirement's own years read as the one it was copied from."""
+    """By requirement id. A pin put on the requirement's years reads as the one it was copied from."""
     plan = load_plan(ctx.state)
     assert plan is not None
     origins = {
@@ -437,12 +409,10 @@ def _pins(ctx: _Context) -> dict[str, str | None]:
 def _dac1_total(
     measure: str, declares: str | None = None, *, period: tuple[int, int] = (1970, 2024)
 ) -> dict[str, Any]:
-    """G7 total ODA on DAC1, under `measure`, declaring `declares` where given."""
     return _dataset("g7_total", DAC1, measure, period=period, declares=declares)
 
 
 def _held(ctx: _Context, origin: str, option_id: str) -> str:
-    """The spec_id of the compile of `origin` on `option_id` the state holds."""
     (pin,) = [
         held
         for held in aligned_pins(ctx.state)
@@ -451,14 +421,10 @@ def _held(ctx: _Context, origin: str, option_id: str) -> str:
     return pin.spec_id
 
 
-# --- the reader ------------------------------------------------------------
-
-
 async def test_a_route_that_does_not_answer_ends_the_entry_on_a_retryable_refusal() -> None:
-    """The stated-scope read is made before admission; where the route does not
-    answer after the reader's retries, `propose_plan` ends the entry on
-    `STATED_SCOPE_UNAVAILABLE`, which asks the user to try again shortly, admits
-    nothing and guesses no scope. The refusal does not call the plan sound."""
+    """The stated-scope read comes before admission, so nothing is admitted and no scope is guessed.
+    The refusal does not call the plan sound.
+    """
     ctx = _Context()
     _show(ctx, _block("africa_bilateral"))
 
@@ -517,11 +483,9 @@ async def test_a_failed_read_is_read_again_by_the_next_read_only_where_it_can_pa
     codes: list[str],
     called: list[bool],
 ) -> None:
-    """The turn's words are read as the turn opens. A read that fails after the
-    reader's own retries is recorded. Where the failure can pass, a 503, the next
-    read of the turn calls Search once more, so a proposal made after Search
-    recovers is served. Every other read answers the refusal held and calls
-    Search no more."""
+    """A 503 can pass, so the next read of the turn calls Search once more. Every other read answers
+    the refusal held and calls Search no more.
+    """
     ctx = _Context()
     bilateral = _block("separate_bilateral")
     _show(ctx, bilateral)
@@ -552,9 +516,6 @@ async def test_a_failed_read_is_read_again_by_the_next_read_only_where_it_can_pa
 
 
 async def test_a_route_gone_mid_turn_keeps_the_reading_held_and_admits_the_plan() -> None:
-    """An apis rolled back past the route mid-turn keeps the reading of the turn's
-    words held earlier, which no proposal reads again, so the plan is admitted on the
-    first proposal against the scope the words state."""
     ctx = _Context()
     _show(ctx, _block("africa_bilateral"))
     token = current_user_message.set(_G7)
@@ -579,9 +540,6 @@ async def test_a_route_gone_mid_turn_keeps_the_reading_held_and_admits_the_plan(
 
 
 class _NoReadings(_Reader):
-    """A reader that answers no reading for the texts it is given, a fault in
-    the reader past Search's contract."""
-
     def reader(self, *, clock: Callable[[], float] | None = None) -> StatedScopeReader:
         async def read(texts: Sequence[str]) -> Sequence[TextReading]:
             self.calls.append(list(texts))
@@ -591,9 +549,7 @@ class _NoReadings(_Reader):
 
 
 async def test_a_reader_fault_fails_the_proposal_and_holds_no_reading() -> None:
-    """A fault in the reader is no route left unserved. `propose_plan` raises it,
-    so no plan is admitted with no stated scope, and the reading held for the
-    turn's earlier words stays."""
+    """`propose_plan` raises it, so no plan is admitted with no stated scope."""
     ctx = _Context()
     _show(ctx, _block("africa_bilateral"))
     token = current_user_message.set(_G7)
@@ -619,9 +575,9 @@ async def test_a_reader_fault_fails_the_proposal_and_holds_no_reading() -> None:
 
 
 async def test_a_permanent_failure_stops_the_entry_naming_the_read() -> None:
-    """A route no retry changes ends the planner's entry on a terminal refusal, so the
-    turn stops at once and the planner does not loop; the refusal names the read in
-    `detail` and keeps Search's codes and statuses out of its text."""
+    """The turn stops at once, so the planner does not loop. Search's codes and statuses stay out of
+    the text.
+    """
     ctx = _Context()
     _show(ctx, _block("africa_bilateral"))
 
@@ -642,8 +598,9 @@ async def test_a_permanent_failure_stops_the_entry_naming_the_read() -> None:
 
 
 async def test_the_words_are_cut_to_the_routes_cap_from_their_start() -> None:
-    """Studio bounds a message by the request's bytes alone, so the read cuts the words
-    to the route's per-text cap, keeping their end as Search reads a message."""
+    """Studio bounds a message by the request's bytes alone. The end of the words is kept, as Search
+    reads a message.
+    """
     ctx = _Context()
     _show(ctx, _block("africa_bilateral"))
     reader = _Reader()
@@ -662,17 +619,15 @@ async def test_the_words_are_cut_to_the_routes_cap_from_their_start() -> None:
 
 
 def _us_bilateral() -> dict[str, Any]:
-    """US aid to Kenya counted as bilateral flows, as the words "bilateral aid" ask."""
     return provider_block(HEALTH, narrow=True, active=_BILATERAL, provenance="explicit")
 
 
 def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
-    """The US DAC1 total (`dac1_multilateral`) under `spec_id`, counted as `active`."""
     block = dac1_multilateral()
     block["spec_id"] = spec_id
     scope = block["resolved"]["scope_choices"]
     scope["compiled"]["spec_id"] = spec_id
-    (choice,) = [c for c in scope["choices"] if c["axis"] == "provider"]
+    (choice,) = [c for c in scope["choices"] if c["axis"] == "flow_scope"]
     choice["active"] = active
     (option,) = [o for o in choice["options"] if o["option_id"] == active]
     if option["binding"].get("kind") == "slot":
@@ -683,21 +638,28 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     return block
 
 
-async def test_core_contributions_over_their_total_stay_two_rows() -> None:
-    """ "What share of US ODA goes to multilaterals?": declaring nothing, the
-    numerator on DAC1's multilateral row, as the words name it, and the total on total
-    ODA stay two rows, since alignment would divide one row by itself, and neither
-    row reads a line. Route 5's compile of the total on the multilateral row answers
-    the numerator's own dataset, as dfo-apis' ids are content-addressed, which is how
-    alignment learns the share would read one series."""
+@pytest.mark.parametrize(
+    "declares", [None, "flow_scope:multilateral"], ids=["bare", "the-words-option-on-both"]
+)
+async def test_core_contributions_over_their_total_stay_two_rows(declares: str | None) -> None:
+    """ "What share of US ODA goes to multilaterals?": alignment would divide one row by itself.
+    Route 5's compile of the total on the multilateral row answers the numerator's own dataset,
+    since dfo-apis' ids are content-addressed, which is how alignment learns it.
+    """
     ctx = _Context()
-    multilateral = _dac1_row(f"spec_{'8' * 32}", "provider:multilateral")
-    total = _dac1_row(f"spec_{'9' * 32}", "provider:contributions")
+    multilateral = _dac1_row(f"spec_{'8' * 32}", "flow_scope:multilateral")
+    total = _dac1_row(f"spec_{'9' * 32}", "flow_scope:contributions")
     _show(ctx, multilateral, total)
     surface = _Search(multilateral, total)
     requirements = [
-        _dataset("multilateral", multilateral["spec_id"], "multilateral ODA", donor="US"),
-        _dataset("total", total["spec_id"], "ODA", donor="US"),
+        _dataset(
+            "multilateral",
+            multilateral["spec_id"],
+            "multilateral ODA",
+            donor="US",
+            declares=declares,
+        ),
+        _dataset("total", total["spec_id"], "ODA", donor="US", declares=declares),
         _share("multilateral", "total"),
     ]
 
@@ -706,15 +668,74 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     assert result["outcome"] == Outcome.OK.value, result
     assert _pins(ctx) == {"multilateral": multilateral["spec_id"], "total": total["spec_id"]}
     assert surface.calls == [
-        {"spec_id": total["spec_id"], "scope_options": ["provider:multilateral"]}
+        {"spec_id": total["spec_id"], "scope_options": ["flow_scope:multilateral"]}
     ]
     assert _notes(ctx) == {}
 
 
+def _searched_from(block: dict[str, Any], start: int) -> dict[str, Any]:
+    block = copy.deepcopy(block)
+    scope = block["resolved"]["scope_choices"]
+    window = {"kind": "range", "start_year": start, "end_year": 2024}
+    for stated in (block["definition"], scope["base"], scope["compiled"]):
+        stated["identity"]["requested_window"] = dict(window)
+    return block
+
+
+@pytest.mark.parametrize("start", [1970, 2000], ids=["one-window", "two-windows"])
+async def test_two_rows_stay_two_whatever_years_each_search_covered(start: int) -> None:
+    """The total over its own copy is still a share of itself."""
+    ctx = _Context()
+    multilateral = _searched_from(_dac1_row(f"spec_{'8' * 32}", "flow_scope:multilateral"), 1970)
+    total = _searched_from(_dac1_row(f"spec_{'9' * 32}", "flow_scope:contributions"), start)
+    copied = _searched_from(_dac1_row(f"spec_{'7' * 32}", "flow_scope:contributions"), 1970)
+    _show(ctx, multilateral, total, copied)
+    surface = _Search(multilateral, total, copied)
+    period = (2010, 2020)
+    whole = _dataset("total", total["spec_id"], "ODA", donor="US", period=period)
+
+    apart = await _propose(
+        ctx,
+        [
+            _dataset(
+                "multilateral",
+                multilateral["spec_id"],
+                "multilateral ODA",
+                donor="US",
+                period=period,
+            ),
+            whole,
+            _share("multilateral", "total"),
+        ],
+        words=_MULTILATERALS,
+        surface=surface,
+    )
+
+    assert apart["outcome"] == Outcome.OK.value, apart
+    assert len(set(_pins(ctx).values())) == 2
+
+    itself = await _propose(
+        _shown(multilateral, total, copied),
+        [
+            _dataset("part", copied["spec_id"], "ODA", donor="US", period=period),
+            whole,
+            _share("part", "total"),
+        ],
+        words=_US_NO_SCOPE,
+        surface=surface,
+    )
+
+    assert itself["code"] == ProblemCode.SHARE_OF_ITSELF.value, itself
+
+
+def _shown(*blocks: dict[str, Any]) -> _Context:
+    ctx = _Context()
+    _show(ctx, *blocks)
+    return ctx
+
+
 async def test_bilateral_and_imputed_aid_shown_separately_are_served() -> None:
-    """ "G7 bilateral aid and imputed multilateral aid to Africa separately": a bare
-    "multilateral" names no option, so the words name nothing and no row reads a
-    line."""
+    """A bare "multilateral" names no option."""
     ctx = _Context()
     _show(ctx, _block("separate_bilateral"), _block("separate_imputed"))
     requirements = [
@@ -729,8 +750,7 @@ async def test_bilateral_and_imputed_aid_shown_separately_are_served() -> None:
 
 
 async def test_bilateral_creditors_with_no_provider_choice_are_served() -> None:
-    """A debt question about bilateral creditors states bilateral, and no pin has a
-    provider choice that could count it, so nothing is refused."""
+    """No pin has a provider choice that could count bilateral creditors."""
     ctx = _Context()
     debt = basis_block(TOTAL, narrow=False, active="measure_basis:gross")
     _show(ctx, debt)
@@ -744,9 +764,7 @@ async def test_bilateral_creditors_with_no_provider_choice_are_served() -> None:
 
 @pytest.mark.parametrize("declares", [None, _BILATERAL], ids=["bare", "declared"])
 async def test_a_row_the_user_switched_reads_no_line(declares: str | None) -> None:
-    """The user switched G7 aid to Africa to bilateral flows on the plan card, and the
-    words ask for imputed multilateral aid. The row reads the user's choice: no line
-    that the words name another option, or that bilateral is not named."""
+    """The words ask for imputed multilateral aid, but the switch is the user's choice."""
     ctx = _Context()
     switched = _block("africa_switched_bilateral")
     _show_switched(ctx, switched)
@@ -761,10 +779,9 @@ async def test_a_row_the_user_switched_reads_no_line(declares: str | None) -> No
 
 
 async def test_a_switch_on_the_plan_card_stands_through_an_amendment() -> None:
-    """The user switched G7 aid to Africa to bilateral flows on the plan card, though
-    the requirement still declares imputed multilateral aid as their words ask. The
-    switch is their later word: nothing moves, and an amendment of the period keeps
-    it."""
+    """The switch is the user's later word, though the requirement still declares what their words
+    ask.
+    """
     ctx = _Context()
     switched = _block("africa_switched_bilateral")
     _show_switched(ctx, switched)
@@ -790,9 +807,6 @@ async def test_a_switch_on_the_plan_card_stands_through_an_amendment() -> None:
 
 
 def _recorded() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The first plan admitted for the G7 question: Africa's bilateral part plus the
-    imputed series, over DAC1 total ODA, less `accept_provider_difference`, which no
-    calculation takes."""
     proposal = copy.deepcopy(_RECORDED["proposal"])
     for requirement in proposal["evidence_requirements"]:
         requirement.pop("accept_provider_difference", None)
@@ -800,9 +814,6 @@ def _recorded() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
 
 def _africa_sum(declares: str | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """G7 aid to Africa as its bilateral part, declaring `declares` where given, plus
-    the imputed multilateral series, as the first plan for the G7 question summed
-    them."""
     requirements, decisions = _recorded()
     kept = [
         r for r in requirements if r["id"] in {"africa_bilateral", "africa_imputed", "africa_total"}
@@ -823,11 +834,9 @@ def _africa_sum(declares: str | None) -> tuple[list[dict[str, Any]], list[dict[s
 async def test_bilateral_plus_imputed_aid_is_refused_toward_the_inclusive_dataset(
     declares: str | None, denominator: str | None, step: str
 ) -> None:
-    """G7 aid to Africa as bilateral aid plus the imputed multilateral series, where
-    the user's words ask for imputed multilateral aid. Counting the bilateral part on
-    the inclusive option it or the other side declares would add the imputed series
-    to a figure already holding it, so the plan is refused toward one requirement
-    pinning the part counted that way. No compile is asked for."""
+    """Counting the bilateral part on the inclusive option would add the imputed series to a figure
+    that already includes it.
+    """
     ctx = _Context()
     blocks = [*_g7_blocks()]
     _show(ctx, *blocks)
@@ -860,17 +869,20 @@ async def test_bilateral_plus_imputed_aid_is_refused_toward_the_inclusive_datase
     assert load_plan(ctx.state) is None
 
 
-async def test_two_sides_stating_one_scope_on_one_series_are_refused() -> None:
-    """A share both of whose inputs declare bilateral, over DAC1 total ODA read the
-    same way on both sides: counted as declared, both read DAC1's bilateral row, and
-    the share would answer 100%."""
+@pytest.mark.parametrize("whole", [_CONTRIBUTIONS, _BILATERAL], ids=["one-row", "swapped"])
+async def test_two_sides_stating_one_scope_on_one_series_are_refused(whole: str) -> None:
+    """Counted as declared, both sides read DAC1's bilateral row, and the share would answer 100%.
+    Left on the total, the swapped one's share would be above 100%.
+    """
     ctx = _Context()
-    dac1 = _block("dac1")
-    _show(ctx, dac1)
-    surface = _Search(dac1)
+    total = _dac1_row(f"spec_{'9' * 32}", _CONTRIBUTIONS)
+    bilateral = _dac1_row(f"spec_{'8' * 32}", _BILATERAL)
+    _show(ctx, total, bilateral)
+    surface = _Search(bilateral, total)
+    pin = (total if whole == _CONTRIBUTIONS else bilateral)["spec_id"]
     requirements = [
-        _dataset("bilateral", DAC1, "bilateral ODA", declares=_BILATERAL),
-        _dataset("total", DAC1, "bilateral ODA", declares=_BILATERAL),
+        _dataset("bilateral", total["spec_id"], "bilateral ODA", donor="US", declares=_BILATERAL),
+        _dataset("total", pin, "bilateral ODA", donor="US", declares=_BILATERAL),
         _share("bilateral", "total"),
     ]
 
@@ -897,10 +909,7 @@ async def test_two_sides_stating_one_scope_on_one_series_are_refused() -> None:
 async def test_a_stated_compile_search_refuses_cannot_count_the_scope(
     refusal: dict[str, str], code: ProblemCode
 ) -> None:
-    """G7 aid to Africa declaring imputed multilateral aid, whose compile counted that
-    way Search refuses: the pin cannot count it, so the plan is refused naming
-    Search's code in `detail`; where Search can answer later, it is asked to propose
-    again."""
+    """Where Search can answer later, the planner is asked to propose again."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -924,9 +933,9 @@ async def test_a_stated_compile_search_refuses_cannot_count_the_scope(
 
 
 async def test_a_stated_compile_with_no_part_records_routes_5s_refusal() -> None:
-    """G7 aid to Africa declaring imputed multilateral aid, whose compile counted that
-    way Search answers with no part: route 5 stores no dataset and refuses the edit
-    (`placement_error`), so the pin is recorded as refused under that code."""
+    """Route 5 stores no dataset and refuses the edit (`placement_error`), so the pin is recorded as
+    refused under that code.
+    """
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -943,11 +952,9 @@ async def test_a_stated_compile_with_no_part_records_routes_5s_refusal() -> None
 
 
 async def test_a_stated_compile_that_cannot_reach_search_ends_the_entry() -> None:
-    """G7 aid to Africa declaring imputed multilateral aid, whose compile counted that
-    way cannot reach dfo-apis, the process holding no client for it: a fault of the
-    system, no answer about the pin. The entry ends (`STATED_COMPILE_UNREACHABLE`, a
-    terminal code) naming the compile, nothing is recorded against the option, and the
-    user is asked nothing."""
+    """The process has no dfo-apis client. That is a fault of the system and no answer about the
+    pin, so nothing is recorded against the option.
+    """
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -969,8 +976,6 @@ async def test_a_stated_compile_that_cannot_reach_search_ends_the_entry() -> Non
 
 
 async def test_a_compile_held_from_an_earlier_proposal_is_reused() -> None:
-    """A declared requirement whose compile the turn already holds is pinned to it
-    with no new compile."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -1009,10 +1014,7 @@ async def test_a_compile_held_from_an_earlier_proposal_is_reused() -> None:
 async def test_a_revision_reads_the_stated_scope_before_admission(
     failing: bool, code: ProblemCode, stage: str
 ) -> None:
-    """A plan revised with no model call (`PlannerAdapter.revise`) reads the turn's
-    words before admission, as `propose_plan` does: where the route does not answer,
-    the revision is refused for it; read, DAC1 declaring imputed multilateral aid is
-    refused as one that cannot count it."""
+    """`PlannerAdapter.revise` calls no model."""
     planned = _Context()
     _show(planned, _block("dac1"))
     first = await _propose(planned, [_dac1_total("official development assistance")], words=None)
@@ -1053,10 +1055,9 @@ _SUMMED = "US bilateral plus multilateral ODA"
 async def test_bilateral_plus_multilateral_words_name_dac1s_own_total(
     declares: str | None,
 ) -> None:
-    """ "US bilateral plus multilateral ODA" on DAC1 total ODA: Search reads words
-    summing the two lines as the dataset's own summing option, which on DAC1 is the
-    total it is counted on, so the pin stands with no ask, no compile and no line on
-    its row, bare or declaring that option as the brief asks."""
+    """Search reads words summing the two lines as the dataset's summing option, which on DAC1 is
+    the total it is counted on.
+    """
     ctx = _Context()
     total = dac1_with_contributions()
     _show(ctx, total)
@@ -1104,13 +1105,10 @@ _REFUSED_FOR_GOOD = {"code": "requested_option_unavailable", "retry_mode": "do_n
 async def test_a_compile_moving_more_than_the_stated_scope_is_refused_for_what_search_refuses(
     refusing: str | None, then: dict[str, str] | None, code: ProblemCode
 ) -> None:
-    """US aid to Kenya declaring imputed multilateral aid, over a net total its share
-    counts it on: one compile moves it on both axes, posting each option's ready route
-    5 edit in turn, the net count first. Where route 5 refuses it, the pin is compiled
-    on the declared option alone to find which move Search refuses. That refused too,
-    the pin cannot count what it declares and is refused; served, the combined refusal
-    stands, naming the share; not answered, the planner is asked to propose again.
-    None of those records anything against the declared option."""
+    """One compile moves the aid on both axes. Where route 5 refuses it, the pin is compiled on the
+    declared option alone to find which move Search refuses. Nothing is recorded against the
+    declared option.
+    """
     ctx = _Context()
     aid = provider_block(HEALTH, narrow=True, active=_BILATERAL)
     total = basis_block(TOTAL, narrow=False, active="measure_basis:net", provenance="explicit")
@@ -1160,8 +1158,6 @@ async def test_a_compile_moving_more_than_the_stated_scope_is_refused_for_what_s
 
 
 def _aid_over_net_total() -> tuple[_Context, list[dict[str, Any]], Mapping[str, Any]]:
-    """US aid to Kenya declaring imputed multilateral aid as a share of a net total:
-    the context, the requirements and the aid block."""
     ctx = _Context()
     aid = provider_block(HEALTH, narrow=True, active=_BILATERAL)
     total = basis_block(TOTAL, narrow=False, active="measure_basis:net", provenance="explicit")
@@ -1182,10 +1178,9 @@ def _aid_over_net_total() -> tuple[_Context, list[dict[str, Any]], Mapping[str, 
 
 
 async def test_a_combined_compile_refused_for_good_is_not_posted_again_in_the_turn() -> None:
-    """Search refuses for good the compile moving the aid on the stated scope and the
-    net basis, and does not answer the stated scope's alone: the planner is asked to
-    propose again. Proposing again posts only the stated scope's compile, once, and
-    Search not answering it a second time, the combined refusal stands."""
+    """Search refuses the combined compile for good and does not answer the stated scope's alone. A
+    second proposal posts only the latter, once, and the combined refusal then stands.
+    """
     ctx, requirements, aid = _aid_over_net_total()
     first_surface = _Search(aid, refusal=_REFUSED_FOR_GOOD, then=_UNANSWERED_REFUSAL)
 
@@ -1206,8 +1201,7 @@ async def test_a_combined_compile_refused_for_good_is_not_posted_again_in_the_tu
 
 
 async def test_the_words_are_read_once_a_turn_and_no_measure_is_read() -> None:
-    """The turn's words go to the route once: a second proposal reads nothing, and no
-    requirement's `measure` is sent."""
+    """No requirement's `measure` is sent."""
     ctx = _Context()
     _show(ctx, _block("separate_bilateral"), _block("separate_imputed"))
     reader = _Reader()
@@ -1222,16 +1216,11 @@ async def test_the_words_are_read_once_a_turn_and_no_measure_is_read() -> None:
     assert reader.calls == [[_SEPARATELY]]
 
 
-# --- declared options --------------------------------------------------------
-
-
 def _g7_blocks() -> list[dict[str, Any]]:
     return [_block(name) for name in ("africa_bilateral", "africa_imputed", "g7_bilateral")]
 
 
 def _g7_share(africa: str | None, developing: str | None) -> list[dict[str, Any]]:
-    """G7 aid to Africa over G7 aid to developing countries, each a DAC2a bilateral
-    part as dev Search answered it, declaring the option given for each side."""
     return [
         _dataset(
             "africa", _spec("africa_bilateral"), "net ODA", recipient="Africa", declares=africa
@@ -1248,8 +1237,7 @@ def _g7_share(africa: str | None, developing: str | None) -> list[dict[str, Any]
 
 
 def _notes(ctx: _Context) -> dict[str, str]:
-    """The plan card's line on each requirement's provider row (`DecisionScope.line`),
-    by requirement id."""
+    """`DecisionScope.line`, by requirement id."""
     plan = load_plan(ctx.state)
     assert plan is not None
     rows = {decision.slot: decision for decision in plan.decisions}
@@ -1262,8 +1250,7 @@ def _notes(ctx: _Context) -> dict[str, str]:
 
 
 async def test_the_g7_share_declared_on_both_sides_is_counted_inclusive() -> None:
-    """The G7 inclusive question with both sides declaring inclusive: each is moved to
-    its DAC2a part's inclusive compile with no refusal and no line on the card."""
+    """Each side is moved to its DAC2a part's inclusive compile."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1294,9 +1281,7 @@ async def test_the_g7_share_declared_on_both_sides_is_counted_inclusive() -> Non
 async def test_a_share_declared_on_one_side_only_is_refused(
     africa: str | None, developing: str | None
 ) -> None:
-    """A share one of whose inputs declares a provider option and the other none is
-    refused once, naming both and the undeclared side's own option, and compiles
-    nothing."""
+    """It is refused once, naming both sides and the undeclared side's option, and compiles nothing."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1319,10 +1304,9 @@ async def test_a_share_declared_on_one_side_only_is_refused(
 
 
 async def test_a_plan_declaring_nothing_reads_the_words_on_each_provider_row() -> None:
-    """The G7 inclusive question planned with no declaration: admitted on bilateral,
-    and each side's provider row on the plan card reads that the words name the
-    inclusive count and no figure is counted that way. The line is the rationale of the
-    pin's own provider row, which the requirement cites."""
+    """The plan is admitted on bilateral, and the line is the rationale of the provider row the
+    requirement cites.
+    """
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1343,23 +1327,17 @@ async def test_a_plan_declaring_nothing_reads_the_words_on_each_provider_row() -
     by_slot = {decision.slot: decision for decision in plan.decisions}
     for requirement_id, line in notes.items():
         pin = plan.requirement(requirement_id).source_spec_id  # type: ignore[union-attr]
-        row = by_slot[scope_choice_slot(pin, "provider")]
+        row = by_slot[scope_choice_slot(pin, "flow_scope")]
         assert row.rationale == line
         assert row.slot in plan.requirement(requirement_id).decision_ids
 
 
 class _NoRevision:
-    """A `harness.graph.interfaces.PlannerModel` that offers the plan it was given back."""
-
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         return {"plan": kwargs["prior_plan"], "summary": "revised"}
 
 
 async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
-    """The G7 share planned with no declaration reads a line on Africa's provider row.
-    Switching that row to the inclusive count the words name posts the ready edit
-    counting Africa's pin on that option, as a switch of any pin's own row does: the
-    pin holds its `/v2` part, so it is described no more."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1374,7 +1352,7 @@ async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
         for d in plan.decisions
         if d.slot in plan.requirement("africa").decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     assert row.rationale == _notes(ctx)["africa"]
     surface = _Search(*blocks)
@@ -1396,9 +1374,9 @@ async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
 
 
 async def test_a_declared_option_the_words_do_not_name_reads_so_on_its_row() -> None:
-    """ "What share of G7 ODA is bilateral?": the numerator declares bilateral and
-    moves; the total declares DAC1's own option and stays, its row reading that the
-    words do not name it."""
+    """ "What share of G7 ODA is bilateral?": the total declares DAC1's own option, which the words
+    do not name.
+    """
     ctx = _Context()
     dac1 = _block("dac1")
     _show(ctx, dac1)
@@ -1421,9 +1399,7 @@ async def test_a_declared_option_the_words_do_not_name_reads_so_on_its_row() -> 
 async def test_a_total_beside_a_declared_part_declares_its_own_option(
     total_declared: bool,
 ) -> None:
-    """ "US bilateral aid to Kenya as a share of total US ODA": a total declaring
-    DAC1's contributions option holds it beside the bilateral part. A bare total is
-    the half-declared share, refused naming the total's own option."""
+    """A bare total is the half-declared share, refused naming the total's option."""
     ctx = _Context()
     total = dac1_with_contributions()
     _show(ctx, _us_bilateral(), total)
@@ -1453,8 +1429,7 @@ async def test_a_total_beside_a_declared_part_declares_its_own_option(
         assert result["outcome"] == Outcome.OK.value, result
         assert _pins(ctx)["total"] == total["spec_id"]
         assert surface.calls == []
-        # "total" names the denominator's contributions option, and the numerator's
-        # bilateral option is named outright, so neither row reads a line.
+        # "total" names the denominator's option, and the numerator's is named outright.
         assert _notes(ctx) == {}
     else:
         assert result["code"] == ProblemCode.STATED_SCOPE_UNATTRIBUTED.value, result
@@ -1462,9 +1437,7 @@ async def test_a_total_beside_a_declared_part_declares_its_own_option(
 
 
 async def test_a_total_in_the_words_names_the_denominator_and_not_the_numerator() -> None:
-    """ "Share of total US ODA": the words ask for a total, which names contributions
-    for the denominator only. A numerator the planner also declared on contributions
-    keeps the line that the words do not name it."""
+    """ "Share of total US ODA" names a total for the denominator only."""
     ctx = _Context()
     total = dac1_with_contributions()
     dac1 = _block("dac1")
@@ -1613,8 +1586,8 @@ def test_the_turn_licence_is_the_latest_typed_turns_naming_any(
         assert licence_record(state).licence == held
 
 
-# A turn naming 2025 and asking about projections, then an amendment naming no year,
-# as Search's reader reads each once it names years.
+# A turn naming 2025 and asking about projections, then an amendment naming no year, as Search's
+# reader reads each.
 _NAMES_2025 = "What share of G7 ODA was bilateral in 2025, and what is projected?"
 _NAMES_NONE = "Show it as a bar chart."
 _YEAR_READINGS = {
@@ -1631,8 +1604,7 @@ _YEAR_READINGS = {
 
 
 async def test_a_plan_holds_the_years_its_words_name_through_an_amendment_naming_none() -> None:
-    """A proposal whose words name 2025 and ask about projections holds both. Its
-    amendment under words naming no year keeps them from the plan it amends."""
+    """The amendment keeps the years of the plan it amends."""
     ctx = _Context()
     dac1 = _block("dac1")
     _show(ctx, dac1)
@@ -1666,9 +1638,6 @@ async def test_a_plan_holds_the_years_its_words_name_through_an_amendment_naming
 
 
 async def test_a_fresh_plan_under_words_naming_no_year_holds_the_conversations_licence() -> None:
-    """Turn 1 names 2025 and asks about projections. Turn 2, "Show it as a bar
-    chart.", names neither, and its fresh plan holds turn 1's licence, as the
-    orchestrator's `fetch` reads it (`harness.pipeline.stated_scope.turn_licence`)."""
     ctx = _Context()
     dac1 = _block("dac1")
     _show(ctx, dac1)
@@ -1688,10 +1657,9 @@ async def test_a_fresh_plan_under_words_naming_no_year_holds_the_conversations_l
 
 
 async def test_inputs_declaring_different_options_keep_them_and_state_the_difference() -> None:
-    """G7 aid to Africa declared inclusive over DAC1 total ODA declared on its own
-    contributions option, as a user asking for the DAC1 total would: each keeps its
-    option, the share states that its inputs count different providers' spending,
-    and the DAC1 row reads that the words do not name its option."""
+    """As a user asking for the DAC1 total would. The share states that its inputs count different
+    providers' spending.
+    """
     ctx = _Context()
     blocks = [*_g7_blocks(), _block("dac1")]
     _show(ctx, *blocks)
@@ -1718,10 +1686,7 @@ async def test_inputs_declaring_different_options_keep_them_and_state_the_differ
 
 
 async def test_two_scopes_in_the_words_are_served_each_on_its_side() -> None:
-    """ "G7 bilateral aid to Africa as a share of G7 total aid to Africa including
-    imputed multilateral aid": each side declares its own option, both named in the
-    words, so nothing moves, no line is written, and the share states the
-    difference."""
+    """Each option is named in the words, so nothing moves and the share states the difference."""
     ctx = _Context()
     bilateral, inclusive = _block("bilateral_share_bilateral"), _block("bilateral_share_inclusive")
     _show(ctx, bilateral, inclusive)
@@ -1747,9 +1712,7 @@ async def test_two_scopes_in_the_words_are_served_each_on_its_side() -> None:
 
 
 async def test_an_option_the_pin_does_not_count_is_refused_naming_what_it_offers() -> None:
-    """G7 aid to Africa declaring core contributions, which its DAC2a part does not
-    publish: refused, naming the options the pin offers and Search's code in
-    `detail`, with no compile."""
+    """The DAC2a part publishes no core contributions."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -1771,10 +1734,7 @@ async def test_an_option_the_pin_does_not_count_is_refused_naming_what_it_offers
 
 
 async def test_a_line_holds_through_an_amendment_whose_words_name_nothing() -> None:
-    """A total declaring an option the words do not name reads so on its row. An
-    amendment under words naming nothing is judged on the words of the last turn that
-    named an option, so the total's row reads the same line and no other row reads
-    one."""
+    """The amendment is judged on the words of the last turn that named an option."""
     ctx = _Context()
     dac1 = _block("dac1")
     _show(ctx, dac1)
@@ -1806,10 +1766,7 @@ async def test_a_line_holds_through_an_amendment_whose_words_name_nothing() -> N
 
 
 async def test_a_declaration_is_judged_on_the_words_of_the_turn_that_set_it() -> None:
-    """The G7 share declared inclusive on both sides, as the words ask: no line.
-    Amendments under words naming nothing are judged on the words of the first turn,
-    which name inclusive: declarations kept inclusive read no line, and declarations
-    changed to bilateral each read that their option is not named."""
+    """Amendments under words naming nothing are judged on the first turn's, which name inclusive."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1846,8 +1803,6 @@ async def test_a_declaration_is_judged_on_the_words_of_the_turn_that_set_it() ->
 
 
 async def test_a_declaration_under_words_naming_nothing_reads_so() -> None:
-    """A requirement declaring inclusive in a turn whose words name no provider
-    option: it is counted that way, and its row reads that the words do not name it."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -1866,9 +1821,6 @@ _COUNT_INCLUSIVE = "Actually, count it including imputed multilateral aid"
 
 
 async def test_words_naming_a_new_option_judge_an_unchanged_declaration_afresh() -> None:
-    """The G7 share declared bilateral on both sides, as the words ask: no line. The
-    next turn asks to count it including imputed multilateral aid and the planner
-    carries the declarations: each row reads that its option is not named."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1900,9 +1852,7 @@ async def test_words_naming_a_new_option_judge_an_unchanged_declaration_afresh()
 
 
 async def test_a_line_is_dropped_once_its_input_is_pinned_elsewhere() -> None:
-    """The G7 share planned with no declaration reads a line on Africa's row, which is
-    counted bilateral. An amendment under words naming nothing pins Africa's inclusive
-    part directly: Africa is counted the way the words ask, so its row reads no line."""
+    """Africa's inclusive part, pinned directly, is counted the way the words ask."""
     ctx = _Context()
     blocks = [*_g7_blocks(), _block("africa_inclusive")]
     _show(ctx, *blocks)
@@ -1931,13 +1881,13 @@ async def test_a_line_is_dropped_once_its_input_is_pinned_elsewhere() -> None:
 
 
 async def test_a_pin_with_no_provider_row_records_no_line() -> None:
-    """G7 aid to Africa declaring bilateral under words naming nothing, on a part whose
-    only other provider options Search does not publish: the pin states no provider
-    row, so the plan records no line for a row the card does not show."""
+    """Search publishes none of the part's other provider options, so the card shows no provider
+    row.
+    """
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] != _BILATERAL:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
     _show(ctx, africa)
@@ -1950,14 +1900,14 @@ async def test_a_pin_with_no_provider_row_records_no_line() -> None:
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert not [d for d in plan.decisions if d.scope is not None and d.scope.axis == "provider"]
+    assert not [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
     assert _notes(ctx) == {}
 
 
 async def test_a_stored_plan_carrying_accept_provider_difference_still_loads() -> None:
-    """A plan stored with `accept_provider_difference` set on its share, a field the
-    share does not have, loads as the plan without it, so its turn amends it in place
-    of planning again."""
+    """The share does not have that field. The plan loads without it, so its turn amends it in place
+    of planning again.
+    """
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1978,19 +1928,16 @@ async def test_a_stored_plan_carrying_accept_provider_difference_still_loads() -
 
 
 def test_every_provider_option_the_harness_reads_can_be_declared() -> None:
-    """A provider choice the harness reads holds options of its provider scopes alone
-    (`harness.plan.search.scope_choices.ProviderScope`), so `scope_options` admits exactly one id
-    per scope and every option `half_declared`'s repair names is declarable."""
+    """`scope_options` admits exactly one id for each provider scope, so each option
+    `half_declared`'s repair names can be declared.
+    """
     assert set(get_args(ProviderOptionId)) == {
-        f"provider:{scope}" for scope in get_args(ProviderScope)
+        f"flow_scope:{scope}" for scope in get_args(ProviderScope)
     }
 
 
 async def test_a_line_naming_an_option_goes_once_another_figure_counts_it() -> None:
-    """G7 aid to Africa and to developing countries, two series planned with no
-    declaration under words asking for imputed multilateral aid: each row reads that no
-    figure is counted that way. An amendment under words naming nothing pins Africa's
-    inclusive part: a figure is counted that way, so neither row reads a line."""
+    """An amendment pins Africa's inclusive part, so a figure is counted the way the words asked."""
     ctx = _Context()
     blocks = [*_g7_blocks(), _block("africa_inclusive")]
     _show(ctx, *blocks)
@@ -2017,7 +1964,6 @@ async def test_a_line_naming_an_option_goes_once_another_figure_counts_it() -> N
 
 
 def _provider_row(ctx: _Context, requirement_id: str) -> Any:
-    """The provider row requirement `requirement_id` of the plan on record cites."""
     plan = load_plan(ctx.state)
     assert plan is not None
     (row,) = [
@@ -2025,17 +1971,12 @@ def _provider_row(ctx: _Context, requirement_id: str) -> Any:
         for d in plan.decisions
         if d.slot in plan.requirement(requirement_id).decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     return row
 
 
 async def test_a_carried_requirements_row_follows_a_figure_added_beside_it() -> None:
-    """G7 aid to developing countries planned with no declaration under words asking
-    for imputed multilateral aid: its row reads that no figure is counted that way. An
-    amendment under words naming nothing adds G7 aid to Africa counted inclusive and
-    leaves the developing requirement as it was: a figure is now counted that way, so
-    the carried requirement's row reads no line."""
     ctx = _Context()
     blocks = [*_g7_blocks(), _block("africa_inclusive")]
     _show(ctx, *blocks)
@@ -2063,10 +2004,6 @@ async def test_a_carried_requirements_row_follows_a_figure_added_beside_it() -> 
 
 
 async def test_words_naming_the_declared_option_clear_its_line() -> None:
-    """The G7 share declared bilateral on both sides under words asking for imputed
-    multilateral aid: each row reads that bilateral is not named. The user answers
-    with words naming bilateral, and the planner keeps the declarations: the words
-    name the option each figure is counted on, so no row reads a line."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -2093,10 +2030,9 @@ async def test_words_naming_the_declared_option_clear_its_line() -> None:
 
 
 def _economic_activity(block: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `block` measuring economic activity, as GNI does, its donor still
-    bound on the giving side, as DAC1 reads GNI: its reading's shape and its identity's
-    shape, from which the definition dfo-apis stores reads it (`definition_of`), state
-    the population."""
+    """As GNI does, its donor still bound on the giving side as DAC1 reads GNI. The definition
+    dfo-apis stores reads both shapes.
+    """
     block = copy.deepcopy(block)
     block["resolved"]["shape"]["population_type"] = {
         "ref": "EconomicActivity",
@@ -2107,15 +2043,13 @@ def _economic_activity(block: dict[str, Any]) -> dict[str, Any]:
 
 
 def _without_scope(block: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `block` measuring economic activity with no scope choices at all."""
     block = _economic_activity(block)
     del block["resolved"]["scope_choices"]
     return block
 
 
 def _creditor_spelled(block: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `block`, a flow with no provider choice, its parties spelled as a
-    creditor and a debtor."""
+    """`block` is a flow with no provider choice."""
     block = copy.deepcopy(block)
     roles = {"origin": "creditor", "destination": "debtor"}
     for entity in block["resolved"]["entities"]:
@@ -2134,12 +2068,10 @@ def _creditor_spelled(block: dict[str, Any]) -> dict[str, Any]:
 async def test_a_series_with_no_provider_choice_is_left_alone(
     other: Callable[[dict[str, Any]], dict[str, Any]], caveats: list[str]
 ) -> None:
-    """ "Germany's bilateral ODA as a share of its GNI": the ODA declares bilateral and
-    is counted as bilateral flows, and GNI, which has no provider choice, is read as it
-    stands. GNI measures economic activity, so it takes no part in the providers the
-    share compares, whether DAC1 binds its donor or it states no scope at all. A
-    series with no provider choice that measures a flow, however its parties are
-    spelled, counts providers nothing records, so the share states the difference."""
+    """ "Germany's bilateral ODA as a share of its GNI": GNI measures economic activity, so it takes
+    no part in the providers the share compares. A flow with no provider choice counts providers
+    nothing records, so the share states the difference.
+    """
     ctx = _Context()
     oda = dac1_with_contributions()
     second = other(basis_block(TOTAL, narrow=False, active="measure_basis:gross"))
@@ -2161,10 +2093,9 @@ async def test_a_series_with_no_provider_choice_is_left_alone(
 
 
 async def test_a_declaration_with_no_words_read_keeps_the_planners_sentence() -> None:
-    """A requirement declaring inclusive in an entry whose words were never read, as a
-    chip turn's, and read by no calculation: it is counted that way, its row
-    attributes the option to the plan's wording of the input, and it reads no
-    line."""
+    """The words of an entry such as a chip turn are never read, so its row attributes the option to
+    the plan's wording.
+    """
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -2182,7 +2113,7 @@ async def test_a_declaration_with_no_words_read_keeps_the_planners_sentence() ->
     assert row.resolved_by is ResolvedBy.PLANNER_DEFAULT
     assert not row.scope.line
     # No calculation reads it, so no alignment reason applies.
-    assert _ALIGNED_REASONS["provider"] not in row.rationale
+    assert _ALIGNED_REASONS["flow_scope"] not in row.rationale
     assert _notes(ctx) == {}
 
 
@@ -2190,15 +2121,13 @@ async def test_a_declaration_with_no_words_read_keeps_the_planners_sentence() ->
 async def test_words_naming_an_option_the_dataset_does_not_publish_read_so(
     declares: str | None,
 ) -> None:
-    """G7 aid to Africa under words asking for imputed multilateral aid, on a part that
-    publishes it only as unavailable and offers core contributions: the row reads that
-    the dataset does not publish it and what the figure is counted as, with no offer
-    to change it, and the requirement cites a caveat saying so, which the reply
-    states."""
+    """The part publishes imputed multilateral aid only as unavailable. The row offers no change,
+    and the requirement cites a caveat the reply states.
+    """
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
             if option["option_id"] == _CONTRIBUTIONS:
@@ -2223,14 +2152,10 @@ async def test_words_naming_an_option_the_dataset_does_not_publish_read_so(
 
 
 async def test_words_naming_an_option_blocked_by_another_choice_offer_it() -> None:
-    """G7 aid to Africa under words asking for imputed multilateral aid, on a part where
-    that option is blocked only by another choice the user can change
-    (`conflicts_with`): the card can reach it, so the row reads the line offering it
-    and the answer states no unpublished caveat."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "conflicts_with"}
     _show(ctx, africa)
@@ -2246,13 +2171,11 @@ async def test_words_naming_an_option_blocked_by_another_choice_offer_it() -> No
 
 
 async def test_a_planner_draft_on_the_unpublished_caveats_slot_gives_way_to_codes() -> None:
-    """A proposal whose own decision takes the slot of the caveat code writes where the
-    words name an option the dataset does not publish: code's caveat is written there
-    and the requirement cites it."""
+    """The proposal's decision takes the slot of the caveat code writes."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
             if option["option_id"] == _CONTRIBUTIONS:
@@ -2281,20 +2204,16 @@ async def test_a_planner_draft_on_the_unpublished_caveats_slot_gives_way_to_code
     assert slot in plan.requirement("aid").decision_ids
 
 
-# --- a declared whole ------------------------------------------------------
-
-# Search's parts and the wholes it derives from them (`fixtures/turn/share_wholes_through_search.json`).
+# Search's parts and the wholes it derives from them.
 _WHOLES: dict[str, Any] = json.loads(
     (_FIXTURES / "turn" / "share_wholes_through_search.json").read_text()
 )
 
 
 class _Wholes:
-    """A tool surface whose `resolve_definition` answers each recorded whole request:
-    the case whose part the call asks the whole of, on the case's posted `whole`, with
-    its whole, or its refusal as data-mcp relays it, `fix` carrying its `detail`, the
-    `cause` it states and `alternatives` where given. Each call's arguments are
-    recorded in `calls`."""
+    """Answers each recorded whole request with its whole, or with its refusal as data-mcp relays
+    it.
+    """
 
     def __init__(
         self, *cases: Mapping[str, Any], alternatives: Sequence[tuple[str, str]] = ()
@@ -2342,7 +2261,6 @@ class _Wholes:
 def _provider_share(
     case: str, *, donor: str, period: tuple[int, int], measure: str = "bilateral ODA"
 ) -> list[dict[str, Any]]:
-    """The recorded part `case` as a share of its whole over every provider."""
     part = _WHOLES[case]["part"]
     return [
         _dataset("part", part["spec_id"], measure, donor=donor, period=period),
@@ -2351,7 +2269,7 @@ def _provider_share(
             "id": "total",
             "measure": "total ODA",
             "period": {"start": period[0], "end": period[1]},
-            "whole_of": {"part": "part", "axis": "provider"},
+            "whole_of": {"part": "part", "axis": "flow_scope"},
         },
         _share("part", "total"),
     ]
@@ -2367,10 +2285,9 @@ def _provider_share(
 async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
     case: str, donor: str, period: tuple[int, int], words: str | None
 ) -> None:
-    """The bilateral share of US and of G7 ODA, its whole declared over every provider:
-    admission asks route 5 for the part's whole, `whole: {axis: provider}`, and pins the whole to Search's answer, DAC1
-    total ODA for the same donors. The share's caveat names the option the total counts
-    beside the part's."""
+    """Route 5 derives the whole from the part, and the whole is pinned to its answer, DAC1 total
+    ODA for the same donors.
+    """
     ctx = _Context()
     recorded = _WHOLES[case]
     _show(ctx, recorded["part"])
@@ -2387,12 +2304,12 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
     assert call["spec_id"] == recorded["part"]["spec_id"]
-    assert call["whole"] == {"axis": "provider"}
+    assert call["whole"] == {"axis": "flow_scope"}
     assert _pins(ctx) == {
         "part": recorded["part"]["spec_id"],
         "total": recorded["whole"]["spec_id"],
     }
-    (held,) = [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
+    (held,) = [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "flow_scope"]
     assert held.origin == recorded["part"]["spec_id"]
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -2403,10 +2320,9 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
 
 
 async def test_a_stored_plan_with_a_sector_whole_is_planned_again() -> None:
-    """A plan an earlier release stored with a whole over every sector, an axis Search
-    derives no whole on, reads as no plan: the node reading it clears the slot
-    (`harness.turn.slots.searches.readable_plan`), so the question is planned again rather
-    than failing."""
+    """Search derives no whole on every sector, so the stored plan reads as no plan and the question
+    does not fail.
+    """
     ctx = _Context()
     recorded = _WHOLES["us_bilateral"]
     _show(ctx, recorded["part"])
@@ -2430,10 +2346,9 @@ async def test_a_stored_plan_with_a_sector_whole_is_planned_again() -> None:
 
 
 async def test_a_provider_whole_search_moves_to_all_recipients_says_so() -> None:
-    """France's bilateral ODA, on DAC2a to developing countries, as a share of its whole
-    over every provider: Search's whole counts total ODA to all recipients (DAC)
-    (`derived.rebind`), so the caveat names that total and never says both sides
-    count the same recipients, and the whole covers all recipients on its source."""
+    """DAC2a counts developing countries and Search's whole counts all recipients, so the caveat
+    never says both sides count the same recipients.
+    """
     ctx = _Context()
     recorded = _WHOLES["france_developing"]
     _show(ctx, recorded["part"])
@@ -2469,10 +2384,9 @@ async def test_a_provider_whole_search_moves_to_all_recipients_says_so() -> None
 
 
 async def test_a_donor_whole_holds_the_parts_provider_option_as_search_derives_it() -> None:
-    """The US share of all aid to Kenya, on DAC2a, divides by its part's whole over every
-    donor: Search's published total for official donors (DAC), on the part's bilateral
-    flows. It is admitted with no sum over the donor side, which Search binds to one
-    total."""
+    """The whole is Search's published total for official donors (DAC), one total, so nothing sums
+    the donor side.
+    """
     ctx = _Context()
     recorded = _WHOLES["us_to_kenya"]
     part = recorded["part"]
@@ -2516,13 +2430,9 @@ async def test_a_donor_whole_holds_the_parts_provider_option_as_search_derives_i
 @pytest.mark.parametrize(
     ("case", "axis", "alternatives", "expected"),
     [
-        # US total ODA already counts every provider: an older Search refuses, stating
-        # no cause, so the refusal carries none and quotes Search's words.
-        pytest.param("us_total", "provider", (), None, id="no-cause"),
-        # Saudi Arabia is no DAC member, so DAC countries' total cannot hold it: Search
-        # states the cause.
+        pytest.param("us_total", "flow_scope", (), None, id="no-cause"),
+        # Saudi Arabia is no DAC member, so DAC countries' total cannot include it.
         pytest.param("saudi_oda", "donor", (), "part_outside_whole", id="cause"),
-        # The same, Search offering every donor's sum in its place.
         pytest.param(
             "saudi_oda",
             "donor",
@@ -2538,9 +2448,9 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
     alternatives: tuple[tuple[str, str], ...],
     expected: str | None,
 ) -> None:
-    """A whole Search will not derive is refused under `SHARE_WHOLE_UNDERIVABLE`,
-    carrying Search's cause, and the options it offers in place of the one refused,
-    each with the ready route 5 edit that asks for it, and nothing is held. A refusal stating no cause quotes Search's own words, and its words and labels are fenced."""
+    """Each option offered has the ready route 5 edit that asks for it, and nothing is held.
+    Search's words and labels are fenced.
+    """
     ctx = _Context()
     recorded = _WHOLES[case]
     part = recorded["part"]
@@ -2581,8 +2491,7 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
             for ref, label in alternatives
         ],
     }
-    # One repair the planner can make: a total found by search, on the scope an
-    # alternative names, or a decline.
+    # The planner can make one repair, a total found by search or a decline.
     counted = " counted that way" if alternatives else ""
     assert f"leave it unpinned so a search finds that total{counted};" in result["message"]
     assert all(f"as «{label}» instead" in result["message"] for _, label in alternatives)
@@ -2592,17 +2501,14 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
     assert load_plan(ctx.state) is None
 
 
-# Two approved plans for the US share of ODA to Kenya over every donor, as the release
-# before Search's `whole` request stored them: one summing an open donor side, one
-# reading official donors' published total.
+# Two approved plans for the US share of ODA to Kenya over every donor, from before Search's `whole`
+# request: one summing an open donor side, one reading official donors' published total.
 _OLD_PLANS: dict[str, Any] = json.loads(
     (_FIXTURES / "agents" / "plans_before_search_wholes.json").read_text()
 )
 
 
 class _Ledger:
-    """A run ledger holding `raw` as the plan of every revision."""
-
     def __init__(self, raw: str) -> None:
         self.raw = raw
 
@@ -2621,10 +2527,9 @@ class _Ledger:
 async def test_a_plan_the_previous_release_stored_loads_and_reads_its_whole(
     monkeypatch: pytest.MonkeyPatch, name: str, across: tuple[str, ...], dcids: list[str]
 ) -> None:
-    """An approved plan the release before Search's `whole` request stored, its whole's
-    source stating no derived whole: the session's plan, the run's plan and the
-    approval the turn took all load it, and its whole reads the donor side as its
-    source serves it, open where the plan sums it, else official donors' total."""
+    """The stored source states no derived whole, so the donor side is read as its source serves it:
+    open where the plan sums it, else official donors' total.
+    """
     raw = _OLD_PLANS[name]
     plan = stored_plan(raw, state_key=PLAN_STATE_KEY)
     assert plan is not None
@@ -2645,10 +2550,9 @@ async def test_a_plan_the_previous_release_stored_loads_and_reads_its_whole(
 
 
 def _old_plan_awaiting_approval(state: dict[str, Any], *, derived: bool) -> str:
-    """The summed plan of `_OLD_PLANS` stored in `state`, a turn's graph state,
-    awaiting approval, beside the whole pin its whole is retrieved from, as the
-    release before route 5's wholes held it, or as this release holds it with
-    `derived`, stating route 5's whole (`AlignedPin.whole`). Its revision."""
+    """The whole is retrieved from a whole pin, which states route 5's whole (`AlignedPin.whole`)
+    only with `derived`.
+    """
     plan = Plan.model_validate_json(_OLD_PLANS["summed"]).model_copy(
         update={"status": PlanStatus.PENDING_APPROVAL, "approved_at": None}
     )
@@ -2671,7 +2575,6 @@ def _old_plan_awaiting_approval(state: dict[str, Any], *, derived: bool) -> str:
 
 
 def covered_source(plan: Plan, requirement_id: str) -> str:
-    """The spec_id `plan`'s workflow retrieves `requirement_id` from."""
     assert plan.workflow is not None
     (step_id,) = [
         b.step_id for b in plan.workflow.evidence_bindings if b.requirement_id == requirement_id
@@ -2689,12 +2592,9 @@ def covered_source(plan: Plan, requirement_id: str) -> str:
 async def test_a_plan_over_a_whole_pin_the_previous_release_compiled_is_planned_again_at_approval(
     derived: bool, amendment: str | None
 ) -> None:
-    """A plan the previous release compiled and showed, answered after the deploy,
-    whose whole is retrieved from a whole pin that release compiled by editing the
-    part's identity: the answer runs nothing, and the question is planned again,
-    Search deriving the whole, with the amendment the user typed on the card and a
-    note saying why. A plan whose whole pin states route 5's whole is approved as
-    shown."""
+    """The whole pin was compiled by editing the part's identity, so the answer runs nothing and the
+    user's amendment is kept. A plan whose whole pin states route 5's whole is approved as shown.
+    """
     ctx = node_ctx()
     revision = _old_plan_awaiting_approval(ctx.state, derived=derived)
     answer = (
@@ -2713,7 +2613,6 @@ async def test_a_plan_over_a_whole_pin_the_previous_release_compiled_is_planned_
         {"unreadable_plan": True, "stale_whole": True, "answer": answer},
     )
     assert ctx.state["plan"] is None
-    # The planner drafts again from the question, the user's amendment kept.
     drafted: dict[str, Any] = {}
 
     async def planner(**kwargs: Any) -> dict[str, Any]:
@@ -2726,10 +2625,7 @@ async def test_a_plan_over_a_whole_pin_the_previous_release_compiled_is_planned_
 
 
 def _sector_plan_awaiting_approval(state: dict[str, Any]) -> None:
-    """The summed plan of `_OLD_PLANS` stored in `state`, a turn's graph state,
-    awaiting approval with its whole taken over every sector, as the release
-    before Search's `whole` request held a sector share, a shape this release's
-    `Plan` rejects."""
+    """Its whole is taken over every sector, a shape `Plan` rejects."""
     stored = json.loads(_OLD_PLANS["summed"])
     stored.update(status=PlanStatus.PENDING_APPROVAL.value, approved_at=None)
     (whole,) = [r for r in stored["evidence_requirements"] if r.get("whole_of")]
@@ -2741,11 +2637,9 @@ def _sector_plan_awaiting_approval(state: dict[str, Any]) -> None:
 async def test_an_amended_plan_the_previous_release_left_pending_is_drafted_again_with_the_amendment(
     stored: str,
 ) -> None:
-    """A plan the release before Search's `whole` request left awaiting approval,
-    amended after the deploy. The plan is a sector share, whose stored shape this
-    release rejects, or a donor share over a whole that release compiled. The served
-    planner drafts the question again from the start. Its model is shown the user's
-    amendment, and the fresh draft is recorded in place of the old plan."""
+    """The stored plan is a sector share whose shape `Plan` rejects, or a donor share over a whole
+    compiled the old way.
+    """
     turn = await _Turn.open(MALAWI)
     ctx = turn.ctx
     if stored == "sector-whole":
@@ -2769,8 +2663,7 @@ async def test_an_amended_plan_the_previous_release_left_pending_is_drafted_agai
 
 
 class _WholeUnanswered:
-    """A tool surface whose `resolve_definition` answers a whole request with
-    `answer`, a failure other than Search refusing the whole."""
+    """`answer` is a failure other than Search refusing the whole."""
 
     def __init__(self, answer: ToolCallResult) -> None:
         self.answer = answer
@@ -2789,7 +2682,6 @@ class _WholeUnanswered:
 @pytest.mark.parametrize(
     "answer",
     [
-        # data-mcp refuses the call itself, as an older data-mcp without `whole` does.
         pytest.param(
             ToolCallResult(
                 is_error=True,
@@ -2802,7 +2694,6 @@ class _WholeUnanswered:
             ),
             id="data-mcp-request-invalid",
         ),
-        # Search answers with no part.
         pytest.param(
             ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": []}}),
             id="no-part",
@@ -2812,10 +2703,7 @@ class _WholeUnanswered:
 async def test_a_whole_request_search_never_refused_is_whole_refused_and_earns_no_decline(
     answer: ToolCallResult,
 ) -> None:
-    """US bilateral ODA's whole over every provider, where data-mcp refuses the call or
-    Search answers no part: nothing says Search will not derive the whole, so it is
-    refused under `whole_refused`, saying nothing of Search's derivation, and earns
-    no decline."""
+    """Nothing says Search will not derive the whole, so the refusal says nothing of its derivation."""
     ctx = _Context()
     recorded = _WHOLES["us_bilateral"]
     _show(ctx, recorded["part"])
@@ -2841,16 +2729,13 @@ def _without_derived(derived: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("edit", "cause"),
     [
-        # A release before the `whole` request answers with no derived whole.
         pytest.param(_without_derived, "whole_refused", id="no-derived"),
     ],
 )
 async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused_unheld(
     edit: Callable[[dict[str, Any]], None], cause: str
 ) -> None:
-    """Route 5's answer for US bilateral ODA's whole over every provider, where it
-    states no whole, is not the whole of the pinned part: refused under `cause`, not
-    held, and earning no decline."""
+    """Route 5's answer states no whole, or another part's."""
     ctx = _Context()
     recorded = copy.deepcopy(_WHOLES["us_bilateral"])
     scope = recorded["whole"]["resolved"]["scope_choices"]
@@ -2869,16 +2754,13 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
 
     assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
     assert result["detail"]["whole"]["cause"] == cause
-    assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
-    # The harness's reading of Search's answer, not Search's refusal: no decline.
+    assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "flow_scope"]
     assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
 
-# --- a stated choice Search drops -------------------------------------------------
-
-# dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
-# aid" in constant 2024 USD: the bilateral series, with the stated provider:inclusive
-# dropped (`provider_not_offered`, why `constant_prices`).
+# Dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral aid" in
+# constant 2024 USD: the bilateral series, with the stated `flow_scope:inclusive` dropped
+# (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
     (_FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
 )["envelope"]
@@ -2888,13 +2770,10 @@ _STATED_DROP = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
 
 
 def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
-    """A recorded DAC2a bilateral part as Search answers it asked in constant prices
-    in words stating provider:inclusive: inclusive unavailable (`provider_not_offered`,
-    why `constant_prices`, as the live answer holds it) and the stated entry dropped,
-    copied from the live answer."""
+    """Inclusive is unavailable and the stated entry dropped, both copied from the live answer."""
     probe = copy.deepcopy(dict(block))
     scope = probe["resolved"]["scope_choices"]
-    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "provider"]
+    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "flow_scope"]
     for option in provider["options"]:
         if option["option_id"] == _INCLUSIVE:
             option["availability"] = {
@@ -2909,12 +2788,9 @@ def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class _Searching(_Search):
-    """`_Search` that answers `search` too, with route 4's one definite part describing
-    the block `answer` gives for the posted part, each stated entry it dropped a
-    departure (`stated_drop_answer`), and a describe (`{spec_id}` alone) with the part
-    describing the block of `blocks` it names (`compiled_answer`); each part posted is
-    kept in `searched`, and the definition route 6 stores for each dataset answered in
-    `definitions`."""
+    """`_Search` that also answers `search`, each stated entry it dropped a departure, and a
+    describe by `{spec_id}` alone.
+    """
 
     def __init__(
         self, answer: Callable[[Mapping[str, Any]], Mapping[str, Any]], *blocks: Mapping[str, Any]
@@ -2941,7 +2817,7 @@ class _Searching(_Search):
 
 
 def _unpinned(requirement_id: str, recipient: str, **fields: Any) -> dict[str, Any]:
-    """G7 aid to `recipient` in the words stating provider:inclusive, pinning no dataset."""
+    """In words stating `flow_scope:inclusive`."""
     requirement = _dataset(
         requirement_id, "", _INCLUSIVE_WORDS, recipient=recipient, period=(1975, 2024), **fields
     )
@@ -2953,12 +2829,9 @@ def _unpinned(requirement_id: str, recipient: str, **fields: Any) -> dict[str, A
 async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_each_time(
     dropped: bool,
 ) -> None:
-    """G7 aid to Africa in constant prices over G7 aid to developing countries, the
-    denominator pinning no dataset. Search answers it with the bilateral series, the
-    words' provider:inclusive dropped as the numerator's is, so alignment would see
-    two bilateral inputs and admit them. The held search is refused for the drop on
-    every proposal, with the readings that may serve. With nothing dropped, the same
-    share is admitted on that search's pin."""
+    """The denominator pins no dataset, and Search drops its stated scope as it does the
+    numerator's. Alignment would see two bilateral inputs and admit them.
+    """
     ctx = _Context()
     _show(ctx, _CONSTANT_BLOCK)
     developing = _block("g7_bilateral")
@@ -3009,8 +2882,8 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
     assert again["code"] == _STATED_DROP, again
     assert again["detail"] == first["detail"]
 
-    # The user accepts the drop: the held search's pin is taken.
-    ctx.state[ACCEPTED_DROPS_STATE_KEY] = [["provider", _INCLUSIVE, _BILATERAL]]
+    # The user accepts the drop.
+    ctx.state[ACCEPTED_DROPS_STATE_KEY] = [["flow_scope", _INCLUSIVE, _BILATERAL]]
     accepted = await _propose(
         ctx, requirements, words=None, surface=surface, answer_mode="computed"
     )
@@ -3021,8 +2894,9 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
 
 
 def _g7_africa_read(**fields: Any) -> dict[str, Any]:
-    """G7 aid to Africa in the words stating provider:inclusive, in constant 2024 USD
-    unless `fields` state another unit, pinning what `fields` pin."""
+    """In words stating `flow_scope:inclusive`, in constant 2024 USD unless `fields` state another
+    unit.
+    """
     requirement = {
         **_unpinned("aid", "Africa"),
         "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
@@ -3031,23 +2905,21 @@ def _g7_africa_read(**fields: Any) -> dict[str, Any]:
 
 
 def _g7_total_read(**fields: Any) -> dict[str, Any]:
-    """G7 total ODA in words stating provider:bilateral, pinning what `fields` pin."""
+    """In words stating `flow_scope:bilateral`."""
     requirement = _dataset("aid", "", "bilateral ODA", period=(1970, 2024))
     del requirement["source_spec_id"]
     return {**requirement, **fields}
 
 
 def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Search's answer by the unit a part asks for: the live constant-price answer, or,
-    in current prices, the recorded answer applying the stated provider:inclusive."""
+    """Constant prices drop the stated `flow_scope:inclusive`, and current prices apply it."""
     if str(part.get("unit", "")).startswith("constant"):
         return _CONSTANT_BLOCK
     return _block("africa_inclusive_stated")
 
 
 def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recorded DAC1 total, its stated drop one of provider:bilateral, which the
-    part offers and Search reports `not_served`."""
+    """The part offers the dropped `flow_scope:bilateral`, and Search reports it `not_served`."""
     block = _block("dac1")
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
     dropped["entry"]["option_id"] = _BILATERAL
@@ -3056,8 +2928,6 @@ def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 async def _discovered(ctx: _Context, surface: _Searching) -> dict[str, Any]:
-    """Discovery's answer for `aid` of the plan `ctx` holds, and the source a
-    retrieval of it may name (`selectable`), its spec_id or `None`."""
     result = await build_discover_source(surface=surface)(requirement_id="aid", state=ctx.state)
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -3071,9 +2941,9 @@ async def _discovered(ctx: _Context, surface: _Searching) -> dict[str, Any]:
 
 
 def _taken(ctx: _Context, reading: Mapping[str, Any], drops: Sequence[Any]) -> dict[str, Any]:
-    """The requirement's fields that reach `reading` of a refusal naming `drops`: none
-    for the served reading, which the user's pick accepts for the turn, and current
-    prices for the stated option in them."""
+    """None for the served reading, which the user's pick accepts for the turn, and current prices
+    for the stated option in them.
+    """
     if reading["id"] == SERVED_READING:
         ctx.state[ACCEPTED_DROPS_STATE_KEY] = [
             [drop["axis"], drop["requested"], drop["served"]] for drop in drops
@@ -3086,16 +2956,13 @@ def _taken(ctx: _Context, reading: Mapping[str, Any], drops: Sequence[Any]) -> d
 @pytest.mark.parametrize(
     ("read", "answer", "found"),
     [
-        # The live answer in constant prices: the bilateral series accepted, or the
-        # inclusive count in current prices, which the recorded current-price search
-        # applies.
+        # The bilateral series accepted, or the inclusive count in current prices.
         pytest.param(
             _g7_africa_read,
             _by_prices,
             [_CONSTANT_BLOCK["spec_id"], _spec("africa_inclusive_stated")],
             id="constant-prices",
         ),
-        # A stated option the part offers: its total accepted, the one reading offered.
         pytest.param(_g7_total_read, _bilateral_not_served, [DAC1], id="offered-not-served"),
     ],
 )
@@ -3104,10 +2971,7 @@ async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
     answer: Callable[[Mapping[str, Any]], Mapping[str, Any]],
     found: list[str],
 ) -> None:
-    """The words read as written are admitted, and discovery refuses the answer that
-    dropped the option they state. Each reading the refusal lists, reached as the
-    user's pick reaches it (`_taken`), is admitted and discovery finds the source
-    `found` names for it."""
+    """Each reading is reached as the user's pick reaches it."""
     ctx = _Context()
     surface = _Searching(answer, _CONSTANT_BLOCK, _block("dac1"))
     stated = await _propose(ctx, [read()], words=None, surface=surface)
@@ -3129,3 +2993,88 @@ async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
         discovered = await _discovered(ctx, surface)
         assert discovered["outcome"] == Outcome.OK.value, (reading, discovered)
         assert discovered["selected"] == expected, reading
+
+
+_TWO_NAMED = next(
+    words
+    for words in _READINGS
+    if words.startswith("US bilateral aid to Kenya as a share") and "imputed multilateral" in words
+)
+
+
+@pytest.mark.parametrize("provenance", ["default", "explicit"])
+async def test_a_count_the_words_name_and_no_figure_holds_reads_a_line(provenance: str) -> None:
+    ctx = _Context()
+    _show(ctx, provider_block(HEALTH, narrow=True, active=_BILATERAL, provenance=provenance))
+
+    result = await _propose(ctx, [_kenya()], words=_TWO_NAMED)
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert "no figure in this plan is counted that way" in _notes(ctx)["aid"]
+
+
+@pytest.mark.parametrize(
+    ("words", "reason", "line"),
+    [
+        ("bilateral aid", "The user's question asked for", False),
+        (_INCLUSIVE_WORDS, "which your words do not name; the planner chose it", True),
+    ],
+    ids=["named", "not-named"],
+)
+async def test_a_figure_moved_off_the_users_earlier_choice_says_why(
+    words: str, reason: str, line: bool
+) -> None:
+    """The one figure declares bilateral. Nothing is beside it to align with, so its row gives the
+    words as the reason, or the planner's choice where they do not name it.
+    """
+    ctx = _Context()
+    earlier = provider_block(HEALTH, narrow=True, active=_INCLUSIVE, provenance="carried")
+    _show(ctx, earlier)
+
+    result = await _propose(
+        ctx, [_kenya(declares=_BILATERAL)], words=words, surface=_Search(earlier)
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
+    assert reason in row.rationale
+    assert row.scope is not None
+    assert row.scope.line is line
+
+
+def _kenya(declares: str | None = None) -> dict[str, Any]:
+    return _dataset(
+        "aid", HEALTH, "aid", donor="United States", recipient="Kenya", declares=declares
+    )
+
+
+async def test_an_input_admission_searched_for_declares_the_option_beside_it() -> None:
+    """Admission searches for the total, which declares the same option it would have had with its
+    dataset known.
+    """
+    ctx = _Context()
+    africa, total = _block("africa_bilateral"), _block("g7_bilateral")
+    _show(ctx, africa)
+    surface = _Searching(lambda _: total, africa, total)
+    whole = _dataset("developing", total["spec_id"], "aid", recipient="developing countries")
+    del whole["source_spec_id"]
+
+    result = await _propose(
+        ctx,
+        [
+            _dataset("africa", africa["spec_id"], "aid", recipient="Africa", declares=_BILATERAL),
+            whole,
+            _share("africa", "developing"),
+        ],
+        words=_G7_BILATERAL,
+        surface=surface,
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    found = plan.requirement("developing")
+    assert isinstance(found, DatasetRequirement)
+    assert found.scope_options == (_BILATERAL,)

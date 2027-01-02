@@ -36,18 +36,14 @@ from ..support.resolve_results import resolve_result, resolved_result
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 _PRINCIPAL = "live-refresh-principal"
-# The typed reads' settings: the live-refresh principal they present.
 _TYPED = Settings(live_refresh_principal=_PRINCIPAL)
 
 
 def _resolution(result: dict[str, Any], status: str) -> dict[str, Any]:
-    """`result`, a `POST /api/graph/resolve` result, as a typed lookup item's
-    `resolution` states it: the same members under the `NameResolution` status."""
     return {**result, "status": status}
 
 
 def _lookup(*items: dict[str, Any]) -> httpx2.Response:
-    """A `GET /internal/graph/names` answer of `items`, held to `TypedNameLookup`."""
     body = {"mode": "lookup", "items": list(items)}
     check_body("TypedNameLookup", body)
     return httpx2.Response(200, json=body)
@@ -164,8 +160,6 @@ async def test_native_sector_resolution_is_scoped_and_never_uses_legacy(
 
 
 async def test_typed_v2_nodes_keep_the_original_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A typed node batch is read from `GET /internal/graph/nodes?id=` under the
-    live-refresh principal, and each item's `detail` is the node's envelope."""
     fixture = json.loads((_FIXTURES / "node_stat_var.json").read_text())
     node_id = fixture["ref"]
     body = {
@@ -208,7 +202,6 @@ async def test_a_typed_read_with_no_principal_is_refused_before_it_is_sent(
     async with UpstreamClient(
         settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
     ) as client:
-        # Settings refuse this configuration at startup.
         client._live_refresh_principal = None
         monkeypatch.setattr("data_mcp.upstream.nodes.get_client", lambda: client)
         with pytest.raises(UpstreamNotConfigured) as raised:
@@ -249,8 +242,9 @@ async def test_a_typed_read_carries_the_workloads_token_as_proof(principal: str 
 async def test_a_typed_read_of_an_unmounted_graph_says_the_surface_is_absent(
     mounted: bool,
 ) -> None:
-    """The public node route answers a call naming no node 400 while the graph group is
-    mounted, and 404 while it is not."""
+    """The public node route answers a call naming no node 400 while the graph group is mounted, and
+    404 while it is not.
+    """
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         if mounted and request.url.path == NODE:
@@ -270,9 +264,6 @@ async def test_a_typed_read_of_an_unmounted_graph_says_the_surface_is_absent(
 async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A found region whose members are a link reads them from route 14 page by page; a
-    `not_held` name with near matches, or with a status the client does not list, is not
-    found; one naming a node the graph does not hold is not held."""
     africa = {"id": "geoId/002", "label": "Africa", "kind": "place", "origin": "base"}
     unheld = {"id": "country/XXK", "label": "Kosovo", "kind": "place", "origin": "base"}
 
@@ -341,9 +332,6 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
 
 
 async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A found region the membership policy does not hold resolves from its `resolution`,
-    which states no members, as an entity."""
-
     def reply(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/internal/graph/names"
         assert request.url.params["expand_members"] == "true"

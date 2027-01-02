@@ -1,11 +1,3 @@
-"""Tests for `harness.cards.records`: plan records and search readings, and their text.
-
-The fixture holds two compiled plans from recorded Studio sessions (their
-`stat_var_member_count` as recorded, converted to the plan model that keeps
-no member list) and the `search` and `fetch` tool outputs of two recorded
-turns.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -69,18 +61,15 @@ from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
 
 
 def _axis(part: dict[str, Any], axis: str) -> dict[str, Any]:
-    """The scope alternatives `part` lists on `axis`, as its stored reading keeps them."""
     return next(held for held in part["scope_options"]["axes"] if held["axis"] == axis)
 
 
 def _keep_axes(part: dict[str, Any], *axes: str) -> None:
-    """Leave `part` listing alternatives on `axes` alone."""
     held = part["scope_options"]["axes"]
     part["scope_options"]["axes"] = [one for one in held if one["axis"] in axes]
 
 
 def _activate(part: dict[str, Any], axis: str, option_id: str) -> None:
-    """Make `option_id` the active option of `part`'s `axis`."""
     for option in _axis(part, axis)["options"]:
         option["active"] = option["id"] == option_id
 
@@ -90,7 +79,6 @@ _IMPUTED_SPEC = "spec_d483f9b9d15fc52a1e1652ca32546c96"
 
 
 def _readings(name: str) -> list[SearchReading]:
-    """The turn's readings in call order, each with the outcome of a later fetch of its spec_id."""
     readings: list[SearchReading] = []
     for call in FIXTURE["searches"][name]:
         output = call["output"]
@@ -165,7 +153,6 @@ def test_plan_record_states_period_basis_failed_step_and_family_count() -> None:
     ]
     assert [step.id for step in top_donors.steps if step.failed] == ["top_donors"]
     assert top_donors.approved_revision == top_donors.revision
-    # The fixture lists three members; the family is counted as search confirmed it.
     assert [(s.spec_id, s.members, s.origin) for s in join.sources] == [
         (_BILATERAL_SPEC, 57, "search"),
         (_IMPUTED_SPEC, 133, "translator"),
@@ -182,9 +169,8 @@ def test_plan_record_states_period_basis_failed_step_and_family_count() -> None:
             "data 2020-2023 (exact) within the years asked",
         ),
         ({"kind": "all"}, "coverage", "coverage 2020-2023 (exact)"),
-        # One end named: the end year is the source's own, as `_window` reads it.
+        # One end is named, so the end year is the source's.
         ({"kind": "range", "start_year": 2020}, "coverage", "coverage 2020-2023 (exact)"),
-        # A range the coverage spills past does not bound it.
         (
             {"kind": "range", "start_year": 2021, "end_year": 2023},
             "coverage",
@@ -217,7 +203,6 @@ def test_plan_record_folds_steps_but_keeps_outputs_and_the_failed_step() -> None
     plan, _ = _join()
     record = PlanRecord.from_plan(plan, failed_steps={"bilateral_oda"})
     full = record.render(budget=10_000)
-    # One character short of the whole render: only the first level applies.
     text = record.render(budget=len(full) - 1)
 
     step_lines = text.split("steps:\n")[1].splitlines()
@@ -268,8 +253,7 @@ def test_plan_record_digest_line_states_period_assumptions_sources_and_declines(
 
 
 def test_plan_record_states_what_a_source_covers_beside_the_planners_measure() -> None:
-    """The planner's measure may name less than the source counts, so the record the
-    reply is written from states the source's own concept too."""
+    """The planner's measure may name less than the source counts."""
     raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
     (source,) = raw["workflow"]["sources"]
     source["concept_label"] = "health and population policy"
@@ -301,10 +285,7 @@ def test_plan_record_reads_each_source_no_search_returned() -> None:
 
 
 def test_a_later_turns_reading_of_a_source_states_how_it_is_counted() -> None:
-    """A translator-found source offering net beside gross reaches a later
-    turn's ledger, through the stored record, with both counts and the net
-    spec_id. A stored price alternative is left out: a part lists other prices
-    on its unit axis."""
+    """A stored price alternative is left out, since a part lists other prices on its unit axis."""
     raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
     (source,) = raw["workflow"]["sources"]
     net, constant = "spec_" + "e" * 32, "spec_" + "f" * 32
@@ -384,10 +365,6 @@ _GROSS = ("gross disbursements", "net disbursements")
 def test_search_pins_making_one_choice_list_one_decision(
     imputed_options: tuple[str, ...], imputed_chosen: str, listed: str
 ) -> None:
-    """A numerator and a denominator pin counted the same way list one decision,
-    the one the user settled, and each requirement cites it, whatever other
-    counts each source offers. Pins whose choices differ list one decision
-    each."""
     joined = named_plan("france_guatemala_join")
     bilateral, imputed = search_pin_slot(_BILATERAL_SPEC), search_pin_slot(_IMPUTED_SPEC)
     pins = {
@@ -610,8 +587,6 @@ def test_comparison_intent_survives_reading_serialization(separate: bool | None)
 def test_a_stored_sibling_reading_names_the_reading_that_offered_it(
     stored: dict[str, Any], count_of: str | None
 ) -> None:
-    """A reading stored with `other_count_of` reads as another count of the
-    reading it names."""
     reading = SearchReading.model_validate(
         {"text": "aid", "status": "chosen", "spec_id": "spec_net", **stored}
     )
@@ -624,8 +599,6 @@ def test_a_stored_sibling_reading_names_the_reading_that_offered_it(
 
 
 def test_a_stored_share_over_is_dropped_on_reading() -> None:
-    """A stored reading that carries `share_over` still validates, and dumps
-    without it."""
     reading = SearchReading.model_validate(
         {"text": "aid", "status": "definite", "spec_id": "spec_x", "share_over": ["origin"]}
     )
@@ -644,7 +617,6 @@ def test_reading_reads_the_structured_fields_a_part_adds() -> None:
     fetched = SearchReading.from_part(part, origin="translator").with_fetch(
         {"spec_id": part["spec_id"], "refusal": "too large", "code": "frame_too_large"}
     )
-    # A stored conversation's reading holds the year counts a search once gave it.
     reading = SearchReading.model_validate(
         {
             **fetched.model_dump(mode="json"),
@@ -672,9 +644,6 @@ def test_reading_reads_the_structured_fields_a_part_adds() -> None:
 
 
 def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
-    """The held-back runs on a block's coverage reach the stored reading and its
-    rendering, so a later turn's model sees projections exist, and whether the
-    read served them."""
     runs = [
         {"partial": True, "source": "dfo/crs", "start_year": 2025, "end_year": 2025},
         {
@@ -728,7 +697,6 @@ def test_a_reading_keeps_its_parts_scope_choices_and_a_reading_without_stores_no
 
 
 def _source_block(spec_id: str, source: str) -> dict[str, Any]:
-    """The spec block of a `/v2` part `spec_id` whose source name is `source`."""
     part = {
         "index": 0,
         "status": "definite",
@@ -748,9 +716,7 @@ def _source_block(spec_id: str, source: str) -> dict[str, Any]:
 def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_spec_id(
     block: dict[str, Any], name: str
 ) -> None:
-    """A reading with no question text and no sentence is named by the title of the
-    dataset its `/v2` part names, else "these figures", in the "Counted as" line and
-    every sentence naming it."""
+    """By the title of the dataset its `/v2` part names, else "these figures"."""
     part = {**scoped_part(), "variable": None}
     reading = SearchReading.from_part(part)
     assert (reading.text, reading.sentence) == (None, None)
@@ -762,8 +728,6 @@ def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_sp
 
 
 def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
-    """The line holds no copy of its own for an option: a label search wrote
-    as the option id is stated as written."""
     part = scoped_part()
     for axis in part["scope_options"]["axes"]:
         for option in axis["options"]:
@@ -775,9 +739,7 @@ def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
 
 
 def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
-    """A part searched in current dollars and fetched through the series a price default
-    serves it in states the series' basis, as the series' own scope alternatives label
-    it, so the line names the unit the figures are in."""
+    """The part was searched in current dollars, and the figures are in the series' unit."""
     part = scoped_part()
     options = copy.deepcopy(part["scope_options"])
     for axis in options["axes"]:
@@ -790,7 +752,7 @@ def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
     )
     stored = SearchReading.model_validate_json(reading.model_dump_json())
 
-    # A plan whose read of the part failed drew nothing of it, so the fetch still speaks.
+    # The plan's read of the part failed, so the fetch still speaks.
     failed = {
         "sources": [{"spec_id": stored.spec_id}],
         "steps": [{"id": "read", "label": "Read", "spec_id": stored.spec_id, "failed": True}],
@@ -804,15 +766,11 @@ def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
 
 
 def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:
-    """`reading` as a plan step's retrieval stored it, with the served record of a v1
-    retrieval of `identity` (`stored_served`)."""
     served = stored_served(served_manifest(identity))
     return reading.model_copy(update={"fetch": FetchReading(plan_step=True, served=served)})
 
 
 def _fetched_served(reading: SearchReading, manifest: dict[str, Any]) -> SearchReading:
-    """`reading` after a fetch returned data, holding the served record a stored v1
-    retrieval of `manifest` keeps (`stored_served`)."""
     fetched = reading.with_fetch({"summary": "30 observations"})
     assert fetched.fetch is not None
     served = stored_served(manifest)
@@ -820,8 +778,7 @@ def _fetched_served(reading: SearchReading, manifest: dict[str, Any]) -> SearchR
 
 
 def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() -> None:
-    """A reading a plan step retrieved holds its stored served record for the basis
-    line, and the planner reads it as no fetch reached it."""
+    """The planner reads such a reading as no fetch reached it."""
     searched = SearchReading.from_part(example_part())
     retrieved = _plan_step_served(searched, served_identity(residuals=False))
     planned = {"sources": [{"spec_id": searched.spec_id}]}
@@ -853,8 +810,6 @@ def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() 
     ],
 )
 def test_the_basis_line_states_the_count_search_elected_once(offers: dict[str, Any]) -> None:
-    """A part whose count search elected states it, whatever else it offers,
-    and a part whose scope holds a count basis states that clause alone."""
     elected = {"counted_as": "gross disbursements", **offers}
     unscoped = fetched_part({**example_part(), "scope_options": None, **elected})
     scoped = fetched_part({**example_part(), **elected})
@@ -877,10 +832,7 @@ def test_the_basis_line_is_none_for_parts_unused_refused_or_without_a_basis() ->
 
 
 def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve() -> None:
-    """Health as CRS 120 alone and gross disbursements give one chip each for
-    CRS 120 and 130 and grant equivalents; net, out of reach beside CRS 120
-    alone, gives none. A reading the turn did not fetch, or a plan step
-    retrieved, offers no chip."""
+    """Net cannot be reached beside CRS 120 alone, so it gives no chip."""
     part = {**scoped_part(), "scope_options": switchable_options()}
     _keep_axes(part, "sector", "measure_basis")
     searched = SearchReading.from_part(part)
@@ -924,10 +876,9 @@ _TWO_YEARS = {"kind": "range", "from": 2015, "to": 2020}
 def test_a_fetch_that_named_its_places_offers_no_region_chip(
     edits: list[dict[str, Any]], region_chip: bool
 ) -> None:
-    """The chip refetches with each of the answer's fetches, and places one of
-    their edits names set the role the region's members bind, so a region option
-    would change nothing. The other choices still offer theirs. No served record
-    is needed to tell."""
+    """Places an edit names set the role the region's members bind, so a region option would change
+    nothing.
+    """
     reading = SearchReading.from_part(scoped_part())
     for edit in edits:
         reading = reading.with_fetch({"summary": "30 observations"}, args={"edit": edit})
@@ -941,8 +892,6 @@ def test_a_fetch_that_named_its_places_offers_no_region_chip(
 
 
 def _education_part() -> dict[str, Any]:
-    """`scoped_part` asked for as education aid, under its own spec_id, so its
-    choices are its own."""
     return {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
 
 
@@ -961,10 +910,7 @@ def test_chips_run_by_axis_name_their_part_when_several_offer_them_and_stop_at_f
 
 
 def test_a_choice_offers_chips_only_on_its_newest_reading() -> None:
-    """A switch compiled a newer reading of the same choices, and both were
-    fetched. A chip on the older reading would be refused as stale
-    (`stored_choice`), so only the newer reading offers chips, each named as
-    the only part offering them."""
+    """A chip on the older reading would be refused as stale (`stored_choice`)."""
     older = fetched_part(scoped_part())
     newer = fetched_part(
         {**scoped_part(), "spec_id": "spec_switched", "choice_base": scoped_part()["spec_id"]}
@@ -974,8 +920,6 @@ def test_a_choice_offers_chips_only_on_its_newest_reading() -> None:
 
 
 def test_chips_name_their_part_only_when_the_chips_offered_span_several_parts() -> None:
-    """Health offers four chips before education's measure-basis chip, which
-    the cut to four leaves out, so the chips offered name no part."""
     health = scoped_part()
     sector = _axis(health, "sector")
     sector["options"].append(
@@ -998,9 +942,7 @@ def test_chips_name_their_part_only_when_the_chips_offered_span_several_parts() 
 def test_the_turn_after_a_chip_reverses_it_only_by_moving_its_choice_back(
     active: str, kept: bool
 ) -> None:
-    """A chip moved health from CRS 120 alone to CRS 120 and 130. The next turn
-    reverses it when its newest reading of that choice is back on CRS 120,
-    and keeps it otherwise, a turn that read no part with the choice included."""
+    """A turn that read no part with the choice keeps it."""
     part = scoped_part()
     _activate(part, "sector", active)
     applied = {
@@ -1017,12 +959,10 @@ _NET = {"spec_id": "spec_net", "label": "net disbursements"}
 
 
 def _counted_part() -> dict[str, Any]:
-    """`_scoped_part` counted as gross disbursements, offering net disbursements as another count."""
     return {**scoped_part(), "counted_as": "gross disbursements", "alternatives": [_NET]}
 
 
 def _net_reading(offering: dict[str, Any]) -> dict[str, Any]:
-    """The reading a fetch of `_NET` gains, read as the other count `offering` offers."""
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "chosen", "spec_id": _NET["spec_id"]}
     ).model_copy(
@@ -1037,9 +977,7 @@ def _net_reading(offering: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_a_part_offering_another_count_offers_its_count_chip_first() -> None:
-    """The count chip runs before every scope chip, and the cut to four keeps
-    it. Once the part reads the other count, its offering reading offers no
-    count chip and the choice is on the other count."""
+    """The cut to four chips keeps it. Once the part reads the other count there is none to offer."""
     gross = fetched_part(_counted_part())
     choice_id = f"{gross['spec_id']}:count"
 
@@ -1065,9 +1003,6 @@ def test_a_part_offering_another_count_offers_its_count_chip_first() -> None:
 def test_the_turn_after_a_count_chip_reverses_it_only_by_reading_the_count_it_left(
     net: bool, kept: bool
 ) -> None:
-    """A count chip moved health aid from gross to net disbursements. The next
-    turn reverses it when its newest reading of the choice reads gross again,
-    and keeps it when it reads net or names no reading of the choice."""
     gross = fetched_part(_counted_part())
     applied = {
         "choice_id": f"{gross['spec_id']}:count",
@@ -1081,9 +1016,7 @@ def test_the_turn_after_a_count_chip_reverses_it_only_by_reading_the_count_it_le
 
 
 def test_a_plan_reading_a_windowed_copy_uses_the_reading_it_was_copied_from() -> None:
-    """A search over 2024 found the part, and the plan reads 2015 to 2024
-    from a windowed copy of it: the copy's source names the reading it was
-    copied from, so the basis line speaks for that reading."""
+    """The plan reads a windowed copy, whose source names the reading it was copied from."""
     plan = named_plan("guatemala_top_donors")
     (copy_id,) = (source.spec_id for source in PlanRecord.from_plan(plan).sources)
     searched = SearchReading.from_part(example_part()).model_dump(mode="json")
@@ -1104,7 +1037,6 @@ _HEALTH_ALL = "health (CRS 120) and population and reproductive health (CRS 130)
 
 
 def _named_part(variable: str, **active: str) -> dict[str, Any]:
-    """`_example_part` under its own spec_id, named `variable`."""
     return {**example_part(variable, **active), "spec_id": f"spec_{variable}"}
 
 
@@ -1143,7 +1075,6 @@ def _named_part(variable: str, **active: str) -> dict[str, Any]:
 def test_parts_state_the_clauses_they_share_once_and_each_names_its_own(
     others: list[dict[str, str]], line: str
 ) -> None:
-    """Health aid beside aid to Ghana, then Kenya, each counted on `others`."""
     places = ("health aid to Ghana", "health aid to Kenya")
     readings = [fetched_part(example_part())] + [
         fetched_part(_named_part(place, **active))
@@ -1154,8 +1085,6 @@ def test_parts_state_the_clauses_they_share_once_and_each_names_its_own(
 
 
 def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) -> dict[str, Any]:
-    """`_manifest` of a composite frame whose `trace.components` serve each role over its
-    `periods`, shaped as dfo-apis' `materialise.composite.ComponentSummary` writes them."""
     return served_manifest(identity) | {
         "trace": {
             "components": [
@@ -1166,21 +1095,19 @@ def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) ->
     }
 
 
-# The provider axis of a part counted with imputed multilateral aid, as the words asked,
-# served for 2011 to 2024 alone.
 _INCLUSIVE = {
-    "axis": "provider",
+    "axis": "flow_scope",
     "options": [
         {
-            "axis": "provider",
-            "id": "provider:bilateral",
+            "axis": "flow_scope",
+            "id": "flow_scope:bilateral",
             "label": "bilateral aid only",
             "active": False,
             "available": True,
         },
         {
-            "axis": "provider",
-            "id": "provider:inclusive",
+            "axis": "flow_scope",
+            "id": "flow_scope:inclusive",
             "label": "including imputed multilateral aid",
             "active": True,
             "settled_by": "asked",
@@ -1248,10 +1175,6 @@ _NET_ODA = "Net ODA disbursements from the United States"
 
 
 def _health_share_basis_line(*, sentence: str | None = None, total_region: bool = False) -> str:
-    """The basis line of a share of health aid in all official development
-    assistance, its total counted on the basis health aid shares, under Search's
-    `sentence` for its pin. With `total_region` the total keeps its region choice, a
-    clause of its own."""
     health = example_part(sector="sector:120+130")
     _keep_axes(health, "sector", "measure_basis")
     next(o for o in _axis(health, "sector")["options"] if o["id"] == "sector:120+130")["label"] = (
@@ -1259,7 +1182,7 @@ def _health_share_basis_line(*, sentence: str | None = None, total_region: bool 
     )
     bilateral = copy.deepcopy(_INCLUSIVE)
     for option in bilateral["options"]:
-        option["active"] = option["id"] == "provider:bilateral"
+        option["active"] = option["id"] == "flow_scope:bilateral"
     bilateral["options"][0]["label"] = "bilateral flows only"
     health["scope_options"]["axes"].append(bilateral)
 
@@ -1282,17 +1205,10 @@ _HEALTH_CLAUSES = (
 def test_the_basis_line_reads_each_clause_once_and_leaves_out_a_part_with_none_of_its_own(
     sentence: str | None,
 ) -> None:
-    """A share of health aid in all official development assistance, the
-    total counted on the basis health aid shares. The basis reads once, and
-    the total, left with no clause of its own, goes unnamed."""
     assert _health_share_basis_line(sentence=sentence) == f"{_HEALTH_CLAUSES}."
 
 
 def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[str, Any]:
-    """The recorded top donors to Guatemala, with a filter between the
-    retrieval and the rank keeping countries on `role`, or, given `names`,
-    the entities of `role` the retrieval names in their place, ranked among
-    those named, as its plan record's JSON."""
     raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
     among = "population" if names is None else "named"
     for decision in raw["decisions"]:
@@ -1348,7 +1264,6 @@ def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[s
     return PlanRecord.from_plan(Plan.model_validate(raw)).model_dump(mode="json")
 
 
-# Every reason code `resolved.scope_choices` names.
 _CONTRACT_REASON_CODES = {
     "provider_not_offered",
     "imputed_coverage",
@@ -1368,7 +1283,6 @@ def test_every_reason_code_has_copy() -> None:
 
 
 def test_a_reading_with_no_text_heads_its_line_with_its_status() -> None:
-    """A seed's reading has no question text, so its head names no quoted text."""
     reading = SearchReading.from_part(
         {"status": "definite", "spec_id": "spec_a", "resolved": "Aid to Kenya"}, origin="seed"
     )
@@ -1433,8 +1347,7 @@ def test_readings_drop_the_oldest_with_a_count_when_folding_is_not_enough() -> N
 def test_a_no_data_reading_names_its_reason_and_category_in_place_of_its_status(
     category: str | None, line: str
 ) -> None:
-    """A later turn can tell a part search could not read from one it read and
-    found empty."""
+    """A later turn can tell a part search could not read from one it read and found empty."""
     part = {"variable": "aid", "status": "no_data", "reason": "role_not_resolved"}
     if category is not None:
         part["category"] = category
@@ -1491,8 +1404,6 @@ def test_a_qualifier_refusal_preserves_its_meaning_when_detail_is_shed_or_folded
 _WEAK = {"code": "retrieval_score_weak", "severity": "info"}
 _CLOSEST = {"code": "closest_match", "text": "You asked for X. This shows Y."}
 _HEALTH_AID = "Health aid, 2015 to 2020 (US dollars, OECD CRS)."
-# The spec block of a `/v2` part served in current US dollars, its unit named by the
-# currency node.
 _LOOSE_BLOCK = v2_block(spec_id="spec_h")
 
 
@@ -1652,7 +1563,6 @@ def test_a_loose_match_with_no_block_is_described_by_its_resolved_sentence() -> 
 
 
 def test_a_stored_decision_carrying_an_undeclared_key_still_loads() -> None:
-    """A ledger row written when a decision also recorded `source_spec_id` loads."""
     stored = PlanRecord.from_plan(named_plan("france_guatemala_join")).model_dump(mode="json")
     assert stored["decisions"]
     for decision in stored["decisions"]:
@@ -1680,8 +1590,6 @@ def test_plan_record_keeps_translator_source_account_across_turns():
 
 
 def test_plan_record_names_the_requirements_the_model_wrote(decision: Any) -> None:
-    """`debt_history` is code's copy of `debt` for a rolling growth. The record has
-    one step, source and period for `debt`, and one warning, which names `debt`."""
     record = PlanRecord.from_plan(stored_split_plan(decision))
 
     assert [step.id for step in record.steps] == ["debt", "total", "last_five"]
@@ -1733,9 +1641,6 @@ _YEARS = {"label": "Years"}
 def test_prices_are_open_over_several_years_of_current_money_the_user_left_unpriced(
     window: dict[str, Any] | None, block: dict[str, Any], options: list[dict[str, str]]
 ) -> None:
-    """A part served in current money over several years, listing constant prices on its
-    unit axis, offers both prices; one read over one year or none, served in constant
-    prices, or not money offers none."""
     assert open_prices(block, window=window) == options
 
 
@@ -1766,7 +1671,6 @@ def test_prices_form_is_closed_unless_the_harness_can_serve_both_bases(
 
 
 def test_a_stored_reading_carrying_a_category_reads_back() -> None:
-    """A turn record that a newer revision wrote with `category` still loads."""
     reading = SearchReading.model_validate(
         {
             "text": "aid",
@@ -1797,9 +1701,6 @@ def test_a_stored_reading_carrying_a_category_reads_back() -> None:
 def test_a_stored_reading_holding_other_prices_reads_back_without_them(
     stored: dict[str, Any], sibling_of: SiblingReading | None
 ) -> None:
-    """A turn record holding a reading's other prices, or a reading fetched as one of
-    them, still loads: the other prices and the link to them are dropped, and a link to
-    another count is kept."""
     reading = SearchReading.model_validate(
         {"text": "aid", "status": "definite", "spec_id": "spec_a", **stored}
     )
@@ -1813,9 +1714,6 @@ _CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_yea
 
 
 def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict[str, Any]]]:
-    """Route 7's currencies of the dataset `spec_id`: US dollars at current prices and at
-    constant prices at a base year from 1960 to `high`, completing an unnamed one to
-    `base_year`."""
     coverage = {"from": 2010, "to": 2022}
     unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
     current = {"currency": "USD", "prices": "current"}
@@ -1910,11 +1808,9 @@ _HELD = held_currency_map(
 def test_a_trend_in_current_money_defaults_to_constant_prices(
     blocks: list[dict[str, Any]], window: dict[str, Any] | None, expected: PriceDefault | str
 ) -> None:
-    """Figures read over several years in current money whose prices the user
-    left open default to constant prices at the base year route 7 completes an
-    unnamed one to, clamped into the base years every part serves, or the latest a
-    part's unit axis lists; any other part stays in the prices it is served in, with
-    the reason."""
+    """The base year is the one route 7 completes an unnamed one to, clamped into the years every
+    part serves.
+    """
     found = price_default(blocks, window=window, currencies=_HELD)
 
     if isinstance(expected, str):
@@ -1923,8 +1819,6 @@ def test_a_trend_in_current_money_defaults_to_constant_prices(
         assert found == expected
 
 
-# dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
-# options: current and constant 2024 US dollars, Nigerian naira and euros.
 _UNIT_ROWS = (
     Path(__file__).parents[2]
     / "fixtures/answers_v2/unit_rows/answer-definite-fetch.exchanges_0_response_json.json"
@@ -1932,8 +1826,6 @@ _UNIT_ROWS = (
 
 
 def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
-    """The control: a recorded dfo-apis part served in current US dollars, read over
-    several years, asks its prices in the "unit" form."""
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
     assert prices_form(entry_block(part), window=_TREND) == "unit"

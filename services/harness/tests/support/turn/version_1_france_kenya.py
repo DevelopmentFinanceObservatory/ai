@@ -1,15 +1,14 @@
-"""A version 1 reading stored before Studio read `/v2` answers: Search's block for
-"Bilateral plus imputed multilateral aid from France to Kenya", gross disbursements in
-current prices, offering net disbursements, which the import tests read."""
+"""A version 1 reading stored before Studio read `/v2` answers: gross aid from France to Kenya in
+current prices, offering net disbursements.
+"""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-# The block as stored, with the price bases and the conversion into US dollars the
-# recorded France-Kenya search predates, current or constant at a base year from 2000
-# to 2023.
+# The price bases and the conversion into US dollars are added, since the recorded search predates
+# them.
 FRANCE_KENYA = json.loads(
     (
         Path(__file__).parents[4]

@@ -1,9 +1,7 @@
 """The `calculate` tool's signature and docstring, and its arguments.
 
-Two sides of a share, a comparison or a join that each count their own latest year can
-count from different ones, or from one year for which no member has both. `calculate`
-sends the verbs of both sides and the verb that pairs them as one derived definition, so
-one year is counted for all of them. `verbs.calculate` runs the tool.
+Two sides of a comparison that each count their latest year can count from different ones. One
+derived definition for both sides and the verb that pairs them counts one year for all.
 """
 
 from __future__ import annotations
@@ -15,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 CALCULATE_VERSION = "1"
 
-# The most verbs one call takes, as many as a compiled plan has operations.
+# As many as a compiled plan has operations.
 MAX_CALLS = 24
 
 

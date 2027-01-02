@@ -1,4 +1,4 @@
-"""Studio turn log lines: the `studio.turn` and `studio.model_call` lines and their retries."""
+"""The `studio.turn` and `studio.model_call` log lines."""
 
 from __future__ import annotations
 
@@ -19,22 +19,13 @@ from harness.turn.conversation.usage import MODEL_CALL_LOG_EVENT, TURN_LOG_EVENT
 
 logger = logging.getLogger(__name__)
 
-# The backoff between retries (`retry_delays`), doubling from the first
-# delay to the last.
 _RETRY_FIRST_DELAY_S = 0.25
 _RETRY_MAX_DELAY_S = 4.0
 
 
-# ---------------------------------------------------------------------------
-# Turn lines
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _TurnLine:
-    """One `TURN_LOG_EVENT` line and its outcome observation: a turn's close
-    (`status` `closed`, a `turn` observation) or a pause of it for the user
-    (`paused`, a `turn.pause` observation)."""
+    """A turn's close, or its pause for the user."""
 
     status: Literal["closed", "paused"]
     trace_id: str
@@ -45,10 +36,6 @@ class _TurnLine:
 
 
 def _closed_line(record: Mapping[str, Any]) -> _TurnLine:
-    """The line of the turn whose record is `record`
-    (`ConversationState.close_turn`): its reply is the answer with the code's
-    match notes and basis line after it, each part present
-    (`harness.turn.conversation.state.recorded_reply`)."""
     stored = record.get("usage")
     stored = stored if isinstance(stored, dict) else {}
     return _TurnLine(
@@ -62,13 +49,9 @@ def _closed_line(record: Mapping[str, Any]) -> _TurnLine:
 
 
 def write_pause_line(conversation_id: str, state: ConversationState) -> None:
-    """Write the line and `turn.pause` outcome of `state`'s open turn, paused
-    for the user, with the text it streamed so far as its reply. The turn's
-    pause write calls it once that write commits
-    (`harness.turn.store.TurnStore.pause`), so a turn writes one paused line
-    for each pause its cursor stores. The line names the stop and fallback of
-    the request that paused (`harness.turn.budget.current_turn_budget`, read
-    by `harness.turn.conversation.usage.TurnUsage.note_budget`). Never raises."""
+    """Write the line and outcome of `state`'s open turn, paused for the user. Call it once the
+    pause write commits, so that a turn writes one line for each pause stored. Never raises.
+    """
     state.turn.usage.note_budget(current_turn_budget.get())
     write_turn_lines(
         conversation_id,
@@ -85,11 +68,9 @@ def write_pause_line(conversation_id: str, state: ConversationState) -> None:
 
 
 def committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> list[_TurnLine]:
-    """The close lines a write of `delta` over `stored`, the flat keys the
-    row held before it (this instance's baseline), commits: one for each
-    turn record it adds. A turn record the row already held is no close, so
-    a turn writes one closed line. A pause is no Studio write's: its line
-    comes from the cursor's pause write (`write_pause_line`)."""
+    """The close lines a write of `delta` over `stored`, the row's keys before it, commits. A turn
+    record the row already has is no close, so a turn writes one closed line.
+    """
     return [
         _closed_line(delta[key])
         for key in sorted(
@@ -100,18 +81,10 @@ def committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> l
 
 
 def write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
-    """Write each of `lines`: its `TURN_LOG_EVENT` log line, with the turn's
-    identity, number, status, when it began, the deployed revision, its error
-    code, the specs it fetched and drew, its history fields, and the budget
-    stop and fallback model of the request that wrote it
-    (`harness.turn.conversation.usage.TurnUsage`), as JSON fields
-    (`common.service.logging.JSON_FIELDS`) and in the message, then its outcome
-    observation, a `turn` for a close and a `turn.pause` for a pause
-    (`common.telemetry.tracing.record_turn_outcome`). Then start their export
-    without waiting for it (`start_telemetry_flush`), so a write outside any
-    stream, whose last flush would carry them, still sends them. Returns
-    whether there were lines. Never raises: a line that fails is logged and
-    the rest are written."""
+    """Write each line with its outcome observation, and start their export without waiting for it,
+    since a write outside any stream has no last flush to send them. Returns whether there were
+    lines. Never raises.
+    """
     for line in lines:
         try:
             _write_turn_line(conversation_id, line)
@@ -201,16 +174,11 @@ def write_model_call_line(
     history: StudioHistory | None,
     history_mode: Literal["split", "forced"] | None,
 ) -> None:
-    """Write the `MODEL_CALL_LOG_EVENT` line of one model call attempt of
-    the turn `trace_id`, number `turn` of `conversation_id`, run on the
-    `history` arm chosen by `history_mode` (`harness.turn.conversation.usage.TurnUsage`):
-    the agent the call served (`role`), its model, and the tokens Gemini
-    reported. `input_tokens` are the prompt and tool-use tokens, of which
-    `cached_tokens` were read from a cache, `output_tokens` the answer and
-    tool-call tokens, and `thinking_tokens` the thought tokens, which
-    `output_tokens` leaves out. The process that made the call writes it once,
-    as JSON fields (`common.service.logging.JSON_FIELDS`) and in the message, so a
-    turn's cost is the sum of its lines by `trace_id`."""
+    """Write the line of one model call attempt. A turn's cost is the sum of its lines by
+    `trace_id`.
+
+    `cached_tokens` are part of `input_tokens`. `output_tokens` leaves out `thinking_tokens`.
+    """
     usage = call.usage
     input_tokens = (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0)
     cached_tokens = usage.cached_content_token_count or 0
@@ -250,12 +218,7 @@ def write_model_call_line(
 
 
 def retry_delays() -> Iterator[float]:
-    """The backoff between attempts at a write that met a transient fault or
-    lost to another writer. It starts at `_RETRY_FIRST_DELAY_S`, doubles up
-    to `_RETRY_MAX_DELAY_S`, and has no end. A write fenced on the live
-    segment waits these (`StudioStore._retrying`), as does `/cancel` between
-    claims it loses (`harness.studio`). Each caller bounds the total by its
-    own deadline."""
+    """An endless backoff, which each caller bounds by a deadline."""
     delay = _RETRY_FIRST_DELAY_S
     while True:
         yield delay

@@ -1,25 +1,18 @@
-"""Reads the spec blocks and identities a conversation stored before Studio read `/v2`.
+"""Reads the spec blocks and identities a conversation stored before Studio read `/v2`, for the
+conversion of stored records.
 
-A version 1 resolve envelope's spec block states what Search resolved under `resolved`
-and the identity its spec is hashed from under `definition.identity`. Studio reads `/v2`
-parts only. These readers serve the conversion of stored records
-(`harness.turn.conversation.store.convert`), the frozen part key the stored price
-decisions were written under (`harness.db.price_key_rewrite.old_part_key`) and the
-cited-frame export (`harness.cited_frames_export`). An import-linter contract names the
-modules that may import this one.
-
-A block is untrusted input from another service. A block that does not carry what a
-source needs raises `ValueError`. What it merely leaves out (`has_data`, a
-`definition.identity`, a series window) is read as unknown (`None`).
+A block is untrusted input from another service. One that lacks what a source needs raises
+`ValueError`, and what it merely leaves out is read as unknown (`None`).
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any, TypeIs
+from typing import Any, TypeIs, cast
 
 from common.apis.identity_view import is_version_2
+from common.apis.scope_names import VERSION_1_FLOW_SCOPE, scope_axis, scope_option
 from common.mcp.refusal import render_validation_errors_without_input
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, PartyClass
 from pydantic import TypeAdapter, ValidationError
@@ -34,6 +27,7 @@ from harness.plan.search.groups import (
     strings,
     text,
 )
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     BoundEntity,
@@ -48,13 +42,34 @@ from harness.plan.terms.workflow import (
 
 logger = logging.getLogger(__name__)
 
-# The `coverage.kind` under which a version 1 block reports a real series window.
+# A rank's or a share's `axis` is version 1's name of the scope axis for a role, so only a record
+# with one of these members names a scope axis.
+_SCOPE_RECORD_MEMBERS = frozenset({"choice_id", "part", "requested"})
+
+# Any other `coverage.kind` means the window is not a real series window.
 _EXACT_COVERAGE = "exact"
 
 
+def scope_record(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`value` with the scope axes it names under their `/v2` names."""
+    moved: dict[str, Any] = {}
+    if value.get("axis") == VERSION_1_FLOW_SCOPE and _SCOPE_RECORD_MEMBERS & value.keys():
+        moved["axis"] = scope_axis(VERSION_1_FLOW_SCOPE)
+    for key in ("planner_axes", PLANNER_AXES_BLOCK_KEY):
+        if isinstance(axes := value.get(key), list):
+            moved[key] = [scope_axis(axis) for axis in axes]
+    return {**value, **moved} if moved else value
+
+
+def scope_names[T](value: T) -> T:
+    if isinstance(value, Mapping):
+        return cast("T", {key: scope_names(held) for key, held in scope_record(value).items()})
+    if isinstance(value, list):
+        return cast("T", [scope_names(held) for held in value])
+    return cast("T", scope_option(value)) if isinstance(value, str) else value
+
+
 def is_identity(value: object) -> TypeIs[Mapping[str, Any]]:
-    """Whether `value` is a version 1 identity: it states a `shape` and no
-    `"identity_version": 2`."""
     return (
         isinstance(value, Mapping)
         and isinstance(value.get("shape"), Mapping)
@@ -63,27 +78,21 @@ def is_identity(value: object) -> TypeIs[Mapping[str, Any]]:
 
 
 def block_identity(block: Mapping[str, Any]) -> object:
-    """The identity `block`, a version 1 spec block, states under `definition.identity`;
-    `None` where it states none."""
     return mapping(block.get("definition")).get("identity")
 
 
 def prices_bound(block: Mapping[str, Any]) -> bool:
-    """Whether the words of the search `block`, a version 1 spec block, answered named its prices:
-    its unit facet states `prices` `bound`. The model wrote those words."""
+    """Whether the words of the search named the prices. The model wrote those words."""
     unit = mapping(mapping(mapping(block.get("resolved")).get("facets")).get("unit"))
     return mapping(unit.get("request_basis")).get("prices") == "bound"
 
 
 def is_block(value: Mapping[str, Any]) -> bool:
-    """Whether `value` is a version 1 spec block: it states its definition's identity
-    beside its resolved reading."""
     return is_identity(block_identity(value)) and isinstance(value.get("resolved"), Mapping)
 
 
 def readable_source(block: Mapping[str, object]) -> SelectedSource | None:
-    """The source `block`, a version 1 spec block, states (`source`), `None` with a
-    warning logged where it is not usable as one."""
+    """The source `block` states, or `None`, with a warning logged, where it is not usable."""
     try:
         return source(block)
     except ValueError as exc:
@@ -94,21 +103,8 @@ def readable_source(block: Mapping[str, object]) -> SelectedSource | None:
 def source(block: Mapping[str, object]) -> SelectedSource:
     """Read one version 1 spec block into a `SelectedSource`.
 
-    Takes the block's `spec_id`, what it `resolved` (sentence, confidence, coverage, the
-    counts of its members and how many it serves, whether the mint adds them by a
-    declared composite or splices them by years, the label, size and digest of the
-    binding its `shape` states, the concept it counts and the tables it is published
-    in, entities and the named sets it binds, the measure it elected and the others it
-    offers, the entity axes it leaves open, unit, provenance and its account, the
-    publisher codes it is exactly, the axes its family varies along), and the identity
-    of its `definition`. `coverage.window` is a series window only when
-    `coverage.kind` is `exact`. The block's `_bound_refs` are the source's
-    `bound_refs`.
-
-    Raises:
-        ValueError: If an entity it resolves lacks its role or ref, a named set names a
-            class of party outside `PartyClass`, or its `_bound_refs` are not a list of
-            `BoundEntity` rows.
+    Raises `ValueError` when an entity lacks its role or ref, a named set has a class of party
+    outside `PartyClass`, or `_bound_refs` is not a list of `BoundEntity` rows.
     """
     resolved = mapping(block.get("resolved"))
     coverage = mapping(resolved.get("coverage"))
@@ -162,9 +158,7 @@ def source(block: Mapping[str, object]) -> SelectedSource:
             slot_codes=_slot_codes(resolved),
         )
     except ValueError as exc:
-        # pydantic's ValidationError is a ValueError too, so one clause covers
-        # a malformed field and a missing one alike.
-        # Its own message quotes the block's text.
+        # pydantic's `ValidationError` is a `ValueError` too. Its message quotes the block's text.
         why = (
             render_validation_errors_without_input(exc, SelectedSource)
             if isinstance(exc, ValidationError)
@@ -192,13 +186,9 @@ def _entity(entity: Mapping[str, object]) -> ResolvedEntity:
 
 
 def _groups(resolved: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
-    """The named sets `resolved.entity_groups` states, each keyed by the role column it
-    fills; a set stating no label is left out. The members of a set read as its members
-    are the entities on its column, since version 1 states such a set only where the role
-    binds exactly those.
-
-    Raises:
-        pydantic.ValidationError: When a set names a class of party outside `PartyClass`.
+    """The named sets by role column, leaving out a set with no label. A set's members are the
+    entities on its column, since version 1 states such a set only where the role binds exactly
+    those.
     """
     found = []
     entities = [_entity(entity) for entity in sequence(resolved.get("entities"))]
@@ -227,8 +217,6 @@ def _groups(resolved: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 
 
 def _elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
-    """The measure `resolved.measure_label` names, with each of
-    `resolved.alternative_measures` stating a spec id, label and axis."""
     label = text(resolved.get("measure_label"))
     if label is None:
         return None
@@ -250,9 +238,9 @@ def _elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
 
 
 def _open_entity_axes(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes `resolved` leaves open, one per column, sorted by column: each
-    `role_axis_facts` entry's member count, and the members `scope` lists on its axis,
-    the fact's count winning on a flow side; a column an entity binds is not open."""
+    """The entity axes left open, one per column. A column an entity binds is not open, and a fact's
+    member count wins over `scope` on a flow side.
+    """
     bound = {text(entity.get("role")) for entity in sequence(resolved.get("entities"))}
     counts: dict[str, int | None] = {}
     for fact in sequence(resolved.get("role_axis_facts")):
@@ -272,9 +260,8 @@ def _open_entity_axes(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, .
 
 
 def _provider_counted(resolved: Mapping[str, object]) -> str | None:
-    """The label of the active option of `resolved`'s provider scope choice."""
     for choice in sequence(mapping(resolved.get("scope_choices")).get("choices")):
-        if choice.get("axis") != "provider":
+        if choice.get("axis") != VERSION_1_FLOW_SCOPE:
             continue
         active = text(choice.get("active"))
         for option in sequence(choice.get("options")):
@@ -284,8 +271,6 @@ def _provider_counted(resolved: Mapping[str, object]) -> str | None:
 
 
 def _exact_codes(stat_vars: Mapping[str, object]) -> tuple[str, ...]:
-    """The publisher codes `stat_vars.source_codes` states with `exact` true, stripped
-    and upper-cased, in wire order."""
     codes = (
         text(entry.get("code"))
         for entry in sequence(stat_vars.get("source_codes"))
@@ -295,10 +280,11 @@ def _exact_codes(stat_vars: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def _open_axes(resolved: Mapping[str, object]) -> tuple[OpenAxis, ...]:
-    """The slots `resolved.slots` leaves open, each with whether the family sums over
-    it: a slot naming a constraint property and not listed in `inapplicable_slots`,
-    closed only when bound to one value with no expansion; summable when it says so
-    and is not listed in `unresolved_slots`."""
+    """The open slots, each with whether the family sums over it.
+
+    A slot is closed only when bound to one value with no expansion. It is summable when it says so
+    and is not in `unresolved_slots`.
+    """
     inapplicable = set(strings(resolved.get("inapplicable_slots")))
     unresolved = set(strings(resolved.get("unresolved_slots")))
     axes: list[OpenAxis] = []
@@ -319,11 +305,10 @@ def _open_axes(resolved: Mapping[str, object]) -> tuple[OpenAxis, ...]:
 
 
 def _slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | None] | None:
-    """The codes each slot of `resolved.slots` admits, by constraint property: a
-    `value` binding its ref and its expansion's codes, a `set` binding its refs and its
-    expansion's codes, `None` for a set with no expansion; an unbound slot left out.
-    `None` when it lists no slots, or a slot states an unknown binding kind or a value
-    without a ref."""
+    """The codes each slot admits, by constraint property, `None` for a set with no expansion. The
+    whole is `None` when there are no slots, or one has an unknown binding kind or a value
+    without a ref.
+    """
     slots = sequence(resolved.get("slots"))
     if not slots:
         return None
@@ -352,14 +337,13 @@ def _slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | N
     return codes
 
 
-# The flow axis of each role column a version 1 manifest's dimensions can name.
 _AXIS_OF_COLUMN: dict[str, str] = {column: axis for axis, column in FLOW_ROLE_COLUMNS.items()}
 
 
 def is_manifest(value: object) -> TypeIs[Mapping[str, Any]]:
-    """Whether `value` is a version 1 `get_data` manifest: it states the version 1
-    identity of the definition it was minted for (`definition.identity`) and no
-    `/v2` `version`."""
+    """Whether `value` is a version 1 `get_data` manifest: it has a version 1 `definition.identity`
+    and no `/v2` `version`.
+    """
     return (
         isinstance(value, Mapping)
         and "version" not in value
@@ -368,27 +352,17 @@ def is_manifest(value: object) -> TypeIs[Mapping[str, Any]]:
 
 
 def manifest_spec_id(manifest: Mapping[str, Any]) -> str | None:
-    """The version 1 dataset `manifest`, a version 1 `get_data` manifest, was minted for."""
     return text(mapping(manifest.get("definition")).get("spec_id"))
 
 
 def version_result(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """`manifest`, a version 1 `get_data` manifest, as the version result a `get_data`
-    call returns (`harness.pipeline.surface.retrieved.Retrieved`): the version its
-    content version names, of the version 1 dataset it was minted for (the pair
-    dfo-apis serves the stored version under, since routes 10 and 11 read a version
-    by its own row), built when the mint was confirmed (`trace.confirmed_at`), its
-    rows, series and served window as its coverage, its cited sources, its dimensions, each on the flow
-    axis its role column sits on, and the source revisions, facets and continuations
-    its trace states; and the frame's `role_keys`, `stat_var_count` and
-    `entity_labels`. The frame keeps the pair it is held under.
+    """A version 1 `get_data` manifest as the version result a `get_data` call returns.
 
-    What only a version 1 manifest states (its definition, artifacts, resolved StatVars,
-    summed counts and held-back runs) has no place in a version result and is left out.
+    It names the version 1 dataset and version, since dfo-apis serves a stored version by that pair.
+    What only a version 1 manifest states, such as its definition and artifacts, is left out.
 
-    Raises:
-        ValueError: If `manifest` states no dataset, content version, mint time, role
-            keys or StatVar count, or a dimension naming no column.
+    Raises `ValueError` when `manifest` states no dataset, content version, mint time, role keys or
+    `StatVar` count, or has a dimension naming no column.
     """
     dataset_id = manifest_spec_id(manifest)
     content_version = text(manifest.get("content_version"))
@@ -464,9 +438,6 @@ def version_result(manifest: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _dimension(dimension: Mapping[str, object]) -> dict[str, object]:
-    """A version 1 manifest's `coverage.dimensions` entry as a version's dimension: its
-    `label` is the frame column it names, on the axis it states, else the axis its
-    role column sits on (`FLOW_ROLE_COLUMNS`)."""
     name = text(dimension.get("label"))
     if name is None:
         raise ValueError("a dimension of the manifest names no column")

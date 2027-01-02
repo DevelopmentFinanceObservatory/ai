@@ -1,11 +1,7 @@
-"""Tests for `harness.cards.frames.provenance.ProvenanceStore`: the per-conversation
-lineage cache and its two bounds -- an LRU cap on frames within one
-conversation, and an LRU cap on the number of conversation buckets held at
-once. The second is the one that matters for real use: the studio CLI mints
-a fresh conversation id per run, so ordinary repeated use grows the number
-of buckets, not the size of any one of them. Also `alias`, which writes a
-derived frame's lineage from the retrievals under it, and `merged_manifest`,
-which folds the version results of a lineage into the one dict the wire shapes read.
+"""The per-conversation lineage cache, with a cap on frames in a conversation and one on
+conversations.
+
+The studio CLI mints a conversation id per run, so ordinary use grows the number of conversations.
 """
 
 from __future__ import annotations
@@ -50,7 +46,6 @@ def test_stat_var_count_is_what_alias_recorded_and_none_for_a_retrieval() -> Non
     assert store.stat_var_count(conversation="c1", spec_id="ops_x", content_version="ocv_x") == 2
     assert store.stat_var_count(conversation="c1", spec_id="spec_a", content_version="v1") is None
     assert store.stat_var_count(conversation="c1", spec_id="ghost", content_version="v1") is None
-    # The lineage reads independently of the count.
     assert store.get(conversation="c1", spec_id="ops_x", content_version="ocv_x") == (
         ProvenanceInput("spec_a", "v1", _manifest("a")),
     )
@@ -77,9 +72,9 @@ def _carried_count(
 
 
 def test_a_retrieval_an_analysis_call_added_up_counts_the_stat_vars_it_added() -> None:
-    """An aggregate added up 74 StatVars of the retrieval into one: the frame's one
-    ref counts as 74. Two such retrievals cannot be shown disjoint, so the larger
-    stands, and a declared count above both keeps its own."""
+    """The frame's one ref counts as the 74 StatVars added up. Two such retrievals cannot be shown
+    disjoint, so the larger stands.
+    """
     store = ProvenanceStore()
     _put(store, "spec_sum", _manifest("sum"))
     _put(store, "spec_two", _manifest("two"))
@@ -96,8 +91,6 @@ def test_a_retrieval_an_analysis_call_added_up_counts_the_stat_vars_it_added() -
 
 
 def test_a_summed_retrieval_the_frame_does_not_carry_keeps_the_declared_count() -> None:
-    """A retrieval the frame rests on without carrying its StatVars leaves the
-    declared count alone."""
     store = ProvenanceStore()
     _put(store, "spec_sum", _manifest("sum"))
     _put(store, "spec_d", _manifest("d"))
@@ -137,7 +130,6 @@ def test_a_conversation_never_holds_more_than_the_per_bucket_cap() -> None:
         bucket = store._by_conversation[conversation]
         assert len(bucket) <= _MAX_MANIFESTS_PER_CONVERSATION
 
-    # Least-recently-written entries are the ones gone; the newest survive.
     newest = _MAX_MANIFESTS_PER_CONVERSATION * 3 - 1
     assert store.get(conversation=conversation, spec_id=f"spec_{newest}", content_version="v1")
     assert store.get(conversation=conversation, spec_id="spec_0", content_version="v1") is None
@@ -153,7 +145,6 @@ def test_a_read_hit_protects_a_manifest_from_lru_eviction() -> None:
             content_version="v1",
             manifest=_manifest(str(index)),
         )
-    # Touch the oldest entry so it is no longer the least-recently-used one.
     store.get(conversation=conversation, spec_id="spec_0", content_version="v1")
     store.put(
         conversation=conversation,
@@ -166,11 +157,9 @@ def test_a_read_hit_protects_a_manifest_from_lru_eviction() -> None:
 
 
 def test_the_store_never_holds_more_conversations_than_the_global_cap() -> None:
-    """Drives far more conversations through the store than the cap allows,
-    the shape the studio CLI's one-conversation-per-run usage produces, and
-    checks the bound at every write -- not only once the run ends, which
-    would pass even if the store spiked over the cap mid-run and only
-    trimmed back down at the last write."""
+    """Checked at every write, since a check at the end would pass if the store went over the cap
+    mid-run.
+    """
     store = ProvenanceStore()
     total_conversations = _MAX_CONVERSATIONS * 3
     for index in range(total_conversations):
@@ -184,7 +173,6 @@ def test_the_store_never_holds_more_conversations_than_the_global_cap() -> None:
         total_manifests = sum(len(bucket) for bucket in store._by_conversation.values())
         assert total_manifests <= _MAX_CONVERSATIONS * _MAX_MANIFESTS_PER_CONVERSATION
 
-    # The newest conversations survive; the earliest are gone entirely.
     newest = f"conv_{total_conversations - 1}"
     assert store.get(conversation=newest, spec_id="spec_a", content_version="v1")
     assert store.get(conversation="conv_0", spec_id="spec_a", content_version="v1") is None
@@ -199,7 +187,6 @@ def test_a_read_on_a_conversation_protects_its_bucket_from_eviction() -> None:
             content_version="v1",
             manifest=_manifest(str(index)),
         )
-    # Touch the oldest conversation so it is no longer least-recently-used.
     store.get(conversation="conv_0", spec_id="spec_a", content_version="v1")
     store.put(
         conversation="conv_new", spec_id="spec_a", content_version="v1", manifest=_manifest("new")
@@ -221,7 +208,6 @@ def test_an_evicted_manifest_is_distinguishable_from_one_never_written() -> None
 
     assert store.get(conversation="c1", spec_id="spec_a", content_version="v1") is None
     assert store.was_evicted(conversation="c1", spec_id="spec_a", content_version="v1")
-    # A key that was genuinely never written stays merely missing.
     assert store.get(conversation="c1", spec_id="spec_ghost", content_version="v1") is None
     assert not store.was_evicted(conversation="c1", spec_id="spec_ghost", content_version="v1")
 
@@ -340,7 +326,6 @@ def _stated(
     end_year: int | None = 2024,
     warnings: list[dict[str, str]] | None = None,
 ) -> ProvenanceInput:
-    """A retrieval of a version of `spec_id` cited to `source`."""
     facts = version_facts(
         dataset=spec_id,
         version=_CV,
@@ -406,8 +391,6 @@ def test_merging_leaves_an_end_year_out_when_any_input_lacks_one() -> None:
 def test_a_stored_body_that_is_not_a_version_result_is_refused(
     read: Callable[[Lineage], object],
 ) -> None:
-    """Every stored lineage holds version results once its conversation loads, so a
-    reader meeting any other body raises."""
     known = _stated(_SPEC_A, source="A")
     stored = ProvenanceInput(_SPEC_B, "v1", {"citation": {"text": "B", "sources": []}})
 
@@ -423,8 +406,7 @@ def test_a_stored_member_whose_manifest_is_no_mapping_does_not_decode(manifest: 
 
 
 def test_a_stored_version_naming_its_dataset_by_a_bare_id_reads_as_a_reference() -> None:
-    """Conversations and turns hold version results stored in that shape, which no load
-    converts once their conversation is stamped."""
+    """No load converts that shape once its conversation is stamped."""
     version = "cv_" + "1" * 32
     result = version_result(version_facts(dataset=_SPEC_A, version=version))
     bare = {**result, "version": {**result["version"], "dataset": _SPEC_A}}
@@ -455,7 +437,6 @@ _DATED = {"data_built_at": "2019-05-01T00:00:00Z"}
 def test_the_retrieval_date_is_that_of_the_oldest_data(
     built_at: str, stated: dict[str, Any], dated: date | None
 ) -> None:
-    """The day a calculation was run is no date of its data."""
     recent = _stated(_SPEC_A, source="A", built_at="2024-03-09T10:00:00Z")
     stale = _stated(_SPEC_B, source="B", built_at=built_at)
     version = {**stale.manifest["version"], **stated}

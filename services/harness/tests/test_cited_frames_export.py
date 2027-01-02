@@ -1,5 +1,3 @@
-"""`harness.cited_frames_export` over seeded conversation, card lineage and turn rows."""
-
 from __future__ import annotations
 
 import hashlib
@@ -49,7 +47,6 @@ def _member(spec_id: str, content_version: str, *, served: tuple[str, str] | Non
 
 
 def _version_member(served: tuple[str, str], **version: Any) -> dict:
-    """A member the version 1 conversion wrote: a version result under its own frame key."""
     facts = {
         "id": served[1],
         "dataset": {"id": served[0]},
@@ -61,7 +58,6 @@ def _version_member(served: tuple[str, str], **version: Any) -> dict:
     return {**frame, "manifest": manifest}
 
 
-# The pair a version result names, as dfo-apis writes its ids.
 VERSION_PAIR = (f"spec_{1:032x}", f"cv_{1:032x}")
 
 
@@ -162,8 +158,6 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
 ) -> None:
     one = await _conversation(pg_engine, "principal-alice", "conversation-one")
     two = await _conversation(pg_engine, "principal-bob", "conversation-two")
-    # A card in conversation one: its served pair, the pair its write named,
-    # and a member held under its own key but served under another pair.
     await _card(
         pg_engine,
         one,
@@ -175,9 +169,6 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
             _version_member(VERSION_PAIR),
         ],
     )
-    # Conversation two has no card: a closed turn's registry names the same
-    # frame and one with a store pair of its own, and its open turn's lineage
-    # names a fetched frame and its member.
     await _turn(
         pg_engine,
         two,

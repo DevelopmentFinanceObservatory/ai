@@ -1,17 +1,3 @@
-"""Turns on the graph's first nodes, `seed`, `orchestrate` and `ask`, for tests.
-
-`opening_graph` builds a test-only graph over the real nodes: the edges of
-`harness.graph.workflow.EDGES` that leave them, with each edge that reaches a
-node the graph lacks ending the turn there, so a `plan` hand-off ends the turn
-on `orchestrate`'s `plan` edge. A `given` node opens it when a test hands the
-turn spec blocks or state an earlier part of the turn would have written,
-since a turn opens with none. Run it with `testkit.harness.turn_driver.TurnDriver`.
-
-`agent_read` reads a request the orchestrator sent back as the agent reads it:
-each text part, and each hand-back as its text, its structured fields and its
-plan record, one per line.
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,9 +27,6 @@ GIVEN = "given"
 def given(
     *, specs: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None
 ) -> Node:
-    """A node that writes `specs` and `state` into the turn, as its earlier
-    searches would have, and goes on to `seed`."""
-
     async def run(ctx: NodeCtx, node_input: Any) -> Next:
         del node_input
         ctx.state[ORCHESTRATOR_SPECS_KEY] = {
@@ -57,9 +40,6 @@ def given(
 
 
 class _NoCarried:
-    """A carried source for an instance that holds no state for the
-    conversation, for graphs whose turns open on the digest."""
-
     def history(self, key: TurnKey) -> None:
         return None
 
@@ -79,12 +59,9 @@ def opening_nodes(
     fetch: Fetch | None = None,
     resume: ResumeRuns | None = None,
 ) -> dict[str, Node]:
-    """`seed`, `orchestrate` and `ask`, `orchestrate` running `orchestrator`
-    on the orchestrator's scripted model, `seed` resolving seeds through
-    `definition_surface` (a data-mcp over a Search that serves nothing by
-    default), recording steps through `executor`, applying a chip with
-    `fetch` and carrying runs on with `resume`. `ask` re-reads a unit answer's
-    parts through `definition_surface` too."""
+    """`seed`, `orchestrate` and `ask`. `seed` resolves seeds, and `ask` re-reads a unit answer's
+    parts, through `definition_surface`, by default a data-mcp over a Search that serves nothing.
+    """
     surface = definition_surface or DataMcpDefinitions()
     return {
         "seed": seed_node(
@@ -101,9 +78,9 @@ def opening_nodes(
 
 
 def opening_graph(nodes: Mapping[str, Node], *, before: Node | None = None) -> Graph:
-    """A graph over `nodes` with the edges of `EDGES` that leave them, an
-    edge to a node `nodes` lacks ending the turn. With `before`, the turn
-    opens at it, as `GIVEN`, and goes on to `START`."""
+    """A graph over `nodes` with the edges of `EDGES` that leave them. With `before`, the turn opens
+    at it, as `GIVEN`.
+    """
     edges = {
         (source, label): target if target == END or target in nodes else END
         for (source, label), target in EDGES.items()
@@ -119,17 +96,13 @@ def opening_graph(nodes: Mapping[str, Node], *, before: Node | None = None) -> G
 
 
 def visited(events: list[TurnEvent]) -> list[str]:
-    """The nodes that finished, in order, `GIVEN` left out."""
     return [event.node for event in events if isinstance(event, NodeDone) and event.node != GIVEN]
 
 
-# The calls the `orchestrate` node answers with a hand-back.
 _HANDED_BACK_TO = frozenset({"plan", "ask_user"})
 
 
 def agent_read(request: Request) -> str:
-    """Every text part of `request` and every hand-back it shows as the
-    result of a `plan` or `ask_user` call (`hand_back_text`), one per line."""
     return "\n".join(
         _part_text(part) for content in request.content_list for part in content.parts or []
     )
@@ -143,9 +116,6 @@ def _part_text(part: types.Part) -> str:
 
 
 def hand_back_text(result: Mapping[str, Any]) -> str:
-    """A hand-back's result (`harness.graph.nodes.orchestrate.AgentHandBack.response`)
-    as lines: its text, its structured fields as one JSON object, then its
-    plan record."""
     if "result" not in result:
         return ""
     fields = {key: value for key, value in result.items() if key not in ("result", "plan_record")}

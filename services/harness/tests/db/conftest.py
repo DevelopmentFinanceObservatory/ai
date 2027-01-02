@@ -1,5 +1,3 @@
-"""Fixtures of the database tests."""
-
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 

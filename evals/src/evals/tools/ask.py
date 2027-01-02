@@ -1,15 +1,9 @@
 """Ask the studio harness a question from a terminal and read the answer.
 
-Drives one turn end to end: POST /api/studio/turn, render every frame as it
-streams, and when the turn pauses on a plan or an elicitation, prompt for a
-decision and resume on POST /api/studio/interrupt -- no interrupt_id to copy
-by hand. The stream ending on a pause frame is the contract, not a hang.
+When the turn pauses on a plan or an elicitation, it prompts for a decision and resumes. The stream
+ending on a pause frame is the contract, not a hang.
 
     uv run --package evals python -m evals.tools.ask "how has Ethiopia's health aid changed since 2020?"
-
-`STUDIO_API_TOKEN` supplies the bearer token; a server started with it
-unset accepts any non-empty token. `--url` points at a different harness
-(default http://localhost:8080).
 """
 
 from __future__ import annotations
@@ -60,13 +54,11 @@ from harness.wire.requests import (
 from pydantic import ValidationError
 
 _DEFAULT_URL = "http://localhost:8080"
-# Any non-empty value works against a server started with STUDIO_API_TOKEN
-# unset (dev servers run that way); it only has to match when the server
-# enforces a real token.
+# Any non-empty value works against a server started with STUDIO_API_TOKEN unset.
 _DEFAULT_TOKEN = "ask-cli"
 
-# A dev server on localhost/127.0.0.1/::1 legitimately runs without TLS; any
-# other host must be https, since the bearer token goes on every request.
+# A dev server here runs without TLS. Any other host must be https, since the bearer token goes on
+# every request.
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -75,12 +67,7 @@ class StudioError(Exception):
 
 
 def _check_url(url: str) -> None:
-    """Refuses a URL that would send the bearer token over cleartext HTTP to
-    anything but the local machine. `--url`/`STUDIO_URL` are trusted inputs
-    (the person running the CLI chose them), but a typo'd or copy-pasted
-    `http://` remote host is exactly the kind of mistake this guards against
-    -- the token leaks to the network path, not just to the intended server.
-    """
+    """Guards against a mistyped `http://` remote host, which would leak the token to the network."""
     parts = urlsplit(url)
     if parts.scheme == "https":
         return
@@ -92,25 +79,19 @@ def _check_url(url: str) -> None:
     )
 
 
-# Matches a full ANSI escape sequence: OSC (ESC ']' ... BEL or ST), CSI
-# (ESC '[' ... final byte), or any other two-byte Fe sequence. Used to strip
-# escapes from text this CLI did not generate itself.
+# OSC, CSI, or any other two-byte Fe sequence.
 _ESCAPE_SEQUENCE = re.compile(
     r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])"
 )
-# C0 control bytes other than tab and newline, which are ordinary text
-# formatting a model or the server may legitimately send.
+# Tab and newline are left out as ordinary text formatting.
 _CONTROL_BYTE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 def _strip_control_sequences(value: Any) -> Any:
-    """Strips ANSI/OSC escape sequences and stray C0 control bytes from every
-    string in a frame payload, recursively, right after it comes off the
-    wire and before it is validated into a `StudioFrame` -- this is the one
-    place text from a model, a tool, or a remote server enters the program.
-    Everything downstream, including `Console.paint`'s own ANSI codes and
-    the strings this script composes itself, is trusted output this CLI
-    generates and never runs through this filter.
+    """Strips escape sequences and control bytes from every string in a frame payload.
+
+    It runs before validation, the one place where text from a model, a tool or a remote server
+    enters the program. Nothing downstream is filtered.
     """
     if isinstance(value, str):
         return _CONTROL_BYTE.sub("", _ESCAPE_SEQUENCE.sub("", value))
@@ -123,10 +104,7 @@ def _strip_control_sequences(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class Console:
-    """Writes to stdout, colouring and redrawing only when it looks safe
-    to. `tty` gates the live waiting line separately from `color`: a dumb
-    terminal (TERM=dumb) still redraws in place but without escape codes
-    for colour."""
+    """`tty` is separate from `color`: TERM=dumb still redraws in place, without colour codes."""
 
     color: bool
     tty: bool = False
@@ -141,8 +119,7 @@ class Console:
         print(text, flush=True)
 
     def waiting(self, text: str) -> None:
-        """Redraws the one live status line in place. No-op unless stdout
-        is a tty -- piped or redirected output stays quiet."""
+        """No-op unless stdout is a tty."""
         if self.tty:
             print(f"\r\033[K{text}", end="", flush=True)
 
@@ -153,11 +130,10 @@ class Console:
 
 @dataclass
 class RenderState:
-    """Tracks narration in flight across one SSE segment, so a following
-    frame starts on its own line and `message.complete` doesn't reprint text
-    its deltas already streamed. `failed_steps` holds the step ids whose
-    latest frame was `failed`, so a later try's `complete` frame on one of
-    them prints its detail under the failed line it settles."""
+    """Narration in flight across one SSE segment, so `message.complete` does not reprint text its
+    deltas already streamed. `failed_steps` lets a later try print under the failed line it
+    settles.
+    """
 
     mid_line: bool = False
     narrated: bool = False
@@ -169,21 +145,17 @@ class RenderState:
             self.mid_line = False
 
 
-# Redraw interval for the waiting line. No live model round trip resolves in
-# under this, so it never competes with a real frame for the terminal.
+# No live model round trip resolves in under this, so a redraw never competes with a real frame.
 _REDRAW_INTERVAL = 0.5
 
 
 @dataclass
 class Waiter:
-    """Tracks one status line across the whole turn: how long it has run
-    and which phase the stream implies, for the redraw loop to show while
-    no frame has arrived. Elapsed counts from the turn's first request, not
-    from the last frame -- it answers "is this alive", not "how long was
-    the last gap". Also outlives any one SSE segment (unlike `RenderState`,
-    which is per-segment), so `unhandled_frame` is a whole-turn flag: once
-    `render_frame` hits a variant it has no case for, the turn is marked as
-    having dropped content even if a later segment renders cleanly."""
+    """One status line across the whole turn, for the redraw loop to show while no frame arrives.
+
+    Elapsed counts from the turn's first request: it answers "is this alive". `unhandled_frame`
+    marks the whole turn as having dropped content, even if a later segment renders cleanly.
+    """
 
     start: float
     phase: str = "resolving the question"
@@ -197,8 +169,6 @@ class Waiter:
         return console.paint(f"  … {self.phase}{self.detail} ({self.elapsed()}s)", "2")
 
     def note(self, frame: StudioFrame) -> None:
-        """Updates the phase from a frame actually rendered, so the next
-        redraw (if any) reflects it."""
         match frame:
             case ActivityStep(step_id="resolve"):
                 self.phase, self.detail = "planning", ""
@@ -213,8 +183,7 @@ class Waiter:
     def note_decision(
         self, pause: PlanProposed | ElicitationRequest, decision: InterruptDecision
     ) -> None:
-        """Updates the phase for the segment about to open after a decision
-        is sent, since it may start silent (e.g. a re-plan)."""
+        """The next segment may start silent, as a re-plan does."""
         if isinstance(pause, PlanProposed) and decision in (
             InterruptDecision.REJECT,
             InterruptDecision.AMEND,
@@ -239,9 +208,7 @@ def _short(identifier: str) -> str:
 
 
 def _component_title(payload: dict[str, Any]) -> str | None:
-    """The resolved revision's `component.title.text`, as
-    `harness.turn.conversation.digest.block_title` reads it. Returns `None` for a
-    member that carries no title (a note, a source card)."""
+    """`None` for a member that has no title (a note, a source card)."""
     component = payload.get("component")
     if isinstance(component, dict):
         title = component.get("title")
@@ -395,18 +362,10 @@ def _render_done(frame: Done, console: Console) -> None:
 
 
 def _render_unhandled(frame: StudioFrame, console: Console) -> None:
-    """Makes an unrecognised-but-valid frame loud instead of invisible.
+    """Makes a valid frame that `render_frame` has no case for loud instead of invisible.
 
-    `_read_frames.handle` already guards the sibling failure -- a raw SSE
-    payload whose `event` doesn't match any wire model at all -- by printing
-    it and moving on. This is the other half: a frame that DID parse as a
-    `StudioFrame` (so it is a member of the union) but that
-    `render_frame`'s own `match` has no case for, because the union gained
-    a variant or the two drifted apart some other way. A frame type silently rendering as nothing is
-    exactly the failure this CLI exists to make visible, so this prints to
-    both stdout (in the transcript, where a person reading along sees it)
-    and stderr (so a redirected or piped run doesn't bury it), and the
-    caller marks the whole turn as having dropped content."""
+    It prints to stderr as well as stdout, so a redirected run does not bury it.
+    """
     message = (
         f"[unhandled frame type: {type(frame).__name__} (event={getattr(frame, 'event', '?')!r})]"
     )
@@ -416,11 +375,7 @@ def _render_unhandled(frame: StudioFrame, console: Console) -> None:
 
 
 def render_frame(frame: StudioFrame, console: Console, state: RenderState) -> bool:
-    """Renders one parsed wire frame, updating narration state as it goes.
-
-    Returns False for a frame `match` has no case for (see
-    `_render_unhandled`); the caller uses that to flag the turn.
-    """
+    """Returns False for a frame with no case, so that the caller can flag the turn."""
     if not isinstance(frame, MessageDelta):
         state.break_line(console)
     match frame:
@@ -460,15 +415,10 @@ def render_frame(frame: StudioFrame, console: Console, state: RenderState) -> bo
 
 
 async def _ainput(prompt: str = "") -> str:
-    """Reads one line from stdin without blocking the event loop's thread.
+    """Reads one line from stdin on a daemon thread.
 
-    A bare `input()` awaited nowhere runs synchronously inside the
-    coroutine, and asyncio's Ctrl-C handling cancels the running task at
-    its next await point -- a task with none, parked in a blocking read
-    syscall, cannot be cancelled until that call returns on its own. Reading
-    on a daemon thread and awaiting its result gives the task an await
-    point, so SIGINT (and a closed stdin) interrupt it immediately instead
-    of hanging until the next keystroke.
+    Ctrl-C cancels a task at its next await point, so a blocking `input()` in the coroutine would
+    hang until the next keystroke.
     """
     loop = asyncio.get_running_loop()
     future: asyncio.Future[str] = loop.create_future()
@@ -510,12 +460,8 @@ async def prompt_plan_decision(
 async def prompt_elicitation_decision(
     frame: ElicitationRequest, console: Console, *, auto_yes: bool
 ) -> tuple[InterruptDecision, dict[str, ElicitationAnswer] | None]:
-    """The decision and per-question answers for one elicitation pause.
-
-    Each question takes an option number, free text when it allows it, or
-    "s" to leave it to the agent when it is skippable. "s" on a question
-    that is not skippable dismisses the whole pause when the frame allows
-    that. `--yes` picks each question's recommended option, else its first.
+    """ "s" leaves a skippable question to the agent, and on any other dismisses the whole pause when
+    the frame allows that. `--yes` picks each recommended option, else the first.
     """
     answers: dict[str, ElicitationAnswer] = {}
     count = len(frame.questions)
@@ -542,9 +488,7 @@ async def prompt_elicitation_decision(
 
 
 def _auto_answer(question: ElicitationQuestion) -> ElicitationAnswer | None:
-    """The question's recommended option, else its first; with no options,
-    the question left to the agent when it allows that, else None for a
-    whole-pause dismiss."""
+    """None dismisses the whole pause."""
     if question.options:
         chosen = next((o for o in question.options if o.recommended), question.options[0])
         return OptionAnswer(kind="option", option_id=chosen.id)
@@ -556,8 +500,7 @@ def _auto_answer(question: ElicitationQuestion) -> ElicitationAnswer | None:
 async def _prompt_question(
     question: ElicitationQuestion, console: Console, *, label: str, dismissable: bool
 ) -> ElicitationAnswer | None:
-    """One question's answer read from the terminal, or None when the user
-    dismissed the whole pause."""
+    """None when the user dismissed the whole pause."""
     options = question.options or []
     skippable = question.skippable or dismissable
     hints = []
@@ -586,17 +529,9 @@ async def _prompt_question(
 async def _read_frames(
     response: httpx2.Response, console: Console, waiter: Waiter, state: RenderState
 ) -> AsyncIterator[StudioFrame]:
-    """Parses and renders each frame in `response` as it arrives, updating
-    `waiter`'s phase, and yields it. Off a tty it just reads the stream. On
-    a tty, redraws `waiter`'s one status line during an idle stretch --
-    before the resolve step, between resolve and the plan, and between
-    execution steps, which between them are the only silent stretches this
-    SSE stream has.
+    """Parses, renders and yields each frame, and on a tty redraws the status line while idle.
 
-    `asyncio.wait` on the pending read with a timeout is what lets an idle
-    stretch redraw without ever cancelling the read itself -- a timeout
-    leaves the read running, it just isn't done yet, so no real frame is
-    delayed or lost.
+    `asyncio.wait` with a timeout leaves the pending read running, so no frame is delayed or lost.
     """
 
     def handle(payload: str) -> StudioFrame | None:
@@ -665,19 +600,11 @@ async def _read_frames(
 async def stream_segment(
     client: httpx2.AsyncClient, path: str, body: dict[str, Any], console: Console, waiter: Waiter
 ) -> PlanProposed | ElicitationRequest | Done | ErrorFrame | None:
-    """Streams one SSE segment, rendering every frame as it arrives.
+    """Returns the frame the segment ends on, or None if the stream closes without one.
 
-    Returns the pausing frame when the segment ends on `plan.proposed` or
-    `elicitation.request`, the terminal frame when it ends on `done` or
-    `error` -- the caller tells the two apart, since one is a completed
-    answer and the other is a failure the server reported back -- or None
-    if the stream closes without reaching any of those.
-
-    Reads the stream to its end before returning. The server holds the
-    conversation until the segment has saved and released it, which is
-    after the pausing frame. The stream's end signals that it has, so an
-    `/interrupt` sent then is not refused as a concurrent request, and the
-    server's release does not run under a client disconnect.
+    It reads the stream to its end first. The server holds the conversation until the segment has
+    saved and released it, after the pausing frame, so an `/interrupt` sent sooner would be refused
+    as a concurrent request.
     """
     state = RenderState()
     ending: PlanProposed | ElicitationRequest | Done | ErrorFrame | None = None
@@ -694,12 +621,9 @@ async def stream_segment(
 async def ask(
     client: httpx2.AsyncClient, question: str, *, auto_yes: bool, console: Console
 ) -> int:
-    """Drives one turn to completion, resuming through every pause. Returns
-    the process exit code for the turn's outcome: 0 for a clean `done`, 1
-    for a real `error.frame` the server sent back, 2 if the turn dropped
-    anything -- a StudioFrame variant `render_frame` had no case for, a
-    frame failed wire validation, a line wasn't valid JSON, or the stream
-    ended without reaching `done`, `error`, or a pause."""
+    """The exit code: 0 for a clean `done`, 1 for an error the server sent, 2 if the turn dropped
+    anything or the stream ended without `done`, `error` or a pause.
+    """
     conversation_id = f"ask_{uuid.uuid4().hex[:12]}"
     request = TurnRequest(
         kind="turn.request", schema_version=1, conversation_id=conversation_id, message=question
@@ -714,9 +638,7 @@ async def ask(
         if isinstance(frame, ErrorFrame):
             return 1
         if frame is None:
-            # The stream closed without a done, error, or pause frame --
-            # protocol drift this CLI has no case for, same severity as an
-            # unhandled frame type.
+            # Protocol drift this CLI has no case for, as severe as an unhandled frame type.
             return 2
         pause = frame
         payload: str | None = None
@@ -743,23 +665,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Ask the studio harness a question and read the answer."
     )
-    # nargs="+": just's variadic recipe parameter re-splits a quoted
-    # `just ask <question>` on spaces, so the question arrives as several
-    # argv entries and `_main` joins them.
+    # just's variadic recipe parameter re-splits a quoted question on spaces.
     parser.add_argument("question", nargs="+", help="the message to send as the turn")
     parser.add_argument(
         "--url",
-        # `or`, not `.get(key, default)`: `just env` carries a var forward
-        # from .env.example even when its value is blank, so a present but
-        # empty value falls back the same way an absent one does.
+        # `or`, since `just env` copies a blank value from .env.example, which must fall back too.
         default=os.environ.get("STUDIO_URL") or _DEFAULT_URL,
         help=f"harness base URL (default: {_DEFAULT_URL})",
     )
     parser.add_argument(
         "--token",
-        # Same `or` fallback: a bare `STUDIO_API_TOKEN=` line in .env is
-        # unset, not a literal empty bearer token, which httpx2 rejects
-        # before any request leaves the process.
+        # `or`, since a bare `STUDIO_API_TOKEN=` line would give an empty bearer token, which httpx2
+        # rejects.
         default=os.environ.get("STUDIO_API_TOKEN") or _DEFAULT_TOKEN,
         help="bearer token (default: $STUDIO_API_TOKEN, else a placeholder any unauthenticated server accepts)",
     )
@@ -802,9 +719,7 @@ def main() -> None:
     try:
         raise SystemExit(asyncio.run(_main()))
     except (KeyboardInterrupt, EOFError):
-        # EOFError: stdin closed (piped, redirected from /dev/null, or the
-        # terminal detached) while a plan or elicitation prompt was waiting
-        # on input() -- the same "no answer is coming" case as Ctrl-C.
+        # EOFError: stdin closed while a prompt was waiting, so no answer is coming, as on Ctrl-C.
         print()
         raise SystemExit(130) from None
 

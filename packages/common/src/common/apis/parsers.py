@@ -18,7 +18,7 @@ from common.http import stated_wait_s
 
 
 def segment(value: str) -> str:
-    """`value` as one URL path segment, so an id cannot alter the route."""
+    """Quoted, so an id cannot alter the route."""
     return quote(value, safe="")
 
 
@@ -27,17 +27,13 @@ def text(value: object) -> str | None:
 
 
 def dataset_ref_id(value: object) -> str | None:
-    """The `id` of a `/v2` `DatasetRef` (`{"id", "href"}`), the `dataset` member of a
-    version's facts, a job and a component's source; `None` for any other value."""
     return text(value.get("id")) if isinstance(value, Mapping) else None
 
 
-# The wait a retryable answer names when dfo-apis sent none.
 DEFAULT_RETRY_AFTER_S = 5.0
 
 
 def problem_json(response: httpx2.Response) -> Mapping[str, Any] | None:
-    """`response`'s JSON object body, `None` when it has none."""
     try:
         body = response.json()
     except ValueError:
@@ -46,28 +42,22 @@ def problem_json(response: httpx2.Response) -> Mapping[str, Any] | None:
 
 
 def retry_after_s(response: httpx2.Response) -> float:
-    """The wait `response`'s `Retry-After` header names, `DEFAULT_RETRY_AFTER_S`
-    without a readable one."""
+    """`DEFAULT_RETRY_AFTER_S` without a readable header."""
     try:
         return max(float(response.headers.get("retry-after", "")), 0.0)
     except ValueError:
         return DEFAULT_RETRY_AFTER_S
 
 
-# The statuses below 500 of a call that can pass later: a request timeout and rate limited.
 TRANSIENT_STATUSES = frozenset({408, 429})
 
 
 def transient_status(status: int) -> bool:
-    """Whether a call answered `status` with no problem document can pass later, by the
-    contract's rule: 408, 429 and every 5xx can, and any other 4xx stops."""
+    """For an answer with no problem document. Any 4xx but 408 and 429 stops."""
     return status >= 500 or status in TRANSIENT_STATUSES
 
 
 def error_from(response: httpx2.Response) -> LiveApisError:
-    """The error `response`, a non-2xx answer, states: its problem document's code,
-    retryability and detail, a `/v2` problem read by its `action` (`v2_problem_error`),
-    else its status (`transient_status`) and the wait its `Retry-After` states."""
     if (v2 := v2_problem_error(response)) is not None:
         return v2
     return LiveApisError(
@@ -79,8 +69,7 @@ def error_from(response: httpx2.Response) -> LiveApisError:
 
 
 def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
-    """The error a `/v2` problem document `response` carries (`read_v2_problem`); `None` for
-    any other body. It is retryable when the problem's action is `retry`."""
+    """`None` for a body that is no `/v2` problem."""
     problem = read_v2_problem(
         response.content,
         status=response.status_code,
@@ -123,13 +112,13 @@ def json_object(response: httpx2.Response, what: str) -> dict[str, Any]:
 
 
 def stored_dataset(response: httpx2.Response) -> dict[str, Any]:
-    """The dataset a 200 of `GET /v2/datasets/{id}` (route 6) states, with its `id` and its
-    identity version 2 `definition`.
-
-    Raises:
-        LiveApisError: The body is outside the contract (`response_invalid`).
-    """
-    return _with_definition(response, json_object(response, "dataset"))
+    """Raises `LiveApisError` (`response_invalid`) when the body is outside the contract."""
+    dataset = json_object(response, "dataset")
+    if "definition" in dataset:
+        return _with_definition(response, dataset)
+    if not isinstance(dataset.get("id"), str):
+        raise invalid(response, "dataset")
+    return dataset
 
 
 def _with_definition(response: httpx2.Response, dataset: dict[str, Any]) -> dict[str, Any]:
@@ -153,9 +142,7 @@ def frame_pair(value: object) -> FramePair | None:
 
 
 def stated_scope_reading(value: object) -> StatedScopeReading | None:
-    """One reading of the stated scope answer, or `None` when it is outside the
-    contract: entries each naming an axis, an option and the words of a text origin, a
-    bool `total` and `sums_providers`, and mentions that are option ids."""
+    """`None` when the reading is outside the contract."""
     if not isinstance(value, dict):
         return None
     entries, total, mentions = value.get("entries"), value.get("total"), value.get("mentions")

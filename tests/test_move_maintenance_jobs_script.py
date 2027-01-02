@@ -1,5 +1,4 @@
-"""`.github/scripts/move_maintenance_jobs.sh`, run with `gcloud` stubbed on PATH: which Cloud
-Run Jobs a deploy points at its image."""
+"""`.github/scripts/move_maintenance_jobs.sh`, run with `gcloud` stubbed on PATH."""
 
 from __future__ import annotations
 
@@ -34,9 +33,9 @@ case " $STUB_JOBS " in *" $4 "*) ;; *) exit 1 ;; esac
 def test_a_deploy_moves_each_named_job_or_fails(
     tmp_path: Path, named: str, existing: str, restore: bool, status: int, asked: int
 ) -> None:
-    """Every named job moves to the image. With none named, or on a commit without the
-    restore, whose jobs must keep the image that has it, no call is made. A named job that
-    does not exist fails the run."""
+    """On a commit without the restore no call is made, since the jobs must keep the image that has
+    it.
+    """
     gcloud = tmp_path / "bin" / "gcloud"
     gcloud.parent.mkdir()
     gcloud.write_text(_GCLOUD)
@@ -75,7 +74,8 @@ def test_a_deploy_moves_each_named_job_or_fails(
 
 
 def test_the_module_the_script_looks_for_is_in_this_checkout() -> None:
-    """The script leaves the jobs alone on a commit without this file, so moving the module
-    must move the path there too."""
+    """The script leaves the jobs alone on a commit without this file, so moving the module must
+    move the path there too.
+    """
     assert (_ROOT / _RESTORE).is_file()
     assert _RESTORE in _SCRIPT.read_text()

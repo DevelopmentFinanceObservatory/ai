@@ -1,5 +1,4 @@
-"""The public parent's middleware: result shaping, argument checks, and refusal of
-raised errors."""
+"""The public parent's result shaping, argument checks and refusal of raised errors."""
 
 from __future__ import annotations
 
@@ -21,6 +20,7 @@ from common.mcp.meta_keys import (
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
+from common.reading.version_notes import citation_note
 from data_mcp.get_data.question import unread_answer_text
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
@@ -36,37 +36,30 @@ from pydantic import ValidationError as PydanticValidationError
 
 from harness.public_mcp.server.admission import envelope_in_meta, refusal
 
-# The logger name is fixed: readers select `/mcp`'s request lines by it.
+# The name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
 
-# How the public parent shows and calls each tool whose form differs from its
-# child's, listed on `/mcp` or run by a `run_steps` step or `chart`, as each child
-# declares it beside the tool.
+# How the parent shows and calls each tool whose public form differs from its child's.
 _PUBLIC_SHAPES: dict[str, PublicShape] = {
     **DATA_PUBLIC_SHAPES,
     **ANALYSIS_PUBLIC_SHAPES,
     **PRESENTATION_PUBLIC_SHAPES,
 }
 
-# Where `search`'s digest on the parent says to read what DFO holds: the parent lists no
-# `sources` tool, and `describe` reads that catalogue.
+# The parent lists no `sources` tool, and `describe` reads that catalogue.
 PUBLIC_SOURCES_POINTER = (
     'To see what DFO holds and how each dataset is made, call `describe` with ref "sources".'
 )
 
 
-# The `_meta` keys `shape_result` keeps: every key whose audience is the host, and the
-# moves, which `harness.public_mcp.server.next_line.NextLine`, the middleware outside
-# `ShapeResults`, reads for the `Next:` line and then drops.
+# The keys for the host, and the moves, which `NextLine` outside this reads and then drops.
 _KEPT_META_KEYS = HOST_KEYS | {MOVES_META_KEY}
 
-# The undeclared `_meta` keys `shape_result` has logged, each logged once a process.
+# Each undeclared `_meta` key is logged once a process.
 _LOGGED_UNDECLARED: set[str] = set()
 
 
 def _kept_meta(meta: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The entries of a child's result `_meta` a public parent answers with
-    (`_KEPT_META_KEYS`). An undeclared key is dropped and logged the first time."""
     kept = {}
     for key, value in (meta or {}).items():
         if key in _KEPT_META_KEYS:
@@ -78,26 +71,14 @@ def _kept_meta(meta: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 
 def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
-    """`result` of a call to `tool` as a public parent answers it: without
-    `structuredContent`, with only the `_meta` keys whose audience is the host
-    (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
-    (`envelope_in_meta`), `search`'s digest rendered again from its
-    `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
-    digest ending with its frame line (`frame_reference_line`).
+    """`result` of a call to `tool` as a public parent answers it.
 
-    The digest in `content` is the surface built for a model. A tool whose
-    `tools/list` entry declares `_meta.ui.resourceUri` is an MCP App tool: its result
-    carries the view's layout in `structuredContent` and the values the view binds in
-    `_meta`, which the host's renderer reads, so its `structuredContent` passes, found
-    from the tool's declaration, and a new app tool needs no change here. A refusal
-    carries no `structuredContent` from any tool, an app tool's included. `search` puts its
-    `/v2` answer in its result's `_meta` under `SEARCH_ANSWER_META_KEY` for the harness's
-    own readers, which call data-mcp in process, with, per part, whether the request named
-    a closed range of years under `SEARCH_YEARS_ASKED_META_KEY`, and the digest is
-    rendered again from those. `get_data`
-    names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
-    pair from is written here, last in the digest, before the `Next:` line
-    `NextLine` appends.
+    A model reads the digest in `content`, so `structuredContent` is dropped, except for an MCP App
+    tool, whose view reads its layout there. A refusal never has it. `search`'s digest is rendered
+    again to name the parent's calls.
+
+    `get_data`'s digest ends with a version link and the frame pair. dfo-apis serves the pair under
+    no id, since this server's rendering includes the places' types, so the link stands beside it.
     """
     if result.is_error:
         shaped = envelope_in_meta(result)
@@ -121,15 +102,15 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None
     if isinstance(pair, Mapping) and isinstance(first, TextContent):
-        line = frame_reference_line(pair)
-        content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
+        version = (result.structured_content or {}).get("version")
+        cited = citation_note(version) if isinstance(version, Mapping) else None
+        lines = [line for line in (first.text, cited, frame_reference_line(pair)) if line]
+        content[0] = first.model_copy(update={"text": "\n\n".join(lines)})
     return ToolResult(content=content, meta=meta)
 
 
 def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
-    """`search`'s digest from its result's `_meta`, with `PUBLIC_SOURCES_POINTER` as its
-    pointer to what DFO holds: from the `/v2` answer; `None` when `meta` holds no
-    answer."""
+    """`search`'s digest rendered from its `/v2` answer, `None` when `meta` has none."""
     answer = meta.get(SEARCH_ANSWER_META_KEY)
     if not isinstance(answer, Mapping):
         return None
@@ -142,22 +123,16 @@ def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
 
 
 def frame_reference_line(pair: Mapping[str, Any]) -> str:
-    """The line naming a frame's `{spec_id, content_version}` pair, which a model passes
-    to the next tool (`common.mcp.frame_line.frame_line`)."""
     return frame_line(
         spec_id=str(pair.get("spec_id")), content_version=str(pair.get("content_version"))
     )
 
 
 def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
-    """The arguments the child's tool `name` runs with when a public caller sends
-    `sent`: `sent` with its `PublicShape.forced` arguments written over it.
+    """The arguments the child's tool `name` runs with when a public caller sends `sent`.
 
-    `sent` naming an argument the public form hides and does not force raises the
-    `ValidationError` an unlisted name raises, which a public parent refuses as
-    `request_invalid` before the child validates or runs the call. A forced argument
-    the caller sends is accepted and overwritten, since clients send `get_data`'s
-    `place_types`.
+    A hidden argument raises the `ValidationError` an unlisted name does, before the child runs. A
+    forced one is accepted and overwritten, since clients send `get_data`'s `place_types`.
     """
     shape = _PUBLIC_SHAPES.get(name)
     if shape is None:
@@ -182,13 +157,10 @@ def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class ShapeResults(Middleware):
-    """Answers each call with `shape_result`, and drops `outputSchema` from
-    `tools/list`.
+    """Answers each call with `shape_result`, and drops `outputSchema` from `tools/list`.
 
-    A TypeScript-SDK client rejects a result without structured content from a tool
-    that declares an output schema, so `tools/list` drops every tool's schema. Both
-    apply to every tool the parent serves: a mounted child's, and a tool the parent
-    registers itself, such as `run_steps`, `chart` and `describe`.
+    A TypeScript-SDK client rejects a result without structured content from a tool that declares an
+    output schema.
     """
 
     def __init__(self, *, server: FastMCP) -> None:
@@ -215,11 +187,7 @@ class ShapeResults(Middleware):
 
 
 class PublicArguments(Middleware):
-    """Lists each tool as `public_tool` declares it, and calls it with
-    `public_arguments`.
-
-    The `ValidationError` `public_arguments` raises for a hidden argument reaches
-    `RefuseRaisedErrors`, which refuses it as `request_invalid`."""
+    """Lists each tool as `public_tool` declares it, and calls it with `public_arguments`."""
 
     @override
     async def on_list_tools(
@@ -244,12 +212,7 @@ class PublicArguments(Middleware):
 
 
 def public_tool(tool: Tool) -> Tool:
-    """`tool` as a public parent lists it, under its child's `PublicShape`:
-    the shape's summary in place of the child's description when it has one, its
-    paragraphs after that, every property the shape hides left out wherever the
-    schema holds one, and each property it names described by its public text. A
-    tool with no shape is listed as its server declares it. Each tool's annotations
-    carry its title."""
+    """`tool` as a public parent lists it, under its child's `PublicShape` where it has one."""
     if tool.annotations is not None and tool.title:
         tool = tool.model_copy(
             update={"annotations": tool.annotations.model_copy(update={"title": tool.title})}
@@ -268,43 +231,20 @@ def public_tool(tool: Tool) -> Tool:
 
 
 def _declares_app_view(tool: Tool | None) -> bool:
-    """Whether `tool` declares an MCP App view, `_meta.ui.resourceUri`, in `tools/list`."""
     ui = (tool.meta or {}).get("ui") if tool is not None else None
     return isinstance(ui, dict) and bool(ui.get("resourceUri"))
 
 
 class RefuseRaisedErrors(Middleware):
-    """Answers a tool call that raised with a refusal in the envelope a model reads.
+    """Answers a tool call that raised with a refusal, in place of fastmcp's bare text.
 
-    fastmcp reports a raised call to the client as bare text with no code or
-    retry mode. This middleware sits inside every other but `PublicArguments`,
-    so it sees what the call raised and what `PublicArguments` raised for it:
+    It sits inside every other middleware but `PublicArguments`, so it also sees what that raises.
+    The text of an unexpected exception can include a bucket path or a service account, so it is
+    logged under a trace id and the caller gets fixed text.
 
-    - `NotFoundError`, a name no tool carries: `tool_not_found`, naming the
-      tools `server` serves. The parent resolves the name before any child
-      sees the call. A name in `merged_names` is answered with the listed
-      call that does its work instead.
-    - `ValidationError`, arguments that fail the tool's input schema:
-      `request_invalid`, whose `fix` holds `problems`, one `field: problem`
-      line per error pydantic found, and `accepted`, the arguments the tool's
-      listing (`public_tool`) declares.
-    - Any other exception, which fastmcp has already wrapped in a `ToolError`
-      for an exception the tool raised: `internal_error`, which repeating the
-      call will not clear. Its text can hold a bucket path or a service
-      account, so the exception is logged under a trace id and the refusal
-      carries fixed text.
-
-    A resource read that raised gets the same split. fastmcp raises an error
-    written for the caller (an unknown URI, and every failure of data-mcp's
-    artifact resource, which logs its own) as is, and wraps any other
-    exception in a `ResourceError` raised from it. An error with a `__cause__`
-    is therefore one fastmcp wrapped, and fails with fixed `internal_error`
-    text.
-    Log lines leave out the URI, since a `dfo://artifact` URI is a bearer
-    credential.
-
-    A call made on a child server directly, as Studio's in-process calls are,
-    never passes through here and keeps fastmcp's own reporting.
+    fastmcp raises a resource error written for the caller as is, and wraps any other, so one with a
+    `__cause__` gets fixed text. Log lines leave out the URI, since a `dfo://artifact` URI is a
+    bearer credential.
     """
 
     def __init__(
@@ -384,12 +324,9 @@ class RefuseRaisedErrors(Middleware):
 
 @dataclass(frozen=True)
 class MergedName:
-    """The listed call that does the work of a name no tool carries.
+    """The listed call that does the work of a name no tool has.
 
-    Attributes:
-        call: The sentence naming that call, opening with "Call <tool> ".
-        fix: The refusal's `fix`: `tool`, the listed tool, and `op` or `argument`, the
-            `run_steps` op or the argument that selects the work.
+    `call` opens with "Call <tool> ", and `fix` is the refusal's `fix`.
     """
 
     call: str
@@ -397,8 +334,6 @@ class MergedName:
 
 
 def _merged_name_refusal(name: str, merged: MergedName) -> ToolResult:
-    """`tool_not_found` for `name`, naming `merged`, the listed call that does its
-    work."""
     return refusal(
         code="tool_not_found",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
@@ -408,11 +343,10 @@ def _merged_name_refusal(name: str, merged: MergedName) -> ToolResult:
 
 
 def _problems(exc: ValidationError, parameters: dict[str, Any]) -> list[str]:
-    """One `field: problem` line per error in the pydantic `ValidationError` fastmcp
-    raised `exc` from. A value outside a top-level enum in `parameters` names the
-    values the enum allows. What the caller sent, an argument's name included, and
-    pydantic's message, which can quote it, are echoed capped
-    (`echoed_text.truncate_value`)."""
+    """One `field: problem` line per error, naming the values an enum allows.
+
+    What the caller sent, and pydantic's message, which can quote it, are echoed capped.
+    """
     cause = exc.__cause__
     if not isinstance(cause, PydanticValidationError):
         return [str(exc)]

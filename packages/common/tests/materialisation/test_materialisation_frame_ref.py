@@ -1,5 +1,3 @@
-"""`FrameRef`: accepts both pair families, rejects malformed or extra fields."""
-
 from __future__ import annotations
 
 import pytest

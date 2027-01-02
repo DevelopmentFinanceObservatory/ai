@@ -1,16 +1,6 @@
-"""The digest offers the same things from a `/v2` answer as from the v1 envelope it projects,
-but for the keys `equality.json` says it may offer on one side only.
-
-Per part, what the digest offers is read as `kind:id` keys (`support.consumer_equality.
-digest_keys`) from the entries `render` writes: the entries v1's digest gathered from the v1
-envelope (`support.v1_digest_entries`) on one side and `collect_v2(v2)`, given the years each
-v1 part asked (`support.consumer_equality.years_asked`), on the other, over every valid fixture
-pair in `tests/fixtures-v2/`, whose v1 envelope `tests/fixtures-v2/v1/` holds under the v2
-answer's file name. dfo-apis's fixture
-generator writes, per pair and part, the keys the `digest` surface may offer on one side only
-(`may_differ`), each tied to the approved-list entry whose relation gives it from that pair.
-Every key one side alone offers must be among them, on that side; any other key fails the
-pair. A part only one side has licenses nothing.
+"""What the digest offers, read as `kind:id` keys from both answers. A key one side alone offers
+must be among the pair's `may_differ` keys in `equality.json`, on that side. A part only one side
+has licenses nothing.
 """
 
 from __future__ import annotations
@@ -50,10 +40,6 @@ def unlicensed(
     v2: Mapping[str, Any],
     licences: Sequence[Mapping[str, Any]],
 ) -> list[str]:
-    """Each key the digest offers on one side only of the pair whose v2 file is `name` that
-    `licences` (the pair's `may_differ`) does not list on that side and no exact relation
-    pairs (`support.consumer_equality.related_keys`, `unit_axis_offered`), as
-    `part <n> <side> <key>`."""
     left = eq.digest_keys(v1_entries(name))
     right = eq.digest_keys(collect_v2(v2, years_asked=eq.years_asked(v1)))
     out: list[str] = []
@@ -63,11 +49,10 @@ def unlicensed(
         licence = (licences[index] if index < len(licences) else {}).get(_SURFACE) or {}
         related_v1, related_v2 = eq.related_keys(v1, v2, index)
         if related_v1 <= a - b and related_v2 <= b - a:
-            # An exact relation pairs these keys; v2's statement is the truer one.
             a, b = a - related_v1, b - related_v2
         if (unit := eq.unit_axis_offered(v1, v2, index)) is not None:
-            # v2 states the part's unit axis, which v1 did not offer.
             b = b - {f"scope:unit:{unit}"}
+        b = b - eq.GROUP_MEMBER_WARNINGS
         for side, keys in (("v1_only", a - b), ("v2_only", b - a)):
             allowed = licence.get(side) or {}
             out += [f"part {index} {side} {key}" for key in sorted(keys) if key not in allowed]
@@ -84,8 +69,6 @@ def test_the_digest_differs_only_by_the_keys_equality_json_licenses(
 
 
 def _licensed_definite_pair() -> tuple[str, dict[str, Any], dict[str, Any], int]:
-    """A valid pair whose `may_differ` licenses a digest key on a definite part, with the
-    index of that part."""
     for row in _VALID:
         v1, v2 = _pair(row)
         for index, licence in enumerate(_MAY_DIFFER.get(row["v2"], [])):

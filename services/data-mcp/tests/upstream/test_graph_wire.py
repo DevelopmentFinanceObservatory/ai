@@ -1,10 +1,5 @@
-"""`data_mcp.upstream.graph_wire` is generated from the committed Graph API schema snapshot.
-
-`fixtures/upstream/graph_api_schema.json` is the last body of apis' `GET
-/api/graph/json-schema`, a route apis no longer serves. The node and entity models keep
-that shape: `data_mcp.upstream.nodes` projects each `/v2` node onto one. The test renders them with
-datamodel-code-generator and fails when the committed module differs. `just graph-models`
-rewrites the module from the snapshot.
+"""`data_mcp.upstream.graph_wire` must match what `fixtures/upstream/graph_api_schema.json`
+generates. `just graph-models` rewrites it.
 """
 
 from __future__ import annotations
@@ -26,8 +21,6 @@ _SNAPSHOT = _TESTS / "fixtures" / "upstream" / "graph_api_schema.json"
 _MODULE = _TESTS.parent / "src" / "data_mcp" / "upstream" / "graph_wire.py"
 _WORKSPACE_PYPROJECT = _TESTS.parents[2] / "pyproject.toml"
 
-# The response bodies data-mcp reads, keyed by the snapshot's name for each, with the model
-# name each takes in the module.
 _SCHEMAS = {
     "resolve_response": "ResolveResponse",
     "nodes_response": "NodesResponse",
@@ -41,11 +34,7 @@ _HEADER = (
 
 
 def _components() -> dict[str, object]:
-    """Each served schema and the definitions it names, as one set of named schemas.
-
-    Every served schema carries its own `$defs`. A definition two schemas share must be the
-    same in both, since the module holds one model for it.
-    """
+    """The module has one model for a definition two schemas share."""
     served = json.loads(_SNAPSHOT.read_text())["schemas"]
     components: dict[str, object] = {}
     for key, name in _SCHEMAS.items():
@@ -58,11 +47,6 @@ def _components() -> dict[str, object]:
 
 
 def render_graph_wire() -> str:
-    """The module the snapshot generates.
-
-    The schemas go in as an OpenAPI document's components, so every one becomes a model and
-    no root model is added. Their `$defs` references point at the components instead.
-    """
     document = {
         "openapi": "3.1.0",
         "info": {"title": "dfo-apis Graph API", "version": "snapshot"},
@@ -86,12 +70,11 @@ def render_graph_wire() -> str:
         disable_timestamp=True,
         custom_file_header=_HEADER,
         formatters=[Formatter.RUFF_CHECK, Formatter.RUFF_FORMAT],
-        # The suite runs in a temporary directory, so the formatters take the workspace's
-        # ruff settings from here, as `just graph-models` does.
+        # The suite runs in a temporary directory, so the formatters take the workspace's ruff
+        # settings from here.
         settings_path=_WORKSPACE_PYPROJECT,
     )
     assert isinstance(rendered, str)
-    # The formatters leave the last line unterminated.
     return rendered.rstrip("\n") + "\n"
 
 

@@ -1,6 +1,6 @@
-"""The rule every public refusal keeps: its message states, in words, each value its
-`fix` holds, since `/mcp` shows a model the message alone. Shared by the leaf tests of
-`harness.public_mcp.ops.refusals` and of the chart's own refusals."""
+"""A public refusal's message must state each value its `fix` has, since `/mcp` shows a model the
+message alone.
+"""
 
 from __future__ import annotations
 
@@ -13,13 +13,11 @@ from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
-# The `fix` keys that name the public tool and its arguments, which the tool's own
-# listing states.
+# The `fix` keys that name the public tool and its arguments, which the tool's listing states.
 LISTED_KEYS = frozenset({"tool", "op", "accepted"})
 
 
 def leaves(value: Any) -> list[str | int | float]:
-    """The strings and numbers inside `value`, a `fix` value."""
     if isinstance(value, Mapping):
         return [leaf for one in value.values() for leaf in leaves(one)]
     if isinstance(value, list | tuple):
@@ -30,8 +28,9 @@ def leaves(value: Any) -> list[str | int | float]:
 
 
 def stated(leaf: str | int | float, message: str) -> bool:
-    """Whether `message` states `leaf`: a string as written, a whole number as a word,
-    and a fraction as a word or as its per cent."""
+    """Whether `message` states `leaf`: a whole number as a word, a fraction as a word or as its per
+    cent.
+    """
     if isinstance(leaf, str):
         return leaf in message
     words = {str(leaf), f"{leaf:,}"} | (
@@ -41,7 +40,6 @@ def stated(leaf: str | int | float, message: str) -> bool:
 
 
 def unstated(message: str, fix: Mapping[str, Any]) -> list[tuple[str, Any]]:
-    """The `(key, leaf)` pairs of `fix` that `message` does not state."""
     return [
         (key, leaf)
         for key, value in fix.items()

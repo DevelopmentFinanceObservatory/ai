@@ -1,7 +1,3 @@
-"""`harness.db.engine.build_database`: the engines it builds, their pools,
-and asyncpg's `command_timeout` (`COMMAND_TIMEOUT_S`) on every runtime
-connection, on the `DATABASE_URL` engine and on the Cloud SQL Connector's."""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,9 +28,6 @@ _AIOHTTP_REPR = aiohttp.ClientResponseError.__repr__
 
 
 class _FakeConnector:
-    """Captures every argument `_ConnectorSource` passes it, instead of
-    dialling a real Cloud SQL instance."""
-
     def __init__(self) -> None:
         self.connect_calls: list[dict[str, Any]] = []
         self.closed = False
@@ -66,11 +59,6 @@ def fake_connector(monkeypatch) -> _FakeConnector:
 async def test_connector_backend_passes_iam_auth_and_psc_settings_through(
     fake_connector,
 ) -> None:
-    """The connector path builds one connector with `refresh_strategy="lazy"`
-    and `ip_type=IPTypes.PSC`, then dials with the asyncpg driver and the
-    settings-provided user/database, authenticating as the runtime service
-    account over IAM rather than a password, and bounds each statement with
-    `COMMAND_TIMEOUT_S`."""
     settings = Settings(
         session_store_instance_connection_name="my-project:my-region:my-instance",
         session_store_database="sessions",
@@ -126,8 +114,6 @@ async def test_connector_backend_aclose_disposes_engine_and_closes_connector(
 async def test_connector_backend_builds_the_connector_only_once_across_pooled_connections(
     fake_connector,
 ) -> None:
-    """Two connections through the pool share one connector -- built lazily
-    on the first, not rebuilt on the second."""
     settings = Settings(
         session_store_instance_connection_name="my-project:my-region:my-instance",
         session_store_database="sessions",
@@ -166,16 +152,12 @@ async def test_connector_backend_builds_the_connector_only_once_across_pooled_co
     ],
 )
 async def test_lineage_reads_get_a_pool_of_their_own(settings: Settings, fake_connector) -> None:
-    """The lineage engine shares no pool with the session store's engine, and
-    holds three connections with no overflow, so four instances hold at
-    most 4 x (2 + 3) = 20 connections."""
+    """Four instances have at most 4 x (2 + 3) = 20 connections."""
     database = build_database(settings=settings)
     assert database is not None
 
     assert database.lineage_engine is not database.engine
     assert database.lineage_engine.pool is not database.engine.pool
-    # `size` and `_max_overflow` are on the `AsyncAdaptedQueuePool` the
-    # engine builds, not on the `Pool` it is typed as.
     assert database.lineage_engine.pool.size() == 3  # type: ignore[attr-defined]
     assert database.lineage_engine.pool._max_overflow == 0  # type: ignore[attr-defined]
     assert database.lineage_engine.pool.timeout() == 1.5  # type: ignore[attr-defined]
@@ -186,8 +168,7 @@ async def test_lineage_reads_get_a_pool_of_their_own(settings: Settings, fake_co
 
 
 async def test_the_connector_backed_lineage_engine_bounds_each_statement(fake_connector) -> None:
-    """Its connections are dialled with asyncpg's `command_timeout`, so a
-    stalled lineage read cannot hold a pool connection."""
+    """A stalled lineage read would otherwise keep a pool connection."""
     settings = Settings(
         session_store_instance_connection_name="my-project:my-region:my-instance",
         session_store_database="sessions",
@@ -207,8 +188,7 @@ async def test_the_connector_backed_lineage_engine_bounds_each_statement(fake_co
 async def test_a_failed_statement_leaves_its_bound_values_out_of_the_error(
     pg_database_url: str,
 ) -> None:
-    """The error of a failed write, as the turn loop logs it, carries no bound
-    value, so a turn's transcript stays out of the logs."""
+    """The turn loop logs the error, and a bound value can be a turn's transcript."""
     planted = "PLANTED-TRANSCRIPT-TEXT"
     database = build_database(settings=Settings(database_url=pg_database_url))
     assert database is not None
@@ -228,9 +208,6 @@ async def test_a_failed_statement_leaves_its_bound_values_out_of_the_error(
 async def test_a_statement_that_outlasts_the_command_timeout_raises(
     pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A statement still running past `COMMAND_TIMEOUT_S` raises
-    `TimeoutError` on the `DATABASE_URL` engine, and one that ends in time
-    returns. The bound is shrunk so the test waits under a second."""
     monkeypatch.setattr(engine_module, "COMMAND_TIMEOUT_S", 0.2)
     database = build_database(settings=Settings(database_url=pg_database_url))
     assert database is not None
@@ -255,9 +232,7 @@ async def test_a_statement_that_outlasts_the_command_timeout_raises(
 def test_only_an_asyncpg_url_gets_the_command_timeout(
     monkeypatch: pytest.MonkeyPatch, url: str, connect_args: dict[str, Any]
 ) -> None:
-    """`command_timeout` is asyncpg's own argument, so a `DATABASE_URL` on
-    another driver connects without it, on the runtime engine and on the
-    lineage engine alike."""
+    """`command_timeout` is asyncpg's argument, so another driver connects without it."""
     built: list[dict[str, Any]] = []
 
     def engine(url: str, **kwargs: Any) -> Any:
@@ -283,8 +258,6 @@ def test_a_malformed_url_is_refused_without_its_text(malformed: str) -> None:
 
 
 class _Identity(Credentials):
-    """Credentials whose access token is `_TOKEN`."""
-
     def refresh(self, request: Any) -> None:
         self.token = _TOKEN
         self.expiry = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
@@ -292,7 +265,6 @@ class _Identity(Credentials):
 
 @pytest.fixture
 def certificate_refused() -> asyncio.Event:
-    """Set once `connector_database`'s Admin API has refused a certificate."""
     return asyncio.Event()
 
 
@@ -300,9 +272,6 @@ def certificate_refused() -> asyncio.Event:
 async def connector_database(
     certificate_refused: asyncio.Event, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[DatabaseHandle]:
-    """A database dialled by the connector itself, on a Cloud SQL Admin API that refuses
-    a certificate, and the instance's address 0.3 s after it, both with 403."""
-
     async def refuse(request: web.Request) -> web.Response:
         assert request.headers["Authorization"] == f"Bearer {_TOKEN}"
         if request.path.endswith("connectSettings"):
@@ -312,7 +281,8 @@ async def connector_database(
             certificate_refused.set()
         return web.json_response({"error": {"message": "not authorised"}}, status=403)
 
-    # Restores aiohttp's own after the test, which the connector's creation replaces.
+    # The connector's creation replaces aiohttp's `__repr__`, so the original is restored after the
+    # test.
     monkeypatch.setattr(aiohttp.ClientResponseError, "__repr__", _AIOHTTP_REPR)
     app = web.Application()
     app.router.add_route("*", "/{path:.*}", refuse)

@@ -1,5 +1,3 @@
-"""`harness.db.conversation_lines`: where `--count` and `--ids-to` put a conversation's line."""
-
 from __future__ import annotations
 
 import io

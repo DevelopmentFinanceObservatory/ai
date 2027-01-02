@@ -1,7 +1,5 @@
-"""`harness.agents.orchestrator.run.run_orchestrator` on the streaming orchestrator model.
-
-The model streams through a scripted google-genai client. A stream that
-stalls is a call the turn budget cuts.
+"""The model streams through a scripted google-genai client. A stream that stalls is a call the turn
+budget cuts.
 """
 
 from __future__ import annotations
@@ -87,8 +85,6 @@ def _chunk(*parts: types.Part, finish: types.FinishReason | None = None) -> Any:
 
 
 def _streams(scripted: ScriptedGenai, *scripts: list[Any]) -> list[Any]:
-    """Answer each call with the next script: chunks in order, `_STALL` waiting
-    until the call is cut. Returns the requests, as `scripted.requests` would."""
     calls: list[Any] = []
     pending = list(scripts)
 
@@ -109,8 +105,6 @@ def _streams(scripted: ScriptedGenai, *scripts: list[Any]) -> list[Any]:
 
 
 class _Searches(CannedSearch):
-    """Two definite answers for life expectancy in Kenya; `calls` records each search."""
-
     def __init__(self) -> None:
         super().__init__(definite_envelope(), definite_envelope())
 
@@ -153,9 +147,6 @@ async def _no_executor(**kwargs: Any) -> Any:
 
 def _texts(events: list[Any]) -> list[str]:
     return [event.text for event in events if isinstance(event, TextDelta)]
-
-
-# --- the streaming budget ----------------------------------------------------
 
 
 async def test_a_cut_mid_answer_ends_on_the_closing_sentence_after_the_text_sent() -> None:
@@ -201,8 +192,6 @@ async def test_a_spent_budget_answers_with_its_sentence_and_sends_nothing() -> N
 
 
 async def test_answer_text_streams_as_it_arrives_and_thoughts_wait_for_it() -> None:
-    """Thoughts are held until the first answer text, then the text passes on chunk
-    by chunk: the second chunk is seen before the third arrives."""
     scripted = ScriptedGenai([])
     seen: list[str] = []
     third = asyncio.Event()
@@ -270,9 +259,6 @@ async def test_a_malformed_call_after_text_is_not_sent_again() -> None:
     assert events[-1] == Answered(text="Life expectancy")
 
 
-# --- tools -------------------------------------------------------------------
-
-
 async def test_a_raising_tool_is_answered_raised_and_the_run_goes_on(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -282,7 +268,6 @@ async def test_a_raising_tool_is_answered_raised_and_the_run_goes_on(
     scripted = ScriptedGenai([reply(_SEARCH), reply(text_part("Search failed."))])
     tools = build_orchestrator_tools(resolver=broken, executor=_no_executor)
 
-    # At ERROR, so the surface line the agent logs at INFO when built stays out.
     with caplog.at_level(logging.ERROR):
         events, _ = await _run(scripted, tools=tools)
 
@@ -300,8 +285,6 @@ async def test_a_raising_tool_is_answered_raised_and_the_run_goes_on(
 async def test_a_cancelled_tool_call_ends_the_run_and_logs_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A cancellation is no tool failure: it propagates out of the run, unanswered."""
-
     async def cancelled(**kwargs: Any) -> Any:
         raise asyncio.CancelledError
 
@@ -316,8 +299,6 @@ async def test_a_cancelled_tool_call_ends_the_run_and_logs_nothing(
 
 
 async def test_a_tool_that_takes_no_call_record_runs_without_one() -> None:
-    """`explain_dfo` takes no `call`; with no dfo-faq surface it says it cannot
-    describe DFO, and does not raise."""
     scripted = ScriptedGenai([reply(call_part("explain_dfo", {})), reply(text_part("Hello."))])
 
     events, _ = await _run(scripted)
@@ -348,10 +329,7 @@ async def test_a_call_to_a_tool_the_agent_lacks_is_answered_with_the_tools_it_ha
 
 
 async def test_a_response_s_tool_answers_carry_the_state_its_calls_wrote() -> None:
-    """The event holds a copy of what the calls wrote: later changes to the
-    state, a block the calls wrote changed in place included, leave it as
-    sent. A spec block held before the response is shared, since a block is
-    replaced whole."""
+    """A spec block already in the state is shared, since a block is replaced whole."""
     scripted = ScriptedGenai([reply(_SEARCH), reply(text_part("Done."))])
     held = {"spec_id": "spec_held"}
 
@@ -374,9 +352,7 @@ async def test_a_response_s_tool_answers_carry_the_state_its_calls_wrote() -> No
 
 
 async def test_a_stream_resumed_over_output_ends_the_run_as_a_dropped_connection() -> None:
-    """Pydantic AI's Gemini parser raises a plain `ModelAPIError` when
-    google-genai resumed a dropped stream over output no continuation token
-    covers; the run raises it as the dropped connection it is."""
+    """Pydantic AI's Gemini parser raises a plain `ModelAPIError` here."""
     resumed = ModelAPIError("gemini-test", "the stream resumed over a repeated call")
     scripted = ScriptedGenai([Reply(chunks=[[text_part("Kenya")]], cut_after=1, cut_with=resumed)])
 
@@ -385,9 +361,6 @@ async def test_a_stream_resumed_over_output_ends_the_run_as_a_dropped_connection
 
     assert raised.value.__cause__ is resumed
     assert transient(raised.value)
-
-
-# --- hand-off and resume -----------------------------------------------------
 
 
 async def test_a_plan_call_hands_off_and_the_hand_back_answers_it_after_storage() -> None:
@@ -468,9 +441,9 @@ _MARKER = "orchestrator.agent.HYDROGEN_INSTRUCTION"
 async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_unstored(
     loaded_marker: str,
 ) -> None:
-    """A stored request carries a marker in place of the instruction, and loads
-    the instruction back. A turn stored with the marker of the retired
-    `gemini-3.8-flash` surface loads the current instruction."""
+    """A stored request has a marker in place of the instruction. One with the marker of a retired
+    surface loads the current instruction.
+    """
     scripted = ScriptedGenai(
         [
             reply(_SEARCH),
@@ -513,11 +486,9 @@ async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_
 
 
 async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_its_own() -> None:
-    """A turn stored with the retired `gemini-3.8-flash` marker resumes with
-    none of that model's thought signatures: its thought summary is dropped, and
-    the pending `plan` call carries the dummy signature Gemini's guidance names
-    for history moved from another model. A turn stored with the current marker
-    resumes with its signatures."""
+    """The pending `plan` call gets the dummy signature Gemini's guidance names for history moved
+    from another model.
+    """
     scripted = ScriptedGenai(
         [
             reply(
@@ -599,12 +570,7 @@ async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_it
 
 
 async def test_a_run_that_switches_model_replays_each_response_with_its_own_signatures() -> None:
-    """A run whose second call misses its first chunk continues on the fallback
-    model. Each response goes back signed only to the model that made it. The
-    fallback reads the first model's response with the dummy signature on its
-    call and no thought summary, and its own response with its signatures. The
-    turn resumed in the next request, on the first model, reads it the other
-    way round."""
+    """Every other model reads the response with the dummy signature and no thought summary."""
     life_expectancy = {"parts": [{"variable": "life expectancy"}]}
     scripted = ScriptedGenai(
         [
@@ -737,8 +703,7 @@ async def test_a_second_hand_off_in_one_response_is_answered_refused() -> None:
 async def test_a_resumed_run_names_the_conversation_its_caller_gives(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """A stored history carries the conversation id its first run opened with;
-    a resume given the turn's conversation id runs under that id."""
+    """A stored history states the conversation id its first run opened with."""
     scripted = ScriptedGenai(
         [
             reply(call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []})),
@@ -798,10 +763,9 @@ async def test_a_resumed_run_names_the_conversation_its_caller_gives(
 async def test_a_response_with_no_answer_in_a_turn_that_showed_no_card_fails_transiently(
     replies: list[Any],
 ) -> None:
-    """A response with neither answer text nor a function call is not retried: no
-    further request is sent. A turn that showed the user no card, whatever calls it
-    answered and whatever narration it streamed beside them, raises
-    `EmptyResponseError`, a fault a later attempt may not meet."""
+    """Narration streamed beside earlier calls is no answer. `EmptyResponseError` is a fault a later
+    attempt may not meet.
+    """
     scripted = ScriptedGenai(replies)
 
     with pytest.raises(EmptyResponseError) as raised:
@@ -812,9 +776,6 @@ async def test_a_response_with_no_answer_in_a_turn_that_showed_no_card_fails_tra
 
 
 class _DrawingSearches(_Searches):
-    """`_Searches` whose every search also records a card drawn this turn in `drawn`,
-    the turn's drawn cards as `make_charts` keeps them."""
-
     def __init__(self, drawn: dict[str, Any]) -> None:
         super().__init__()
         self.drawn = drawn
@@ -828,8 +789,7 @@ class _DrawingSearches(_Searches):
 
 
 async def test_a_response_with_no_answer_after_a_card_drawn_this_run_ends_it_answered() -> None:
-    """A response with no answer after the run drew a card ends it answered, with no
-    text, and sends no further request: the card is the answer."""
+    """The card is the answer."""
     scripted = ScriptedGenai([reply(text_part("Looking it up."), _SEARCH), empty_reply()])
     drawn: dict[str, Any] = {}
     tools = build_orchestrator_tools(resolver=_DrawingSearches(drawn), executor=_no_executor)
@@ -871,10 +831,7 @@ _ASKED = {"questions": [{"question": "Which Congo?", "options": [{"label": "DR C
 async def test_a_resumed_run_with_no_answer_ends_answered_only_on_a_card_it_drew(
     replies: list[Any], answered: bool
 ) -> None:
-    """A resumed run answers the user's reply. Where its response holds no answer, it
-    ends answered on a card it drew itself; the hand-back that opens it, and a card
-    drawn before the hand-back, answered nothing the user replied, so the run fails
-    transiently and the reply is not met with silence."""
+    """A card drawn before the hand-back answered nothing the user replied."""
     scripted = ScriptedGenai(replies)
     drawn: dict[str, Any] = {}
     orchestrator = orchestrator_agent(
@@ -1008,12 +965,7 @@ async def test_a_stop_mid_answer_cancels_the_model_stream() -> None:
     await asyncio.wait_for(closed.wait(), timeout=1)
 
 
-# --- a turn that only takes cards off ------------------------------------------
-
-
 def _canvas_of_two(*, pinned: str | None = None) -> ConversationState:
-    """A canvas with two charts, "Aid to Kenya" (`cmp_01`) and "Aid to Ghana"
-    (`cmp_02`), with `pinned` pinned."""
     canvas = ConversationState(conversation_id="c1")
     for cid, title in (("cmp_01", "Aid to Kenya"), ("cmp_02", "Aid to Ghana")):
         land_component(
@@ -1065,10 +1017,6 @@ _REMOVE_FIRST = call_part("remove_cards", {"component_ids": ["cmp_01"]})
 async def test_a_turn_whose_only_call_takes_cards_off_ends_on_the_harness_reply(
     pinned: str | None, names: list[str], reply_text: str
 ) -> None:
-    """The model's one response makes a lone `remove_cards` call and no text.
-    The harness writes the reply from the call's answer, naming each card
-    taken off and each pinned card kept by title, and the run ends without a
-    second model call."""
     canvas = _canvas_of_two(pinned=pinned)
     scripted = ScriptedGenai(
         [
@@ -1159,10 +1107,7 @@ _KENYA_OFF = 'I took "Aid to Kenya" off the canvas.'
 async def test_a_response_with_no_answer_after_a_removal_ends_on_the_removal_reply(
     replies: list[Any], answer: str | None
 ) -> None:
-    """A response with no answer after the run took a card off the canvas ends the run
-    answered on the harness's reply for each removal, and sends no further request. A
-    removal the reply cannot name took nothing off, so the turn fails as one that
-    showed the user nothing."""
+    """A removal the reply cannot name took nothing off."""
     canvas = _canvas_of_two()
     scripted = ScriptedGenai(replies)
 
@@ -1188,8 +1133,6 @@ async def test_a_response_with_no_answer_after_a_removal_ends_on_the_removal_rep
 async def test_a_removal_the_reply_cannot_name_whole_keeps_the_model_reply(
     args: dict[str, Any],
 ) -> None:
-    """A refused call, or one whose answer holds more than cards taken off and
-    pinned cards kept, goes back to the model."""
     canvas = _canvas_of_two()
     land_component(
         canvas,
@@ -1205,9 +1148,9 @@ async def test_a_removal_the_reply_cannot_name_whole_keeps_the_model_reply(
 
 
 async def test_a_removal_reply_ends_the_agent_run_before_it_is_yielded() -> None:
-    """The graph's `orchestrate` node stops reading at `Answered`, and the
-    generator is closed later from another task. The agent's run has closed
-    by then, so closing the generator resets no context variable of it."""
+    """The `orchestrate` node stops reading at `Answered`, and another task closes the generator
+    later, where the run's context variables cannot be reset.
+    """
     canvas = _canvas_of_two()
     scripted = ScriptedGenai([reply(_REMOVE_FIRST), reply(text_part("Removed."))])
     run = run_orchestrator(

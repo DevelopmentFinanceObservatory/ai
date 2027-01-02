@@ -1,11 +1,7 @@
 """The node, lookup and membership shapes consumed from Graph v2.
 
-Routes 13 and 14 (`NODE`, `DETAIL`, `MEMBERS`) are public. The typed forms are first-party
-reads under the live-refresh principal (`UpstreamClient.request`): `TYPED_NODES` answers
-route 13's id batch with each held node's facts in `detail` (`TypedNodeBatch`), and
-`TYPED_NAMES` answers its name lookup over places, organisations and groups, each name with
-the resolver's `resolution` (`TypedNameLookup`). A lookup item's status the client does not
-know reads as `not_held`, and a resolution's as `not_found`.
+The typed forms are first-party reads under the live-refresh principal. A lookup item's status the
+client does not know reads as `not_held`, and a resolution's as `not_found`.
 """
 
 from __future__ import annotations
@@ -124,7 +120,6 @@ async def pages(
     params: Mapping[str, object],
     deadline: CallDeadline | None = None,
 ) -> AsyncIterator[list[dict[str, Any]]]:
-    """Walk a Graph listing as one bounded, cursor-checked read."""
     query = dict(params)
     cursors: set[str] = set()
     for _ in range(_MAX_PAGES):

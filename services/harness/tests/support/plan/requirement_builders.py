@@ -1,8 +1,5 @@
-"""Builders for derived evidence requirements citing the `measure` decision.
-
-Each takes the fields that vary from test to test as arguments; `overrides`
-replaces any field, `decision_ids=()` among them for a requirement citing no
-decision. A side given as a requirement id reads that requirement whole.
+"""Builders for derived evidence requirements citing the `measure` decision. `overrides` replaces
+any field, and a side given as a requirement id reads that requirement whole.
 """
 
 from __future__ import annotations
@@ -29,7 +26,6 @@ def _side(side: str | RequirementSide) -> RequirementSide:
 def aggregate_of(
     step_id: str, input_id: str, *group_by: GroupBy, **overrides: Any
 ) -> AggregateRequirement:
-    """A sum over `input_id` grouped by `group_by`, unless `overrides` states the reduction."""
     fields: dict[str, Any] = {
         "id": step_id,
         "decision_ids": ["measure"],

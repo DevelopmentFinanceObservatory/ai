@@ -1,10 +1,7 @@
-"""`unit_groups` names exactly the retrievals the compiler holds to one unit.
+"""`unit_groups` names exactly the retrievals the compiler keeps to one unit.
 
-Each operation graph is compiled with every requirement of a group in one
-unit and every other requirement in a unit of its own: the compile reports
-no unit issue, so every pairing the compiler makes is a group. Moving one
-member of a group to another unit makes it report one, so every group is a
-pairing the compiler makes.
+With one unit per group the compile reports no unit issue, so every pairing is a group. Moving one
+member makes it report one, so every group is a pairing.
 """
 
 from __future__ import annotations
@@ -49,11 +46,9 @@ _UNIT_CODES = {
 # Units the compiler reads as different currencies, one per requirement or group.
 _UNITS = ("usd", "Euro", "CurrencyGBP", "CurrencyJPY", "CurrencyCHF", "CurrencyCAD")
 
-# An operation graph: (kind, id, left input, right input) for each operation
-# over the retrievals of the dataset requirements named in `_DATASETS`.
+# (kind, id, left input, right input) for each operation over the datasets in `_DATASETS`.
 type Graph = Sequence[tuple[str, str, str, str]]
 _DATASETS = ("a", "b", "c", "d")
-# The StatVar shape of a series at current prices.
 _NOMINAL = {"measurement_qualifier": "Nominal"}
 
 _GRAPHS: dict[str, Graph] = {
@@ -84,8 +79,6 @@ _GRAPHS: dict[str, Graph] = {
 def build(
     schemas: dict[str, ToolSchema], capabilities: tuple[ToolCapability, ...]
 ) -> Callable[..., CompileResult]:
-    """Compile against the fixture surface."""
-
     def _compile(plan: Any, translation: Any, *, discovered: Any) -> CompileResult:
         return compile_plan(
             plan=plan,
@@ -138,7 +131,6 @@ def _requirement(kind: str, op_id: str, left: str, right: str) -> EvidenceRequir
 
 
 def _datasets(graph: Graph) -> list[str]:
-    """The datasets `graph` reads."""
     read = {side for _, _, left, right in graph for side in (left, right)}
     return [dataset for dataset in _DATASETS if dataset in read]
 
@@ -156,8 +148,9 @@ def _operations(graph: Graph) -> tuple[Operation, ...]:
 
 
 def _units(groups: Sequence[frozenset[str]]) -> dict[str, str]:
-    """A unit for each dataset: one per group, joined where groups share a
-    member, and one of its own for every other."""
+    """One unit per group, joined where groups share a member, and a separate one for every other
+    dataset.
+    """
     merged: list[set[str]] = []
     for group in groups:
         touching = [held for held in merged if held & group]
@@ -251,7 +244,6 @@ def test_two_forms_of_one_unit_are_one_unit_wherever_they_pair(
         ([("sum_of", "end", "a", "b")], "ab", "ab"),
         ([("share_of", "end", "a", "b")], "ab", ""),
         ([("quotient_of", "end", "a", "b")], "ab", ""),
-        # Aid per person.
         ([("quotient_of", "end", "a", "b")], "a", "a"),
         ([("share_of", "ab", "a", "b"), ("compare", "end", "ab", "c")], "abc", "c"),
     ],

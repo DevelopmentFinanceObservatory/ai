@@ -1,21 +1,9 @@
 """Failure output of the command-line jobs that work on stored user data.
 
-A database error quotes the row it failed on, and a parser's error the text it could
-not read, so a job's own output never carries an exception's message, whatever its
-class. `job` runs a job's `main` under that rule, and prints of a failure what
-`common.service.failure.describe_failure` states.
-
-Under `job`:
-
-- an exception `main` lets through prints its description and the job exits 1, the
-  status Python gives an uncaught exception;
-- every log record, whichever handler writes it, is rebuilt as it is made
-  (`_safe_record`). A message of this repository's loggers keeps its template and the
-  arguments that cannot hold stored text; another library's message is left out, since
-  it may be formatted already (asyncio puts an exception's `repr` in it). `exc_info`
-  becomes a description;
-- a warning, an exception in a thread and one Python cannot raise print their class and
-  place, since a warning's text can quote a value (pydantic's serialiser does).
+A database error quotes the row it failed on, and a parser's error the text it could not read, so a
+job's output never includes an exception's message. Log records are rebuilt as they are made:
+another library's message is left out, since it may be formatted already. Warnings print their class
+and place, since a warning's text can quote a value.
 """
 
 from __future__ import annotations
@@ -36,23 +24,19 @@ from common.service.failure import Shown, describe_failure, headline
 type Main = Callable[..., int]
 type RecordFactory = Callable[..., logging.LogRecord]
 
-# The attribute `job` leaves on a `main`, holding the job's name.
 JOB_NAME = "__job_name__"
 
-# The top-level names of this repository's loggers. A module run with `python -m` logs
-# as `__main__`. Their templates are literals, which
-# `packages/common/tests/service/test_job.py` checks.
+# The templates of these loggers are literals. A module run with `python -m` logs as `__main__`.
 _OWN_LOGGERS = frozenset(
     {"__main__", "analysis_mcp", "common", "data_mcp", "harness", "presentation_mcp"}
 )
 
 
 def job(name: str) -> Callable[[Main], Main]:
-    """Decorates the `main` of the command-line job `name`, so that nothing it prints
-    on a failure holds a stored value (module docstring).
+    """Nothing the decorated `main` prints on a failure contains a stored value.
 
-    When `main` belongs to the program Python runs, the rule stays in force until the
-    process ends, since a task or thread can still fail while the interpreter closes.
+    When `main` belongs to the program Python runs, the rule stays in force until the process ends,
+    since a task or thread can still fail while the interpreter closes.
     """
 
     def decorate(main: Main) -> Main:
@@ -81,18 +65,13 @@ def _run(name: str, main: Main, argv: Sequence[str] | None) -> int:
     except BaseException as exc:
         print(f"{name}: failed: {describe_failure(exc)}", file=sys.stderr, flush=True)
     if interrupted:
-        # Raised afresh, so that it carries none of the exceptions the first one met.
+        # Raised afresh, so that it has none of the exceptions the first one met.
         raise KeyboardInterrupt
     return 1
 
 
-# --- logging, warnings and hooks -----------------------------------------------------
-
-
 def _shown(value: object) -> object:
-    """`value` as a log line may print it: itself when it is a number, a date or a
-    `Shown`, an exception by its class, and anything else by
-    its type, a conversation's public id included."""
+    """A conversation's public id is withheld too."""
     if value is None or isinstance(value, int | float | date | Shown):
         return value
     if isinstance(value, Enum):  # A member is a constant of the code.
@@ -120,8 +99,6 @@ def _message(record: logging.LogRecord) -> str:
 
 
 def _safe_record(make: RecordFactory) -> RecordFactory:
-    """A log record factory over `make` whose records hold no stored value."""
-
     def record_of(*args: Any, **kwargs: Any) -> logging.LogRecord:
         record = make(*args, **kwargs)
         lines = [

@@ -1,8 +1,6 @@
-"""The orchestrator's `fetch` over an id the model read from before the conversation's
-conversion to `/v2` datasets (`harness.turn.slots.keys.CONVERSATION_IDS_SLOT`).
-
-An aliased id fetches the `/v2` dataset it became; an id dfo-apis refused to import is
-refused `definition_not_held` before any read.
+"""`fetch` over an id the model read before the conversation was converted to `/v2` datasets. An
+aliased id fetches its `/v2` dataset, and one dfo-apis refused to import is refused before any
+read.
 """
 
 from __future__ import annotations
@@ -19,8 +17,6 @@ _GONE: Final = "spec_" + "9" * 32
 
 
 class _Unread:
-    """A resolver and an executor no call of these tests reaches."""
-
     def __getattr__(self, name: str) -> Any:
         raise AssertionError(f"fetch read {name}")
 

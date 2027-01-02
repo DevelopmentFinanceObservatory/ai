@@ -1,9 +1,3 @@
-"""`InMemoryMaterialisationStore`: the in-process `MaterialisationStore`
-implementation, keyed by the plain `(spec_id, content_version)` tuple a
-`FrameRef` names -- content-addressed, not session-scoped, so `put` is
-idempotent and `get` never gates on who is asking.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -22,21 +16,15 @@ if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
 
 
-# Matches the Datasets working tier's own retention window.
+# Matches the retention window of the Datasets working tier.
 FRAME_TTL = timedelta(days=30)
 
-# A long-lived process adds an entry for every `get_data` version and every verb
-# result, so the store needs a cap.
+# A long-lived process adds an entry for every `get_data` version and every verb result.
 DEFAULT_MAX_ENTRIES = 256
 
-# The most mint records held. A record is a few hundred bytes and a derived frame's
-# recipe needs its roots' records after the root frames themselves are evicted, so
-# records get a cap of their own, well above the frame cap.
+# Well above the frame cap: a record is small, and a derived frame's recipe needs its roots' records
+# after the root frames are evicted.
 MAX_MINT_RECORDS = 8_192
-
-# The most anchor records held. A record is read by each rolling verb call of the
-# recipe it was resolved for and by the recipe built when that recipe's frame is
-# published, so it has a cap of its own, apart from the frames'.
 
 
 def _utcnow() -> datetime:
@@ -65,24 +53,11 @@ class _StoredEntry:
 
 
 class InMemoryMaterialisationStore:
-    """The in-process `MaterialisationStore`: a plain dict keyed by
-    `(spec_id, content_version)`, lost on process restart, for
-    local development and tests.
+    """An in-process store, lost on restart, for local development and tests.
 
-    Two separate things share `_entries`' `OrderedDict` but are kept apart:
-    `created_at` is set once, at an entry's first `put`, and never touched again --
-    it's the TTL clock, absolute from first write. The dict's own position (moved to
-    the end on every `put` or `get`) is a second, independent axis: recency of touch,
-    used only to pick an eviction victim under `max_entries`. Retention doesn't
-    refresh on touch, so position order and `created_at` order can diverge -- a
-    `get` on the oldest-written entry moves it to the front of the eviction queue
-    without changing when it expires -- so `_drop_expired` scans every entry rather
-    than assuming the dict is sorted by age.
-
-    Mint records sit in a dict of their own, apart from `_entries`. Evicting or
-    expiring a frame leaves its record, and the oldest-written record goes first
-    once `MAX_MINT_RECORDS` are held. Anchor records sit in a third dict, keyed by
-    their own `anchor_key`, under the same rule with `MAX_ANCHOR_RECORDS`.
+    `created_at` is the retention clock, fixed at the first `put`. The dict's order is recency of
+    touch and only picks what to evict, so the two can diverge. Evicting or expiring a frame leaves
+    its mint record.
     """
 
     def __init__(
@@ -101,22 +76,17 @@ class InMemoryMaterialisationStore:
         existing = self._entries.get(key)
         if existing is not None:
             if self._now() - existing.created_at <= FRAME_TTL:
-                # Live entry: keeps the existing frame, trace, and created_at exactly
-                # as first written -- an idempotent re-put, so it never counts against
-                # `max_entries`. Still touched for eviction-recency purposes.
+                # An idempotent re-put keeps the entry as first written, and touches it for eviction
+                # only.
                 self._entries.move_to_end(key)
                 return
-            # Expired but not yet evicted: this write heals it exactly as a fresh
-            # insert under this key would (a new created_at, this call's own
-            # frame/trace) -- `ref` is content-addressed, so any two writes under it
-            # are equivalent bytes either way.
+            # An expired entry is written afresh. `ref` is content-addressed, so the bytes are
+            # equivalent.
         elif len(self._entries) >= self._max_entries:
             self._drop_expired()
             if len(self._entries) >= self._max_entries:
-                # Evicting a live entry to make room is safe by design: a caller that
-                # later resolves this exact pair gets `frame_not_held`, whose own fix
-                # text already tells the model to re-run `get_data` (or the verb) to
-                # re-materialise it.
+                # Safe to evict: a caller that resolves this pair gets `frame_not_held`, whose fix
+                # says to re-run the tool.
                 self._entries.popitem(last=False)
         self._entries[key] = _StoredEntry(frame=frame, trace=trace, created_at=self._now())
         self._entries.move_to_end(key)
@@ -126,9 +96,7 @@ class InMemoryMaterialisationStore:
         return None if entry is None else (entry.frame, entry.trace)
 
     async def open(self, ref: FrameRef) -> HeldFrame | None:
-        """The held entry, with its frame's exact row count, whose `read` returns the
-        frame this store already holds decoded, so the claim a caller takes before it
-        covers no new allocation here."""
+        """The frame is already decoded, so a caller's claim covers no new allocation here."""
         entry = self._live_entry(ref)
         if entry is None:
             return None
@@ -142,8 +110,7 @@ class InMemoryMaterialisationStore:
         return None if entry is None else entry.trace
 
     async def list_frames(self) -> list[FrameListing]:
-        """Every entry not yet expired, oldest first. Touches no entry's eviction
-        recency."""
+        """Touches no entry's eviction recency."""
         now = self._now()
         listings = [
             FrameListing(
@@ -180,11 +147,7 @@ class InMemoryMaterialisationStore:
         pass
 
     def _drop_expired(self) -> None:
-        """Removes every expired entry. A full scan, not an oldest-touched-first
-        early return: `created_at` is fixed at first write while an entry's dict
-        position moves on every touch, so the two orders can disagree and no prefix
-        of `_entries` is reliably all-expired.
-        """
+        """A full scan, since the dict's order is by touch and not by age."""
         now = self._now()
         expired_keys = [
             key for key, entry in self._entries.items() if now - entry.created_at > FRAME_TTL

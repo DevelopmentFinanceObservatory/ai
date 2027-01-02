@@ -1,5 +1,3 @@
-"""Matching of a source requirement against what a source holds."""
-
 from __future__ import annotations
 
 import unicodedata
@@ -15,12 +13,6 @@ from harness.plan.terms.workflow import SelectedSource
 
 
 def _is_latin_base(char: str) -> bool:
-    """Whether `char` is a Latin letter, by its Unicode name.
-
-    A single character with no name (an unassigned code point, or one that
-    slipped in as an empty string when a combining mark opens `text` with no
-    base before it) is not Latin.
-    """
     if not char:
         return False
     try:
@@ -30,19 +22,11 @@ def _is_latin_base(char: str) -> bool:
 
 
 def _fold_accents(text: str) -> str:
-    """`text` with each Latin accented letter reduced to its base letter.
+    """`text` with each Latin accented letter reduced to its base letter, so "Český" matches
+    "Cesky".
 
-    NFKD decomposes an accented letter into the base letter plus one or more
-    combining marks; dropping marks of category Mn ("Cesky" from "Český")
-    lets a requirement typed with diacritics match a source spelled without
-    them, or the other way round. A mark is only dropped when the base
-    character it decomposed from is Latin: the same decomposition also
-    separates a Japanese kana from its voiced-sound mark ("か" from "が"), a
-    Devanagari consonant from its nukta ("क" from "क़"), and other scripts'
-    marks from their base letters, and those pairs name different characters
-    once the mark is gone. What survives is renormalised to NFC, so a kept
-    mark recomposes with its base into the precomposed form the rest of this
-    module tokenizes.
+    A mark on another script's base stays, since it makes another character, as a voiced kana or a
+    Devanagari nukta does. NFC puts it back together with its base.
     """
     decomposed = unicodedata.normalize("NFKD", text)
     kept: list[str] = []
@@ -88,31 +72,14 @@ def _words(text: str) -> list[str]:
 
 
 def _tokens(text: str) -> tuple[str, ...]:
-    """`text` split into lowercase word tokens, on every run of
-    non-word characters, every camelCase boundary, and every
-    acronym-to-word boundary.
+    """`text` split into lowercase word tokens, on non-word characters, camelCase and
+    acronym-to-word boundaries.
 
-    A source is spelled differently on the two sides: a requirement names
-    "World Development Indicators" while the provenance serving it spells the
-    same name "WorldDevelopmentIndicators", and a ref prefixes it further
-    ("dc/base/WorldDevelopmentIndicators"). Splitting on word boundaries
-    (non-word-character runs, a lower-to-upper transition inside one word,
-    and an upper-to-upper-then-lower transition such as "UNICEFData") reads
-    "WorldDevelopmentIndicators" as `("world", "development", "indicators")`,
-    the same tokens spaces would have given, without
-    collapsing the name to one blob a short, unrelated word could contain a
-    substring of. A digit and the capital after it split only where the
-    capital starts a word ("Covid19Deaths"), so "DAC2A" and "DAC2a", one
-    table's name in two cases, are the one token `dac2a`. Matching is
-    Unicode-aware in both directions: Latin accents are folded before
-    splitting, so "Český" and "Cesky" tokenize the same,
-    while a mark on a non-Latin base is left alone (recomposed with it into
-    one code point by NFC where composition allows, kept as base-plus-mark by
-    `_words` where it does not), so "が" and "か", or "क़" and "क", keep
-    tokenizing as the distinct characters they are. The word boundary itself
-    is a Unicode word character, not `[a-zA-Z0-9]`, so a name in a non-Latin
-    script still splits on punctuation and case rather than vanishing letter
-    by letter.
+    One source is spelled "World Development Indicators" and "dc/base/WorldDevelopmentIndicators",
+    and whole tokens match the two without a short word matching inside a longer one. A digit and
+    the capital after it split only where the capital starts a word, so "DAC2A" and "DAC2a", one
+    table's name, are one token. Word characters are Unicode's, so a name in another script keeps
+    its letters.
     """
     folded = _fold_accents(text)
     tokens = [piece.casefold() for word in _words(folded) for piece in CAMEL_BOUNDARY.split(word)]
@@ -120,7 +87,6 @@ def _tokens(text: str) -> tuple[str, ...]:
 
 
 def _contains_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
-    """Whether `needle`'s tokens appear contiguously, in order, inside `haystack`."""
     if not needle:
         return False
     width = len(needle)
@@ -130,15 +96,9 @@ def _contains_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
 
 
 def _mentions(field: str | None, wanted: str) -> bool:
-    """Whether `field` and `wanted` name the same source, loosely.
-
-    Either side's token run containing the other's counts, so a label naming
-    the source and a table ("OECD DAC CRS table 2a") matches the source
-    alone. Comparison works on whole tokens: a short source name like "IDA"
-    matches the word "IDA", not the three letters that happen to fall
-    consecutively inside "Guidance". An empty token run matches nothing: a
-    name made only of punctuation, or an empty one, would otherwise be
-    contained in every source.
+    """Whether `field` and `wanted` name the same source: one's tokens contain the other's as a run,
+    so "OECD DAC CRS table 2a" matches the source alone. Whole tokens keep "IDA" from matching
+    inside "Guidance". An empty token run matches nothing, or it would be in every source.
     """
     if not field:
         return False
@@ -150,10 +110,8 @@ def _mentions(field: str | None, wanted: str) -> bool:
 
 
 def source_requirement_matches(*, requirement: DatasetRequirement, source: SelectedSource) -> bool:
-    """Whether this source already confirms the requirement's source constraint and series code.
-
-    A requirement stating a `source_code` is confirmed only by a source whose
-    `exact_codes` hold it. A source that states no exact codes confirms none.
+    """Whether this source confirms the requirement's source constraint and series code. A source
+    that states no exact codes confirms no `source_code`.
     """
     if requirement.source_code is not None and requirement.source_code not in source.exact_codes:
         return False
@@ -161,8 +119,6 @@ def source_requirement_matches(*, requirement: DatasetRequirement, source: Selec
 
 
 def names_source(source: SelectedSource, text: str) -> bool:
-    """Whether `text` names the source of `source`: Search resolved it to that source, or
-    its provenance's ref or label states it."""
     return (
         source_constraint_matches(source.resolved_sources, text=text, ref=None, exclude=False)
         or _mentions(source.provenance_ref, text)
@@ -177,11 +133,8 @@ def source_issues(
     *,
     breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
-    """`SOURCE_PIN_MISMATCH` when the evidence is not the definition the requirement pins.
-
-    A pin names one exact definition, so a differing `spec_id` is an error. A retrieval that
-    read the `approved` source (`reads_as_asked`), summed or broken down where the plan asks it, is held to
-    the pin by the approved id.
+    """A retrieval that read the `approved` source, summed or broken down where the plan asks it, is
+    held to the pin by the approved id.
     """
     issues: list[EvidenceIssue] = []
     as_approved = approved is not None and reads_as_asked(evidence, approved, breakdown=breakdown)
@@ -204,8 +157,8 @@ def source_issues(
         mentions = evidence.resolved_sources
         if approved is not None and as_approved:
             mentions = approved.resolved_sources
-        # Search resolves aliases and collection names against its catalogue.
-        # Only the constraints attached to this answer can confirm the ask.
+        # Search resolves aliases and collection names against its catalogue, so only the
+        # constraints attached to this answer can confirm the ask.
         confirmed = source_constraint_matches(
             mentions,
             text=requirement.source,

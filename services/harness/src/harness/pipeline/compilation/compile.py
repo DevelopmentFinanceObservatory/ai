@@ -1,26 +1,9 @@
 """Compile a plan's translation into the workflow that runs it.
 
-`compile_plan` is code, not judgement. It proves that every requirement the
-plan states is carried out, exactly once, by an operation that repeats its
-calculation fields (`harness.plan.model.proof.mismatches`); checks each retrieval names
-the source discovery selected for its own requirement; maps each operation to
-a tool through the capability table; writes every tool argument itself -- a
-column name from the frame grammar, an entity binding from the source's own
-roles and values, a frame reference as a `Binding` -- and validates the
-result against the live tool surface. It reports every issue it finds in one
-pass, so a failed attempt comes back with all of them, and it returns a
-`Workflow` only when it found none.
-
-A retrieval is a legal terminal when its frame answers a question that asks
-to see a level or a trend for named entities, carrying one series per entity
-for a chart to draw: under `harness.plan.checks.references.AnswerMode.SERIES` whether or not a
-calculation reads it, and under `AnswerMode.COMPUTED` only when one does and
-an ask names it in `Plan.answered`. Any terminal may also be read by another
-operation. Those gates are the plan's own. `Plan._references_resolve`
-rejects an unread dataset requirement under `AnswerMode.COMPUTED` before a
-translation naming it as terminal ever reaches here, so this module states no
-`answer_mode` check of its own, and its operation graph mirrors the requirement
-graph the plan already validated. Nothing here reads a claim.
+It reports every issue in one pass, so a failed attempt comes back with all of them, and returns a
+`Workflow` only when it found none. It has no `answer_mode` check, since the plan rejects an unread
+dataset requirement under `AnswerMode.COMPUTED` before a translation naming it as terminal reaches
+here.
 """
 
 from __future__ import annotations
@@ -54,35 +37,24 @@ def compile_plan(
     discovered: Mapping[str, SelectedSource],
     capabilities: Sequence[ToolCapability] = CAPABILITIES,
 ) -> CompileResult:
-    """Compile `translation` against `plan`, the live `schemas`, and the discovered sources.
-
-    Args:
-        plan: The plan whose requirements the translation resolves.
-        translation: The translator's proposal.
-        schemas: The live tool surface, keyed by tool name.
-        discovered: The source discovery recorded for this plan, keyed by
-            *requirement id* -- the one source discovery selected for that
-            requirement's retrieval.
-        capabilities: The mapping table; the module default in production.
-
-    Returns:
-        A `CompileResult` carrying the workflow, or every issue found.
+    """Compile `translation` against `plan` and the live tool `schemas`. `discovered` is keyed by
+    requirement id.
     """
     build = Build(plan, translation, schemas, discovered, capabilities)
     build.run()
-    # Sorted, like the steps, so that two translations naming the same
-    # operations compile to the same workflow and so the same revision.
+    # Sorted, like the steps, so that two translations naming the same operations compile to the
+    # same revision.
     warnings = tuple(sorted(build.warnings, key=_warning_key))
     if build.issues:
         return CompileResult(issues=tuple(build.issues), warnings=warnings)
     unbuilt = sorted(set(build.order) - set(build.steps))
     if unbuilt:
-        # Every path that skips a step reports an issue first; reaching here
-        # means one did not, which is a fault in this module.
+        # Every path that skips a step reports an issue first, so reaching here is a fault in this
+        # module.
         raise RuntimeError(f"no step was built for {unbuilt!r} and no issue explains why")
     workflow = build.workflow(warnings)
-    # One population is written on every rolling step of a group. A group whose
-    # steps disagree is a fault in this module, so it is raised here and not reported.
+    # A rolling group whose steps disagree on its population is a fault in this module, so it is
+    # raised here and not reported.
     anchor_groups(workflow)
     return CompileResult(workflow=workflow, warnings=warnings)
 
@@ -97,8 +69,6 @@ class Build(
     StepBuilder,
     ArgumentWriter,
 ):
-    """One compilation's working state: what has been checked and what was built."""
-
     def run(self) -> None:
         self._index_operations()
         self._check_requirements_satisfied()
@@ -110,8 +80,8 @@ class Build(
         self._check_source_width()
         self._check_capabilities()
         self._build_steps()
-        # A whole whose source and sum disagree is proposed again before anything
-        # reading it is judged (`_check_whole_sum`), so only its own issue stands.
+        # A whole whose source and sum disagree is proposed again before anything reading it is
+        # judged, so only its issue stands.
         self.issues = [
             issue
             for issue in self.issues
@@ -121,7 +91,6 @@ class Build(
         ]
 
     def workflow(self, warnings: tuple[EvidenceIssue, ...]) -> Workflow:
-        """Build the workflow, every sequence of it in the canonical order `self.order` fixes."""
         retrieves = [
             op
             for op_id in self.order
@@ -144,9 +113,9 @@ class Build(
         )
 
     def _stored_source(self, op: RetrieveOperation) -> SelectedSource:
-        """The source the workflow stores for `op`: the one compile read, with a whole's
-        name facts as discovery found them, since the view of its part's
-        (`sources_named_by_parts`) is derived again by every reader."""
+        """The source the workflow stores for `op`, with a whole's name facts as discovery found
+        them, since every reader derives the view of its part's again.
+        """
         source = self.sources[op.id]
         found = self.discovered.get(op.requirement_id)
         if found is None or self.named.get(op.requirement_id) is found:
@@ -155,15 +124,9 @@ class Build(
             update={"bound_refs": found.bound_refs, "entity_refs": found.entity_refs}
         )
 
-    # -- checks ------------------------------------------------------------------
-
     def _index_operations(self) -> None:
-        """Index the operations by id, in canonical order rather than the translator's.
-
-        Everything downstream that walks `self.operations` -- the topological
-        sort above all -- inherits this order, so two translations naming the
-        same operations in a different order compile to the same `Workflow`,
-        and so to the same approved revision.
+        """Index the operations in canonical order, which everything downstream inherits, so two
+        translations naming them in a different order compile to the same approved revision.
         """
         for operation in self.translation.operations:
             if operation.id in self.operations:

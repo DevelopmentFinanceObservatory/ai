@@ -1,141 +1,11 @@
 """Rewrites the plan revisions a conversation stores when the stored plans' form changes.
 
-`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup] [--conversation PK ...]`
-walks the harness's conversations one transaction each. `--release-backup PK [--apply]`
-deletes one conversation's before-images instead.
+A revision is the hash of the plan as stored, so a change of form (`Targets`) moves it and every
+value that names or hashes it. `Targets` is the identity in this release.
 
-A plan's revision is the hash of the plan as stored (`harness.plan.model.plan.plan_revision`).
-When a release changes the stored form of a plan, a run submission or a run record
-(`Targets`), the plan's revision moves, and with it every value that names or
-hashes it: the revision tokens in every json and jsonb column of the
-conversation's rows, their 12-character prefixes in model-facing text
-(`harness.cards.records.plan.PlanRecord`), each run's `submission_digest` and
-`idempotency_key`, its `run_keys` row, the `run_plans` row and the
-`turn_specs.digest` of a changed block, and the hash a turn's inputs keep of
-the carried conversation they open on (`harness.turn.slots.asks.CarriedRef`). A
-request run the removed direct-recipe
-route admitted is keyed by its workflow's digest
-(`harness.db.legacy_request_runs.legacy_graph_digest`) instead, which moves the same
-way. `Targets` is the identity in this release, so nothing moves and a run
-reports what a later one would find.
-
-For each conversation:
-
-1. Lock its row `FOR UPDATE NOWAIT`; a refused lock is `busy`. Every lease claim,
-   save, renewal and fenced write takes the same row, so a turn that starts
-   meanwhile waits and then reads the rewritten rows.
-2. Check it is idle: its lease is unset or lapsed on the store's clock. A paused
-   turn holds no lease and counts as idle.
-3. Map every plan it stores, at any depth and inside JSON strings, from its
-   stored revision (`legacy_revision`) to the revision of its target form, but
-   only when `legacy_revision` and the live model's `plan_revision` agree on the
-   target (`model_drift` otherwise). A plan card the `approve` node pauses on
-   (`harness.plan.card.plan_card`) is read as the plan it offers, and its
-   `revision` must be that plan's (`verify_failed` otherwise); the rewrite
-   reshapes the plan and keeps the card's other keys, and the revision moves
-   with the plan's tokens. A map that sends two revisions to one, one
-   to two, or one onto a value the conversation already holds is a `collision`.
-4. Verify before writing: each `run_plans` row is stored under its plan's
-   revision (or its workflow's digest), each approved plan under its approval,
-   each run's digest and key recompute from its stored rows, and each
-   `turn_specs.digest` from its block. A run the removed ADK importer stored
-   with no submission has its key verified alone and keeps its digest.
-5. Substitute the tokens inside the decoded string values, writing back only the
-   token's own characters, so every other byte stays; a token that is itself
-   written with escapes is refused (`token_mismatch`). Rewrite shapes where the
-   column's text round-trips, recompute the derived values, record the
-   conversation and the targets' name in `plan_rewrite_conversations`, its map in
-   `plan_rewrite_maps` and whole-row before-images in `plan_rewrite_backup` (for
-   inspection only), bump the conversation's `version` and that of each cursor
-   whose row or child rows changed, and clear a lapsed lease, so a stalled
-   holder's renewal and fenced writes fail. The before-images cover every row
-   the write changes, the conversation's row and each bumped cursor's included.
-6. When the rewrite changes the conversation, check the rows it will write,
-   before writing them (`_check_after`). Read as they stand, they must pass
-   steps 3 and 4 with no revision moving. The stored revisions must be exactly
-   the map's image of those stored before, and no decoded string may name a
-   moved revision or its prefix. Any disagreement, such as a plan whose hashed
-   text named another plan's prefix, is a `revision_mismatch`.
-
-A conversation that fails a check stays byte-equal and is reported in the
-remainder by reason. Transcripts (`agent_records.body`) take token substitution
-only.
-
-Modes: `--count` reads every conversation in a read-only transaction and locks
-no row; like every mode it takes this tool's session advisory lock and, per
-conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
-a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
-refuses while any conversation is unconverted to `/v2` datasets, because loading
-one converts it and records the conversion in those tables.
-
-This tool's own rewrite has no restore: its before-images are for inspection,
-`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote,
-and a faulty apply is fixed forward. The `/v2` conversion's before-images, which
-`harness.db.price_key_rewrite` and a load write, are restored by
-`harness.db.conversion_restore`, the way back from `/v2`. So `--drop-backup` keeps
-every row of a conversation (`_HELD`) whose latest conversion is younger than
-`ROLLBACK_WINDOW_DAYS` (`rollback_window`), by the time its before-image was taken
-(`plan_rewrite_backup.taken_at`), or whose conversion refused a dataset
-(`conversion_refusals`, recorded under `CONVERSION_WITH_REFUSALS_TARGETS`, or a turn
-record holding a history stub), at any age, since its before-image is the one place
-the refused dataset's blocks survive. It refuses with exit 1, changing nothing,
-when `plan_rewrite_backup` holds rows and either other record table is missing. It
-reads and writes under a SHARE ROW
-EXCLUSIVE lock on the three tables, so no conversion writes them meanwhile, and
-gives up as `busy` (exit 3, nothing changed) when the lock is not granted within
-`DROP_LOCK_TIMEOUT_S` or the database ends it as a deadlock. With none kept it drops the tables. With any kept it deletes
-the `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other conversation,
-keeps `plan_rewrite_conversations` whole, so a restore names a conversation whose
-before-images it deleted `no_backup`, prints one line per kept conversation with
-its reason and the time it can be dropped (`droppable_at`, null for
-`conversion_refusals`), lists the kept ones in the summary's `remainder`, and exits
-1. No flag overrides the hold.
-
-`--release-backup PK` deletes the `plan_rewrite_backup` and `plan_rewrite_maps` rows of
-conversation `PK`, for a `conversion_refusals` hold whose refused datasets an operator
-has exported or given up. It runs in one transaction under the same locks, rolled back
-unless `--apply` is given, and prints the rows it deleted by table. It refuses with
-exit 1, changing nothing, when no before-image of a conversion is held for `PK`, or
-when its latest conversion's is not yet older than `ROLLBACK_WINDOW_DAYS`. Before-images
-other rewrites took do not count towards the age, and are deleted with the rest. It
-keeps the `plan_rewrite_conversations` row, so a restore names it `no_backup`.
-
-Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id (`conversation`),
-then one summary line. `--count` prints no conversation's line, and its summary's
-`remainder` counts the conversations left by reason. No mode prints a public id
-(`conversations.conversation_id`), which opens a guest's conversation. `--count
---ids-to PATH` writes the conversations' lines, each with its `conversation_id`, to
-a new local file or a new `gs://` object, with one line for every conversation
-`--conversation` names; it exits 1 when that cannot be written. An error on stderr
-is named by its class and SQLSTATE, since its message can quote a stored value.
-A conversation's line lists up to 20 problems in `details`, each with its reason, its row, and,
-for `unreadable` and `model_drift`, the code and path or the
-hash and its prefixes. A path names only declared fields, with `[key]` for any
-other part, so none holds a user's text. An `extra_forbidden` error adds the
-forbidden key's name when it is a short lowercase identifier (`offending_key`,
-else `<undeclared>`), and a `value_error` the exception's class
-(`error_class`). A plan drift adds the `Plan` fields whose hashed form differs
-(`fields`). A problem in a plan found inside another value adds the containers
-it was found through (`found_at`, such as `object>text>plan`, or
-`card>plan` for a plan card's plan).
-
-Exit status: 0 when nothing is left over. 1 when the database refused or when a
-conversation lands in the remainder for a reason other than `busy`. Among those
-reasons, `error` is an exception a target or the analysis raised, or a database
-error, after which the sweep goes on. A lost connection also records `error`,
-or `commit_unknown` when the commit failed and may have landed, and it ends the
-sweep, listing the conversations never reached as `not_reached`. A
-`commit_unknown` line says how to settle it: a `plan_rewrite_conversations` row
-for the run's `rewrite_id` and that conversation means the commit landed, since
-the row is written in the same transaction. Then a dry run of that conversation
-shows what is left. 3 when only `busy` conversations remain, so
-the runbook runs it again. 2 on a usage error or with no or an invalid database
-configuration.
-
-The module connects as the harness does (`harness.settings.Settings`,
-`harness.db.engine.build_database`).
+A conversation that fails a check stays byte-equal. This rewrite has no restore: a faulty apply is
+fixed forward. The report has no public id (`conversations.conversation_id`), which opens a guest's
+conversation, and no stored value, which can be a user's words.
 """
 
 from __future__ import annotations
@@ -184,6 +54,7 @@ from harness.db.legacy_steps import (
     legacy_revision_content,
 )
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.db.version_1 import scope_names
 from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
 from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
@@ -204,7 +75,7 @@ _log = logging.getLogger(__name__)
 
 _PREFIX: Final = 12
 _TOKEN: Final = re.compile(r"(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{12})(?![0-9a-f])")
-# A JSON string literal in JSON text. Outside strings JSON holds no quote.
+# Outside strings JSON has no quote.
 _STRING: Final = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
 _ESCAPES: Final = {
     '"': '"',
@@ -216,11 +87,9 @@ _ESCAPES: Final = {
     "r": "\r",
     "t": "\t",
 }
-# The keys that mark a stored `harness.plan.model.plan.Plan`; a `PlanRecord` holds no
-# `evidence_requirements`, a submission no `question`.
+# A `PlanRecord` has no `evidence_requirements` and a submission no `question`, so these keys mark a
+# stored `Plan`.
 _PLAN_KEYS: Final = frozenset({"question", "evidence_requirements", "decisions"})
-# The keys that mark a plan card (`harness.plan.card.plan_card`): a plan's, and
-# those every card adds to it.
 _CARD_KEYS: Final = _PLAN_KEYS | PLAN_CARD_REQUIRED_KEYS
 
 
@@ -230,11 +99,9 @@ def _same(value: Json) -> Json:
 
 @dataclass(frozen=True, kw_only=True)
 class Targets:
-    """The form a rewrite moves a stored plan, run submission and run record to,
-    each as a rewrite of a stored one.
-
-    `name` is what an apply records for each conversation it writes
-    (`plan_rewrite_conversations`)."""
+    """The form a rewrite moves stored values to. An apply records `name` for each conversation it
+    writes.
+    """
 
     name: str
     plan: Rewrite = _same
@@ -242,11 +109,10 @@ class Targets:
     record: Rewrite = _same
 
 
-# The form this release moves stored plans to: the identity.
 CURRENT_TARGETS: Final = Targets(name="identity")
 
-# The rows a rewrite leaves are already in target form, so `_check_after`
-# verifies them as they stand, whatever `CURRENT_TARGETS` is.
+# The rows a rewrite leaves are already in target form, so `_check_after` verifies them as they
+# stand.
 _AS_STORED: Final = Targets(name="as-stored")
 
 
@@ -266,7 +132,6 @@ class Reason(StrEnum):
     ERROR = "error"
     COMMIT_UNKNOWN = "commit_unknown"
     NOT_REACHED = "not_reached"
-    # The two reasons `--drop-backup` keeps a conversation's before-images (`_HELD`).
     ROLLBACK_WINDOW = "rollback_window"
     CONVERSION_REFUSALS = "conversion_refusals"
 
@@ -278,15 +143,10 @@ class Mode(StrEnum):
     DROP_BACKUP = "drop_backup"
 
 
-# --- the tables -------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class _Table:
     name: str
     key: tuple[str, ...]
-    # How a row reaches its conversation: its own id, its `conversation`, or its
-    # `turn`'s cursor.
     scope: str
     columns: tuple[str, ...]
     jsonb: bool
@@ -356,14 +216,13 @@ TABLES: Final = (
     ),
 )
 _BY_NAME: Final = {table.name: table for table in TABLES}
-# The tables whose key a rewrite can move, so a rewrite replaces their rows.
+# The tables whose key a rewrite can move.
 _REKEYED: Final = frozenset({"run_plans", "run_keys"})
 
 
 @dataclass(frozen=True)
 class Row:
-    """One stored row: its key, each json or jsonb column's text, its plain text
-    columns, and the whole row as `row_to_json` writes it (the before-image)."""
+    """One stored row. `whole` is the before-image, as `row_to_json` writes it."""
 
     table: str
     key: tuple[Any, ...]
@@ -372,11 +231,7 @@ class Row:
     plain: Mapping[str, Any] = field(default_factory=dict)
 
 
-# --- walking stored JSON ---------------------------------------------------------
-
-
 def _nested(text: str) -> JsonValue | None:
-    """The JSON object or array a string holds, or `None` when it holds neither."""
     stripped = text.lstrip()
     if not stripped or stripped[0] not in "{[":
         return None
@@ -388,8 +243,9 @@ def _nested(text: str) -> JsonValue | None:
 
 
 def _strings(value: JsonValue) -> Iterator[str]:
-    """Every string `value` holds, keys included, with each string that holds JSON
-    walked in place of its text."""
+    """Every string in `value`, keys included, with a string that is JSON walked in place of its
+    text.
+    """
     if isinstance(value, dict):
         for key, member in value.items():
             yield key
@@ -410,29 +266,24 @@ def _is_plan(value: object) -> bool:
 
 
 def _card_plan(value: JsonValue) -> Json | None:
-    """The plan a plan card `value` offers: the card less the keys a card adds
-    (`PLAN_CARD_KEYS`). `None` when `value` holds no card's keys, so a dict
-    holding a plan's keys beside any other is read whole as a plan, and
-    refused."""
+    """The plan a plan card offers, `None` when `value` lacks a card's keys. A dict with a plan's
+    keys beside any other is then read whole as a plan, and refused.
+    """
     if not isinstance(value, dict) or not value.keys() >= _CARD_KEYS:
         return None
     return {key: member for key, member in value.items() if key not in PLAN_CARD_KEYS}
 
 
 class _Found(NamedTuple):
-    """A stored plan, the route it was found through, and the card that offers
-    it, `None` for a plan stored on its own."""
-
     route: str
     plan: Json
     card: Json | None
 
 
 def plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
-    """Every stored plan `value` holds, at any depth and inside JSON strings, each
-    with its route: the kinds of container `_is_plan` matched it through
-    (`object`, `list`, `text` for a JSON string, `card` for a plan card)
-    ending in `plan`."""
+    """Every stored plan in `value`, at any depth and inside JSON strings, with the kinds of
+    container it was found through (`object`, `list`, `text`, `card`), ending in `plan`.
+    """
     if (plan := _card_plan(value)) is not None:
         assert isinstance(value, dict)
         yield _Found(">".join((*route, "card", "plan")), plan, value)
@@ -450,8 +301,6 @@ def plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
 
 
 def _legacy_shapes(value: JsonValue) -> int:
-    """How many tool holders `value` names as `{"server", "name"}`, at any depth and
-    inside JSON strings."""
     if isinstance(value, dict):
         tool = value.get("tool")
         own = int(isinstance(tool, dict) and set(tool) == {"server", "name"})
@@ -464,18 +313,18 @@ def _legacy_shapes(value: JsonValue) -> int:
 
 
 class _NotRoundTripError(Exception):
-    """A stored text a rewrite would have to re-encode, which no writer's encoder
-    reproduces."""
+    """A stored text a rewrite would have to re-encode, which no writer's encoder reproduces."""
 
 
 class EscapedTokenError(Exception):
-    """A token written with escapes in the stored text, which a substitution could
-    not replace without re-encoding its neighbours."""
+    """A token written with escapes, which a substitution could not replace without re-encoding its
+    neighbours.
+    """
 
 
 def _encoders() -> tuple[Callable[[JsonValue], str], ...]:
-    # `to_json_param` (json.dumps) writes the columns, and `model_dump_json`
-    # writes a plan into a JSON string compact and unescaped.
+    # `to_json_param` writes the columns, and `model_dump_json` writes a plan into a JSON string
+    # compact and unescaped.
     return (
         to_json_param,
         lambda value: json.dumps(value, separators=(",", ":"), ensure_ascii=False),
@@ -483,8 +332,6 @@ def _encoders() -> tuple[Callable[[JsonValue], str], ...]:
 
 
 def _rewritten_plan(value: Json, rewrite: Rewrite) -> Json:
-    """The plan `value` rewritten by `rewrite`; a plan card's plan rewritten,
-    with the keys the card adds after it."""
     plan = _card_plan(value)
     if plan is None:
         return rewrite(value)
@@ -493,9 +340,9 @@ def _rewritten_plan(value: Json, rewrite: Rewrite) -> Json:
 
 
 def _reshape(value: JsonValue, rewrite: Rewrite) -> JsonValue:
-    """`value` with every plan it holds rewritten by `rewrite` (`_rewritten_plan`),
-    a JSON string re-encoded only where one of the writers' encoders gives back
-    its text."""
+    """`value` with every plan rewritten. A JSON string is re-encoded only where a writer's encoder
+    gives back its text.
+    """
     if _is_plan(value):
         assert isinstance(value, dict)
         return _rewritten_plan(value, rewrite)
@@ -514,12 +361,8 @@ def _reshape(value: JsonValue, rewrite: Rewrite) -> JsonValue:
     return value
 
 
-# --- substituting tokens in place ------------------------------------------------
-
-
 def _decoded(body: str) -> list[tuple[str, int, int, bool]]:
-    """Each character a JSON string literal's `body` decodes to, with the span of
-    `body` it was written as and whether it was written as itself."""
+    """Each character `body` decodes to, its span in `body`, and whether it was written as itself."""
     chars: list[tuple[str, int, int, bool]] = []
     index = 0
     while index < len(body):
@@ -546,12 +389,10 @@ def _decoded(body: str) -> list[tuple[str, int, int, bool]]:
 
 
 def _edits(text: str, lookup: Mapping[str, str]) -> list[tuple[int, int, str]]:
-    """The spans of JSON text `text` to replace, each a token `lookup` maps, found
-    in the decoded string values (nested JSON strings included) and named by the
-    characters that wrote it.
+    """The spans of `text` to replace, each a token `lookup` maps, found in the decoded strings.
+    Only the token's characters are replaced, so every other byte stays.
 
-    Raises:
-        EscapedTokenError: A token is written with an escape.
+    Raises `EscapedTokenError` when a token is written with an escape.
     """
     edits: list[tuple[int, int, str]] = []
     for literal in _STRING.finditer(text):
@@ -605,33 +446,24 @@ def _counted(value: JsonValue, lookup: Mapping[str, str] | frozenset[str]) -> in
 
 
 def _lookup(revisions: Mapping[str, str]) -> dict[str, str]:
-    """Each mapped revision and its 12-character prefix, to what it becomes."""
     lookup = dict(revisions)
     lookup.update({old[:_PREFIX]: new[:_PREFIX] for old, new in revisions.items()})
     return lookup
 
 
 def live_graph_digest(workflow: JsonValue) -> str:
-    """`legacy_graph_digest` as the live `Workflow` model reads `workflow`."""
     return canonical_digest(revision_content(Workflow.model_validate(workflow)))
 
 
-# --- the analysis of one conversation ------------------------------------------------
-
-
-# Where a problem was read: table, row key, and column (`None` when the check
-# reads more than one of the row's columns).
+# Table, row key, and column, `None` when the check reads more than one column.
 type _Where = tuple[str, tuple[Any, ...], str | None]
 
 
 @dataclass
 class Analysis:
-    """What one conversation stores and what a rewrite would write.
-
-    `reason` is set when the conversation is left as it is. `revisions` maps each
-    revision that moves to its new value. `updates` maps a row's table and key to
-    the new text of each column that changes. `run_plans` and `run_keys` are the
-    rows that replace those tables' rows, or `None` when they stay."""
+    """What one conversation stores and what a rewrite would write. `reason` is set when it is left
+    as it is.
+    """
 
     reason: Reason | None = None
     problems: Counter[str] = field(default_factory=Counter)
@@ -650,8 +482,6 @@ class Analysis:
     updates: dict[tuple[str, tuple[Any, ...]], dict[str, str]] = field(default_factory=dict)
     run_plans: list[tuple[str, str]] | None = None
     run_keys: list[tuple[str, str]] | None = None
-    # One entry per refusal, in the order found: its reason, where it was read,
-    # and, for `unreadable` and `model_drift`, what failed.
     details: list[dict[str, JsonValue]] = field(default_factory=list)
 
     @property
@@ -659,8 +489,6 @@ class Analysis:
         return bool(self.updates) or self.run_plans is not None or self.run_keys is not None
 
     def refuse(self, reason: Reason, at: _Where | None = None, **detail: JsonValue) -> None:
-        """Count `reason`, and record it with the row it was read from (`at`:
-        table, row key, and column, or `None` for a check over several rows)."""
         self.problems[reason] += 1
         entry: dict[str, JsonValue] = {"reason": reason.value}
         if at is not None:
@@ -672,22 +500,19 @@ class Analysis:
         self.details.append({**entry, **detail})
 
 
-# The models the analysis validates stored values with, by the title a
-# validation error names.
+# By the title a validation error names.
 _VALIDATED: Final[dict[str, type[pydantic.BaseModel]]] = {
     model.__name__: model for model in (Plan, Workflow, Submission, RunRecord)
 }
 
 
 def _unreadable(exc: Exception) -> dict[str, JsonValue]:
-    """The code and path of a read error, holding no stored value. An
-    `UnreadablePlanError` gives its own: its path is built from declared field
-    names, `[key]` and list indexes. A validation error gives its first error's
-    type and `_field_path`, plus, for an `extra_forbidden` error, the undeclared
-    key's name when `_SAFE_KEY` allows it, and for a `value_error`, the class of the
-    exception a validator raised. Pydantic does not say which validator raised it.
-    Anything else, or an error of no readable shape, gives `validation.unknown` at
-    `[?]`."""
+    """The code and path of a read error, with no stored value: a path is built from declared field
+    names, `[key]` and list indexes alone.
+
+    An undeclared key is named only when `_SAFE_KEY` allows it. A `value_error` adds the exception's
+    class, since pydantic does not say which validator raised it.
+    """
     if isinstance(exc, UnreadablePlanError):
         return {"code": exc.code.value, "path": exc.path}
     try:
@@ -706,10 +531,8 @@ def _unreadable(exc: Exception) -> dict[str, JsonValue]:
         return {"code": "validation.unknown", "path": "[?]"}
 
 
-# A key a model forbids is not a declared field, so its name can hold stored
-# text (a country, a sentence). It is logged only when it looks like an
-# identifier a writer could have emitted, which a name of user text cannot be
-# relied on to; anything else is `<undeclared>`.
+# A forbidden key is not a declared field, so its name can be stored text. It is logged only when it
+# looks like an identifier a writer could have emitted.
 _SAFE_KEY: Final = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 
 
@@ -718,12 +541,9 @@ def _safe_key(key: object) -> str:
 
 
 def _field_path(model: type[pydantic.BaseModel] | None, loc: Sequence[int | str]) -> str:
-    """`loc` with each part written only when it is a field `model` declares at
-    that level, list indexes as `[i]`, and every other part as `[key]`.
-
-    The walk follows each field's annotation through lists, dicts, optionals and
-    unions of models. A union's tag selects its member and adds nothing to the
-    path. Once the walk cannot tell the type, every later name is `[key]`."""
+    """`loc` with each part `[key]` unless it is a field `model` declares at that level, since a key
+    can be stored text. Once the walk cannot tell the type, every later name is `[key]`.
+    """
     path = ""
     at: Any = model
     for part in loc:
@@ -760,7 +580,6 @@ def _field_path(model: type[pydantic.BaseModel] | None, loc: Sequence[int | str]
 
 
 def _unwrapped(annotation: Any) -> Any:
-    """`annotation` without `Annotated` and without `None` in a union."""
     while True:
         origin = typing.get_origin(annotation)
         if origin is typing.Annotated:
@@ -775,8 +594,6 @@ def _unwrapped(annotation: Any) -> Any:
 
 
 def _member(annotation: Any, tag: str) -> type[pydantic.BaseModel] | None:
-    """The model in union `annotation` that `tag` selects: by class name, or by
-    a literal value one of its fields declares."""
     if typing.get_origin(annotation) not in (typing.Union, types.UnionType):
         return None
     for arg in typing.get_args(annotation):
@@ -795,8 +612,6 @@ def _member(annotation: Any, tag: str) -> type[pydantic.BaseModel] | None:
 def _drift(
     name: str, stored: str, live: str, *, fields: list[str] | None = None
 ) -> dict[str, JsonValue]:
-    """Which hash the frozen and live models disagree on, with each value's
-    prefix and, when known, the declared fields whose canonical form differs."""
     detail: dict[str, JsonValue] = {
         "hash": name,
         "stored": stored[:_PREFIX],
@@ -808,10 +623,6 @@ def _drift(
 
 
 def _drifted_fields(target: Json, live: Plan) -> list[str]:
-    """The top-level `Plan` fields whose canonical form differs between the hashed
-    content of the stored `target` (`legacy_revision_content`) and the live plan's
-    (`revision_content`). Only declared field names are returned. The stored form
-    is the one the job already reads, so nothing old is stored to compute this."""
     stored = legacy_revision_content(target)
     now = revision_content(live, exclude={"status", "approved_revision", "approved_at"})
     assert isinstance(stored, dict)
@@ -822,7 +633,6 @@ def _drifted_fields(target: Json, live: Plan) -> list[str]:
     )
 
 
-# The order a conversation's first reason is chosen in.
 _REASON_ORDER: Final = (
     Reason.UNREADABLE,
     Reason.RUN_PLANS_MISMATCH,
@@ -845,7 +655,6 @@ def loaded(text: str | None) -> JsonValue:
 
 
 def json_object(value: JsonValue) -> Json | None:
-    """`value` as an object, read from a JSON string when it holds one."""
     if isinstance(value, str):
         value = _nested(value)
     return value if isinstance(value, dict) else None
@@ -858,12 +667,7 @@ def analyse(
     conversation_id: str,
     targets: Targets = CURRENT_TARGETS,
 ) -> Analysis:
-    """What a rewrite of the conversation `rows` hold would write, and why it would
-    leave the conversation as it is. Pure: it reads only `rows`.
-
-    `principal` and `conversation_id` are the `conversations` row's columns, which
-    a run's key hashes (`harness.pipeline.surface.context.ledger_conversation_id`).
-    """
+    """What a rewrite of the conversation would write, or why it would leave it. Pure."""
     found = Analysis()
     values = {
         (row.table, row.key, column): loaded(text)
@@ -898,12 +702,10 @@ def _move(found: Analysis, old: str, new: str, at: _Where) -> None:
 
 
 def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Targets) -> set[str]:
-    """Map each plan outside a transcript from its stored revision to its target's,
-    and each request run's workflow digest likewise, and check each `run_plans`
-    row is stored under one of the two. Returns every stored revision read."""
+    """Map each plan outside a transcript, and each request run's workflow digest. Returns every
+    stored revision read.
+    """
     seen: set[str] = set()
-    # Each plan read, by its fingerprint, with its stored revision (`None` when
-    # unreadable).
     read: dict[str, str | None] = {}
     for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
@@ -919,7 +721,9 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
                 old = legacy_revision(plan)
                 target = targets.plan(plan)
                 new = legacy_revision(target)
-                live_plan = Plan.model_validate_json(json.dumps(target))
+                named = scope_names(target)
+                read_back = legacy_revision(named)
+                live_plan = Plan.model_validate_json(json.dumps(named))
                 live = plan_revision(live_plan)
             except _READ_ERRORS as exc:
                 found.refuse(
@@ -935,12 +739,17 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
                 found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
-            if new != live:
+            if read_back != live:
                 found.refuse(
                     Reason.MODEL_DRIFT,
                     (table, key, column),
                     found_at=route,
-                    **_drift("plan_revision", new, live, fields=_drifted_fields(target, live_plan)),
+                    **_drift(
+                        "plan_revision",
+                        read_back,
+                        live,
+                        fields=_drifted_fields(named, live_plan),
+                    ),
                 )
             elif new != old:
                 _move(found, old, new, (table, key, column))
@@ -976,17 +785,18 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
 def _check_card(
     found: Analysis, card: Json | None, revision: str | None, at: _Where, route: str
 ) -> None:
-    """Refuse a plan card whose `revision` is not that of the plan it offers,
-    stored under `revision` (`None` when that plan is unreadable, already
-    refused)."""
+    """Refuse a plan card whose `revision` is not that of the plan it offers. `revision` is `None`
+    when that plan is unreadable and already refused.
+    """
     if card is not None and revision is not None and card.get("revision") != revision:
         found.refuse(Reason.VERIFY_FAILED, at, found_at=route)
 
 
 def _check_injective(found: Analysis, seen: set[str]) -> None:
-    """Refuse a map that sends two revisions, or two prefixes, to one value, or a
-    revision onto one that itself moves, or whose moving revisions share a prefix
-    with each other or with a stored revision that stays."""
+    """Refuse a map that sends two revisions or prefixes to one value or a revision onto one that
+    itself moves, or whose moving revisions share a prefix with each other or with one that
+    stays.
+    """
     news = list(found.revisions.values())
     prefixes = {new[:_PREFIX] for new in news}
     if len(set(news)) != len(news) or len(prefixes) != len(news):
@@ -1000,8 +810,6 @@ def _check_injective(found: Analysis, seen: set[str]) -> None:
 
 
 def _rewritten(found: Analysis, rows: Sequence[Row]) -> list[Row]:
-    """`rows` as the rewrite leaves them: updated texts, and the `run_plans` and
-    `run_keys` rows it replaces."""
     after: list[Row] = []
     for row in rows:
         if row.table == "run_plans" and found.run_plans is not None:
@@ -1034,18 +842,13 @@ def _check_after(
     principal: str,
     conversation_id: str,
 ) -> None:
-    """Refuse the rewrite (`revision_mismatch`) unless the rows it will write pass
-    every check an unchanged conversation passes, read as they stand.
+    """Refuse the rewrite unless the rows it will write pass every check an unchanged conversation
+    passes.
 
-    The rows are `rows` with the rewrite's updates applied and its `run_plans`
-    and `run_keys` rows in place, built before anything is written. Over them,
-    each plan's frozen and live hashes agree and match its approval, each
-    `run_plans` row sits under its plan's revision or workflow digest, each
-    run's digest and key verify, and each spec digest verifies. The stored
-    revisions must be exactly the map's image of those stored before. No decoded
-    string may name a moved revision or its prefix. A token that names no stored
-    revision passes. A substitution inside a plan's hashed text, or any
-    other path that moves a revision without the map, fails here."""
+    The stored revisions must be exactly the map's image of those stored before, and no decoded
+    string may name a moved revision or its prefix. This catches a substitution inside a plan's
+    hashed text, which moves a revision without the map.
+    """
     after = _rewritten(found, rows)
     values = {
         (row.table, row.key, column): loaded(text)
@@ -1063,14 +866,12 @@ def _check_after(
         )
         return
     if again.problems or again.revisions:
-        # What the rewritten rows failed on, row by row.
         found.refuse(Reason.REVISION_MISMATCH, found_after=[*again.details[:_DETAILS_SHOWN]])
         return
     if stored != {found.revisions.get(revision, revision) for revision in seen}:
         found.refuse(Reason.REVISION_MISMATCH)
         return
     known = seen | stored
-    # Read as the substitution reads: decoded strings, nested JSON walked.
     named = {
         token
         for value in values.values()
@@ -1089,8 +890,8 @@ class _Run:
     key: tuple[Any, ...]
     record: Json
     request: bool
-    # False for a run the removed ADK importer stored with no submission, whose
-    # digest covers a submission the conversation does not hold.
+    # False for a run the removed ADK importer stored with no submission, so its digest cannot be
+    # checked.
     submitted: bool = True
 
 
@@ -1102,10 +903,9 @@ def _check_runs(
     principal: str,
     conversation_id: str,
 ) -> list[_Run]:
-    """Verify each run's stored digest and key against its stored rows, the live
-    model's digest against the frozen one, and a request run's workflow digest.
-    A run stored with `runs.submission` NULL, as the removed ADK importer stored
-    one, has its key verified alone."""
+    """Verify each run's stored digest and key against its stored rows and the live model. A run
+    with no submission, as the removed ADK importer stored it, has its key verified alone.
+    """
     ledger_id = ledger_conversation_id(principal, conversation_id)
     keys = {row.key[1] for row in rows if row.table == "run_keys"}
     plan_revisions = {row.key[1] for row in rows if row.table == "run_plans"}
@@ -1143,7 +943,7 @@ def _check_runs(
         read = read_run(found, row.key, record, submission, request=request)
         if read is None:
             continue
-        digest, live, graph = read
+        digest, (read_back, live), graph = read
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
         except _READ_ERRORS as exc:
@@ -1160,11 +960,11 @@ def _check_runs(
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
         elif not keyed_by_its_workflow:
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "submission"))
-        elif live != digest:
+        elif live != read_back:
             found.refuse(
                 Reason.MODEL_DRIFT,
                 ("runs", row.key, "submission"),
-                **_drift("submission_digest", digest, live),
+                **_drift("submission_digest", read_back, live),
             )
         else:
             runs.append(_Run(row.key, record, request))
@@ -1178,32 +978,30 @@ def read_run(
     submission: Json,
     *,
     request: bool,
-) -> tuple[str, str, str | None] | None:
-    """A run's frozen digest, its live digest and, for a request run, its
-    workflow digest, or `None`, counted as `unreadable` against the column that
-    failed: the record, the submission, or both when the frozen digest reads
-    them together."""
+) -> tuple[str, tuple[str, str], str | None] | None:
+    """A run's digests, or `None`, counted as `unreadable`, when one cannot be read."""
     try:
         source_policy = stored_run(record).authorisation.source_policy
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "record"), **_unreadable(exc))
         return None
     try:
-        held = Submission.model_validate(submission)
+        named = scope_names(submission)
+        held = Submission.model_validate(named)
         graph = legacy_graph_digest(submission.get("workflow")) if request else None
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "submission"), **_unreadable(exc))
         return None
     try:
-        digest = legacy_digest(record, submission)
+        digest, read_back = legacy_digest(record, submission), legacy_digest(record, named)
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, None), **_unreadable(exc))
         return None
-    return digest, submission_digest(submission=held, source_policy=source_policy), graph
+    live = submission_digest(submission=held, source_policy=source_policy)
+    return digest, (read_back, live), graph
 
 
 def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
-    """Verify each spec block's stored digest (`harness.turn.store._spec_digest`)."""
     for row in rows:
         if row.table != "turn_specs":
             continue
@@ -1222,7 +1020,6 @@ def _rewrite(
     principal: str,
     conversation_id: str,
 ) -> None:
-    """Fill `found.updates`, `found.run_plans` and `found.run_keys`, or count why not."""
     lookup = _lookup(found.revisions)
     arriving = frozenset(_lookup({new: new for new in found.revisions.values()}))
     texts: dict[tuple[str, tuple[Any, ...], str], str | None] = {}
@@ -1288,10 +1085,9 @@ def _rehash_carried(
     values: _Values,
     texts: dict[tuple[str, tuple[Any, ...], str], str | None],
 ) -> None:
-    """Move the hash each turn's inputs keep of the carried conversation
-    (`TurnInput.carried_from`, `harness.turn.slots.asks.CarriedRef`) when the
-    rewrite changed that conversation's text in `turn_state.carried_history`,
-    so a turn that opens on it again reads it."""
+    """Move the hash a turn's inputs keep of the carried conversation when the rewrite changed that
+    conversation's text, so a turn that opens on it again reads it.
+    """
     for row in rows:
         if row.table != "conversations":
             continue
@@ -1320,8 +1116,6 @@ def _rehash_carried(
 
 
 def _shaped(table: _Table, column: str, value: JsonValue, text: str, targets: Targets) -> str:
-    """`text` with its column's value in the target form, or `text` itself when
-    the target leaves it as it is."""
     if table.transcript or value is None:
         return text
     if table.name == "runs" and column in ("record", "submission"):
@@ -1345,9 +1139,9 @@ def _rekey_runs(
     principal: str,
     conversation_id: str,
 ) -> dict[str, str]:
-    """Recompute each run's digest and key from its rewritten rows, in `texts`,
-    and return each moved key's new key. A run with no submission keeps its
-    digest."""
+    """Recompute each run's digest and key from its rewritten rows, and return each moved key's new
+    key. A run with no submission keeps its digest.
+    """
     ledger_id = ledger_conversation_id(principal, conversation_id)
     moves: dict[str, str] = {}
     for run in runs:
@@ -1381,21 +1175,21 @@ def _redigested(
     record: dict[str, Any],
     texts: Mapping[tuple[str, tuple[Any, ...], str], str | None],
 ) -> bool:
-    """Set `record`'s digest to its rewritten submission's, after checking the
-    live model and a request run's workflow digest agree; `False`, counted,
-    when they do not."""
+    """Set `record`'s digest to its rewritten submission's. Returns `False`, counted, when the live
+    model or a request run's workflow digest disagrees.
+    """
     submission_text = texts[("runs", run.key, "submission")]
     assert submission_text is not None
     submission = json.loads(submission_text)
     read = read_run(found, run.key, record, submission, request=run.request)
     if read is None:
         return False
-    digest, live, graph = read
-    if live != digest:
+    digest, (read_back, live), graph = read
+    if live != read_back:
         found.refuse(
             Reason.MODEL_DRIFT,
             ("runs", run.key, "submission"),
-            **_drift("submission_digest", digest, live),
+            **_drift("submission_digest", read_back, live),
         )
         return False
     if run.request and not (
@@ -1444,9 +1238,6 @@ def _replace_run_keys(found: Analysis, rows: Sequence[Row], moves: Mapping[str, 
     found.run_keys = sorted(replaced.items())
 
 
-# --- the database ----------------------------------------------------------------
-
-
 _CONVERSATION_ROW: Final = (
     "SELECT id, principal, conversation_id, version, lease_segment_id, lease_expires_at, "
     "({now}) AS db_now FROM conversations WHERE id = $1"
@@ -1485,11 +1276,9 @@ async def read_rows(conn: Any, pk: int) -> list[Row]:
 
 
 async def ensure_tables(conn: Any) -> None:
-    """Create the tables `record` writes where `--drop-backup` dropped them, with
-    the record's `written_xid`, which a table an earlier release created lacks. The
-    schema migrations create them (`0007_rewrite_record_tables.sql`,
-    `0008_conversation_last_write_xid.sql`); the jobs call this under the
-    migrations' advisory lock, the request path never."""
+    """Create the record tables where `--drop-backup` dropped them, and the `written_xid` a table
+    from an earlier release lacks. Only the jobs call this, under the migrations' advisory lock.
+    """
     await conn.execute(
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
@@ -1497,7 +1286,7 @@ async def ensure_tables(conn: Any) -> None:
         f"CREATE TABLE IF NOT EXISTS {CONVERSATIONS_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, targets text NOT NULL, "
         "PRIMARY KEY (rewrite_id, conversation)); "
-        # Altered only where the column is missing, so a held table takes no lock.
+        # Altered only where the column is missing, so otherwise the table is not locked.
         "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_attribute "
         f"WHERE attrelid = '{CONVERSATIONS_TABLE}'::regclass AND attname = 'written_xid' "
         f"AND NOT attisdropped) THEN ALTER TABLE {CONVERSATIONS_TABLE} "
@@ -1519,12 +1308,12 @@ async def record(
     rewrite_id: str,
     targets: str,
 ) -> None:
-    """Record that run `rewrite_id` wrote conversation `pk` under the targets
-    named `targets`, moving `revisions` (none when only shapes moved). The record's
-    `written_xid` is this transaction's id, named in the INSERT so that a table with
-    no such column, as an image older than 0008 recreates it, fails the write where
-    a default would leave it NULL. `harness.db.conversion_restore` compares it with
-    `conversations.last_write_xid`. The tables are the migrations' (`ensure_tables`)."""
+    """Record that run `rewrite_id` wrote conversation `pk`.
+
+    The INSERT names `written_xid`, this transaction's id, so a table without the column, as an
+    image older than migration 0008 recreates it, fails the write where a default would leave it
+    NULL. A restore compares it with `conversations.last_write_xid`.
+    """
     await conn.execute(
         f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets, written_xid) "
         "VALUES ($1, $2, $3, pg_current_xact_id())",
@@ -1553,12 +1342,8 @@ async def _write(
     rewrite_id: str,
     targets: str,
 ) -> None:
-    """Write `found`'s rewrite of conversation `pk` under the targets named
-    `targets`: its record (`record`) and its before-images, then its rows."""
     await ensure_tables(conn)
     await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
-    # A cursor whose own row or any of its child rows changed: the first key part
-    # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
     cursors = sorted(
         {
             key[0]
@@ -1566,8 +1351,6 @@ async def _write(
             if name == "turn_cursors" or _BY_NAME[name].scope == "turn"
         }
     )
-    # Every row the write changes, the conversation's own and each bumped
-    # cursor's included.
     images = [
         row
         for row in rows
@@ -1628,9 +1411,6 @@ async def _write(
     await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
-# --- the report ------------------------------------------------------------------
-
-
 @dataclass
 class Summary:
     mode: Mode
@@ -1654,8 +1434,7 @@ class Summary:
     remainder: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
 
     def add(self, found: Analysis) -> None:
-        """Count what `found` read, and what it writes unless it was refused, in
-        which case only its reason counts, once."""
+        """A refused conversation counts only its first reason."""
         self.plans_read += found.plans_read
         self.runs += found.runs
         self.request_runs += found.request_runs
@@ -1711,7 +1490,6 @@ _CONVERSATION_EVENT: Final = "plan_rewrite_conversation"
 
 
 def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonValue]:
-    """A conversation's line: its row id and its outcome."""
     return {
         "event": _CONVERSATION_EVENT,
         "conversation": pk,
@@ -1720,7 +1498,6 @@ def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonVa
     }
 
 
-# How many of a conversation's problems its line lists.
 _DETAILS_SHOWN: Final = 20
 
 
@@ -1740,11 +1517,8 @@ def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, Json
     return line
 
 
-# --- the run ---------------------------------------------------------------------
-
-
-# The order every writer takes the record tables in (`record`, then the
-# before-images), so a lock on them and a conversion in flight cannot wait on each other.
+# The order every writer takes the record tables in, so a lock on them and a conversion in flight
+# cannot wait on each other.
 _RECORD_TABLES: Final = (CONVERSATIONS_TABLE, MAP_TABLE, BACKUP_TABLE)
 
 
@@ -1754,8 +1528,6 @@ class _BusyError(Exception):
 
 @dataclass(frozen=True)
 class _Pass:
-    """What every conversation of one run shares."""
-
     mode: Mode
     rewrite_id: str | None
     time_sql: str
@@ -1774,14 +1546,9 @@ async def run(
     out: TextIO = sys.stdout,
     ids: TextIO | None = None,
 ) -> int:
-    """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    print its report to `out`, and return the exit status. With `release`, delete that
-    conversation's before-images instead, committed under `Mode.APPLY` alone.
-
-    `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
-    expression a lease's expiry is compared with, the store's clock
-    (`harness.db.engine.DATABASE_NOW`). The summary line prints however the
-    run ends. `ids` gets the lines `Mode.COUNT` leaves out of `out`, with public ids.
+    """Run `mode` over `conversations` (every conversation when empty), or with `release` delete
+    that conversation's before-images, and return the exit status. `ids` gets the lines
+    `Mode.COUNT` leaves out of `out`, with public ids.
     """
     if mode is Mode.DROP_BACKUP and conversations:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
@@ -1824,14 +1591,14 @@ async def run(
                     try:
                         await conn.execute("SELECT pg_advisory_unlock($1)", RUN_LOCK_KEY)
                     except Exception as exc:
-                        # Every conversation is settled by now, so the sweep's
-                        # status stands. On a dead connection asyncpg raises
-                        # `InternalClientError` as readily as `InterfaceError`.
+                        # Every conversation is settled by now, so the sweep's status stands. On a
+                        # dead connection asyncpg raises `InternalClientError` as readily as
+                        # `InterfaceError`.
                         _log.warning("plan_rewrite: the unlock failed: %s", headline(exc))
                         usable = False
                 if not usable:
-                    # Closing the connection releases the session lock and
-                    # keeps the pool from handing it on.
+                    # Closing the connection releases the session lock and keeps the pool from
+                    # handing it on.
                     await sa_conn.invalidate()
     except DATABASE_ERRORS as exc:
         print(f"plan_rewrite: refused: {describe_failure(exc)}", file=sys.stderr)
@@ -1843,39 +1610,30 @@ async def run(
 
 DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
-# The turn state key a conversation converted to `/v2` datasets is stamped with
-# (`harness.turn.conversation.store.serialize.KEY_CONVERTED`).
+# The turn state key that marks a converted conversation. Must match
+# `harness.turn.conversation.store.serialize.KEY_CONVERTED`.
 CONVERSION_STAMP: Final = "v2_converted"
-# How many conversations are not stamped converted, each of which a load converts.
 UNCONVERTED: Final = (
     f"SELECT count(*) FROM conversations WHERE turn_state -> '{CONVERSION_STAMP}' "
     "IS DISTINCT FROM 'true'::jsonb"
 )
-# The targets a `/v2` conversion is recorded under in `plan_rewrite_conversations`
-# (`harness.db.price_key_rewrite.rewrite_conversation`): `CONVERSION_TARGETS`, or
-# `CONVERSION_WITH_REFUSALS_TARGETS` when dfo-apis refused one or more of its
-# datasets, whose blocks then survive only in the before-image.
+# What a `/v2` conversion is recorded under, the second when dfo-apis refused a dataset, whose
+# blocks then survive only in the before-image.
 CONVERSION_TARGETS: Final = "v2_conversion"
 CONVERSION_WITH_REFUSALS_TARGETS: Final = "v2_conversion_with_refusals"
-# How long `--drop-backup` keeps a `/v2` conversion's before-images, counted from the
-# conversation's latest conversion. For this long after the `/v2` turn-on, the way
-# back is the previous image plus `harness.db.conversion_restore`, which puts a
-# converted conversation back from these before-images, so dropping them inside the
-# window would leave a rolled-back release unable to read the conversation.
+# For this long after a conversation's latest `/v2` conversion the way back is the previous image
+# plus a restore from these before-images. Dropping them earlier would leave that image unable to
+# read the conversation.
 ROLLBACK_WINDOW_DAYS: Final = 7
-# The key a converted turn record keeps its history stubs under, one per reading of
-# a dataset dfo-apis refused (`harness.turn.conversation.store.convert.HISTORY_STUBS_KEY`).
+# Must match `harness.turn.conversation.store.convert.HISTORY_STUBS_KEY`.
 HISTORY_STUBS: Final = "history_stubs"
-# How long `--drop-backup` waits for each record table's lock before it gives up as
-# `busy`, so a writer stuck mid-transaction cannot hold it for ever. PostgreSQL bounds
-# each of the three locks apart, so the wait can reach three times this.
+# Bounds the wait for a writer stuck mid-transaction. PostgreSQL bounds each of the three locks
+# apart, so the wait can reach three times this.
 DROP_LOCK_TIMEOUT_S: Final = 10.0
-# The conversations whose before-images `--drop-backup` keeps: each whose latest
-# conversion's before-image was taken within `ROLLBACK_WINDOW_DAYS` ($3) of the
-# database's clock, or, at any age, whose conversion was recorded with refusals ($2)
-# or whose turn records hold a history stub, as a conversion recorded before the
-# refusals' own targets existed leaves; with its latest conversion's
-# time, whether it holds a refusal, and whether that time is inside the window.
+# The conversations whose before-images `--drop-backup` keeps: converted within
+# `ROLLBACK_WINDOW_DAYS` ($3), or, at any age, with a refused dataset, recorded ($2) or shown by a
+# history stub in a turn record. Conversions recorded before the refusals had their targets leave
+# only the stub.
 _HELD: Final = (
     "SELECT * FROM ("
     "SELECT c.conversation, max(b.taken_at) AS converted_at, "
@@ -1891,8 +1649,7 @@ _HELD: Final = (
     "ORDER BY conversation"
 )
 
-# When conversation $1's latest conversion (under either of $2) took its before-image,
-# and whether that is more than $3 days ago.
+# When conversation $1's latest conversion took its before-image.
 _CONVERTED_AT: Final = (
     "SELECT max(b.taken_at) AS converted_at, "
     "max(b.taken_at) < now() - make_interval(days => $3) AS window_passed "
@@ -1903,8 +1660,7 @@ _CONVERTED_AT: Final = (
 
 
 async def _lock_record_tables(conn: Any) -> None:
-    """Lock the record tables in SHARE ROW EXCLUSIVE mode, which blocks every writer
-    and lets readers through."""
+    """SHARE ROW EXCLUSIVE blocks every writer and lets readers through."""
     await conn.execute(
         f"LOCK TABLE {', '.join(_RECORD_TABLES)} IN SHARE ROW EXCLUSIVE MODE",
         timeout=len(_RECORD_TABLES) * DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
@@ -1929,9 +1685,6 @@ def _record_tables_busy(flag: str) -> int:
 
 
 async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
-    """`--release-backup`, as the module states it. Prints the conversation's line and
-    returns the exit status."""
-
     def refused(outcome: str, why: str, **extra: JsonValue) -> int:
         print(
             f"plan_rewrite: --release-backup refused: {why}; nothing changed",
@@ -1975,7 +1728,6 @@ async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
             )
         deleted: dict[str, JsonValue] = {}
         for table in (MAP_TABLE, BACKUP_TABLE):
-            # The command tag, `DELETE <rows>`.
             tag = await conn.execute(
                 f"DELETE FROM {table} WHERE conversation = $1",
                 pk,
@@ -2002,25 +1754,17 @@ async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
 
 
 async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
-    """Drop the record tables, or, when `_HELD` keeps any conversation, delete the
-    `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other one and list
-    the kept ones in the summary's `remainder`, each with a line naming its reason
-    and when it can be dropped. Returns 1 when a conversation is unconverted and 3
-    when the tables' lock is not granted within `DROP_LOCK_TIMEOUT_S` or the
-    database ends it as a deadlock, each having
-    changed nothing; else `None`, and the summary decides.
+    """Drop the record tables, or, when `_HELD` keeps any conversation, only the before-images and
+    maps of the others. Returns an exit status when it refused and changed nothing, else `None`.
 
-    One transaction takes the record tables in SHARE ROW EXCLUSIVE mode, which
-    blocks every writer and lets readers through, before it counts the unconverted
-    conversations, reads the kept ones and deletes or drops. A conversion writing
-    the tables meanwhile commits first and is read, or waits and then finds them
-    as this run left them."""
+    The tables are locked before anything is counted, so a conversion writing them meanwhile commits
+    first and is read, or waits and finds them as this run left them.
+    """
     try:
         async with conn.transaction():
             await _bound_record_locks(conn)
-            # With no before-image table there is nothing to keep. Before-images
-            # beside a missing record table cannot be told held or not, since the
-            # holds are read through `plan_rewrite_conversations`: refuse.
+            # Before-images beside a missing record table cannot be told held or not, since the
+            # holds are read through `plan_rewrite_conversations`.
             present = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", BACKUP_TABLE)
             missing = await conn.fetchval(
                 "SELECT array_agg(name ORDER BY name) FROM unnest($1::text[]) name "
@@ -2043,8 +1787,7 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
             if present:
                 await _lock_record_tables(conn)
             if unconverted := await conn.fetchval(UNCONVERTED):
-                # A load converting one of them records its rows in these tables
-                # (`harness.db.price_key_rewrite.convert_conversation`).
+                # A load converting one of them records its rows in these tables.
                 print(
                     f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
                     "are not converted to /v2 datasets; run "
@@ -2117,9 +1860,9 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
 
 
 def lost(conn: Any, exc: BaseException) -> bool:
-    """Whether `exc` left `conn` unusable: a connection error, or any error after
-    which the connection is closed. A client-side timeout cancels its query and
-    leaves the connection usable."""
+    """Whether `exc` left `conn` unusable. A client-side timeout cancels its query and leaves the
+    connection usable.
+    """
     if isinstance(exc, TimeoutError):
         return conn.is_closed()
     lost = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, ConnectionError)
@@ -2127,23 +1870,21 @@ def lost(conn: Any, exc: BaseException) -> bool:
 
 
 class _RollbackFailedError(Exception):
-    """A conversation's rollback failed, so the connection is not trusted again.
-    Nothing it wrote committed. On a dead connection asyncpg raises
-    `InternalClientError` here as readily as `InterfaceError`."""
+    """A conversation's rollback failed, so the connection is not trusted again. Nothing it wrote
+    committed.
+    """
 
 
 class _CommitUnknownError(Exception):
-    """A conversation's commit failed with no answer from the server, so whether
-    it landed is unknown and the connection is not trusted again."""
+    """A commit failed with no answer from the server. It landed if `plan_rewrite_conversations` has
+    a row for the run's `rewrite_id` and the conversation.
+    """
 
 
 async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targets) -> bool:
-    """Rewrite each of `pks` in turn, and return whether `conn` is still usable.
-
-    A database error records its conversation as `error` and the sweep goes on.
-    A lost connection or a failed rollback records it as `error`, or as
-    `commit_unknown` when the commit failed, ends the sweep, and lists the conversations never reached as
-    `not_reached`."""
+    """Rewrite each of `pks`, and return whether `conn` is still usable. A database error is its
+    conversation's, but a lost connection, a failed rollback or an unknown commit ends the sweep.
+    """
     summary = shared.summary
     for index, pk in enumerate(pks):
         try:
@@ -2180,8 +1921,12 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
 
 
 async def locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
-    """Conversation `pk`'s row, locked `NOWAIT` when `lock`; raises `_BusyError`
-    when its lease is live or the lock is refused."""
+    """Conversation `pk`'s row, locked `NOWAIT` when `lock`. Raises `_BusyError` when its lease is
+    live or the lock is refused.
+
+    Every lease claim, save, renewal and fenced write takes the same row, so a turn that starts
+    meanwhile waits and reads the rewritten rows.
+    """
     query = _CONVERSATION_ROW.format(now=time_sql) + (" FOR UPDATE NOWAIT" if lock else "")
     try:
         row = await conn.fetchrow(query, pk, timeout=MIGRATION_CALL_TIMEOUT_S)
@@ -2195,9 +1940,9 @@ async def locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Re
 
 
 async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
-    """Rewrite conversation `pk` to `targets` in one transaction, committed only
-    under `Mode.APPLY`. An exception the analysis or a target raises leaves the
-    conversation as it is, as `error`."""
+    """Rewrite conversation `pk` in one transaction. An exception the analysis or a target raises
+    leaves the conversation as it is, as `error`.
+    """
     summary, mode = shared.summary, shared.mode
     summary.conversations += 1
     transaction = (
@@ -2206,9 +1951,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         else conn.transaction()
     )
     await transaction.start()
-    # What the summary records once the transaction ends cleanly: the line, the
-    # remainder reason, and the analysis whose counts it adds. A transaction that
-    # fails to end records nothing here, and `_sweep` records it as `error`.
+    # What the summary records, only once the transaction ends cleanly.
     line: dict[str, JsonValue] | None = None
     left: Reason | None = None
     counted: Analysis | None = None
@@ -2263,8 +2006,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             try:
                 await transaction.commit()
             except Exception as exc:
-                # Only the server's own refusal, on a live connection, says the
-                # commit did not land.
+                # Only the server's refusal, on a live connection, says the commit did not land.
                 if isinstance(exc, asyncpg.PostgresError) and not lost(conn, exc):
                     raise
                 raise _CommitUnknownError from exc
@@ -2282,9 +2024,6 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             summary.add(counted)
         if line is not None:
             shared.lines.write(pk, line)
-
-
-# --- the command line ------------------------------------------------------------
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -2339,7 +2078,6 @@ def _mode(arguments: argparse.Namespace) -> Mode:
 
 @job("plan_rewrite")
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
     mode = _mode(arguments)
     if mode is Mode.DROP_BACKUP and arguments.conversation:

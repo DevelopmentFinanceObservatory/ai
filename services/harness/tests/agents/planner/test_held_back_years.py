@@ -1,12 +1,5 @@
-"""A plan reads a year a source holds back only where the user's words license it.
-
-A pin's `/v2` part states on its coverage every run of years its sources hold back,
-whatever the pin's window (`coverage.held_back_runs`). They are a source's
-partly reported years, such as CRS 2025, and the projected years continuing a
-reported series, such as IDS 2026 to 2030. `propose_plan` refuses a step reading a partly reported year the user's
-words do not name with `period_partial_unnamed`, and one reading a projected
-year they neither name nor ask about the future for with
-`period_projected_unasked` (`harness.agents.planner.submit.pins._held_back_years_read`).
+"""A plan reads a partly reported year, such as CRS 2025, or a projected one only where the user's
+words license it.
 """
 
 from __future__ import annotations
@@ -18,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from harness.agents.planner.prompt.refusals import admission_problems
 from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import (
@@ -86,8 +80,6 @@ _FIXED = {"stat_var": "NetODA", "requested_window": {"kind": "all"}}
 _FIXED_SPEC = spec_id_for(canonicalize(_FIXED))
 _OPEN = {"stat_var": "DebtService", "requested_window": {"kind": "all"}}
 _OPEN_SPEC = spec_id_for(canonicalize(_OPEN))
-# The orchestrator's search for "2023 to 2025": Search opted into the partial
-# year the search time names, so its block states 2025 as served.
 _SEARCHED = {
     "stat_var": "NetODA",
     "requested_window": {
@@ -98,7 +90,6 @@ _SEARCHED = {
     },
 }
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED))
-# A version 2 pin over 2023 to 2024 alone.
 _FIXED_V2 = identity_v2.edited("no-family", window={"kind": "range", "from": 2023, "to": 2024})
 _FIXED_V2_SPEC = "spec_" + "ef" * 16
 _IDENTITIES = (
@@ -110,8 +101,6 @@ _IDENTITIES = (
 
 
 def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSource:
-    """`pin`, a `/v2` part held as a pin, its coverage stating the runs `held_back`
-    names (`coverage.held_back_runs`, partly reported where `partial`)."""
     assert pin.answer is not None
     part = deepcopy(dict(pin.answer))
     runs = [
@@ -129,7 +118,6 @@ def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSou
 
 
 def _block(spec: str, identity: dict[str, Any]) -> dict[str, Any]:
-    """Search's version 1 answer for the dataset `identity` over 1990 to 2030."""
     return {
         "spec_id": spec,
         "definition": {"identity": identity},
@@ -140,7 +128,6 @@ def _block(spec: str, identity: dict[str, Any]) -> dict[str, Any]:
 
 
 def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
-    """The `/v2` part describing each dataset, its coverage holding `held_back`."""
     return {
         spec: _holding_back(held_part(_block(spec, identity)), held_back)
         for spec, identity in _IDENTITIES
@@ -149,7 +136,6 @@ def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
 
 @pytest.fixture(autouse=True)
 def typed_turn() -> Iterator[None]:
-    """A Studio turn whose words are `WORDS`, as `harness.studio` sets them."""
     token = current_user_message.set(WORDS)
     yield
     current_user_message.reset(token)
@@ -157,7 +143,6 @@ def typed_turn() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def on_record() -> Iterator[None]:
-    """Both pins on record, as `harness.studio` sets the lookup for a turn."""
     recorded = {spec: RecordedIdentity(identity=identity) for spec, identity in _IDENTITIES}
     token = current_recorded_identity.set(recorded.get)
     yield
@@ -189,9 +174,7 @@ def _propose(
     amends_version: int | None = None,
     more_pins: dict[str, PinSource] | None = None,
 ) -> dict[str, Any]:
-    """Propose `requirements` under words Search read as naming `named_years` and
-    asking about the future where `projection` says. Dataset requirements alone
-    answer the ask as series; otherwise the last requirement answers it."""
+    """Dataset requirements alone answer the ask as series, and otherwise the last requirement does."""
     state = {} if state is None else state
     state[ASKS_STATE_KEY] = [ASK]
     state[STATED_SCOPE_STATE_KEY] = StatedScopeRecord(
@@ -243,6 +226,12 @@ def _refused(result: dict[str, Any], code: ProblemCode, *gaps: dict[str, Any]) -
     assert result["outcome"] == Outcome.INVALID_INPUT.value, result
     assert result["code"] == code.value, result
     assert result["detail"] == {"gaps": list(gaps)}
+    told = admission_problems(result, {}, [gap["requirement_id"] for gap in gaps])
+    assert [(each["step"], each["code"]) for each in told] == [
+        (gap["requirement_id"], code.value) for gap in gaps
+    ]
+    for each, gap in zip(told, gaps, strict=True):
+        assert str(gap["newest_complete"]) in each["say"]
 
 
 def _growth(start: int, end: int) -> GrowthRequirement:
@@ -254,8 +243,6 @@ def _growth(start: int, end: int) -> GrowthRequirement:
 def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
     decision: Callable[..., Decision],
 ) -> None:
-    """A version 2 pin whose window is the requirement's period needs no copy, so
-    the plan reads the pin itself and nothing is refused."""
     state: dict[str, Any] = {}
 
     result = _propose(
@@ -279,8 +266,7 @@ def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
 def test_a_partly_reported_year_the_user_did_not_name_is_refused(
     decision: Callable[..., Decision], held_back: list[dict[str, Any]], projection: bool
 ) -> None:
-    """CRS read 2023 to 2025, 2025 partly reported, no year named. A
-    projection ask licenses 2025 only for a read reaching the projections."""
+    """A projection ask licenses 2025 only for a read reaching the projections."""
     result = _propose(
         [_aid(Period(start=2023, end=2025))],
         [decision()],
@@ -303,9 +289,7 @@ def test_a_partly_reported_year_the_user_did_not_name_is_refused(
 def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_without_it(
     decision: Callable[..., Decision],
 ) -> None:
-    """With the orchestrator's search time "2023 to 2025", Search served 2025
-    and says so (`served`). The user named no year, so the plan reading 2025 is
-    refused, and its change reads 2023 to 2024 from a copy with no `include`."""
+    """The orchestrator's search time named 2025 and the user did not, so reading it is refused."""
     state: dict[str, Any] = {}
     kwargs: dict[str, Any] = {"held_back": [{**_CRS_PARTIAL, "served": True}], "state": state}
 
@@ -385,7 +369,6 @@ def test_a_held_back_year_the_users_words_license_is_admitted(
 def test_a_projected_year_read_with_no_projection_asked_is_refused(
     decision: Callable[..., Decision],
 ) -> None:
-    """IDS read in 2026, projected 2026 to 2030, nothing asked or named."""
     result = _propose(
         [_aid(Period(start=2026, end=2026))], [decision()], held_back=[_IDS_PROJECTED]
     )
@@ -405,8 +388,9 @@ def test_a_projected_year_read_with_no_projection_asked_is_refused(
 def test_the_newest_complete_year_precedes_every_held_back_run(
     decision: Callable[..., Decision],
 ) -> None:
-    """A named partial 2025 is read and the unasked projected 2026 refused. The
-    change ends at 2024, before both runs."""
+    """The named partial 2025 is read and the unasked projected 2026 refused, so the change ends at
+    2024.
+    """
     result = _propose(
         [_aid(Period(start=2020, end=2026))],
         [decision()],
@@ -461,9 +445,9 @@ def test_one_refusal_names_every_step_reading_an_unlicensed_year(
 def test_a_growth_ending_on_a_partial_year_inside_the_named_range_is_refused(
     decision: Callable[..., Decision], open_end: bool
 ) -> None:
-    """With 2024 and 2028 named and the future asked about, the read of 2024 to
-    2028 is admitted, since 2025 lies inside the named range, but a growth from
-    2024 to 2025 compares at a partly reported year the user did not name."""
+    """2025 lies inside the named 2024 to 2028, but the growth compares at a partly reported year
+    not named.
+    """
     result = _propose(
         [_aid(Period(start=2024, end=2028), open_end=open_end), _growth(2024, 2025)],
         [decision()],
@@ -495,8 +479,7 @@ def test_a_growth_ending_on_a_partial_year_inside_the_named_range_is_refused(
 def test_a_partial_year_is_licensed_only_between_the_named_years(
     decision: Callable[..., Decision], named_years: tuple[int, ...], admitted: bool
 ) -> None:
-    """ "Kenya ODA since 2015" names 2015 alone, so a read of 2015 to 2025 does not
-    reach CRS's partly reported 2025 on the user's words; "2015 to 2025" does."""
+    """ "Kenya ODA since 2015" names 2015 alone, so it does not license 2025. "2015 to 2025" does."""
     result = _propose(
         [_aid(Period(start=2015, end=2025))],
         [decision()],
@@ -533,9 +516,7 @@ def test_a_growth_and_its_read_license_a_projected_year_by_one_rule(
     named_years: tuple[int, ...],
     admitted: bool,
 ) -> None:
-    """IDS projects from 2025, a year already past. Naming 2025 licenses its
-    projection for the dataset read and the growth ending there alike; naming
-    2024 alone licenses it for neither."""
+    """IDS projects from 2025, a year already past, so only naming 2025 licenses it."""
     result = _propose(
         [_aid(Period(start=2020, end=2025), open_end=open_end), _growth(2020, 2025)],
         [decision()],
@@ -559,7 +540,6 @@ def _retrieved_window(
     named_years: Sequence[int] = (),
     projection: bool = False,
 ) -> tuple[dict[str, object], str]:
-    """The `requested_window` and spec_id the plan's retrieval of `requirement` pins."""
     state: dict[str, Any] = {}
     result = _propose(
         [requirement],
@@ -677,8 +657,6 @@ def test_an_open_window_never_opts_in(decision: Callable[..., Decision]) -> None
 def test_a_read_of_the_latest_year_reads_no_held_back_year(
     decision: Callable[..., Decision], named_years: tuple[int, ...]
 ) -> None:
-    """The newest year is partly reported. A read that follows it is admitted whether or not the
-    words name that year, and opts into nothing."""
     latest = _aid(Period(start=2025, end=2025)).model_copy(update={"period_latest": True})
 
     window, _ = _retrieved_window(
@@ -753,10 +731,7 @@ def test_a_windowed_copy_pinning_an_unnamed_held_back_year_is_still_refused(
 async def test_an_amendment_in_a_later_turn_keeps_the_licence_an_earlier_turn_set(
     decision: Callable[..., Decision],
 ) -> None:
-    """Turn 1's words ask about projections, and its plan reads 2026 to 2028.
-    The conversation keeps the licence at the turn's close (`keep_turn_records`),
-    and a later turn opens on it (`harness.studio.answers.turn_opening`), so that turn's
-    amendment of turn 1's plan, its words naming no year, is admitted."""
+    """The amendment's words name no year. The conversation keeps the licence turn 1's words gave."""
     conversation = ConversationState(conversation_id="conv_licence")
 
     async def asks_projections(texts: Sequence[str]) -> list[TextReading]:
@@ -806,9 +781,6 @@ _COMPILED_SPEC = spec_id_for(canonicalize(_COMPILED))
 
 
 class _Surface:
-    """A tool surface that fails any call: discovery reads route 5's copy from the
-    route 4 block it holds, with no call."""
-
     async def list_tools(self) -> list[Any]:
         return []
 
@@ -819,10 +791,7 @@ class _Surface:
 async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
     decision: Callable[..., Decision],
 ) -> None:
-    """A pin whose block is on record only as a compile (`AlignedPin`), CRS 2025
-    partly reported and named: admission opts the copy into the partial year,
-    and discovery accepts route 5's copy over that window as the requirement's
-    source, read from the block route 5 described it with."""
+    """The pin's block is on record only as a compile (`AlignedPin`)."""
     compiled = _holding_back(held_part(_block(_COMPILED_SPEC, _COMPILED)), [_CRS_PARTIAL])
     state: dict[str, Any] = {
         ALIGNED_PINS_STATE_KEY: [

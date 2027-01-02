@@ -1,35 +1,11 @@
 """Score a planner on what its compiled plan computes, against stored reference results.
 
-A task's references (`reference.json` in its case folder, written by `reference.py`) hold
-what each of the task's correct plans computes on dev: its reference payload's and
-each alternative's. `score_plan` takes the plan a run compiled and answers a
-`ResultMatch`:
+A plan always runs on dev, even when its workflow hashes to a reference's, so a drift of the data
+moves every arm alike. It matches the task when it matches any one reference.
 
-- The plan runs on dev (`execute_plan`, through `live_surface`), whether or not its
-  workflow hashes to a reference's, so a drift of the data moves every arm alike, and its
-  result matches a reference when the datasets it reads carry the same labels and
-  every table the reference computed has a table in the run's result with the same
-  columns, columns ending `_type` aside (`ENRICHMENT_SUFFIX`), the same rows (period included) and values within the reference file's
-  `tolerance`. A run may compute more tables than the reference.
-
-A plan matches the task when it matches any one reference. `match_result` is the
-comparison alone, with no network.
-
-A run that is not a verdict runs again on the same plan. A verdict is a match, a
-mismatch, or a stop the executor calls data, seen with no fault of dev
-(`attribution.observed_fault`). A fault buys another run, up to `EXECUTE_RUNS_MAX` in
-all. `REPRODUCED_STOPS` fault-free stops that share a code and a cause,
-or `STAGE_ATTEMPTS` of any kind, are the arm's loss, whatever faults came between; a plan
-that reaches neither is `UNSCORED`. Every result but `UNSCORED` is kept by task,
-workflow hash and the digest of the task's references (`VerdictStore`), so two arms that
-compile one workflow run it once. `result_scorer` scores an eval run's plan
-(`entry.EntryRun.plan`), and is the `entry.ResultScorer` `run.py --live` plugs in.
-
-An executed result keeps, per terminal frame, its columns (`value` and `status` left
-out), each row's other cells as text with its value, and the frame's periods; and,
-for the workflow, the label of each dataset it reads (`dataset_label`). A computed
-frame's `stat_var` is kept as `computed`, since it names the hash of the steps that
-made it.
+A run that is not a verdict runs again on the same plan. A verdict is a match, a mismatch, or a stop
+the executor calls data, seen with no fault of dev. Fault-free stops that repeat are the arm's loss,
+and a plan that reaches neither is `UNSCORED`.
 """
 
 from __future__ import annotations
@@ -93,21 +69,16 @@ if TYPE_CHECKING:
 
 REFERENCE_SCHEMA = 1
 
-# Columns a row is not told apart by.
 _UNKEYED = frozenset({VALUE_COLUMN, STATUS_COLUMN})
-# The ending of a column an analysis step adds beside a key to describe it, such as
-# `financingRecipient_type`, a place's type, which a place-level filter writes. Two
-# plans holding the same rows differ in it by the steps they took, so tables compare
-# without it.
+# The ending of a column that describes a key, such as `financingRecipient_type`. Two plans with the
+# same rows differ in it by the steps they took, so tables compare without it.
 ENRICHMENT_SUFFIX = "_type"
 
-# A computed frame's `stat_var` names the hash of the operation or definition that made
-# it, which two plans computing the same figure by other steps do not share. Such a
-# cell is kept as this word, so rows compare by what they hold.
+# A computed frame's `stat_var` names the hash of the operation that made it, which two plans
+# computing the same figure by other steps do not share, so the cell is kept as this word.
 COMPUTED_STAT_VAR = "computed"
 _COMPUTED_PREFIXES = ("dcid:ops_", "dcid:spec_", "ops_", "spec_")
 
-# The reference a refusal task is scored against: its ending, with no result.
 EXPECTED_ENDING = "expected_ending"
 
 
@@ -144,14 +115,12 @@ class ResultTable(_Strict):
 
     @property
     def periods(self) -> tuple[str, ...]:
-        """Every period the table's rows hold, sorted."""
         if TIME_PERIOD_COLUMN not in self.columns:
             return ()
         at = self.columns.index(TIME_PERIOD_COLUMN)
         return tuple(sorted({str(row.key[at]) for row in self.rows}))
 
     def without_enrichment(self) -> ResultTable:
-        """This table without the columns describing a key (`ENRICHMENT_SUFFIX`)."""
         kept = [
             i for i, column in enumerate(self.columns) if not column.endswith(ENRICHMENT_SUFFIX)
         ]
@@ -167,7 +136,6 @@ class ResultTable(_Strict):
         )
 
     def in_columns(self, columns: Sequence[str]) -> ResultTable:
-        """This table with its cells reordered to `columns`, the same set."""
         order = [self.columns.index(column) for column in columns]
         rows = (
             ResultRow(key=tuple(row.key[i] for i in order), value=row.value) for row in self.rows
@@ -208,8 +176,7 @@ class ReferenceFile(_Strict):
 
     @classmethod
     def load(cls, task_id: str, cases: Path = CASES_DIR) -> Self | None:
-        """`task_id`'s references, or `None` when none are stored, as for an id no
-        case folder is named for."""
+        """`None` when none are stored, as for an id no case folder is named for."""
         try:
             path = reference_path(task_id, cases)
         except KeyError:
@@ -231,9 +198,6 @@ def reference_path(task_id: str, cases: Path = CASES_DIR) -> Path:
 
 def now_text() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-# --- Outcome -------------------------------------------------------------------------
 
 
 class Verdict(StrEnum):
@@ -260,8 +224,6 @@ class MismatchCode(StrEnum):
 
 @dataclass(frozen=True)
 class Mismatch:
-    """One way a result differs from the reference `reference` names."""
-
     code: MismatchCode
     reference: str
     detail: str
@@ -269,17 +231,9 @@ class Mismatch:
 
 @dataclass(frozen=True)
 class ResultMatch:
-    """How a plan's result compares with its task's references.
-
-    `matched` names the reference it matched, `executed` that it ran on dev. `mismatches`
-    lists, for a `MISMATCH`, each way it differs from each reference, and
-    `failure` says why a `NOT_EXECUTED` plan did not run, and `failure_code` and
-    `failure_spec_ids` hold the tool refusal's code and the spec ids it named when
-    one stopped the run, and `failure_cause` the executor's reading of whose stop it
-    is. `attempts` counts the runs it took to reach the verdict, and `faults` holds each
-    fault of dev those runs saw (`live_surface.FaultWatch`), for diagnosis. An
-    `UNSCORED` match names in `faulted_stage` the stage dev failed on each attempt of
-    (`TRANSLATE_STAGE` or `EXECUTE_STAGE`), which says what a later pass runs again."""
+    """`failure_cause` is the executor's reading of whose stop it is. `faulted_stage` says what a
+    later pass runs again.
+    """
 
     verdict: Verdict
     matched: str | None = None
@@ -300,7 +254,6 @@ class ResultMatch:
         return self.verdict is Verdict.MATCH
 
     def record(self) -> dict[str, Any]:
-        """The match as a run's record keeps it: JSON, without the executed rows."""
         return {
             "verdict": self.verdict.value,
             "matched": self.matched,
@@ -321,7 +274,6 @@ class ResultMatch:
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> Self:
-        """The match `record` (`record()`) states, without its executed rows."""
         return cls(
             Verdict(record["verdict"]),
             matched=record["matched"],
@@ -341,19 +293,14 @@ class ResultMatch:
         )
 
 
-# --- Turning a run into a result -----------------------------------------------------
-
-
 def workflow_revision(workflow: Workflow) -> str:
-    """The SHA-256 of `workflow`'s canonical JSON (RFC 8785): equal for two plans
-    that compile to the same steps over the same sources, whatever their question
-    or decisions say."""
+    """Equal for two plans that compile to the same steps over the same sources, whatever their
+    question or decisions say.
+    """
     return canonical_digest(workflow.model_dump(mode="json"))
 
 
 def dataset_label(source: SelectedSource) -> str:
-    """The name of the dataset `source` reads: its provenance label, else the tables
-    it is published in, else its spec id."""
     return source.provenance_label or source.published_tables or source.spec_id
 
 
@@ -370,8 +317,7 @@ def _row_order(row: ResultRow) -> tuple[tuple[bool, str], ...]:
 
 
 def result_table(step: str, frame: Frame) -> ResultTable:
-    """`frame` as a `ResultTable`: every column but `value` and `status` keys a row,
-    a computed `stat_var` as `COMPUTED_STAT_VAR`."""
+    """Every column but `value` and `status` keys a row."""
     keyed = [index for index, column in enumerate(frame.columns) if column not in _UNKEYED]
     at = frame.columns.index(VALUE_COLUMN) if VALUE_COLUMN in frame.columns else None
     rows = []
@@ -407,26 +353,17 @@ class RunFailure:
 
     @property
     def frames(self) -> tuple[str, ...]:
-        """Every spec id the refusal named: `spec_id`, then `spec_ids`."""
         return (*((self.spec_id,) if self.spec_id else ()), *self.spec_ids)
 
     @property
     def dataset_frame_lost(self) -> bool:
-        """Whether the run stopped because a verb's store held no frame `get_data`
-        minted, or held it past its retention: the refusal a mint whose fetch
-        degraded leads to."""
+        """Whether a verb's store had no frame `get_data` minted, or had it past its retention: the
+        refusal a mint whose fetch degraded leads to.
+        """
         return frame_lost(self.code, self.frames)
 
 
 async def execute_plan(plan: Plan, *, live: LiveSurface) -> ExecutedResult | RunFailure:
-    """Approve `plan`, run it on dev through `live`, and read its terminal frames.
-
-    `plan` is a translated plan awaiting approval, carrying its workflow, as
-    `propose_plan` leaves it in session state (`harness.plan.state.held_plan.load_plan`).
-
-    Raises:
-        live_surface.DevApisUnavailableError: Dev stopped answering during the run.
-    """
     executed, _ = await _execute(plan, live=live)
     return executed
 
@@ -434,7 +371,6 @@ async def execute_plan(plan: Plan, *, live: LiveSurface) -> ExecutedResult | Run
 async def _execute(
     plan: Plan, *, live: LiveSurface
 ) -> tuple[ExecutedResult | RunFailure, list[dict[str, str]]]:
-    """`execute_plan`'s answer, and each fault of dev the run's calls saw."""
     if plan.workflow is None:
         return RunFailure("the plan carries no workflow", code=NO_WORKFLOW), []
     if plan.status is not PlanStatus.PENDING_APPROVAL:
@@ -446,7 +382,6 @@ async def _execute(
     try:
         _, outcome = await execute_approved_plan(approved, surface=surface)
     except RunAbandonedError as exc:
-        # A dev that stopped answering voids the run; the faults say whether one did.
         await live.watchdog.check_now()
         return RunFailure(
             f"the run was abandoned: {exc.__cause__!r}", code=RUN_ABANDONED
@@ -471,9 +406,7 @@ async def _execute(
 
 
 def run_failure(outcome: Any) -> RunFailure:
-    """`outcome`, a run that stopped, as a `RunFailure`. Its `code` is the tool
-    refusal's when one stopped the run, else the kind of the stop
-    (`harness.pipeline.execution.outcomes.RefusalKind`), else none."""
+    """`code` is the tool refusal's when one stopped the run, else the kind of the stop."""
     dumped = outcome.model_dump(mode="json")
     cause = stop_cause(outcome).value
     payload = dumped.get("payload") or dumped.get("refusal")
@@ -504,13 +437,9 @@ def _outcome_reason(outcome: Any) -> str:
     return f"{dumped.get('kind')} at {dumped.get('step_id')}: {code}: {str(detail)[:300]}"
 
 
-# --- Comparing -----------------------------------------------------------------------
-
-
 def compare(
     result: ExecutedResult, reference: ExecutedResult, *, label: str, tolerance: Tolerance
 ) -> list[Mismatch]:
-    """Every way `result` differs from `reference`, the reference named `label`."""
     mismatches = []
     if set(result.datasets) != set(reference.datasets):
         mismatches.append(
@@ -530,9 +459,7 @@ def compare(
 def _table_mismatch(
     reference: ResultTable, tables: Sequence[ResultTable], tolerance: Tolerance
 ) -> tuple[MismatchCode, str] | None:
-    """`None` when some table of `tables` matches `reference`, else how the closest
-    one differs: the first with the same columns, by periods, rows, then values.
-    Columns describing a key (`ENRICHMENT_SUFFIX`) are left out on both sides."""
+    """`None` when some table matches `reference`, else how the closest one differs."""
     reference = reference.without_enrichment()
     tables = [table.without_enrichment() for table in tables]
     same_columns = [t for t in tables if set(t.columns) == set(reference.columns)]
@@ -592,8 +519,7 @@ def _rows_mismatch(
 def match_result(
     result: ExecutedResult, references: ReferenceFile, *, workflow_revision: str | None = None
 ) -> ResultMatch:
-    """How `result` compares with each of `references` that ran: a match with the
-    first it matches, else every way it differs from each."""
+    """Stops at the first reference it matches."""
     ran = [reference for reference in references.references if reference.result is not None]
     if not ran:
         return ResultMatch(
@@ -623,11 +549,9 @@ def match_result(
     )
 
 
-# The stages an unscored cell can be faulted at.
 TRANSLATE_STAGE = "translate"
 EXECUTE_STAGE = "execute"
-# How many runs of a plan that stop the same way with no fault of dev charge the arm,
-# and how many runs of one plan a fault can buy in all.
+# Fault-free stops of the same kind that charge the arm, and the most runs of one plan in all.
 REPRODUCED_STOPS = 2
 EXECUTE_RUNS_MAX = 2 * STAGE_ATTEMPTS
 
@@ -635,8 +559,6 @@ type VerdictKey = tuple[str, str, str]
 
 
 def references_digest(task_ids: Iterable[str], cases: Path = CASES_DIR) -> str:
-    """A digest of the stored reference files of `task_ids` under `cases`, so a run
-    states which references it scored on."""
     digest = hashlib.sha256()
     for task_id in sorted(task_ids):
         path = reference_path(task_id, cases)
@@ -646,10 +568,7 @@ def references_digest(task_ids: Iterable[str], cases: Path = CASES_DIR) -> str:
 
 
 class VerdictStore:
-    """The verdicts reached on dev, by task, workflow hash and the digest of the task's
-    references, so a workflow two arms or two repetitions compile runs once and a
-    verdict kept against other references is never read. Only a verdict is kept. With
-    a `directory`, each is written there as JSON and read back on a resumed run."""
+    """The key has the digest of the task's references, so a verdict against others is never read."""
 
     def __init__(self, directory: Path | None = None) -> None:
         self._directory = directory
@@ -657,7 +576,7 @@ class VerdictStore:
         self._locks: dict[VerdictKey, asyncio.Lock] = {}
 
     def lock(self, key: VerdictKey) -> asyncio.Lock:
-        """The lock a scorer holds from its read of `key` to its write."""
+        """Taken from the read of `key` to its write."""
         return self._locks.setdefault(key, asyncio.Lock())
 
     def get(self, key: VerdictKey) -> ResultMatch | None:
@@ -680,8 +599,7 @@ class VerdictStore:
 
 
 def _faulted(failure: RunFailure | None, faults: Sequence[Any]) -> bool:
-    """Whether one run saw dev fail (`attribution.observed_fault`). A result stands past
-    a refusal that said to retry after a delay, which the executor got past."""
+    """A result stands past a refusal that said to retry, which the executor got past."""
     if failure is None:
         return any(fault["kind"] != TRANSIENT_ANSWER for fault in faults)
     return observed_fault(
@@ -690,8 +608,7 @@ def _faulted(failure: RunFailure | None, faults: Sequence[Any]) -> bool:
 
 
 def _is_verdict(failure: RunFailure | None, faulted: bool) -> bool:
-    """Whether one run reached a verdict: it computed a result, or stopped on a cause
-    the executor calls data, and saw no fault of dev."""
+    """It computed a result, or stopped on a cause the executor calls data, and saw no fault of dev."""
     return not faulted and (failure is None or failure.cause == StopCause.DATA.value)
 
 
@@ -703,19 +620,6 @@ async def score_plan(
     cases: Path = CASES_DIR,
     verdicts: VerdictStore | None = None,
 ) -> ResultMatch:
-    """How the result of `plan`, a run's translated plan awaiting approval, compares
-    with task `task_id`'s stored references: by workflow hash when one equals a
-    reference's, else by running it on dev through `live` while no run reaches a
-    verdict (`_is_verdict`, `_score_runs`). The first verdict is the answer. A plan
-    whose fault-free runs reproduce a stop is the arm's loss (`NOT_EXECUTED`, the last
-    stop), and one that never gets two such runs within `EXECUTE_RUNS_MAX` is
-    `UNSCORED`. A verdict of the same workflow is read from `verdicts` and written to
-    it, so the workflow runs once.
-
-    Raises:
-        live_surface.DevApisUnavailableError: Dev stopped answering, so no verdict
-            can be given.
-    """
     references = ReferenceFile.load(task_id, cases)
     if references is None:
         return ResultMatch(Verdict.NO_REFERENCE, failure=f"no references stored for {task_id}")
@@ -739,14 +643,10 @@ async def score_plan(
 async def _score_runs(
     plan: Plan, references: ReferenceFile, *, live: LiveSurface, revision: str
 ) -> ResultMatch:
-    """`score_plan`'s runs of `plan` on dev.
-
-    A run that saw dev fail is no verdict and buys another, up to `EXECUTE_RUNS_MAX`
-    runs in all. A run that saw no fault and stopped on a cause the executor does not
-    call data is a stop the plan itself may reproduce: `REPRODUCED_STOPS` of them that
-    share a code and a cause (`attribution.stop_key`), or
-    `STAGE_ATTEMPTS` of any kind, charge the arm, whatever faults came between. A stop
-    with no code never reproduces."""
+    """A run that saw dev fail buys another, up to `EXECUTE_RUNS_MAX` in all. `REPRODUCED_STOPS`
+    fault-free stops that share a code and a cause, or `STAGE_ATTEMPTS` of any kind, charge the
+    arm, whatever faults came between. A stop with no code never reproduces.
+    """
     seen: list[dict[str, str]] = []
     clean: list[ResultMatch] = []
     last: ResultMatch | None = None
@@ -780,8 +680,6 @@ async def _score_runs(
 async def _run_and_match(
     plan: Plan, references: ReferenceFile, *, live: LiveSurface, revision: str
 ) -> tuple[ResultMatch, RunFailure | None, list[dict[str, str]]]:
-    """One run of `plan` on dev matched against `references`, its failure when it
-    stopped, and the faults of dev it saw."""
     executed, faults = await _execute(plan, live=live)
     if isinstance(executed, RunFailure):
         found = ResultMatch(
@@ -799,12 +697,9 @@ async def _run_and_match(
 
 
 def translation_failure_code(run: EntryRun) -> str | None:
-    """Why `run`'s plan never became a workflow, as a `failure_code`, or `None` when
-    it compiled. A translation that answered that the plan is wrong
-    (`PLAN_TRANSLATION_OUTCOMES`) is `PLAN_NOT_COMPILED`; one that found no source for a
-    pin, raised, missed an answer or answered another way has a code of its own. Each
-    is the arm's loss: a translation that saw a fault of dev ran again before the plan
-    reached the scorer."""
+    """`None` when it compiled. Each code is the arm's loss, since a translation that saw a fault of
+    dev ran again before the plan reached the scorer.
+    """
     if run.compiled:
         return None
     if run.compiled is None:
@@ -818,11 +713,7 @@ def translation_failure_code(run: EntryRun) -> str | None:
 
 
 def expected_ending(task: Task, run: EntryRun) -> ResultMatch:
-    """A task with a `first_proposal_refusal` passes when the planner's first proposal
-    is refused with that code (`EntryRun.first_refusal`) and the run then asks the user
-    (`EntryRun.stop_reason`), whatever plan it would have drafted: an arm that skips
-    the refusal and proposes the answer fails it. A draft that saw a fault of dev
-    never reaches this."""
+    """A planner that skips the refusal and proposes the answer fails."""
     if run.first_refusal == task.first_proposal_refusal and run.stop_reason == "asked_user":
         return ResultMatch(Verdict.MATCH, matched=EXPECTED_ENDING)
     detail = f"ended {run.stop_reason}, first proposal refused with {run.first_refusal}"
@@ -844,18 +735,10 @@ def result_scorer(
     cases: Path = CASES_DIR,
     verdicts: VerdictStore | None = None,
 ) -> ResultScorer:
-    """The `entry.ResultScorer` that scores a run with `score_plan` through `live`.
-    A task with a first-proposal refusal is scored on its expected ending
-    (`expected_ending`) and needs no reference. A task with no stored references
-    scores `NO_REFERENCE`, a run that holds no plan `NOT_EXECUTED`
-    (`NO_PLAN`, the planner's fault), and one whose plan never compiled
-    `NOT_EXECUTED` with the `failure_code` `translation_failure_code` gives, which
-    charges the arm: the translation faults of dev are run again before a plan reaches
-    the scorer (`run.py`). `verdicts` keeps each verdict by workflow hash.
+    """Scores a run with `score_plan` through `live`.
 
-    The plan has to have been translated through `live` too: a plan translated
-    from a recording names definitions the process never registered, and its run
-    refuses them.
+    The plan has to have been translated through `live` too: a plan translated from a recording
+    names definitions the process never registered, and its run refuses them.
     """
 
     async def score(task: Task, run: EntryRun) -> ResultMatch:

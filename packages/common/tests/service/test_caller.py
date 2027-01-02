@@ -1,9 +1,9 @@
-"""`current_caller`: the `x-dfo-caller` header of the current MCP request,
-`None` without one, and `supplied_caller` in its place for in-memory clients."""
-
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import copy_context
@@ -30,11 +30,13 @@ from common.service.caller import (
     current_surface,
     current_turn,
     current_user_agent,
+    current_visitor_token,
     current_writer,
     set_supplied_caller,
     set_supplied_end_caller,
     set_supplied_turn,
     shared_work_context,
+    signed_in,
     supplied_caller,
     vouched_caller_headers,
 )
@@ -58,7 +60,6 @@ def _probe_server(seen: list[str | None]) -> FastMCP:
 
     @server.tool
     async def probe() -> str:
-        """Record the caller this call arrived with."""
         seen.append(current_caller())
         return "ok"
 
@@ -69,8 +70,6 @@ def _probe_server(seen: list[str | None]) -> FastMCP:
 async def _http_client(
     server: FastMCP, *, headers: dict[str, str], client_name: str | None = None
 ) -> AsyncIterator[Client]:
-    """A client reaching `server` over streamable HTTP in-process, sending `headers`,
-    and naming itself `client_name` in its `clientInfo` when one is given."""
     app = server.http_app(path="/mcp")
 
     def factory(**kwargs: Any) -> httpx2.AsyncClient:
@@ -103,8 +102,7 @@ async def test_the_header_names_the_caller_on_every_call() -> None:
         await client.call_tool("probe", {})
         revision = client.protocol_version
 
-    # The sessionless revision: each call is its own connection, so only the
-    # header ties the two together.
+    # In the sessionless revision each call is its own connection.
     assert revision == "2026-07-28"
     assert seen == ["conversation:u/c1", "conversation:u/c1"]
 
@@ -136,7 +134,6 @@ async def test_an_in_memory_client_has_no_caller_unless_one_is_supplied() -> Non
 
 
 def _caller_of(headers: list[tuple[str, str]]) -> str | None:
-    """`current_caller` inside a request carrying `headers`, in order and with repeats."""
     scope = {
         "type": "http",
         "headers": [(name.encode(), value.encode()) for name, value in headers],
@@ -162,8 +159,7 @@ def test_a_caller_past_the_length_cap_is_no_caller(length: int, accepted: bool) 
 
 
 def test_a_conversation_caller_is_a_fixed_length_digest_of_the_key() -> None:
-    """Neither the principal nor the conversation id leaves the process, and
-    the caller is a valid header value whatever the key holds."""
+    """Neither the principal nor the conversation id leaves the process."""
     key = "u_0123456789abcdef/café\nnext"
     caller = conversation_caller(key)
 
@@ -292,8 +288,9 @@ _CONVERSATION = conversation_caller("u/c1")
 def test_the_vouched_headers_name_a_website_or_conversation_caller(
     caller: str | None, user_agent: str | None, principal: str | None, sent: dict[str, str]
 ) -> None:
-    """dfo-apis reads Studio from a `conversation:` prefix, so that caller sends
-    no surface, and it refuses any other caller form beside the principal."""
+    """dfo-apis reads Studio from a `conversation:` prefix, and refuses any other caller form beside
+    the principal.
+    """
     headers = [(CALLER_HEADER, caller), ("user-agent", user_agent)]
     scope = {
         "type": "http",
@@ -320,8 +317,6 @@ _TURN = "tr_" + "0123456789abcdef"
 def test_the_vouched_headers_name_a_conversations_turn(
     caller: str, turns: list[str], sent_turn: str | None
 ) -> None:
-    """A Studio turn reaches dfo-apis beside its `conversation:` caller only,
-    and only in the form the harness mints."""
     headers = [(CALLER_HEADER, caller), *((TURN_HEADER, turn) for turn in turns)]
     scope = {"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers]}
     with set_http_request(Request(scope)):
@@ -333,8 +328,6 @@ def _mcp_client_server(seen: list[str | None]) -> FastMCP:
 
     @server.tool
     async def probe() -> str:
-        """Record the MCP client name this call would send dfo-apis, in and out of
-        shared work."""
         seen.append(vouched_caller_headers("p").get(MCP_CLIENT_HEADER))
         seen.append(shared_work_context(surface="mcp").run(current_mcp_client))
         return "ok"
@@ -368,8 +361,6 @@ def _mcp_client_server(seen: list[str | None]) -> FastMCP:
 async def test_the_vouched_headers_name_an_address_callers_mcp_client(
     caller: str, client_name: str, sent: str | None
 ) -> None:
-    """An `ip:` caller's `clientInfo` name reaches dfo-apis when it is a safe
-    header value; a Studio conversation and shared work send none."""
     seen: list[str | None] = []
 
     async with _http_client(
@@ -385,8 +376,6 @@ def test_no_mcp_client_outside_a_request() -> None:
 
 
 async def test_a_supplied_turn_names_an_in_process_call() -> None:
-    """Outside any MCP request the supplied caller and turn stand in for the
-    headers, as the harness's graph calls dfo-apis in process."""
     assert current_turn() is None
     set_supplied_caller(_CONVERSATION)
     set_supplied_turn(_TURN)
@@ -401,9 +390,6 @@ async def test_a_supplied_turn_names_an_in_process_call() -> None:
 def _vouched_in_a_turn(
     caller: str | None, end_caller: str | None, *, shared: bool = False
 ) -> dict[str, str]:
-    """The vouched headers of a call in a fresh context naming `caller` and the
-    `end_caller` it serves, inside shared work when `shared`."""
-
     def call() -> dict[str, str]:
         set_supplied_caller(caller)
         set_supplied_end_caller(end_caller)
@@ -429,12 +415,39 @@ def _vouched_in_a_turn(
 def test_a_conversation_names_the_caller_it_serves(
     caller: str, end_caller: str | None, sent: str | None
 ) -> None:
-    """A Studio conversation's call names the visitor or account the turn serves, so
-    dfo-apis counts its allowance there; the conversation stays the caller."""
+    """dfo-apis counts the allowance on the visitor or account the turn serves."""
     headers = _vouched_in_a_turn(caller, end_caller)
 
     assert headers[CALLER_HEADER] == caller
     assert headers.get(END_CALLER_HEADER) == sent
+
+
+@pytest.mark.parametrize(
+    ("caller", "end_caller", "tier", "account"),
+    [
+        (_CONVERSATION, _ACCOUNT, None, True),
+        (_CONVERSATION, _ADDRESS, None, False),
+        (_CONVERSATION, None, None, False),
+        (_CONVERSATION, _ACCOUNT, "guest", False),
+        (_CONVERSATION, _ADDRESS, "user", True),
+        (_ACCOUNT, None, None, True),
+        (_ADDRESS, _ACCOUNT, None, False),
+        (None, None, None, False),
+    ],
+)
+def test_an_account_is_told_from_a_guest_as_dfo_apis_tells_them(
+    caller: str | None, end_caller: str | None, tier: str | None, account: bool
+) -> None:
+    def read() -> bool:
+        set_supplied_caller(caller)
+        set_supplied_end_caller(end_caller)
+        if tier is not None:
+            claims = json.dumps({"tier": tier, "exp": int(time.time()) + 120}).encode()
+            payload = base64.urlsafe_b64encode(claims).decode().rstrip("=")
+            current_visitor_token.set(f"header.{payload}.signature")
+        return signed_in("/v2/datasets/{id}/versions")
+
+    assert copy_context().run(read) is account
 
 
 def test_shared_work_names_no_end_caller() -> None:
@@ -484,11 +497,9 @@ def test_shared_work_names_its_surface_and_no_caller(
     caller_required: bool,
     sent: dict[str, str],
 ) -> None:
-    """Shared work in this process names the principal and its surface, except
-    to a door that names the caller an allowance counts against, as every `/v2`
-    path does, which refuses a vouched request with no caller. A request's surface header names no
-    surface, so a client cannot claim Studio. `shared=False` runs outside shared
-    work."""
+    """Every `/v2` path refuses a vouched request with no caller. A request's surface header names
+    no surface, so a client cannot claim Studio.
+    """
     scope = {"type": "http", "headers": [(k.encode(), v.encode()) for k, v in inbound]}
     with set_http_request(Request(scope)):
         context = copy_context() if shared is False else shared_work_context(surface=shared)
@@ -523,8 +534,6 @@ def test_shared_work_names_its_surface_and_no_caller(
 def test_the_current_surface_follows_the_caller(
     caller: str | None, surface_header: str | None, surface: str | None
 ) -> None:
-    """Work a request starts for others to join names the request's surface:
-    Studio for a conversation and MCP for a public client the website named."""
     headers = [(CALLER_HEADER, caller), (SURFACE_HEADER, surface_header)]
     scope = {
         "type": "http",
@@ -535,15 +544,11 @@ def test_the_current_surface_follows_the_caller(
 
 
 def test_shared_work_serves_only_a_surface_dfo_apis_accepts() -> None:
-    """dfo-apis logs a surface it does not know as `unknown`, so shared work
-    refuses one."""
     with pytest.raises(ValueError, match="direct"):
         shared_work_context(surface="direct")
 
 
 def test_shared_work_reads_no_record_verdicts_of_the_call_that_started_it() -> None:
-    """A call's record verdicts are cancelled when it ends, so work that outlives it and
-    other calls join starts with none and keeps its own."""
     started: dict[tuple[str, str, bool], Any] = {}
     token = call_verdicts.set(started)
     try:
@@ -555,9 +560,6 @@ def test_shared_work_reads_no_record_verdicts_of_the_call_that_started_it() -> N
 
 
 def test_shared_work_belongs_to_no_in_process_call() -> None:
-    """Work started inside the harness's in-process call and joined by others
-    carries none of that call's mark, `_meta` or progress sink."""
-
     async def sink(progress: float, total: float | None, message: str | None) -> None:
         del progress, total, message
 
@@ -575,8 +577,6 @@ def test_shared_work_belongs_to_no_in_process_call() -> None:
 def test_an_in_process_call_names_the_harness_client_outside_shared_work(
     shared: bool, client: str | None
 ) -> None:
-    """The harness's in-process call names fastmcp's default client name,
-    except inside shared work, which belongs to no client."""
     context = shared_work_context(surface="studio") if shared else copy_context()
 
     def named() -> str | None:

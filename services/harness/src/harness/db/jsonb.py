@@ -13,10 +13,7 @@ from harness.pipeline.execution.ledger import NonFiniteJsonError
 def to_json_param(value: Any) -> str:
     """`value` as JSON text for a `CAST(... AS jsonb)` parameter.
 
-    Raises:
-        NonFiniteJsonError: `value` holds NaN or an infinity, which Postgres
-            refuses in a json column. A code defect, raised before any
-            statement runs.
+    Raises `NonFiniteJsonError` for NaN or an infinity, which Postgres refuses in a json column.
     """
     try:
         return json.dumps(value, allow_nan=False)
@@ -29,10 +26,9 @@ def to_json_param(value: Any) -> str:
 
 
 def json_or_none(value: Any, *, logger: logging.Logger, failure: Callable[[], str]) -> str | None:
-    """`value` as `to_json_param` writes it, or `None` when JSON cannot hold
-    it (a NaN or an infinity, or a value `json` cannot encode), logged at
-    error on `logger` as `failure()`, built only then. For a best-effort row its write
-    goes on without."""
+    """`value` as JSON text, or `None`, logged at error, when JSON cannot encode it. For a
+    best-effort row whose write goes on without the value.
+    """
     try:
         return to_json_param(value)
     except (TypeError, ValueError):

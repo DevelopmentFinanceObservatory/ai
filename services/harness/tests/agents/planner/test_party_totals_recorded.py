@@ -1,7 +1,3 @@
-"""A share whose sides read one open-provider dataset both for one party and across every
-party, admitted and translated over a recorded planner entry whose definitions keep the
-group totals of their parties (`with_party_totals_kept`)."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -20,17 +16,15 @@ from ...support.pipeline.dataset_copies import (
 )
 
 _TASK = "share-saudi-arabia-of-all-donors-oda-2022"
-# The DAC1 grant equivalents the task's second search answered, leaving the provider open.
 _ALL_DONORS = "spec_1c99f0124604f2728f1e0c9141200a02"
 
 
 async def test_a_named_side_reads_the_pin_and_the_whole_reads_the_copy_through_translation() -> (
     None
 ):
-    """Admission copies the requirement for the denominator, which reads every provider,
-    and pins the copy to route 5's dataset leaving group totals out. The numerator,
-    naming Saudi Arabia, keeps the pin. Translation's discovery reads each requirement
-    from its own pin."""
+    """The denominator reads every provider, so it is pinned to a copy leaving group totals out. The
+    numerator, naming Saudi Arabia, keeps the pin.
+    """
     entry.quiet_logs()
     task = next(task for task in recordings.load_tasks() if task.id == _TASK)
     recording = with_party_totals_kept(recordings.load_recording(_TASK))

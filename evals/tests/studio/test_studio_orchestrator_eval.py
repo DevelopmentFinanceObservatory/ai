@@ -1,10 +1,5 @@
-"""CI's share of the studio eval set (`evals/src/evals/studio`, `--mode scripted`).
-
-The cases run the real turn graph, orchestrator agent and planner adapter on
-the turn loop, with every model scripted, and check what each model was shown.
-Three things are held here: the cases report as marked (a pass, or an expected
-failure that still fails), each check and each stream invariant fails when the
-property it states is broken, and the case file can fail.
+"""CI's share of the studio eval set (`--mode scripted`): the cases run the real turn graph with
+every model scripted.
 """
 
 from __future__ import annotations
@@ -77,8 +72,6 @@ def _suite() -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def stated_scope(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The one canned reader every studio the eval builds reads the stated scope
-    through, shared so a test reads its `calls`."""
     canned = orchestrator_scripted.CannedStatedScope()
     monkeypatch.setattr(orchestrator_scripted, "build_stated_scope_reader", lambda settings: canned)
     return canned
@@ -90,15 +83,12 @@ async def test_scripted_cases_report_as_marked(pg_engine: AsyncEngine, stated_sc
 
     assert results, "no scripted case ran"
     assert [r["id"] for r in results] == [c["id"] for c in run.load_cases("scripted")]
-    # An XPASS is a gap that closed: the marker is stale, so CI fails on it.
     failures = {
         r["id"]: (r["status"], r["contract_violations"] + r["expectation_violations"])
         for r in results
         if r["status"] not in ("PASS", "XFAIL")
     }
     assert passed and failures == {}
-    # The planner's entry read the user's words for its brief, as Studio's planner
-    # does, and no requirement's `measure` was read.
     assert ["How fast did life expectancy grow in Kenya since 2000?"] in stated_scope.calls
     assert ["life expectancy at birth"] not in stated_scope.calls
 
@@ -149,7 +139,6 @@ def _plan_call(*asks: str) -> dict[str, Any]:
 
 
 def _proposal(**translation: Any) -> dict[str, Any]:
-    """A translation of a `plan` call that answered `translation`."""
     return {
         "kind": "call",
         "layer": "translation",
@@ -165,7 +154,6 @@ def _card(*asks: dict[str, Any]) -> list[list[dict[str, Any]]]:
 
 
 def _hand_back(*asks: dict[str, Any]) -> dict[str, Any]:
-    """A request showing the plan's hand-back, the result of its `plan` call."""
     response = {
         "name": "plan",
         "response": {"result": "The approved plan ran.", "asks": list(asks)},
@@ -211,14 +199,13 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [_step(), _request("orchestrator", "ok", system=REVISION)],
             True,
         ),
-        # The plan the planner proposes, before the approval, is not held against it.
         (
             "approval_payload_absent_after_approval",
             APPROVED,
             [_request("planner", REVISION), _step()],
             False,
         ),
-        # No step ran, or nothing was approved: a case that proves nothing fails.
+        # A case in which no step ran, or nothing was approved, proves nothing and fails.
         ("approval_payload_absent_after_approval", APPROVED, [_request("planner", "ok")], True),
         ("approval_payload_absent_after_approval", [], [_step(), _request("planner", "ok")], True),
         (
@@ -261,7 +248,6 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [_search_answer(**READING), _request("planner", f"{SPEC} w_one 1990")],
             True,
         ),
-        # Only the first planner request is held to it.
         (
             "planner_first_message_carries_search_evidence",
             [],
@@ -304,7 +290,6 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [*TURN_ONE, _step(SPEC), {"kind": "turn", "index": 2}, _request("orchestrator", "x")],
             True,
         ),
-        # A source retrieved in the last turn is not held against that turn.
         (
             "earlier_plan_in_view",
             [],
@@ -317,7 +302,6 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [_plan_call("A", "B"), _hand_back(RAN, DECLINED)],
             False,
         ),
-        # An ask answered in part names the part it does not compute.
         (
             "every_ask_accounted_for",
             _card({**ANSWERED, **DECLINED, "ask": "A", "not_computed": "its rank"}),
@@ -330,7 +314,6 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [_plan_call("A"), _hand_back(RAN)],
             True,
         ),
-        # An ask the card leaves out, or answers with a step it does not show.
         (
             "every_ask_accounted_for",
             _card(ANSWERED),
@@ -343,7 +326,6 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
             [_plan_call("A"), _hand_back(RAN)],
             True,
         ),
-        # An ask the hand-back reports without the status of its output.
         (
             "every_ask_accounted_for",
             _card(ANSWERED),
@@ -532,8 +514,9 @@ def _plan_segment(version: int, *, years: str, fetch: str = "aid") -> list[dict[
 async def test_a_failed_step_proposed_again_past_the_decisions_is_named_with_what_follows(
     monkeypatch: pytest.MonkeyPatch, third: str, fetch: str, failed: bool, named: bool
 ) -> None:
-    """Only a card that proposes the failed step unchanged is named, with the ending on
-    it; the turn's other misses are not."""
+    """Only a card that proposes the failed step unchanged is named. The turn's other misses are
+    not.
+    """
 
     def ran(version: int) -> dict[str, Any]:
         outcome = _step_frame("failed" if failed else "complete", "refused")
@@ -635,8 +618,6 @@ async def test_a_judge_that_stays_unavailable_marks_the_case_and_the_run_goes_on
 
 
 class _ScriptedStudio:
-    """A client whose turn request pauses on two questions and whose resume ends the turn."""
-
     def __init__(self) -> None:
         self.frames = {
             "/api/studio/turn": [
@@ -741,8 +722,6 @@ async def test_every_question_of_a_pause_is_answered_and_shown_to_the_judge(
 
 
 def test_the_judge_digest_orders_entries_across_lists() -> None:
-    """A figure drawn before the question reads as drawn before it, though
-    components and questions sit in separate lists."""
     frames = [
         {"event": "component.created", "type": "line_chart", "fact_summary": {}},
         {
@@ -764,8 +743,6 @@ def test_the_judge_digest_orders_entries_across_lists() -> None:
 def _failing_judge(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> tuple[ModuleType, list[Any], dict[str, Any], list[list[Any]]]:
-    """`run` with a judge client whose every call raises `error`, the
-    `http_options` each client was built with, and a judged case to score."""
     from google import genai  # noqa: PLC0415
 
     built: list[Any] = []
@@ -814,14 +791,10 @@ async def test_a_judge_error_that_is_not_transient_still_stops_the_suite(
         await run.judge_case(case, turns, {"judge_model": "m", "num_samples": 1})
 
 
-# --- the contract checks and the runner's expectations ------------------------
-
 _REFERENCE: list[dict[str, Any]] = []
 
 
 async def _reference_frames(engine: AsyncEngine) -> list[dict[str, Any]]:
-    """One studio turn's frames, conformant: a search, a fetch and a card,
-    then an answer citing the card's figures. Built once per test run."""
     if not _REFERENCE:
         app, _model = orchestrator_app(
             search_call("life expectancy in kenya"),
@@ -846,7 +819,6 @@ def _shifted(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _mutated(name: str, frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`frames` broken the way `name` says."""
     created = _index(frames, "component.created")
     updated = _index(frames, "composition.updated")
     complete = _index(frames, "message.complete")
@@ -869,7 +841,6 @@ def _mutated(name: str, frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     elif name == "ungrounded-number":
         frames[complete]["text"] += " GDP reached 987.65 billion."
     elif name == "id-laundered-number":
-        # A number that exists only inside an identifier grounds nothing.
         frames[created]["component_id"] = "cmp_0000000000004321"
         frames[created]["fact_summary"]["component_id"] = "cmp_0000000000004321"
         frames[complete]["text"] += " The value hit 4321."
@@ -917,8 +888,8 @@ async def test_each_invariant_rejects_a_stream_that_breaks_it(
 async def test_a_revision_of_a_component_this_conversation_never_created_is_rejected(
     pg_engine: AsyncEngine,
 ) -> None:
-    # Only sound over a complete conversation: a recording may hold a later
-    # slice, so the runner opts in.
+    # The check is sound only over a complete conversation, and a recording may be a later slice, so
+    # the runner opts in.
     frames = await _reference_frames(pg_engine)
     created = _index(frames, "component.created")
     orphan = {
@@ -960,8 +931,7 @@ async def test_a_segment_must_end_on_a_terminal_frame(pg_engine: AsyncEngine) ->
 def test_a_figure_with_a_scale_word_grounds_at_the_precision_written(
     text: str, ungrounded: list[str]
 ) -> None:
-    """A fact of 7,640,000 grounds "7.6 million" as it grounds "7,640,000".
-    A small number with a scale word is a claim, not a structural count."""
+    """A small number with a scale word is a claim, not a structural count."""
     turn = [
         {"event": "component.created", "fact_summary": {"series": [{"first": 7640000.0}]}},
         {"event": "message.complete", "text": text},
@@ -978,7 +948,7 @@ def test_a_figure_with_a_scale_word_grounds_at_the_precision_written(
 
 
 def _drawn_component(points: list[tuple[str, int]], *, summary_last: float) -> list[dict]:
-    """A created line chart whose fact summary carries only a rounded last value."""
+    """The fact summary has only a rounded last value."""
     return [
         {
             "event": "component.created",
@@ -1014,9 +984,7 @@ def _ungrounded(frames: list[dict], text: str) -> list[str]:
 def test_a_drawn_value_grounds_the_exact_figure_the_summary_rounds_away(
     drawn: int, text: str, grounded: bool
 ) -> None:
-    """A card draws an exact value while its fact summary carries a rounding of
-    it. The citation's precision is the one written: "1.260" carries four
-    figures, and "1.2340" claims a fourth decimal the value does not have."""
+    """A citation's precision is the one written: "1.260" has four figures."""
     frames = _drawn_component([("2024", drawn)], summary_last=round(drawn, -9))
 
     assert (_ungrounded(frames, text) == []) is grounded
@@ -1046,10 +1014,9 @@ def test_drawn_dates_do_not_ground_invented_month_or_day_magnitudes(period: str)
 
 
 def test_chart_points_ground_only_citations_of_four_or_more_figures() -> None:
-    """Each point cited to four figures grounds, and moved one unit in its last
-    digit does not. Cited to three figures it sits within half a unit of some
-    point, which would let a chart ground any number near it, so only the
-    series' first and last value ground at three, the two a reply is given."""
+    """Cited to three figures, a number sits within half a unit of some point, so a chart would
+    ground any number near it.
+    """
     billions = (1.0134, 1.0521, 1.0873, 1.1246, 1.1618, 1.2337, 1.2726, 1.3091, 1.3468, 1.3832)
     frames = _drawn_component(
         [(str(2000 + i), round(value * 1e9)) for i, value in enumerate(billions)],
@@ -1071,8 +1038,9 @@ async def _no_executor(*, tool: str, args: dict[str, object]) -> dict[str, objec
 
 
 async def test_a_count_explain_dfo_read_grounds_the_reply_that_quotes_it() -> None:
-    """The counts reach the reply only through the model, so the translator's
-    `explain_dfo` step carries them for the grounding check to read."""
+    """The counts reach the reply only through the model, so the `explain_dfo` step states them for
+    the grounding check.
+    """
     counts = "DFO holds 108,905 indicators in 92 datasets from 42 publishers."
     translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
@@ -1149,8 +1117,6 @@ _DOCUMENTATION_TEXT = (
 async def test_a_source_read_grounds_the_years_the_reply_quotes_from_it(
     name: str, args: dict[str, object], answer: dict[str, object], grounded: str, invented: str
 ) -> None:
-    """The documentation reaches the reply only through the model, so the step of a
-    `sources` call carries its figures."""
     frames = await _answered_frames(name, args, answer)
 
     assert _ungrounded(frames, grounded) == []
@@ -1196,7 +1162,6 @@ _SOURCES = source_facts.SourceFacts(
         ("World Bank International Debt Statistics cover 1970 to 2033.", []),
         ("The IDS covers 1970 to 2033.", []),
         (f"| {_IDS} | 1970 | 2033 |\n| Maddison Project | 1820 | 2100 |", []),
-        # An invented year before the name, beside two names, or in another block.
         (f"From 1971 to 2033, {_IDS} is annual.", ["1971"]),
         (f"{_IDS} and Labour Force Survey 2017 cover 1970 to 2016.", ["2016"]),
         (f"- {_IDS} is annual.\n- Aid peaked in 1970.", ["1970"]),
@@ -1204,10 +1169,8 @@ _SOURCES = source_facts.SourceFacts(
         (f"**{_IDS}**\n\nIt is annual.\n\nAid peaked in 1970.", ["1970"]),
         (f"**{_IDS}**\n- Annual\n\nAid peaked in 1970.", ["1970"]),
         (f"| {_IDS} | 1970 |\n| Maddison Project | 1970 |", ["1970"]),
-        # A short name written as a common word, and one two datasets share.
         ("Two ids start in 1970.", ["1970"]),
         ("The DHS starts in 1984.", ["1984"]),
-        # An invented year, and years that are another dataset's or no dataset's.
         (f"- **{_IDS}** (1971\u20132033)", ["1971"]),
         ("The UNFCCC Biennial Transparency Reports cover 1970 to 2022.", ["1970"]),
         (f"{_IDS} is annual.\n- Kenya Census (1970-2033)", ["1970", "2033"]),
@@ -1215,12 +1178,10 @@ _SOURCES = source_facts.SourceFacts(
         (f"## {_IDS}\n\n## Aid\n\nAid peaked in 1970.", ["1970"]),
         (f"**{_IDS}**\n\n---\n\nAid peaked in 1970.", ["1970"]),
         (f"{_IDS} is annual:\n\nAid peaked in 1970.", ["1970"]),
-        # A name that leads a list, and a heading over a lower one.
         (f"The {_IDS} dataset covers:\n- Years: 1970\u20132033", []),
         (f"**{_IDS}** (annual):\n\n- Years: 1970\u20132033", []),
         (f"## {_IDS}\n\n### Coverage\n\n1970 to 2033.", []),
         ("Aid peaked in 1970.", ["1970"]),
-        # A true year written as an amount, and an invented count.
         (f"{_IDS} holds $1970 of debt.", ["1970"]),
         (f"{_IDS} holds 1970% more.", ["1970"]),
         (f"{_IDS} holds 1970 million dollars.", ["1970 million"]),
@@ -1228,7 +1189,6 @@ _SOURCES = source_facts.SourceFacts(
         (f"{_IDS} holds US$ 1970 of debt.", ["1970"]),
         (f"{_IDS} changed by -1970.", ["1970"]),
         (f"{_IDS} covers 137 countries.", ["137"]),
-        # A date with one part wrong, and one no documentation read states.
         ("Kenya Census was downloaded on 27 December 2026.", ["27", "2026"]),
         ("Kenya Census is next due on 28 January 2027.", ["28", "2027"]),
         (f"{_IDS} was downloaded on 28 December 2026.", ["28", "2026"]),
@@ -1292,13 +1252,11 @@ def test_a_card_note_grounds_the_count_and_year_it_states(reply: str, grounded: 
 
 
 def _counted(*parts: tuple[str, list[str]]) -> str:
-    """The basis line of a turn that fetched `parts`, each a name and the label of the
-    option it is counted on, axis by axis."""
     readings = []
     for index, (variable, labels) in enumerate(parts):
         options = [
             {"relation": "scope", "axis": axis, "id": f"{axis}:a", "label": label, "active": True}
-            for axis, label in zip(("sector", "measure_basis", "provider"), labels, strict=False)
+            for axis, label in zip(("sector", "measure_basis", "flow_scope"), labels, strict=False)
         ]
         part = {
             "variable": variable,
@@ -1347,8 +1305,9 @@ _HELD_RUNS = [
 def test_the_lines_the_harness_closes_a_reply_with_need_no_grounding(
     note: Callable[[HeldBack], str], run: HeldBack
 ) -> None:
-    """The lines are the harness's own functions' words, so a change of wording there that
-    `closing_lines` does not follow fails here."""
+    """The lines are the words of the harness's functions, so `closing_lines` has to follow a change
+    of wording.
+    """
     held = note(run)
     assert "CRS 120 alone" in _COUNTED
     assert "constant 2024 USD" in _COUNTED
@@ -1374,15 +1333,12 @@ _PROJECTED = served_note(_HELD_RUNS[0])
     [
         (f"Aid rose.\n\n{_COUNTED}", []),
         (f"Aid rose.\n\n{_COUNTED}\n\n{NO_PROJECTIONS_NOTE}", []),
-        # The same digits above the line, and a line that is not among the last.
         (f"Aid reached 110 projects.\n\n{_COUNTED}", ["110"]),
         ("Counted as: education, 110 projects.\n\nAid rose.", ["110"]),
         ("Counted as: education, 110 projects.\nAid rose.", ["110"]),
         ("Aid rose. Counted as: education, 110 projects.", ["110"]),
         ("Aid to education (CRS 110) rose.", ["110"]),
-        # The two lines in the other order: the first is no closing line.
         (f"{_PROJECTED}\n\nCounted as: education (CRS 110).", ["2026", "2031", "2025"]),
-        # Near the harness's sentences, with a number they do not hold.
         ("Debt service peaks in 2026.", ["2026"]),
         (
             "2026 is partly reported: $345 million so far. The newest complete year is 2025.",
@@ -1443,7 +1399,6 @@ def test_the_digits_of_a_series_code_are_no_citation(text: str, grounded: bool) 
         ("Relative change", "It fell by 2.04%.", False),
         ("Relative change", "It changed by 2.04%.", True),
         ("Relative change", "It grew by about 2.0%.", True),
-        # A hyphen of a range, a bullet and a group's name say no direction.
         ("Relative change", "Over 2015-2022 the change was 2.04%.", True),
         ("Relative change", "By country:\n- 2.04% in Kenya", True),
         ("Relative change", "Across lower-income countries it changed 2.04%.", True),
@@ -1489,7 +1444,6 @@ def test_the_count_left_after_a_cards_first_and_last_grounds(text: str, grounded
     [
         ("Growth was 2.04 and 8.13%.", ["2.04", "8.13"]),
         ("Growth was 2.04, 8.13 and 9.10%.", ["2.04", "8.13", "9.10"]),
-        # The per cent sign of an aside is no part of the numbers before its comma.
         ("It went from 62.3 to 63.5, 2.04% more.", ["2.04"]),
     ],
 )
@@ -1549,8 +1503,6 @@ def test_an_earlier_turns_plan_grounds_a_count_once_approved(approved: bool) -> 
 
 
 def _version(*series: dict[str, float], total: int | None = None, rows: int = 99) -> dict[str, Any]:
-    """An input version's facts: each series' values by year, the first `rows` of them all
-    in its preview."""
     points = [
         [{"period": period, "value": value} for period, value in one.items()] for one in series
     ]
@@ -1562,8 +1514,6 @@ def _version(*series: dict[str, float], total: int | None = None, rows: int = 99
 
 
 def _share_version(*rows: tuple[str, float, float], count: int | None = None) -> dict[str, Any]:
-    """A share version's facts, stating each period's two amounts for the first `rows` of
-    `count`."""
     return {
         **_version({period: 100 * part / whole for period, part, whole in rows}),
         "amounts_unit": {"ref": "CurrencyUSD"},
@@ -1585,8 +1535,6 @@ _INPUT = ("spec_input", "cv_2")
 
 
 def _calculated_card(*steps: dict[str, Any]) -> dict[str, Any]:
-    """A card drawing `_RESULT`, made from `_INPUT` by `steps`. Its payload names a version
-    of the result that dfo-apis does not serve."""
     (spec_id, version), (source, source_version) = _RESULT, _INPUT
     unserved = {"spec_id": spec_id, "content_version": "cv_typed"}
     return {
@@ -1602,7 +1550,6 @@ def _calculated_card(*steps: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.fixture
 def stored(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, Any]]:
-    """The versions dfo-apis serves, by dataset and version. Reading any other fails."""
     held: dict[tuple[str, str], dict[str, Any]] = {}
 
     async def version_facts(versions: Any) -> list[dict[str, Any]]:
@@ -1613,7 +1560,6 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, A
 
 
 async def _ungrounded_beside(card: dict[str, Any], text: str) -> list[str]:
-    """What fails of a later turn's reply `text` once `card` is drawn and read again."""
     facts = await source_facts.read_turn_facts([card])
     years = {"event": "activity.step", "detail": "Years 2015, 2018, 2022, 2024 and 2025"}
     turns = [[card], [years, {"event": "message.complete", "text": text}]]
@@ -1653,8 +1599,7 @@ async def test_a_share_of_a_sum_grounds_the_amounts_of_the_share(
 async def test_a_card_with_no_input_to_read_takes_nothing_in(
     stored: dict[tuple[str, str], dict[str, Any]],
 ) -> None:
-    """Nothing is read for a card that names no input, or one with no id, and a sum takes in
-    amounts a reply could give for the total, so it states none."""
+    """A sum takes in amounts a reply could give for the total, so it states none."""
     card = _calculated_card({"op": "retrieve"})
     for inputs in ([], [{"id": None, "content_version": "cv_2"}]):
         plain = {**card, "description": {"cite": {"inputs": inputs}}}
@@ -1723,8 +1668,6 @@ async def test_an_inputs_amounts_are_those_its_version_states(
 async def test_a_turns_sources_calls_are_read_again_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The documentation is read for the dataset whose page the turn read, and
-    a turn with no `sources` call reads nothing."""
     read: list[str | None] = []
 
     async def call(ref: str | None) -> str:
@@ -2082,8 +2025,6 @@ def test_a_malformed_text_list_expectation_is_reported(value: object, key: str) 
 
 
 def test_a_mutate_that_returns_no_manifest_fails_a_block_expectation() -> None:
-    # A refused mutate has no manifest to count, so the expectation counts
-    # as missed.
     turn = {"operations": [], "expect": {"status": 200, "blocks": 1}}
     refused = {"status": 500, "manifest": None, "error_body": {"error": "boom"}}
 
@@ -2095,8 +2036,6 @@ def test_a_mutate_that_returns_no_manifest_fails_a_block_expectation() -> None:
 def _card_frame(
     series: dict[str, dict[str, float]], *, title: str = "A card", unit: Any = "Years"
 ) -> dict[str, Any]:
-    """A `component.created` frame of a chart drawing `series`, each label's
-    values by period, its fact summary naming each series' place."""
     drawn = [
         {
             "id": f"s_{label.lower().replace(' ', '_')}",
@@ -2119,7 +2058,6 @@ def _card_frame(
 
 
 def _returned(frame: dict[str, Any], **named: Any) -> dict[str, Any]:
-    """The frame's card as `make_charts` returns it for the arguments `named`."""
     return card_result(reply_check.reply_card(frame).series, **named)
 
 
@@ -2128,13 +2066,9 @@ def _rules(text: str, cards: list[Any], **given: Any) -> set[str]:
 
 
 def test_the_recorded_ranking_replies_fail_where_they_list_the_ranking() -> None:
-    """Twenty-three replies live runs gave to a ranking of twelve countries,
-    each held to the figures its card returned: the two marks, and the four
-    values where the user asked for four. The sixteen that name a country
-    they state no figure of break the label rule. Twenty-one, the seven
-    brief ones among them, write the largest and the smallest in one
-    sentence ("Senegal highest at 68.7 years, while Nigeria lowest at 54.5
-    years"), which leaves a value beside both names."""
+    """Replies live runs gave to a ranking of twelve countries. Sixteen name a country without a
+    figure, and twenty-one leave a value beside both names.
+    """
     recorded = json.loads((FIXTURES / "recorded_ranking_replies.json").read_text())
     frame = _card_frame(
         {label: {recorded["period"]: value} for label, value in recorded["series"].items()},
@@ -2190,10 +2124,7 @@ SPAN = _card_frame(
     [
         ("In 2024, life expectancy in Uganda and Kenya was 68.5 and 63.8 years.", set()),
         ("The values in 2024:\n- **Uganda**: 68.5 years\n- **Kenya**: 63.8 years", set()),
-        # The year of a sentence carries to the next ones that name none.
         ("In 2024 Uganda led. Uganda stood at 68.5 years. Kenya stood at 63.8 years.", set()),
-        # A value with a name on each side of it is beside both, and
-        # nothing says which it is of: 63.8 here, 68.5 in the next.
         (
             "In 2024, life expectancy was 68.5 years in Uganda and 63.8 years in Kenya.",
             {"pairing_undecided"},
@@ -2216,9 +2147,7 @@ SPAN = _card_frame(
         ),
         ("Life expectancy in Uganda and Kenya was 68.5 and 63.8 years.", {"figure_without_period"}),
         ("In 2024, life expectancy was 68.5 years in Uganda.", {"figure_missing"}),
-        # Two figures state no value a reply rounds to three.
         ("In 2024 Uganda stood at about 69 years. Kenya stood at 63.8 years.", {"figure_missing"}),
-        # The year of a price base dates no figure.
         ("In 2024 Uganda and Kenya were at 68.5 and 63.8 in constant 2023 US dollars.", set()),
         (
             "Uganda and Kenya were at 68.5 and 63.8 in constant 2024 US dollars.",
@@ -2252,39 +2181,30 @@ def test_a_figure_is_stated_in_the_prices_the_card_draws(base: str, rules: set[s
             "In 2023 Kenya stood at 56.1 years. In 2000 Kenya stood at 63.6 years.",
             {"figure_without_period"},
         ),
-        # A value with a year on each side of it is beside both.
         ("Kenya: 56.1 years in 2000, rising to 63.6 years in 2023.", {"pairing_undecided"}),
         (
             "Kenya: 56.1 years in 2023, up from 63.6 years in 2000.",
             {"figure_without_period", "pairing_undecided"},
         ),
         ("South Sudan: 56.1 years in 2000.", {"value_outside_reply_figures"}),
-        # Two names and then two values that are both the second name's.
         ("In 2000 and 2023, compared with South Sudan, Kenya stood at 56.1 and 63.6.", set()),
-        # Two years and then four values, and the years repeat for each series.
         (
             "In 2000 and 2023, Kenya and South Sudan stood at 56.1 and 47.6 and at 63.6 and 57.6.",
             set(),
         ),
         ("Life expectancy, 2000 to 2023:\n- Kenya: 56.1 and 63.6 years", set()),
-        # The card draws no point at 2024, so the list is read in 2023.
         (
             "The data is for 2023, while 2024 covers fewer countries so far. The values:\n"
             "- Kenya: 63.6 years\n- South Sudan: 57.6 years",
             set(),
         ),
         ("Kenya and South Sudan stood at 56.1, 63.6 and 47.6 years.", {"pairing_undecided"}),
-        # South Sudan's 57.6 has only Kenya named near it, past another value.
         ("In 2023 the two ranged from 57.6 years to 63.6 years in Kenya.", {"pairing_undecided"}),
-        # A value in a sentence that names neither series of the card.
         ("In 2023 the higher of the two stood at 63.6 years.", {"pairing_undecided"}),
-        # Two carried years the card draws, and one value that is at neither's turn.
         ("Life expectancy, 2000 to 2023:\n- Kenya: 56.1 years", {"pairing_undecided"}),
-        # 2100 is no year or value the card draws, and no word places it.
         ("In 2023 Kenya stood at 63.6 years, short of the 2100 target.", {"pairing_undecided"}),
         # 58 rounds South Sudan's 57.6, and the sentence names only Kenya.
         ("In 2023 Kenya stood at 63.6 years, among 58 countries.", {"pairing_undecided"}),
-        # Two names and then each name's two values in turn.
         (
             "Kenya and South Sudan both rose between 2000 and 2023: from 56.1 to 63.6 and "
             "from 47.6 to 57.6.",
@@ -2295,13 +2215,11 @@ def test_a_figure_is_stated_in_the_prices_the_card_draws(base: str, rules: set[s
             "from 56.1 to 63.6.",
             {"value_outside_reply_figures"},
         ),
-        # A bound that rounds Kenya's 56.1 is no third value.
         ("In 2023 Kenya and South Sudan were both above 56: 63.6 and 57.6 years.", set()),
         (
             "In 2023 Kenya and South Sudan were both above 56: 57.6 and 63.6 years.",
             {"value_outside_reply_figures"},
         ),
-        # A value of the card the result did not list.
         ("Kenya stood at 60.9 years in 2012.", {"value_outside_reply_figures"}),
     ],
 )
@@ -2370,7 +2288,6 @@ UNDATED_CARRY = pytest.mark.xfail(
             "Between 2000 and 2023 Kenya rose from 56.1 to 63.6 years.",
             set(),
         ),
-        # A series drawn newest first ends at its latest period.
         (
             "NEWEST_FIRST",
             [{"series": "Kenya", "which": "last"}],
@@ -2424,9 +2341,7 @@ def test_values_exchanged_between_series_or_years_fail_and_pass_the_right_way_ro
     right: str,
     right_rules: set[str],
 ) -> None:
-    """Each card returned both ends of the series it draws, as a
-    `make_charts` call naming them gets. The right reply passes unless it
-    too leaves a value's series open."""
+    """The right reply passes unless it too leaves a value's series open."""
     frame = {"PAIR": PAIR, "SPAN": SPAN, "NEWEST_FIRST": NEWEST_FIRST, "AMOUNTS": AMOUNTS}[card]
     returned = _returned(
         frame, state_values_for=NAMED[card], state_span=card in ("SPAN", "AMOUNTS")
@@ -2446,11 +2361,9 @@ def test_values_exchanged_between_series_or_years_fail_and_pass_the_right_way_ro
             "In 2022 growth in Kenya and Uganda was 8.13% and 2.04%.",
             {"value_outside_reply_figures", "figure_missing"},
         ),
-        # The one value sits beside both years of its period, or beside one of another's.
         ("Relative change", "Kenya grew 2.04% from 2015 to 2022.", set()),
         ("Relative change", "Kenya grew 2.04 per cent from 2015 to 2022.", set()),
         ("Relative change", "Kenya grew 2.04% from 2015 to 2020.", {"pairing_undecided"}),
-        # A fraction written with a per cent sign, and a percentage of another unit.
         ("Relative change", "In 2022 growth in Kenya was 0.0204%.", {"figure_missing"}),
         ("Years", "In 2022 growth in Kenya was 2.04%.", {"figure_missing"}),
     ],
@@ -2475,7 +2388,6 @@ def test_a_percentage_states_the_relative_change_it_is(
     ("text", "verdict"),
     [
         ("In 2024, life expectancy in Uganda and Kenya was 68.5 and 63.8 years.", "pass"),
-        # 63.8 sits beside both names.
         ("In 2024, life expectancy was 68.5 years in Uganda and 63.8 years in Kenya.", "undecided"),
         ("In 2024, life expectancy in Uganda and Kenya was 63.8 and 68.5 years.", "fail"),
         ("In 2024, life expectancy was 68.5 years in Uganda.", "fail"),
@@ -2484,9 +2396,7 @@ def test_a_percentage_states_the_relative_change_it_is(
     ],
 )
 def test_a_reply_passes_fails_or_is_undecided(text: str, verdict: str) -> None:
-    """A fault fails the reply whatever else it holds. With no fault, a
-    statement the check cannot decide makes it undecided, and a required
-    figure that statement writes is not reported missing."""
+    """A required figure in a statement the check cannot decide is not reported missing."""
     findings = reply_check.check_reply(text, [reply_check.reply_card(PAIR)], states=BOTH)
 
     assert reply_check.reply_verdict(findings) == verdict
@@ -2532,8 +2442,6 @@ def test_an_undecided_reply_fails_no_case_and_the_run_exits_clean(
 
 
 def test_a_figure_a_card_lists_and_a_case_requires_draws_one_fault() -> None:
-    """The card marks Uganda its largest and Kenya its smallest, and the
-    case requires both."""
     undated = "Uganda stood at 68.5 years. Kenya stood at 63.8 years."
 
     faults = reply_check.check_reply(undated, [reply_check.reply_card(PAIR)], states=BOTH)
@@ -2553,8 +2461,7 @@ def test_a_redraw_gives_its_reply_no_value_to_state() -> None:
 
 
 def test_a_number_no_frame_holds_is_a_fault_and_a_figure_the_card_gave_is_not() -> None:
-    """The fact summary lists no value here, as for a series past its twelfth,
-    so the card's own figure is all that grounds 63.8."""
+    """The fact summary lists no value, as for a series past its twelfth."""
     card = reply_check.reply_card(PAIR)
 
     def rules(text: str) -> set[str]:
@@ -2568,8 +2475,6 @@ def test_a_number_no_frame_holds_is_a_fault_and_a_figure_the_card_gave_is_not() 
 
 
 def test_a_figure_at_a_named_past_year_grounds_once_the_case_lists_it() -> None:
-    """A value between a series' first and last is in no fact summary, and a
-    drawn point grounds only at four figures."""
     text = "Kenya stood at 60.9 years in 2012."
     turns = [[SPAN, {"event": "message.complete", "text": text}]]
     listed = [{"series": "Kenya", "which": "at", "period": "2012"}]
@@ -2582,8 +2487,6 @@ def test_a_figure_at_a_named_past_year_grounds_once_the_case_lists_it() -> None:
 
 
 def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() -> None:
-    """A recorded bar chart of the 24 largest donors to Malawi, whose fact
-    summary lists twelve. Iceland is fifteenth."""
     drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
@@ -2615,8 +2518,7 @@ def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() 
 
 @pytest.mark.parametrize("ranking", ["largest", "largest, positive or negative,"])
 def test_a_cards_counts_ground_the_reply_that_cites_them(ranking: str) -> None:
-    """The card draws 24 series and its title says how they were chosen of
-    70. No step frame is here to repeat the title."""
+    """No step frame is here to repeat the title, which says how the series were chosen."""
     drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     assert "(24 largest of 70 in 2024)" in drawn["title"]
     title = {"text": drawn["title"].replace("largest", ranking), "authorship": "model"}
@@ -2656,9 +2558,9 @@ def test_a_cards_counts_ground_the_reply_that_cites_them(ranking: str) -> None:
 def test_a_reply_listing_a_ranking_under_the_period_note_is_held_value_by_value(
     listed: str, rules: set[str]
 ) -> None:
-    """The case lists no figure and the card's own figures are its largest
-    and smallest, so each listed value is held to the point drawn for its
-    series in 2024. Iceland is past the twelve series the summary lists."""
+    """The case lists no figure, so each value is checked against the point drawn for its series in
+    2024.
+    """
     drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
@@ -2678,9 +2580,7 @@ def test_a_reply_listing_a_ranking_under_the_period_note_is_held_value_by_value(
 
 
 def test_a_value_of_a_series_called_by_another_name_is_undecided() -> None:
-    """The reply shortens "United States of America", which no label matches,
-    so its value sits beside a label that is not its own. Once the message
-    spells the label out elsewhere, the value is held to the label beside it."""
+    """No label matches the reply's short form of "United States of America"."""
     drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
@@ -2727,8 +2627,7 @@ def test_a_case_that_lists_no_figure_allows_any_point_beside_its_own_series_and_
 def test_a_point_between_a_series_ends_grounds_beside_its_own_series_and_year(
     text: str, rules: set[str]
 ) -> None:
-    """A value between a series' first and last is in no fact summary, and
-    the case lists no figure, so the card's figures are every point."""
+    """The case lists no figure, so the card's figures are every point."""
     turns = [[SPAN, {"event": "message.complete", "text": text}]]
 
     faults, _, stated = run._reply_faults({"message": "q", "expect": {}}, turns)
@@ -2762,24 +2661,17 @@ def test_a_malformed_reply_expectation_is_reported(expect: object) -> None:
 
 
 def _composed(*frames: dict[str, Any]) -> dict[str, Any]:
-    """A `composition.updated` frame whose canvas holds the cards `frames` drew."""
     blocks = [{"component_id": frame["component_id"]} for frame in frames]
     return {"event": "composition.updated", "manifest": {"blocks": blocks}}
 
 
-# Six places, Kenya among them, so a card of them is past the four series a
-# message may name without a figure.
 SIX_COUNTRIES = ("Kenya", "Ghana", "Uganda", "Senegal", "Malawi", "Zambia")
 
 
 def test_the_runner_holds_a_turn_to_its_cards_as_the_case_lists_figures() -> None:
-    """With no `reply` expectation any drawn point may be stated. With one,
-    a card gives what it gives unasked, and a card whose every series was on
-    the canvas as its turn began gives nothing. A card on the canvas that a
-    later turn reads again, drawing nothing, gives the figures the case
-    lists, and naming a series of a held card is no fault. A card revised
-    in the turn is read at its new revision. A card removed in between is
-    off the canvas, so drawing its series again is a new card."""
+    """A card whose every series was on the canvas as its turn began gives nothing. A card removed
+    in between is off the canvas.
+    """
     kenya = _card_frame({"Kenya": {"1960": 48.5, "2024": 63.8}})
     again = kenya | {"component_id": "cmp_kenya_again"}
     said = {"event": "message.complete", "text": "Kenya rose from 48.5 years in 1960."}
@@ -2804,8 +2696,6 @@ def test_the_runner_holds_a_turn_to_its_cards_as_the_case_lists_figures() -> Non
     assert rules(last, drawn, [recap]) == []
     assert rules(last, drawn, removed, [recap]) == ["figure_missing"]
 
-    # A held card of six series names Kenya too, and the new Kenya card's
-    # own figure may be stated beside its name.
     six = _card_frame({name: {"2023": 70.0 + n} for n, name in enumerate(SIX_COUNTRIES)})
     line = _card_frame({"Kenya": {"2000": 52.0, "2023": 60.0}}, title="Kenya")
     line["component_id"] = "cmp_kenya_line"
@@ -2813,11 +2703,9 @@ def test_the_runner_holds_a_turn_to_its_cards_as_the_case_lists_figures() -> Non
         entries[0]["id"] = "s_kenya_line"
     stood = {"event": "message.complete", "text": "In 2023 Kenya stood at 60.0 years."}
     assert rules(listed, [six, _composed(six), said], [line, _composed(six, line), stood]) == []
-    # A held card the turn did not touch is exempt from the series rule.
     remains = {"event": "message.complete", "text": "Kenya remains on the canvas."}
     assert rules(listed, [six, _composed(six), said], [remains]) == []
 
-    # A card revised in the turn is read at its new revision.
     revised = _card_frame({"Kenya": {"1960": 48.5, "2024": 66.2}}) | {"event": "component.revised"}
     assert revised["component_id"] == kenya["component_id"]
     now = {"event": "message.complete", "text": "In 2024 Kenya stood at 66.2 years."}
@@ -2861,10 +2749,8 @@ def test_the_donor_routing_case_fails_a_card_drawn_without_a_cut() -> None:
     assert len(title_faults("Aid to Malawi by donor (2025)")) == 1
 
 
-# The source sentence of each plan recorded for "general government debt
-# service by creditor for 2031" on the deployment: version 2 pinned the
-# recipient-only financial flow, version 3 the aggregate. Neither plan kept
-# the creditors.
+# Recorded plans for "general government debt service by creditor for 2031". Neither kept the
+# creditors.
 _PROD_CREDITOR_SENTENCES = [
     "Financial flow to 134 recipients for general government in 2031. Current US dollars "
     "\u00b7 World Bank International Debt Statistics (IDS).",
@@ -2881,7 +2767,7 @@ _RANKS_CREDITORS = (
     "Ranks by the total of general government debt service by creditor: ranks all 97 "
     "creditors the source holds; the window is collapsed into one ranking."
 )
-# An aggregate's sentence restates the planner's measure, which carries the user's words.
+# An aggregate's sentence restates the planner's measure, which has the user's words.
 _SUMS_CREDITORS_AWAY = (
     "The total of general government debt service by creditor, grouped by period."
 )
@@ -2890,9 +2776,6 @@ _SUMS_CREDITORS_AWAY = (
 def _creditor_plan_frame(
     version: int, *operations: tuple[str, str], declined: str | None = None
 ) -> dict[str, Any]:
-    """A plan card for the by-creditor question whose operations are `(kind, sentence)`
-    in order, its one ask answered by the last. The step label repeats the user's
-    "by creditor", as the planner's own words do."""
     ops = [
         {"id": f"op{number}", "kind": kind, "sentence": sentence}
         for number, (kind, sentence) in enumerate(operations)

@@ -1,9 +1,5 @@
-"""Resolved revisions for tests, as presentation-mcp carries them in a
-`write_component` result's `_meta[RESOLVED_PAYLOAD_META_KEY]`.
-
-`fixtures/resolved_revision/<member>.json` are dfo-spec-kit's catalogue
-fixtures (`catalogue/fixtures/<member>/payload.json`), copied verbatim.
-`resolved_revision` loads one and restamps the ids a test pins.
+"""Resolved revisions as presentation-mcp puts them in a `write_component` result's `_meta`. The
+fixtures are dfo-spec-kit's `catalogue/fixtures/<member>/payload.json`, copied verbatim.
 """
 
 from __future__ import annotations
@@ -23,8 +19,6 @@ def resolved_revision(
     frame_ref: dict[str, Any] | None = None,
     title: str | None = None,
 ) -> dict[str, Any]:
-    """The `member` fixture envelope, with `component_id`, `revision`, the
-    one input frame and the title text replaced where given."""
     envelope = json.loads((_FIXTURES / f"{member}.json").read_text())
     if component_id is not None:
         envelope["component_id"] = component_id

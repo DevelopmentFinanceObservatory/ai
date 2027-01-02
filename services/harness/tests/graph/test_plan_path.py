@@ -1,12 +1,5 @@
-"""A plan call's path past the planner on the turn loop: `approve` pausing on
-the plan card and deciding the answer, `execute` running the approved plan,
-and `plan_done` handing back what it computed, plus `plan_done`'s own
-rendering of a hand-back.
-
-The turns run the real `approve`, `execute` and `plan_done` nodes over the
-scripted planner (`tests.support.graph.plan_turns.plan_nodes`) and the orchestrator on
-its real tools over a scripted Gemini client, on Postgres
-(`testkit.harness.turn_driver.TurnDriver`).
+"""A plan call's path past the planner on the turn loop: `approve`, `execute` and `plan_done`, over
+Postgres and a scripted planner and client.
 """
 
 from __future__ import annotations
@@ -94,7 +87,6 @@ _QUESTION = "Kenya's debt service?"
 
 
 async def refuses_to_describe(*, tool: str, args: dict[str, Any], on_progress: Any = None) -> Any:
-    """An executor refusing to describe any frame, for good."""
     assert tool == "describe_frame", tool
     return {
         "outcome": "refusal",
@@ -103,9 +95,6 @@ async def refuses_to_describe(*, tool: str, args: dict[str, Any], on_progress: A
 
 
 class _BreakdownRefusingSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `get_data` refuses the breakdown it was asked for,
-    as apis refuses a code system it cannot read."""
-
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         if kwargs["op"] != "get_data":
             return await super().call_tool(**kwargs)
@@ -122,8 +111,6 @@ class _BreakdownRefusingSurface(ScriptedSurface):
 
 
 class _EarlyMints:
-    """Records each card offered for early retrieval and each withdrawal."""
-
     def __init__(self) -> None:
         self.offered: list[str] = []
         self.withdrawn = 0
@@ -145,8 +132,6 @@ def _driver(
     run_ledger: Any = None,
     early_mints: Any = None,
 ) -> TurnDriver:
-    """One instance running the plan path over `models`, the plan run against
-    `tool_surface` (a `ScriptedSurface` by default)."""
     nodes = plan_nodes(
         scripted_orchestrator(),
         models,
@@ -160,8 +145,6 @@ def _driver(
 
 
 def _planned(*after_plan: str, brief: str = _BRIEF, asks: tuple[str, ...] = ()) -> ScriptedModels:
-    """The agent hands `brief` and `asks` to the planner and reads the plan's
-    hand-back with each of `after_plan` in turn."""
     return scripted_models(
         orchestrator=[
             reply(plan_call(brief, *asks)),
@@ -171,9 +154,6 @@ def _planned(*after_plan: str, brief: str = _BRIEF, asks: tuple[str, ...] = ()) 
 
 
 async def _take_over(driver: TurnDriver, *, emit: Any = None) -> Any:
-    """Claim the conversation's lease on `driver`'s instance and run the turn
-    from where its cursor stands, as a later segment carries a running turn
-    on."""
     await driver.studio.load(PRINCIPAL, CONVERSATION)
     segment_id = driver.studio.claim_segment(PRINCIPAL, CONVERSATION)
     await driver.studio.save(PRINCIPAL, CONVERSATION)
@@ -193,7 +173,6 @@ async def _take_over(driver: TurnDriver, *, emit: Any = None) -> Any:
 
 
 def _hand_back_body(models: ScriptedModels) -> dict[str, Any]:
-    """The structured fields of the plan's hand-back in the agent's latest request."""
     read = agent_read(models.orchestrator.requests[-1])
     fields = (json.loads(line) for line in read.split("\n") if line.startswith("{"))
     return next(body for body in fields if "frames" in body)
@@ -202,10 +181,6 @@ def _hand_back_body(models: ScriptedModels) -> dict[str, Any]:
 async def test_the_plan_card_pauses_the_turn_and_another_instance_runs_the_approved_plan(
     pg_engine: AsyncEngine,
 ) -> None:
-    """`approve` pauses on the card the planner drafted, under kind
-    `approve`; the answer on another instance resumes `approve`, which
-    approves the revision it names, and `execute` and `plan_done` hand the
-    run's frames back to the agent."""
     models = _planned("Charted.")
     first, second = _driver(pg_engine, models), _driver(pg_engine, models)
 
@@ -251,9 +226,7 @@ async def test_the_plan_card_pauses_the_turn_and_another_instance_runs_the_appro
 async def test_an_answer_that_approves_nothing_amends_and_runs_nothing(
     pg_engine: AsyncEngine, answer: dict[str, Any]
 ) -> None:
-    """An answer naming another revision, or approving with no
-    timezone-aware time, routes `amend` back to the planner, which offers a
-    new card, and nothing runs."""
+    """Another revision, or an approval with no timezone-aware time."""
     surface = ScriptedSurface()
     called: list[str] = []
     original = surface.call_tool
@@ -283,8 +256,6 @@ async def test_an_answer_that_approves_nothing_amends_and_runs_nothing(
 async def test_a_card_is_offered_for_early_retrieval_once_its_pause_commits(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The card is offered once its pause is stored, the answer offers
-    nothing, and approving withdraws the card's calls still waiting."""
     mints = _EarlyMints()
     driver = _driver(pg_engine, _planned("Charted."), early_mints=mints)
 
@@ -302,10 +273,9 @@ async def test_a_card_is_offered_for_early_retrieval_once_its_pause_commits(
 async def test_a_death_before_the_card_pause_commits_offers_the_card_once_on_the_rerun(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The instance that drafted the card loses its lease at the pause's
-    write, as a death there does: it offered nothing. The instance that takes
-    the turn over runs `approve` again from its start and offers the card
-    once, after its own pause commits."""
+    """The instance that drafted the card loses its lease at the pause's write, so it offered
+    nothing.
+    """
     dying, taking_over = _EarlyMints(), _EarlyMints()
     first = _driver(pg_engine, _planned(), early_mints=dying)
     second = _driver(pg_engine, _planned(), early_mints=taking_over)
@@ -332,8 +302,6 @@ async def test_a_death_before_the_card_pause_commits_offers_the_card_once_on_the
 async def test_the_approved_plans_run_is_kept_in_the_conversations_ledger_under_the_turns_lease(
     pg_engine: AsyncEngine,
 ) -> None:
-    """`execute` admits the run to the stored run ledger, fenced on the
-    lease the turn's segment holds, under a key naming the conversation."""
     models = _planned("Charted.")
     driver = _driver(pg_engine, models)
     ledger = StudioRunLedger(driver.studio)
@@ -357,13 +325,13 @@ async def test_the_approved_plans_run_is_kept_in_the_conversations_ledger_under_
 
 
 class _ProcessDiedError(BaseException):
-    """The process running the turn stopped here: nothing handles it, as
-    nothing handles a process dying."""
+    """Nothing handles it, as nothing handles a process dying."""
 
 
 class _DiesAtItsFirstAttempt(InMemoryRunLedger):
-    """An in-memory run ledger whose process dies at the first attempt of a
-    step while `dying`, losing that write and every one after it."""
+    """The process dies at the first attempt of a step while `dying`, losing that write and every
+    one after it.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -380,10 +348,7 @@ class _DiesAtItsFirstAttempt(InMemoryRunLedger):
 async def test_a_rerun_of_execute_after_a_death_carries_the_same_run_on(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The process dies inside `execute` with the run admitted and left
-    running. The turn stays at `execute`; the instance that takes it over
-    runs the node again, and the run ledger's key gives it the same run,
-    which it completes."""
+    """The run ledger's key gives the second instance the same run."""
     ledger = _DiesAtItsFirstAttempt()
     models = _planned("Charted.")
     first, second = (
@@ -463,12 +428,10 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     body = _hand_back_body(models)
     assert body["failed_step"]["step_id"] == "retrieve"
     assert body["failed_step"]["code"] == "capability_unavailable"
-    # The ask's output reads the refused retrieval, so it failed with it.
     failed = {"status": "failed", "failed_at": "retrieve", "code": "capability_unavailable"}
     assert body["asks"] == [
         {"ask": "Kenya's debt service", "answered_by": [{"step": "totals", **failed}]}
     ]
-    # An output the failed step does not feed, and that never ran, was not run.
     stopped = _stop_causes(Plan.model_validate_json(ran.cursor.state["plan"]), "totals")
     assert stopped == {"totals": "totals"}
     upstream = PlanAsk(ask="the debt service series", outputs=("retrieve",))
@@ -491,11 +454,9 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
 async def test_a_stopped_plan_gives_the_plan_call_back_only_for_a_failure_a_brief_avoids(
     code: str, given_back: bool, pg_engine: AsyncEngine
 ) -> None:
-    """A capability the platform lacks fails any brief and any fetch of the
-    step's data, so the plan call is not given back and the step's spec_id
-    is refused to `fetch`. A fault of the system fails any brief too. Only a
-    failure another source or spec avoids gives the plan call back, and any
-    other ends the turn on the user's sentence for it."""
+    """A capability the platform lacks, or a fault of the system, fails any brief. Only a failure
+    another source or spec avoids gives the call back.
+    """
     models = _planned("That part is unavailable.")
     driver = _driver(pg_engine, models, tool_surface=RefusingGetDataSurface(code))
 
@@ -515,8 +476,7 @@ async def test_a_stopped_plan_gives_the_plan_call_back_only_for_a_failure_a_brie
 async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A code the compiler should have ruled out reaches the user as the
-    system's fault, whatever its own class says, and offers no second plan."""
+    """The compiler should have ruled the code out."""
     models = _planned("It could not be computed.")
     advice = "Ask about one sector."
     surface = RefusingGetDataSurface("operation_uncovered", {"remedy": advice})
@@ -547,11 +507,7 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
 async def test_an_avoidable_failure_offers_one_new_plan_whose_card_names_the_failed_step(
     code: str, fix: dict[str, Any], pg_engine: AsyncEngine
 ) -> None:
-    """The plan given back drafts a new card that says which step the
-    approved plan stopped at and what happened there, the cause the
-    refusal's code and `fix` word, with the new plan as the way past it. Its
-    run stopping the same way ends the turn on the user's whole sentence,
-    with no third card."""
+    """A second stop the same way ends the turn with no third card."""
     models = scripted_models(
         orchestrator=[
             reply(plan_call(_BRIEF)),
@@ -579,11 +535,10 @@ async def test_an_avoidable_failure_offers_one_new_plan_whose_card_names_the_fai
     ended = await driver.answer(approve_answer(card.payload["revision"]), to=card)
 
     assert ended.outcome is Outcome.DONE
-    # The second stop leaves no note, since the turn's one new plan is spent.
     assert ended.cursor.state.get(ORCHESTRATOR_RETRY_NOTE_KEY) is None
     first, last = (agent_read(request) for request in models.orchestrator.requests[1:])
     if "remedy" in fix:
-        # The plan given back is the way past it, so the hand-back states no remedy.
+        # The plan given back is the way past it, so no remedy is stated.
         assert fix["remedy"] not in first
         assert failure_cause(code, fix) in last
         assert fix["remedy"] in last
@@ -594,7 +549,7 @@ async def test_an_avoidable_failure_offers_one_new_plan_whose_card_names_the_fai
 @pytest.mark.parametrize(
     ("code", "fix"),
     [
-        # Narrowing the topic is the user's call, and the remedy gives the advice.
+        # Narrowing the topic is the user's call.
         ("over_ceiling", {"remedy": "Ask about one sector."}),
         ("place_levels_mixed", {}),
     ],
@@ -602,10 +557,7 @@ async def test_an_avoidable_failure_offers_one_new_plan_whose_card_names_the_fai
 async def test_an_unavoidable_failure_ends_the_turn_on_its_sentence_with_no_second_card(
     code: str, fix: dict[str, Any], pg_engine: AsyncEngine
 ) -> None:
-    """The agent's second plan call is refused for its budget, so the turn
-    ends without another card, and the hand-back carries the user's
-    sentence for the failure, or only its cause where a remedy gives the
-    advice."""
+    """Where a remedy gives the advice, the sentence states only the cause."""
     models = scripted_models(
         orchestrator=[
             reply(plan_call(_BRIEF)),
@@ -629,8 +581,8 @@ async def test_an_unavoidable_failure_ends_the_turn_on_its_sentence_with_no_seco
         assert sentence in after_plan
 
 
-# A refusal of a donor pool whose party kind column mixes typed and untyped cells: its
-# message names the frame's column and the filter that keeps the parties.
+# The message names the frame's column and the filter that keeps the parties, which the user must
+# not read.
 _MIXED_KINDS = AnalysisRefusal(
     code="place_levels_mixed",
     message=(
@@ -643,8 +595,6 @@ _MIXED_KINDS = AnalysisRefusal(
 
 
 class _MixedKindsSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `get_data` refuses as `_MIXED_KINDS` does."""
-
     async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
         if op != "get_data":
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
@@ -671,9 +621,9 @@ class _MixedKindsSurface(ScriptedSurface):
 async def test_a_stopped_plan_hands_the_agent_the_users_words_for_the_stop(
     surface: ScriptedSurface, cause: str, pg_engine: AsyncEngine
 ) -> None:
-    """The agent reads a stop as the user reads its cause, so a tool's own
-    message, written for a caller that can retry the call, never reaches the
-    plan path to be copied into a brief or an ask."""
+    """A tool's message is written for a caller that can retry, and would be copied into a brief or
+    an ask.
+    """
     models = _planned("It could not be computed.")
     driver = _driver(pg_engine, models, tool_surface=surface)
 
@@ -693,9 +643,7 @@ _TOOL_WORDS = f"{_ASK}, keeping financingProvider_party_kind party alone"
 async def test_a_plan_call_given_back_keeps_the_stopped_plans_asks(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The plan call given back after a stop may change its brief only: the
-    new plan holds the stopped plan's asks, whatever asks the call sends, so
-    the card titles the user's outputs in the words they were asked in."""
+    """The card titles the outputs in the words they were asked in."""
     models = scripted_models(
         orchestrator=[
             reply(plan_call(_BRIEF, _ASK)),
@@ -728,9 +676,7 @@ async def test_a_plan_call_given_back_keeps_the_stopped_plans_asks(
 async def test_an_answer_to_the_agents_question_gives_the_plan_call_back(
     pg_engine: AsyncEngine, answer: dict[str, Any], planned: bool
 ) -> None:
-    """A turn that has spent its plan call, and the one given back after a stop, asks
-    the user to choose. What they settle on can be planned, by an option, their words or
-    leaving it to the agent, and dismissing the question settles nothing."""
+    """Dismissing the question settles nothing."""
     models = scripted_models(
         orchestrator=[
             reply(plan_call(_BRIEF, _ASK)),
@@ -764,8 +710,7 @@ async def test_an_answer_to_the_agents_question_gives_the_plan_call_back(
 async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The user's answer to a question asked after the plan call was given
-    back can change what they ask for, so the next plan call's asks stand."""
+    """The answer can change what the user asks for."""
     models = scripted_models(
         orchestrator=[
             reply(plan_call(_BRIEF, _ASK)),
@@ -789,8 +734,6 @@ async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(
 
 
 def test_the_asks_kept_for_a_plan_given_back_leave_out_those_the_user_removed() -> None:
-    """An ask the user's amendment removed stays removed on the plan given
-    back, and each kept ask keeps its parties and years under its new number."""
     plan = cast(
         "Plan",
         SimpleNamespace(
@@ -818,8 +761,7 @@ def test_the_asks_kept_for_a_plan_given_back_leave_out_those_the_user_removed() 
 def test_a_retry_note_survives_a_card_it_cannot_draw_and_words_a_stop_at_no_step(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A note never fails the turn. A card that cannot be drawn names "a step",
-    and a stop at no step says the plan could not run."""
+    """The card names "a step", and a stop at no step says the plan could not run."""
 
     def undrawable(plan: Plan) -> list[dict[str, object]]:
         raise ValueError("no card")
@@ -880,8 +822,6 @@ def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str,
     assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
 
 
-# What one step summary may carry in a hand-back, and what a get_data summary may
-# carry once its series lines are dropped.
 _CAP = plan_done_module._HAND_BACK_CAP
 _CEILING = plan_done_module._LISTED_HAND_BACK_CEILING
 
@@ -892,8 +832,6 @@ def _handed_back(
     ranked_before_limit: int | None = None,
     list_lines: tuple[tuple[int, int], ...] | None = None,
 ) -> str:
-    """The text the orchestrator reads of one `tool` step's `digest` in the hand-back,
-    its summary stored as JSON between the nodes, as `execute` hands it over."""
     stored = json.loads(
         json.dumps(StepSummary(digest, tool, None, ranked_before_limit, list_lines)._asdict())
     )
@@ -913,8 +851,7 @@ def _handed_back(
 def test_a_step_summary_is_handed_back_within_its_bound(
     tool: str, ranked_before_limit: int | None, kept: int
 ) -> None:
-    """A limited ranking's digest, whose rows a card can draw, is handed back within the
-    larger bound; every other digest within the hand-back cap."""
+    """A card can draw a limited ranking's rows, so it has the larger bound."""
     digest = "x" * 5_000
 
     assert len(_handed_back(digest, tool, ranked_before_limit)) == kept
@@ -922,8 +859,7 @@ def test_a_step_summary_is_handed_back_within_its_bound(
 
 @pytest.mark.parametrize("blank", [False, True], ids=["rows", "rows-between-blanks"])
 def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bool) -> None:
-    """A digest stored with its lists whole reads as a partial list once cut, so the
-    hand-back keeps whole lines and says how many lines with words it left out."""
+    """A digest cut mid-list reads as a partial list."""
     lines = [f"  Country {i}: US${i}.5 million" for i in range(100)]
     digest = ("\n\n" if blank else "\n").join(lines)
 
@@ -941,8 +877,7 @@ def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bo
 def test_a_steps_cautions_are_handed_back_whatever_its_digest_loses(
     rows: int, listed: bool
 ) -> None:
-    """A digest gives its cautions after its list, where the bound cuts it. The hand-back
-    takes them from the step's record and gives each once, before the digest."""
+    """The bound cuts a digest's end, where its cautions are, so they come from the step's record."""
     cautions = [f"Caution {i}: {'some countries have no figures ' * 8}" for i in range(3)]
     first = "Growth of aid by country."
     block = ["", "warnings:", *(f"  - {each}" for each in cautions)] if listed else []
@@ -985,9 +920,7 @@ def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> N
     assert last == "2 more lines are left out."
 
 
-# A get_data digest of 1,565 characters as `data_mcp.get_data.version_path`
-# renders one: lead, coverage, a run of series lines, then source, caveat and
-# warnings. Its series lines are lines 4 to 13 (`_SERIES`).
+# A `get_data` digest as `version_path` renders one. Its series lines are lines 4 to 13 (`_SERIES`).
 _GET_DATA_LINES = [
     "The data on flows to country/KEN from 10 donors, 2015 to 2024, in US dollars, current prices.",
     "",
@@ -1024,10 +957,9 @@ _SERIES = (4, 14)
 def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_every_caveat(
     list_lines: tuple[tuple[int, int], ...], shown: list[str]
 ) -> None:
-    """A get_data digest lists its series before its source, caveats and warnings, so
-    keeping leading lines would drop them. The runs of series lines it declares go
-    whole, the last run first, so no run is shown in part, the leading runs that fit
-    stay, touching dropped runs share one count, and every other line is kept."""
+    """The series come before the source, caveats and warnings, so keeping leading lines would drop
+    those.
+    """
     digest = "\n".join(_GET_DATA_LINES)
     assert len(digest) > _CAP
 
@@ -1038,8 +970,6 @@ def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_ever
 
 
 def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> None:
-    """A digest stored without list lines keeps its leading lines that fit, then a count
-    of the rest."""
     digest = "\n".join(_GET_DATA_LINES)
 
     handed = _handed_back(digest, "get_data", list_lines=None)
@@ -1059,9 +989,6 @@ def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> 
 def test_a_digest_keeps_every_line_outside_its_list_lines_past_its_bound(
     list_lines: tuple[tuple[int, int], ...], counted: list[str] | None, warnings: int
 ) -> None:
-    """Lines outside the declared list lines are kept even when the text then passes
-    the bound, up to the ceiling: a digest that declares none whole, and one whose list
-    lines are all dropped with one count in their place."""
     lines = [*_GET_DATA_LINES[:14], *(f"Warning {i}: " + "w" * 60 for i in range(warnings))]
 
     handed = _handed_back("\n".join(lines), "get_data", list_lines=list_lines)
@@ -1080,9 +1007,7 @@ def test_a_digest_keeps_every_line_outside_its_list_lines_past_its_bound(
 def test_a_digest_whose_other_lines_pass_the_bound_drops_series_only_for_the_ceiling(
     series: int, kept: int
 ) -> None:
-    """When the lines outside the list lines pass the bound alone, dropping a series
-    brings the text no nearer it, so series drop, the last first, only as the ceiling
-    needs."""
+    """Dropping a series brings the text no nearer the bound."""
     listed = _GET_DATA_LINES[4 : 4 + series]
     other = [
         "",
@@ -1111,8 +1036,7 @@ def test_a_digest_whose_other_lines_pass_the_bound_drops_series_only_for_the_cei
 def test_a_digest_whose_other_lines_pass_the_ceiling_keeps_its_leading_lines(
     list_lines: tuple[tuple[int, int], ...], head: list[str]
 ) -> None:
-    """Lines outside the list lines are kept only up to the ceiling. Past it, the
-    leading lines that fit stay and a last line counts the rest."""
+    """Past the ceiling, a last line counts the rest."""
     warnings = [f"Warning {i}: " + "w" * 60 for i in range(30)]
     lines = [*_GET_DATA_LINES[:14], *warnings]
 
@@ -1196,11 +1120,7 @@ def test_a_stop_that_ended_the_run_explains_each_ask_it_kept_from_running(
 async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order_written(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The hand-back crosses the node boundary through the cursor, and the
-    agent reads its fields in the order `plan_done` wrote them: the result,
-    the frames, the step summaries, the totals, the run's standing, then the
-    plan record. A store that reorders an object's keys would change the
-    bytes of every later request."""
+    """A store that reorders an object's keys would change the bytes of every later request."""
     models = _planned("Charted.")
     driver = _driver(pg_engine, models, run_ledger=InMemoryRunLedger())
 
@@ -1225,10 +1145,6 @@ async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order
 async def test_an_approved_plan_runs_and_its_final_frames_come_back_to_the_agent(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The approved plan's frames come back to the agent as its `plan`
-    call's result, registered under the ids it charts; the follow-up turn
-    reads what the plan ran from the conversation digest the studio builds
-    from the closed turn (`ConversationState.conversation_digest_state`)."""
     models = _planned("Charted.", "Uganda next.")
     driver = _driver(pg_engine, models)
 
@@ -1271,8 +1187,6 @@ async def test_an_approved_plan_runs_and_its_final_frames_come_back_to_the_agent
 
 
 class _UnusableGetDataSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `get_data` answers a result that states no frame."""
-
     async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
         if op != "get_data":
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
@@ -1280,8 +1194,7 @@ class _UnusableGetDataSurface(ScriptedSurface):
 
 
 class _RefusingReplanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` that drafts the first plan and refuses, not
-    finally, to replan past the stop of its run."""
+    """Drafts the first plan and refuses, not finally, to replan."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         if kwargs.get("refusal") is not None:
@@ -1296,8 +1209,7 @@ class _RefusingReplanner(ScriptedPlannerModel):
         (RefusingGetDataSurface("entity_ambiguous", {"candidates": ["country/KEN"]}), None),
         # A result the run cannot use is the system's fault, which no brief avoids.
         (_UnusableGetDataSurface(), failure_sentence("internal_error")),
-        # A service that did not answer is waited out, not planned around, and
-        # told as its code tells it.
+        # A service that did not answer is waited out, not planned around.
         (
             RefusingGetDataSurface("service_unavailable"),
             failure_sentence("service_unavailable", "retry_after_delay"),
@@ -1311,7 +1223,6 @@ async def test_a_planner_refusal_after_a_stop_gives_the_plan_back_only_when_a_ne
     pg_engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The run retries a service that did not answer with no backoff between.
     monkeypatch.setattr(classify_module, "BACKOFF_SECONDS", 0.0)
     models = _planned("It could not be computed.")
     driver = _driver(pg_engine, models, planner=_RefusingReplanner(), tool_surface=surface)

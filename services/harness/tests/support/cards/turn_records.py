@@ -1,10 +1,3 @@
-"""Turn-record builders: parts, manifests, served identities and the switchable scope.
-
-A scoped part is a definite `/v2` part's reading facts, with its scope alternatives
-(`scope_options`) on the sector, region and measure-basis axes of US health aid to
-Africa, each option labelled for readers.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -44,19 +37,13 @@ _SCOPE: dict[str, Any] = json.loads(
         / "data-mcp/tests/fixtures/definitions/scope_choices_us_health_africa.json"
     ).read_text()
 )
-# What settled each axis of `_SCOPE`, as a `/v2` part's active option states it.
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
-# The identity the part's choices compile to.
 _IDENTITY: dict[str, Any] = _SCOPE["base"]["identity"]
 
 
 def scope_options(
     *, labels: Mapping[str, str], active: Mapping[str, str], settled: Mapping[str, str]
 ) -> dict[str, Any]:
-    """`_SCOPE`'s choices as a `/v2` part's scope alternatives, as a stored reading
-    keeps them: each option labelled as `labels` says, else as dfo-apis wrote it, the
-    one `active` names on its axis active and settled as `settled` says, and an
-    option that cannot serve unavailable, with its availability's reason and years."""
     alternatives = [
         {
             "relation": "scope",
@@ -93,10 +80,9 @@ _STATED_LABELS = {
 
 
 def scoped_part() -> dict[str, Any]:
-    """A definite part carrying the scope alternatives dfo-apis lists for it, as the
-    question settled them: health as CRS 120 alone, in the user's words; Africa's
-    countries only, carried; gross disbursements by default. Its active options carry
-    readers' labels."""
+    """A definite part with US health aid to Africa settled by the question: health as CRS 120
+    alone, asked; Africa's countries only, carried; gross disbursements by default.
+    """
     return {
         "variable": "health aid",
         "status": "definite",
@@ -111,8 +97,6 @@ def scoped_part() -> dict[str, Any]:
     }
 
 
-# Reader labels, as dfo-apis writes them, for US health aid to Africa: health as
-# CRS 120 and 130, Africa with its regional buckets, gross disbursements.
 _EXAMPLE_LABELS = {
     "sector:120+130": "health (CRS 120) and population and reproductive health (CRS 130)",
     "sector:120": "health (CRS 120)",
@@ -137,10 +121,6 @@ _DEFAULTS = {
 
 
 def example_part(variable: str = "health aid", **active: str) -> dict[str, Any]:
-    """`scoped_part` settled by declared defaults alone: health as CRS 120
-    and 130, Africa with its regional buckets, gross disbursements, each
-    option labelled as `_EXAMPLE_LABELS` says. `active` replaces an axis's
-    active option."""
     return {
         **scoped_part(),
         "variable": variable,
@@ -154,12 +134,6 @@ def example_part(variable: str = "health aid", **active: str) -> dict[str, Any]:
 
 
 def switchable_scope() -> dict[str, Any]:
-    """The version 1 scope record Search's resolve route wrote for `scoped_part` (health
-    as CRS 120 alone, the user's words; Africa's countries only, carried; gross
-    disbursements by default, net out of reach beside CRS 120 alone), every option
-    labelled as `_EXAMPLE_LABELS` says. It is the record a resolve-route spec block
-    holds (`resolved.scope_choices`), which the stand-ins for dfo-apis describe as a
-    `/v2` part."""
     scope = copy.deepcopy(_SCOPE)
     for choice in scope["choices"]:
         for option in choice["options"]:
@@ -168,9 +142,6 @@ def switchable_scope() -> dict[str, Any]:
 
 
 def switchable_options() -> dict[str, Any]:
-    """`switchable_scope` as the scope alternatives a stored reading keeps: health as
-    CRS 120 alone, asked; Africa's countries only, carried; gross disbursements,
-    assumed, net out of reach beside CRS 120 alone."""
     return scope_options(
         labels=_EXAMPLE_LABELS,
         active={choice["axis"]: choice["active"] for choice in _SCOPE["choices"]},
@@ -179,7 +150,6 @@ def switchable_options() -> dict[str, Any]:
 
 
 def served_manifest(identity: dict[str, Any], *, spec_id: str = "spec_served") -> dict[str, Any]:
-    """A `get_data` manifest minted for `identity`, covering 2015 to 2024."""
     return {
         "definition": {"schema_version": 1, "spec_id": spec_id, "identity": identity},
         "coverage": {
@@ -197,9 +167,6 @@ def served_identity(
     netting: str | None = "Gross",
     **shape: str,
 ):
-    """The example part's identity as a fetch served it: with or without the
-    regional bucket, narrowed to `places` when given, on `netting`, and
-    `shape` over its measure."""
     identity = copy.deepcopy(_IDENTITY)
     if not residuals:
         identity["entities"]["destination"] = ["country/GHA", "country/KEN"]
@@ -215,7 +182,6 @@ def served_identity(
 
 
 def fetched_part(part: dict[str, Any], identity: dict[str, Any] | None = None) -> dict[str, Any]:
-    """`part`'s reading after a fetch returned data, served as `identity` when given."""
     reading = SearchReading.from_part(part).with_fetch({"summary": "30 observations"})
     if identity is not None and reading.scope_options is not None:
         assert reading.fetch is not None
@@ -227,11 +193,10 @@ def fetched_part(part: dict[str, Any], identity: dict[str, Any] | None = None) -
 
 
 def stored_served(manifest: Mapping[str, Any]) -> ServedScope:
-    """The `ServedScope` a stored search reading's fetch holds for the v1 mint `manifest`
-    it retrieved: the refs bound on each role of the minted identity, the shape's
-    measured property, the `nettingBasis` slot's bound value, and the trace's components,
-    else one `whole` component over the covered window. A `/v2` version states none of
-    these, so only a record stored from a v1 retrieval holds one."""
+    """The `ServedScope` of a stored search reading, from the version 1 manifest it retrieved. A
+    `/v2` version states none of these, so only a record stored from a version 1 retrieval has
+    one.
+    """
     identity = manifest["definition"]["identity"]
     roles = [
         ServedRole(role=role, members=len(refs))

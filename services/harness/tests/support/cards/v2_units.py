@@ -1,6 +1,3 @@
-"""Spec blocks keeping a `/v2` part, with the unit options dfo-apis' answer projection
-lists on its unit axis."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -9,9 +6,9 @@ from harness.plan.search.answer import entry_block
 
 
 def constant_usd(year: int, *, available: bool = True) -> dict[str, Any]:
-    """A `/v2` part's unit option in constant `year` US dollars, as dfo-apis' answer
-    projection lists one: stating its unit on `params.unit`, with the ready route 5 edit storing the dataset in it, or,
-    not `available`, the code route 5 refuses it with."""
+    """A unit option in constant `year` US dollars, with its ready route 5 edit, or when not
+    `available` the code route 5 refuses it with.
+    """
     option: dict[str, Any] = {
         "relation": "scope",
         "axis": "unit",
@@ -28,7 +25,6 @@ def constant_usd(year: int, *, available: bool = True) -> dict[str, Any]:
     )
 
 
-# The unit option of a part served in current US dollars, as `v2_block` lists it active.
 CURRENT_USD = {
     "label": "Current US dollars",
     "params": {"unit": {"currency": "USD", "prices": "current", "noun": "US dollars"}},
@@ -36,9 +32,6 @@ CURRENT_USD = {
 
 
 def unit_option(currency: str, noun: str, *, base_year: int | None = None) -> dict[str, Any]:
-    """A `/v2` part's unit option in `currency`, called `noun`, at constant `base_year`
-    prices, or at current prices with none, with the ready route 5 edit storing the
-    dataset in it."""
     unit: dict[str, Any] = {"currency": currency, "prices": "current"}
     label = f"Current {noun}"
     if base_year is not None:
@@ -61,10 +54,9 @@ def v2_block(
     node: str | None = "CurrencyUSD",
     spec_id: str = "spec_a",
 ) -> dict[str, Any]:
-    """The spec block of the `/v2` part `spec_id`, served in the unit option `served`
-    states (its `label` and `params`, current US dollars by default; a `unit_option`
-    is listed active, without its edit) and named by its
-    unit name's `node`, listing `options` after that unit on its unit axis."""
+    """The spec block of the `/v2` part `spec_id`, served in the unit option `served` and listing
+    `options` after it. A `unit_option` given as `served` is listed active, without its edit.
+    """
     part = {
         "index": 0,
         "status": "definite",

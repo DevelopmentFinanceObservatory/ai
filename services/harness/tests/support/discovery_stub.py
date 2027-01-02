@@ -1,33 +1,9 @@
 """A canned data-mcp for the translator's discovery, with the real servers' schemas.
 
-`test_eval_outcomes.py` runs the translator over the cases of
-`fixtures/plan/harness-translator-v1.evalset.json`. It grades what translation does
-with what discovery finds, not the search backend, so `search` here answers by
-the ask, with dfo-apis' route 4 answer under `SEARCH_ANSWER_META_KEY` as data-mcp's
-`search` does (`data_mcp.search.answer_route.answer_result`): one debt service
-dataset, one population dataset, one exports dataset, one official development
-assistance dataset, two aid candidates, and nothing for anything else. A part naming
-"Congo" bare is refused `entity_ambiguous`, with one `edit` alternative per graph node
-the word can name, as route 4 refuses it, and a row carrying one of them as its `dcid`
-resolves to that node under its graph label. Every other answer names exactly the
-entities the search part named -- the role column as it was sent, label as sent,
-node as `country/<code>` -- the way the real server resolves what it is asked about, so a plan naming Kenya gets Kenya's
-frame and one naming Kenya and Ghana gets both. Its `describe` answers
-the real tool's output for the graph's node envelope -- built from the
-generated `data_mcp.upstream.graph_wire` models and rendered by the real digest -- for
-the countries and stat vars this stub can ever put in an answer, and refuses any
-other the way the real server refuses a dcid its graph does not hold (a
-spec_id is no graph node, so it is refused too), so a translator cannot
-confirm an identifier it invented. That set is fixed rather
-than gathered from the answers a run happened to give, so which case ran first
-cannot change what `describe` will confirm.
-
-`EvalSurface` reads tool schemas from the real data-mcp and analysis-mcp,
-which the capability table is pinned to, and sends discovery calls to the
-canned server. It serves dfo-apis' route 6 for each dataset the stub can answer
-with (`STORED`), as the process's dfo-apis client from construction until the test
-ends, so discovery reads each dataset's definition as it reads one from dfo-apis. The translator never calls `get_data` or a verb, so no other
-call reaches either side.
+`search` answers by the ask, with one dataset a subject and two aid candidates, and resolves exactly
+the entities the part named. A bare "Congo" is refused `entity_ambiguous`, as route 4 refuses it.
+`describe` confirms only the fixed ids this stub can answer with and refuses a spec_id, as the real
+server does.
 """
 
 from __future__ import annotations
@@ -58,7 +34,12 @@ from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from testkit import identity_v2
-from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, described_part
+from testkit.harness.data_mcp_definitions import (
+    IMPORT_PRINCIPAL,
+    SearchStub,
+    StubDataset,
+    described_part,
+)
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import search_answer
 
@@ -68,10 +49,8 @@ AID_SPECS = ("spec_" + "b" * 32, "spec_" + "c" * 32)
 ODA_SPEC = "spec_" + "e" * 32
 EXPORTS_SPEC = "spec_" + "a" * 32
 
-# ISO 3166-1 alpha-3 codes for the names the seeded plans send, plus a few a
-# live planner drafting its own plan is likely to; `country/<code>` is the ref
-# the real server resolves a country to. A name outside the table is an
-# entity the stub cannot resolve, answered as no data.
+# ISO 3166-1 alpha-3 codes of the places plans send. A name outside the table is answered as no
+# data.
 _COUNTRY_CODES = {
     "kenya": "KEN",
     "ghana": "GHA",
@@ -80,19 +59,12 @@ _COUNTRY_CODES = {
     "uganda": "UGA",
     "tanzania": "TZA",
 }
-# The two graph nodes the bare word "Congo" can name. Search answers a part
-# naming it bare with an ambiguity over these, and a row carrying one of
-# them as its `dcid` with that node.
 _CONGOS = {
     "country/COD": "Democratic Republic of the Congo",
     "country/COG": "Republic of the Congo",
 }
-# The role column a source resolves an entity under when the part named no
-# role. `recipient` because that is what the graph actually answers with for
-# an unqualified country, and what the non-eval canned server uses: a stub
-# that invents a role no real server emits shows a live model a string it
-# would never meet. A population is not about a party to a flow, so its
-# countries resolve under `observationAbout`, the column the graph holds them on.
+# `recipient` is what the graph answers with for an unqualified country. A population is not about a
+# party to a flow, so its countries resolve under `observationAbout`.
 _UNROLED = "recipient"
 _POPULATION_UNROLED = "observationAbout"
 _POPULATION = re.compile(r"\b(population|people|inhabitants)\b")
@@ -106,11 +78,6 @@ _WINDOW = {
 
 
 def _resolved_entities(part: Mapping[str, Any], *, unroled: str) -> list[dict[str, str]] | None:
-    """The entities `part` names, resolved as the real server would.
-
-    Returns `None` when a name is not a country this stub knows, which the
-    caller answers as no data rather than inventing a ref for it.
-    """
     resolved: list[dict[str, str]] = []
     for entity in part.get("entities", []):
         text = str(entity.get("text", "")).strip()
@@ -130,7 +97,6 @@ def _about(entities: list[dict[str, str]]) -> str:
     return " and ".join(entity["label"] for entity in entities) or "all countries"
 
 
-# The `/v2` name kind of a party or place on each role column a part sends.
 _NAME_KINDS = {
     "donor": "provider",
     "provider": "provider",
@@ -149,9 +115,6 @@ def _part(
     unit: dict[str, Any] | None,
     entities: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """The `definite` route 4 part describing `dataset_id`, one StatVar `stat_var` serves
-    over `_WINDOW`'s years, naming each of `entities` on the column it was sent with and
-    `unit` where given."""
     del stat_var  # A route 4 part names its dataset, not the StatVar it reads.
     names = [
         {
@@ -187,12 +150,8 @@ def _part(
     }
 
 
-# Every graph identifier this stub can ever put in an answer. `describe` holds ids to
-# this rather than to what the current run happened to search for: the tests
-# run every case in one process, so a closure over past answers would let a
-# later case describe an id an earlier one named and make the refusal depend on
-# case order. The point of the refusal is that an id the stub never emits
-# cannot be confirmed, and that holds run to run.
+# Every identifier this stub can answer with. A set gathered from past answers would make a refusal
+# by `describe` depend on case order, since every case runs in one process.
 STAT_VARS = frozenset(
     {"DebtServicePaid", "Population", "AidDisbursements", "AidReceived", "OdaReceived", "Exports"}
 )
@@ -204,7 +163,6 @@ NAMED_IDS = STAT_VARS | {str(_USD["ref"])} | _COUNTRY_NAMES.keys()
 
 
 def _answer(part: dict[str, Any]) -> dict[str, Any]:
-    """A single-part route 4 answer: `part`, carrying its own status."""
     return search_answer(part)
 
 
@@ -214,8 +172,6 @@ def _no_data(code: str, detail: str) -> dict[str, Any]:
 
 
 def _refused_part(refusal: Mapping[str, Any], *, names: list[dict[str, Any]]) -> dict[str, Any]:
-    """Route 4's answer whose one part is refused with `refusal`, its sentence the
-    refusal's detail."""
     detail = refusal["detail"]
     return _answer(
         {
@@ -234,9 +190,9 @@ def _bare_congo(entity: Mapping[str, Any]) -> bool:
 
 
 def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
-    """Route 4's answer for a part naming "Congo" bare: refused `entity_ambiguous`, with
-    one `edit` alternative per graph node the word can name, restating the ask with every
-    bare "Congo" row on that node, since rows sent alike share one identity."""
+    """Route 4's refusal of a bare "Congo", one `edit` alternative per graph node. Each restates the
+    ask with every bare row on that node, since rows sent alike share one identity.
+    """
     sent = list(part.get("entities", []))
     alternatives = [
         {
@@ -277,8 +233,6 @@ def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _parts_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """The route 4 parts the ask in `variable` finds, over `entities`; empty for anything
-    else."""
     about = _about(entities)
     if re.search(r"\bofficial development assistance\b", variable):
         return [
@@ -336,7 +290,6 @@ def _parts_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, 
 
 
 def _node(dcid: str) -> CountryNode | StatVarNode | UnitNode:
-    """The node envelope the Graph API serves for `dcid`, a name this stub can answer with."""
     if dcid in _COUNTRY_NAMES:
         return CountryNode(
             ref=dcid,
@@ -393,12 +346,10 @@ def _node(dcid: str) -> CountryNode | StatVarNode | UnitNode:
 
 
 def make_discovery() -> FastMCP:
-    """Build a canned data-mcp whose `describe` knows only the ids this stub can answer with."""
     discovery = FastMCP(name="data-mcp")
 
     @discovery.tool(name="search")
     async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        """Answer by the variable asked about, over the entities the part names."""
         part = parts[0]
         variable = str(part.get("variable", "")).casefold()
         unroled = _POPULATION_UNROLED if _POPULATION.search(variable) else _UNROLED
@@ -433,14 +384,11 @@ def make_discovery() -> FastMCP:
 
     @discovery.tool(name="describe")
     async def describe(ids: list[str]) -> ToolResult:
-        """Describe each graph identifier this stub can answer with; refuse any other."""
         unknown = [dcid for dcid in ids if dcid not in NAMED_IDS]
         if unknown:
             return to_tool_result(ToolRefusal.node_not_held(dcids=unknown))
         unique_ids = list(dict.fromkeys(ids))
         outcomes = {dcid: _node(dcid) for dcid in unique_ids}
-        # The shape `data_mcp.describe.tool.describe` returns on success: the digest for
-        # the model, the dumped envelopes in structured content for code.
         return ToolResult(
             content=render_describe_digest(dcids=ids, outcomes=outcomes),
             structured_content={
@@ -453,7 +401,6 @@ def make_discovery() -> FastMCP:
     return discovery
 
 
-# The StatVar each dataset the stub answers with reads.
 _STAT_VAR_OF = {
     DEBT_SPEC: "DebtServicePaid",
     POPULATION_SPEC: "Population",
@@ -465,8 +412,6 @@ _STAT_VAR_OF = {
 
 
 def _definition(stat_var: str) -> dict[str, Any]:
-    """The definition dfo-apis stores for the dataset reading `stat_var`, over
-    `_WINDOW`'s years."""
     window = _WINDOW["window"]
     return identity_v2.made(
         family=f"provenance/EvalStub@{stat_var}",
@@ -475,7 +420,6 @@ def _definition(stat_var: str) -> dict[str, Any]:
     )
 
 
-# Route 6's answer for each dataset the stub can answer with.
 STORED = tuple(
     StubDataset(part=described_part(dataset_id, stat_var), definition=_definition(stat_var))
     for dataset_id, stat_var in _STAT_VAR_OF.items()
@@ -483,12 +427,8 @@ STORED = tuple(
 
 
 class EvalSurface:
-    """Schemas from the real servers, discovery calls to the canned one.
-
-    Each surface gets its own canned server; what `describe` knows is the fixed
-    set of ids the stub can answer with, so it does not vary with case order. Each
-    also installs route 6 over `STORED` as the process's dfo-apis client, which the
-    root conftest resets after the test.
+    """Schemas from the real servers, discovery calls to the canned one. It installs route 6 over
+    `STORED` as the process's dfo-apis client, which the root conftest resets after the test.
     """
 
     def __init__(self) -> None:
@@ -499,6 +439,7 @@ class EvalSurface:
                 base_url="http://apis.test",
                 transport=StubTransport(SearchStub(STORED), apis="http://apis.test"),
                 max_attempts=1,
+                live_refresh_principal=IMPORT_PRINCIPAL,
             )
         )
 

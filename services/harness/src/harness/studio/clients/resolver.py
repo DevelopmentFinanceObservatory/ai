@@ -1,4 +1,4 @@
-"""`McpResolver`, the `search` tool's Resolver over data-mcp, and the in-process calls and timeouts the child servers share."""
+"""The `search` tool's Resolver over data-mcp, and the calls and timeouts the child servers share."""
 
 from __future__ import annotations
 
@@ -31,36 +31,30 @@ from harness.pipeline.surface.tool_surface import ProgressCallback
 from harness.plan.search.dataset_definition import PartRecords
 from harness.settings import Settings
 
-# Whether the `get_data` attempt `_retried` is running under its deadline has
-# left its `dfo.tool_result` observation; `_recorded_get_data` sets it once it
-# has. An attempt the deadline cancels before then is recorded as `timeout` by
-# `_retried`.
+# Whether the attempt left its observation. `_retried` records one the deadline cancels before then
+# as `timeout`.
 attempt_recorded: ContextVar[bool] = ContextVar("_attempt_recorded", default=False)
 
-# The deadline budget `_retried` runs a retried attempt under, or `None` for a
-# first attempt. A cancel that budget made is the attempt's `timeout`, which
-# `_retried` records; `_recorded_get_data` records any other cancel as
-# `cancelled`.
+# The deadline budget of a retried attempt. A cancel it made is recorded by `_retried` as `timeout`,
+# and any other by `_recorded_get_data` as `cancelled`.
 attempt_budget: ContextVar[asyncio.Timeout | None] = ContextVar("_attempt_budget", default=None)
 
-# The root an early mint's `dfo.tool_result` goes into when the mint ends after
-# the segment of the stream that offered it (`record_get_data`).
+# The root for an early mint that ends after the stream segment that offered it.
 EARLY_MINT_SPAN_NAME = "turn.early_mint"
 
 
-# A `describe_frame` whose frame's recipe could not be read just now.
+# For a frame whose recipe could not be read just now.
 DESCRIBE_PENDING_MESSAGE = (
     "Whether this frame follows the latest data could not be worked out just now, so it "
     "was not described. Asking again shortly may work."
 )
-# A `describe_frame` whose frame follows the latest data with no latest period stored.
+# For a frame that follows the latest data with no latest period stored.
 DESCRIBE_REFUSED_MESSAGE = (
     "The latest period of this frame's series could not be worked out, so it was not "
     "described, and no card can be drawn on it."
 )
 
-# A card stating a relative period whose frame's window could not be read just now
-# (`RollingCards.window`), and one whose window no stored object states.
+# For a card stating a relative period whose window could not be read or no stored object states.
 WINDOW_PENDING_MESSAGE = (
     "The years this data was fetched for could not be read just now, so a chart counted "
     "from the latest period was not drawn. Asking again shortly may work."
@@ -70,37 +64,26 @@ WINDOW_UNKNOWN_MESSAGE = (
     "outright or fetch the data again."
 )
 
-# The longest one read of a card's stored lineage may take
-# (`McpExecutor._read_card_lineage`). The read is best effort and sits in front
-# of the write, so it is bounded on its own, well inside the write's budget.
+# The read is best effort and sits in front of the write, so it is bounded well inside the write's
+# budget.
 LINEAGE_READ_BUDGET_S = 2.0
 
-# The source the card names when neither the manifest nor the chart names one.
 UNKNOWN_SOURCE = "Unknown source"
 
-# The licence a card's source states when its manifest citation carries none.
 LICENCE_NOT_STATED = "not stated by the platform"
 
 
 def _canonical_arguments(arguments: dict[str, Any]) -> str:
-    """A stable string for "the same call again": sorted keys, no
-    whitespace, and no write token, which is a secret and names nothing
-    about the call. Good enough to key a repeat-timeout memory by, not
-    meant to be read back."""
+    """Leaves out the write token, which is a secret and names nothing about the call."""
     keyed = {key: value for key, value in arguments.items() if key != WRITE_TOKEN_KEY}
     return json.dumps(keyed, sort_keys=True, separators=(",", ":"), default=str)
 
 
 class _McpTimeoutError(MCPError):
-    """`MCPError` re-raised with which tool hit its pinned deadline, and a
-    key identifying the call itself (tool + its own arguments).
-    `harness.studio.translate.fatal.stream_fatal` reads `timeout_tool`/
-    `timeout_key` (duck typed, the same way it reads
-    `ResolverError`/`PlanInvalidError`'s `.refusal`) to tell a timeout apart
-    from an unclassifiable crash and to remember, per conversation, whether
-    the SAME call has timed out before -- two different `search` calls
-    timing out is evidence the service itself is slow, still worth a wait;
-    the identical call timing out twice means the wait already didn't help."""
+    """A call that hit its deadline. `stream_fatal` reads `timeout_tool` and `timeout_key` by duck
+    typing. Two different calls timing out means the service is slow and still worth a wait,
+    while the identical call timing out twice means the wait did not help.
+    """
 
     def __init__(self, error: ErrorData, *, tool: str, arguments: dict[str, Any]) -> None:
         super().__init__(code=error.code, message=error.message, data=error.data)
@@ -109,11 +92,6 @@ class _McpTimeoutError(MCPError):
 
 
 def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str, Any]) -> NoReturn:
-    """Raise what a call of `tool` with `arguments` raises for `exc`, the MCP
-    client's exception for how the call ended
-    (`harness.pipeline.surface.parent.ChildCallError.client_error`): `_McpTimeoutError`
-    for an `MCPError` with the `REQUEST_TIMEOUT` code, and `exc` itself
-    otherwise."""
     if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
         raise _McpTimeoutError(exc.error, tool=tool, arguments=arguments) from exc
     raise exc
@@ -122,15 +100,9 @@ def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str
 def record_get_data(
     record: Callable[..., None], *, background: bool, root: str = EARLY_MINT_SPAN_NAME
 ) -> None:
-    """Add a `get_data` call's `dfo.tool_result` with `record`. A background
-    call (an early mint, or an early load's) can finish after the stream that
-    started it ended its segment, so its observation goes into a short-lived
-    root named `root` on the turn's trace
-    (`common.telemetry.tracing.root_if_span_ended`), and no flush of that
-    stream is left to export it. The call starts a flush and does not wait for it
-    (`start_telemetry_flush`). A mint that ends while its response waits for it
-    (`harness.pipeline.early_mint.EarlyMints.settle`) then finishes inside that wait,
-    whose own flush exports it."""
+    """A background call can finish after its stream ended, so its observation goes into a
+    short-lived root on the turn's trace and the call starts the flush that exports it.
+    """
     if not background:
         record()
         return
@@ -140,23 +112,15 @@ def record_get_data(
         start_telemetry_flush()
 
 
-# A child server this module calls: data-mcp (`search`, `get_data`) or
-# presentation-mcp (`describe_frame`, `write_component`, `describe_component`).
 type _ChildName = Literal["data-mcp", "presentation-mcp"]
 
 
 def _child_server(name: _ChildName) -> FastMCP:
-    """The child server `harness.server.create_app` runs as `name`."""
     return data_mcp if name == "data-mcp" else presentation_mcp
 
 
 class InProcessCalls:
-    """Calls one child server's tools in process (`harness.pipeline.surface.parent.call_child`):
-    each bounded by its tool's deadline
-    (`CallDeadlines.call_timeout_s`), named for the current conversation turn
-    (`current_caller_turn`), its `_meta` the turn's Langfuse session plus the
-    call's own, and a call past its deadline raised as `_McpTimeoutError`. A
-    refusal is the child's whole result."""
+    """Each call is bounded by its tool's deadline. A refusal is the child's whole result."""
 
     def __init__(self, name: _ChildName, *, deadlines: CallDeadlines) -> None:
         self._executor: ChildCaller = child_executor(_child_server(name))
@@ -170,13 +134,8 @@ class InProcessCalls:
         on_progress: ProgressCallback | None = None,
         meta: Mapping[str, Any] | None = None,
     ) -> Any:
-        """Run `tool` with `arguments` on the child; `on_progress` hears its
-        progress and `meta` joins the request's `_meta` beside the turn's session.
-
-        Raises:
-            What naming the caller raised, or the MCP client's exception for how
-            the call ended (`ChildCallError.client_error`), as
-            `_raise_call_tool_error` raises it.
+        """Raises `_McpTimeoutError` past the deadline, else what naming the caller raised or the
+        MCP client's exception.
         """
         try:
             return await call_child(
@@ -190,17 +149,13 @@ class InProcessCalls:
             )
         except ChildCallError as exc:
             failed = exc
-        # Raised outside the handler, so no `ChildCallError` rides along as the
-        # context of what the call raises.
+        # Raised outside the handler, so the exception has no `ChildCallError` as its context.
         if not failed.reached_child:
             raise failed.client_error
         _raise_call_tool_error(failed.client_error, tool=tool, arguments=arguments)
 
 
 class McpResolver:
-    """data-mcp `search` behind the `search` tool's `Resolver` protocol
-    (`harness.tools.search`)."""
-
     def __init__(self, *, settings: Settings) -> None:
         self._calls = InProcessCalls("data-mcp", deadlines=studio_deadlines(settings=settings))
 
@@ -211,20 +166,12 @@ class McpResolver:
         context: SearchContext | None = None,
         held: PartRecords | None = None,
     ) -> dict[str, Any]:
-        """Call data-mcp `search` and digest what it returns: the `/v2` answer
-        (`harness.pipeline.answer_digest.recorded_answer_digest`), with the definition and
-        the currencies dfo-apis stores for each definite part's dataset, two calls a
-        dataset. A dataset `held` holds a record of is not read again. A success that
-        carries no answer is refused.
-
-        `context` rides in the request's `_meta` under
-        `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
-        input schema, which outside clients see, does not name it.
+        """Call data-mcp `search` and digest its `/v2` answer. A success without an answer is
+        refused. `context` goes in the request's `_meta`, since outside clients see the tool's
+        input schema.
         """
         if not parts:
-            # Refused here rather than sending `search` an empty `parts`, which
-            # the tool's own schema rejects with a raw MCP validation failure
-            # the caller cannot present.
+            # An empty `parts` gets a raw MCP validation failure the caller cannot present.
             raise ResolverError(
                 "search needs at least one decomposed part; none were supplied",
                 refusal={
@@ -243,8 +190,8 @@ class McpResolver:
         if result.is_error:
             refusal = result.structured_content or {}
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
-        # `structuredContent` is the small answer a host may show a model. What
-        # this reads rides in `_meta`: the `/v2` answer.
+        # `structuredContent` is the small answer a host may show a model. The `/v2` answer is in
+        # `_meta`.
         meta = result.meta or {}
         answer = meta.get(SEARCH_ANSWER_META_KEY)
         if not isinstance(answer, dict):

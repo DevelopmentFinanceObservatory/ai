@@ -1,6 +1,3 @@
-"""Tests for `data_mcp.get_data.digest`: the split line, source line and note budgets a
-stored version's digest is composed from."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -22,7 +19,6 @@ def _coverage(*dimensions: dict[str, Any]) -> CoverageModel:
 
 
 def _warnings(count: int, *, codes: tuple[str, ...], length: int = 0) -> list[WarningModel]:
-    """`count` distinct warnings taking `codes` in turn, each message padded to `length`."""
     return [
         WarningModel(
             code=codes[i % len(codes)], severity="warn", message=f"Warning {i}.".ljust(length, "x")
@@ -126,6 +122,31 @@ def test_hundreds_of_warnings_print_up_to_the_item_budget_and_count_the_rest() -
 
     assert notes.other == [f"Warning {i}." for i in range(NOTE_ITEM_BUDGET)]
     assert notes.rest == f"And {300 - NOTE_ITEM_BUDGET} more warnings."
+
+
+def test_the_gravest_warnings_print_where_not_all_fit() -> None:
+    warnings = _warnings(NOTE_ITEM_BUDGET + 1, codes=("slot_defaulted",))
+    warnings[0] = warnings[0].model_copy(update={"severity": "info"})
+    warnings[-1] = warnings[-1].model_copy(update={"severity": "degraded"})
+
+    notes = budgeted_notes(coverage=warnings[:1], caveats=[], summed=[], other=warnings[1:])
+
+    assert notes.coverage == []
+    assert notes.other == [warning.message for warning in warnings[1:]]
+    assert notes.rest == "And 1 more warning."
+
+
+def test_a_warning_too_long_to_print_hides_no_other() -> None:
+    long = WarningModel(
+        code="unit_not_as_stated", severity="degraded", message="x" * (NOTE_CHAR_BUDGET + 1)
+    )
+
+    notes = budgeted_notes(
+        coverage=[], caveats=["Short."], summed=[], other=[long, *_warnings(1, codes=("a",))]
+    )
+
+    assert (notes.caveats, notes.other) == (["Short."], ["Warning 0."])
+    assert notes.rest == "And 1 more warning."
 
 
 def test_long_warnings_print_up_to_the_character_budget_and_count_the_rest() -> None:

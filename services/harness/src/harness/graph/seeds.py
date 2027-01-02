@@ -1,13 +1,5 @@
-"""Seed intake for a seeded turn: reading, checking and describing what Studio hands over.
-
-A seed is a Search result the user carries into a turn. This module reads each
-one as a `harness.wire.seed.Seed` (`seeds_slot`, `take_seeds`), reads dfo-apis'
-current description of its dataset and the definition dfo-apis stores for it
-(`resolve_seed`), holds the two as the source a pin of it reads
-(`answered_source`), and words the seeds a turn keeps and drops for the
-orchestrator's agent (`seeds_hand_back`). Nothing here touches the turn's context or routing.
-`harness.graph` calls it from its nodes and `harness.studio` calls
-`seeds_slot` before the turn opens.
+"""Seed intake: reading, checking and describing the Search results a user brings into a turn.
+Nothing here touches the turn's context or routing.
 """
 
 from __future__ import annotations
@@ -39,37 +31,30 @@ from harness.plan.search.dataset_definition import import_definition, read_datas
 from harness.plan.state.plan_slots import PinSource
 from harness.wire.seed import HeldSeed, read_seed
 
-# The tool name `seed`'s steps carry on the Activity feed. `seed` describes
-# each seed's dataset again through data-mcp's `resolve_definition`
-# (`harness.pipeline.translation.discovery.resolution.resolve_definition`), a
-# call the feed does not show, and records its own steps through the
-# executor's `record_step`.
+# The tool name of `seed`'s steps on the Activity feed, which does not show the `resolve_definition`
+# calls they make.
 SEED_STEP_TOOL = "receive_seeds"
 
 
-# The step id that counts the seeds `seed` kept, and fails when it kept none
-# and data-mcp or Search could not be reached for one.
+# The step id that counts the seeds kept.
 SEEDS_STEP_ID = "seeds"
 
 
-# The prefix of the step id a seed `seed` cannot read or resolve fails under,
-# followed by the seed's position (`seed-0`, `seed-1`, ...).
+# Followed by the seed's position (`seed-0`, `seed-1`, ...).
 SEED_STEP_PREFIX = "seed"
 
 
-# The code a seed's own step fails with when dfo-apis' description of its
-# dataset is not the dataset the user handed over: dfo-apis refuses the id,
-# does not describe it as a definite part, or describes another dataset.
+# dfo-apis refuses the seed's id, does not describe it as a definite part, or describes another
+# dataset.
 SEED_DROPPED = "seed_dropped"
 
 
-# The code a seed's own step fails with when an earlier usable seed names its spec_id.
+# An earlier usable seed names the same spec_id.
 SEED_DUPLICATE = "seed_duplicate"
 
 
-# The code the `SEEDS_STEP_ID` step fails with when `seed_spec` is one
-# `{spec_id, content_version}` reference, the shape the member was reserved
-# with: it seeds nothing, so the turn uses the question.
+# `seed_spec` is one `{spec_id, content_version}` reference, the shape the member was reserved with.
+# It seeds nothing, so the turn uses the question.
 SEED_REFERENCE_UNUSED = "seed_reference_unused"
 
 
@@ -80,7 +65,6 @@ def seed_step(
     args: dict[str, Any],
     result: dict[str, Any],
 ) -> None:
-    """Record one of `seed`'s steps, when the executor records steps."""
     if record_step is not None:
         record_step(tool=SEED_STEP_TOOL, args=args, result=result, step_id=step_id)
 
@@ -93,7 +77,6 @@ def refuse_seed(
     detail: str,
     retry_mode: str = "do_not_retry",
 ) -> None:
-    """Record seed `index`'s own step as failed with `code`."""
     seed_step(
         record_step,
         step_id=f"{SEED_STEP_PREFIX}-{index}",
@@ -106,7 +89,6 @@ def refuse_seed(
 
 
 def refuse_seed_reference(record_step: Callable[..., None] | None) -> None:
-    """Record the `SEEDS_STEP_ID` step of a turn whose `seed_spec` is one reference, as unused."""
     seed_step(
         record_step,
         step_id=SEEDS_STEP_ID,
@@ -135,11 +117,8 @@ def seeds_received(
     kept: int,
     unreachable: Sequence[DefinitionNotResolvedError] = (),
 ) -> None:
-    """Record the `SEEDS_STEP_ID` step of a turn that posted `posted` seeds and kept `kept`.
-
-    It fails `service_unavailable`, with the first of `unreachable`, when no
-    seed was kept and data-mcp or Search could not be reached for one; it
-    counts the seeds kept otherwise. `taken` is how many could be read.
+    """Record the step of a turn that posted seeds. It fails `service_unavailable` when no seed was
+    kept and one could not be reached, and counts the seeds kept otherwise.
     """
     if not kept and unreachable:
         result: dict[str, Any] = {
@@ -162,12 +141,8 @@ def seeds_received(
 
 @dataclass(frozen=True, slots=True)
 class TakenSeed:
-    """One seed as the turn takes it from the browser.
-
-    `index` is the seed's position in the seeds slot, which names its own
-    step. `seed` holds the dataset id, or a version 1 seed's id and identity, and
-    the operations (`harness.wire.seed.HeldSeed`); dfo-apis describes the dataset by
-    its id (`resolve_seed`).
+    """One seed as the turn takes it from the browser. `index` is its position in the seeds slot,
+    which names its step.
     """
 
     index: int
@@ -178,7 +153,7 @@ class StaleSeedError(Exception):
     """dfo-apis' description of a seed's dataset is not the dataset the user handed over."""
 
 
-# Why dfo-apis describes a seed's dataset with no data; any other gap reads as `_STALE_UNANSWERED`.
+# Any other gap reads as `_STALE_UNANSWERED`.
 _STALE_GAPS: Mapping[Gap, str] = {
     Gap.NO_DATA: "Search finds no data for it",
     Gap.TIMED_OUT: "Search ran out of time before it could check it",
@@ -189,8 +164,6 @@ _STALE_UNANSWERED = "Search could not answer for it"
 
 
 def stale_reason(error: PartNotResolvedError) -> str:
-    """Why dfo-apis' description of a seed is not the seed's dataset, in the words of its
-    part's refusal when it states one."""
     if error.fault is PartFault.ANOTHER_DATASET:
         named = f" ({error.answered})" if error.answered else ""
         return f"Search now resolves it to another dataset{named}"
@@ -211,10 +184,9 @@ def stale_reason(error: PartNotResolvedError) -> str:
 
 @dataclass(frozen=True, slots=True)
 class SeedAnswer:
-    """dfo-apis' description of a seed's dataset: the `/v2` `dataset_id` the seed reads,
-    route 4's `part`, and the `definition` route 6 stores for the dataset, `None` where
-    the part is not the seed's dataset or dfo-apis served no definition
-    (`read_dataset_definition`)."""
+    """dfo-apis' description of a seed's dataset. `definition` is `None` where the part is not the
+    seed's dataset or dfo-apis served none.
+    """
 
     dataset_id: str
     part: Mapping[str, Any]
@@ -222,14 +194,10 @@ class SeedAnswer:
 
 
 def answered_source(answer: SeedAnswer) -> PinSource:
-    """`answer`, dfo-apis' description of a seed's dataset, held as the source a pin of
-    the seed reads: the part (`PinSource.answer`), its block
-    (`harness.pipeline.translation.discovery.pins.resolved_spec`), and the definition
-    route 6 stores (`PinSource.definition`), settled, since the user chose the dataset.
+    """`answer` as the source a pin of the seed reads, settled, since the user chose the dataset.
 
-    Raises:
-        StaleSeedError: If the part is not the dataset the seed names.
-        ValidationError: If the part and definition do not read as a `PinSource`.
+    Raises `StaleSeedError` when the part is not the seed's dataset, and `ValidationError` when it
+    does not read as a `PinSource`.
     """
     try:
         block = resolved_spec(answer.part, spec_id=answer.dataset_id)
@@ -247,20 +215,15 @@ def answered_source(answer: SeedAnswer) -> PinSource:
 
 @dataclass(frozen=True, slots=True)
 class _SeedRefusal:
-    """Why a seed cannot be taken: the code and detail its own step fails with."""
-
     code: str
     detail: str
 
 
-# The one member of a seeds-slot entry that stands in for a seed `seeds_slot`
-# could not take, holding its `_SeedRefusal` as `{"code", "detail"}`.
+# The one member of a seeds-slot entry that stands in for a seed `seeds_slot` could not take.
 _SEED_REFUSED = "refused"
 
 
 def _read_seed(index: int, item: object) -> HeldSeed | _SeedRefusal:
-    """Seed `index` read as a `harness.wire.seed.HeldSeed` (`read_seed`), or why it
-    cannot be (`seed_invalid`, with the wire's first validation error)."""
     try:
         return read_seed(item)
     except ValidationError as exc:
@@ -271,15 +234,9 @@ def _read_seed(index: int, item: object) -> HeldSeed | _SeedRefusal:
 
 
 def seeds_slot(posted: Sequence[object]) -> list[dict[str, Any]]:
-    """The seeds slot (`harness.turn.slots.asks.TurnInput.seeds`) for a turn that
-    posted `posted`, one entry per seed.
-
-    Each seed is read as `take_seeds` reads it (`_read_seed`). One it can
-    take is kept in the wire form holding only what the harness reads of it
-    (`harness.wire.seed.HeldSeed.slot_form`): a `/v2` seed's dataset id and steps, or
-    a version 1 seed's id, identity and operations. One it cannot take is kept as the refusal its step fails
-    with, under `_SEED_REFUSED`. A seed's position is its index in the slot,
-    so `seed` refuses each at the index it was posted at.
+    """The seeds slot for a turn that posted `posted`, one entry per seed. A seed that cannot be
+    taken is kept as its refusal, so each seed's index in the slot is the position it was posted
+    at.
     """
     entries: list[dict[str, Any]] = []
     for index, item in enumerate(posted):
@@ -292,7 +249,6 @@ def seeds_slot(posted: Sequence[object]) -> list[dict[str, Any]]:
 
 
 def _slot_seed(index: int, entry: Any) -> HeldSeed | _SeedRefusal:
-    """Seeds-slot entry `index` as `_read_seed` reads it, or the refusal `seeds_slot` kept for it."""
     refused = entry.get(_SEED_REFUSED) if isinstance(entry, dict) else None
     if isinstance(refused, dict):
         return _SeedRefusal(code=refused["code"], detail=refused["detail"])
@@ -300,13 +256,11 @@ def _slot_seed(index: int, entry: Any) -> HeldSeed | _SeedRefusal:
 
 
 def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[TakenSeed]:
-    """The usable seeds in the seeds slot `raw`, each a `harness.wire.seed.HeldSeed`.
+    """The usable seeds in the slot `raw`. One that cannot be read fails its step and the others
+    stand.
 
-    A seed that cannot be read fails its own `SEED_STEP_PREFIX-<n>` step
-    with its `_SeedRefusal` and is left out; the others stand. A seed naming
-    the id of an earlier usable one (`HeldSeed.named_id`) fails as `SEED_DUPLICATE`, whatever
-    operations it carries, so one dataset is one seed in the search state the turn
-    stores (`harness.turn.slots.searches.store_search`).
+    A seed naming an earlier one's id fails as `SEED_DUPLICATE`, whatever operations it has, so one
+    dataset is one seed in the search state the turn stores.
     """
     taken: list[TakenSeed] = []
     first_at: dict[str, int] = {}
@@ -333,19 +287,11 @@ def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[
 
 
 async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> SeedAnswer:
-    """dfo-apis' description of `taken`'s dataset, by its id: the part route 4
-    describes it with, through data-mcp's `resolve_definition`
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition`), and, where
-    the part names the seed's dataset, the definition route 6 stores for it
-    (`read_dataset_definition`).
+    """dfo-apis' current description of `taken`'s dataset. A version 1 seed is first imported, and
+    the `/v2` dataset its identity imports to is described.
 
-    A version 1 seed is first imported, as a stored conversation's version 1 dataset
-    is (`harness.turn.conversation.store.convert`): route 5 gives the `/v2` dataset its
-    identity imports to (`import_definition`), and that dataset is described.
-
-    Raises:
-        DefinitionNotResolvedError: If data-mcp or dfo-apis could not be reached, or
-            refused the id or the import.
+    Raises `DefinitionNotResolvedError` when a service could not be reached, or refused the id or
+    the import.
     """
     spec_id = taken.seed.dataset_id or await _imported_id(taken.seed)
     part = await resolve_definition(surface, spec_id=spec_id)
@@ -354,12 +300,7 @@ async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> SeedAnswer:
 
 
 async def _imported_id(seed: HeldSeed) -> str:
-    """The id of the `/v2` dataset route 5 imports the version 1 seed `seed` to.
-
-    Raises:
-        DefinitionNotResolvedError: Retryable where the import failed for a reason a
-            later ask can mend; not where route 5's importer refused the definition.
-    """
+    """Raises `DefinitionNotResolvedError`, retryable unless the importer refused the definition."""
     assert seed.version_1 is not None
     link = await import_definition(seed.version_1.spec_id, seed.version_1.identity)
     if link is None:
@@ -393,14 +334,11 @@ def seeds_hand_back(
     *,
     budgets: Mapping[str, int],
 ) -> str:
-    """What the orchestrator's agent reads of the seeds its turn starts from.
+    """What the agent reads of the seeds its turn starts from: `parts` are those kept and `drops`
+    those left out, each with why.
 
-    `parts` are the seeds kept, as `search` returns its parts, each with the
-    operations the user's question asked of it. `drops` are the seeds left
-    out, each with why. With no seed kept, the turn goes on from the question.
-    `budgets` are the turn's tool budgets (`harness.turn.slots.budgets.turn_budgets`): the
-    hand-back names the tools the turn can still call with a seed, and how
-    many datasets it can fetch when that is fewer than the seeds kept.
+    It names only the tools `budgets` still allows with a seed, and how many datasets the turn can
+    fetch when that is fewer than the seeds kept.
     """
     lines = []
     if parts:

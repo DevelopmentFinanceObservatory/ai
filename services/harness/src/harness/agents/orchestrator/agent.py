@@ -1,26 +1,7 @@
 """The orchestrator: a Pydantic AI agent on the harness's orchestrator tools.
 
-`orchestrator_agent` builds the agent once per process; each run names its
-model (`harness.agents.models.gemini_model.gemini_model`) and is driven by
-`harness.agents.orchestrator.run.run_orchestrator`. Each tool is a function
-from `harness.tools.build.build_orchestrator_tools`, declared as
-`harness.agents.orchestrator.declarations.tool_declaration` states it, and run
-over the call's `harness.tools.call.OrchestratorCall` with the model's
-arguments as sent (`_tool_function`). The chart limits in a declaration are
-stated per model request, so the agent builds before a release is admitted
-(`_tool`). A tool that raises is answered with `raised_answer` and the run goes
-on. A `plan` or `ask_user` call that records its hand-off
-(`harness.tools.call.HANDED_OFF`) is deferred. The run ends on it, and the
-planner's result or the user's answer is the call's result when the run
-resumes.
-
-Every request replays the run's messages less unsigned thought summaries, with
-a call to a tool the agent lacks answered as
-`harness.agents.models.gemini_agent.tool_not_found`
-(`harness.agents.models.gemini_agent.replayed_history`). The instruction is the
-same on every request, so its prefix, with the tools, is one Gemini's implicit
-cache can match. What changes from turn to turn opens the contents
-(`harness.agents.orchestrator.run.Opening`).
+The instruction is the same on every request, so its prefix, with the tools, is one Gemini's
+implicit cache can match. What changes from turn to turn opens the contents.
 """
 
 from __future__ import annotations
@@ -68,20 +49,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The name the orchestrator runs under: its agent's name on the traces, and the
-# author of its events in a stored conversation, which Studio's translator
-# reads them by.
+# Studio's translator reads the orchestrator's stored events by this author.
 AGENT_NAME = "dfo_orchestrator"
 
 
 @dataclass
 class OrchestratorDeps:
-    """One run's dependencies, which every tool call of the run reads.
-
-    `state` is the turn's state. The calls of one model response write it
-    through one `RecordingState` (`view`), which `run_orchestrator` replaces
-    before each model request, so the keys each response's calls wrote are
-    known. `turn_id` is the turn's id (`OrchestratorCall.turn_id`).
+    """One run's dependencies. The calls of one model response write `state` through `view`, which
+    `run_orchestrator` replaces before each model request, so the keys each response's calls
+    wrote are known.
     """
 
     state: MutableMapping[str, Any]
@@ -94,8 +70,6 @@ class OrchestratorDeps:
 
 @dataclass(frozen=True)
 class Orchestrator:
-    """The orchestrator's agent and its tools' names, in declared order."""
-
     agent: Agent[OrchestratorDeps, str | DeferredToolRequests]
     tools: tuple[str, ...]
 
@@ -106,21 +80,12 @@ def orchestrator_agent(
     thinking_level: ThinkingLevelName = DEFAULT_ORCHESTRATOR_THINKING_LEVEL,
     include_content: bool = True,
 ) -> Orchestrator:
-    """The orchestrator as a Pydantic AI agent on `tools`, with `INSTRUCTION`
-    and the tool descriptions `harness.agents.orchestrator.declarations`
-    states.
+    """The orchestrator as a Pydantic AI agent on `tools`.
 
-    With no model of its own, each run names its model
-    (`harness.agents.models.gemini_model.gemini_model`), so one agent serves concurrent
-    runs. Thinking runs at `thinking_level`, with thought summaries requested
-    for the traces; Studio does not show them. Each tool is declared not
-    strict, which keeps the request's function calling mode `AUTO`. A run ends
-    on a response with no tool call, or on a call that handed off.
-
-    The agent traces through the global tracer provider (`invoke_agent`,
-    `chat` and `execute_tool` spans). With `include_content` the spans carry
-    the messages. The request parameters are left off, since the tool
-    declarations are on each model call's span.
+    It has no model, so each run names one and one agent serves concurrent runs. Thought summaries
+    are requested for the traces only; Studio does not show them. With `include_content` the spans
+    have the messages. The request parameters are left off, since the tool declarations are on each
+    model call's span.
     """
     names = tuple(tool.__name__ for tool in tools)
     agent: Agent[OrchestratorDeps, str | DeferredToolRequests] = Agent(
@@ -149,11 +114,7 @@ def orchestrator_agent(
 
 
 def _tool(function: FunctionType) -> Tool[OrchestratorDeps]:
-    """`function` served under its declaration with the chart limits left as
-    tokens, so the agent builds before presentation-mcp admits a release. A
-    declaration holding a token gets a `prepare` hook stating the admitted
-    limits on each model request (`_stated_definition`); any other is served
-    as declared."""
+    """`function` under its declaration. Chart limits stay as tokens until a release is admitted."""
     declaration = unstated_declaration(function)
     tool: Tool[OrchestratorDeps] = declared_tool(
         _tool_function(function), name=function.__name__, declaration=declaration
@@ -167,8 +128,6 @@ def _tool(function: FunctionType) -> Tool[OrchestratorDeps]:
 
 @functools.cache
 def _log_unadmitted() -> None:
-    """Log, once per process, that Studio's requests leave out the tools that
-    state the chart limits."""
     logger.error(
         "no release is admitted, so presentation-mcp did not mount and the chart "
         "limits are unknown; Studio's requests leave out the tools that state them"
@@ -178,12 +137,11 @@ def _log_unadmitted() -> None:
 def _stated_definition() -> Callable[
     [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition | None]
 ]:
-    """A `prepare` hook stating the admitted release's chart limits in a
-    tool's definition, as `tool_declaration` states them, once per table.
+    """A `prepare` hook stating the admitted release's chart limits in a tool's definition.
 
-    With no release admitted (presentation-mcp did not mount), the hook
-    returns `None`, so the request leaves the tool out, as `/mcp` leaves out
-    `chart`. The first such request in the process logs at ERROR."""
+    With no release admitted (presentation-mcp did not mount), it returns `None`, so the request
+    leaves the tool out, as `/mcp` leaves out `chart`.
+    """
     stated: dict[ChartLimits, ToolDefinition] = {}
 
     async def prepare(
@@ -207,15 +165,11 @@ def _stated_definition() -> Callable[
 
 
 def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, Any]]]:
-    """The function Pydantic AI calls for `function`, taking the arguments as sent.
+    """The function Pydantic AI calls for `function`.
 
-    Arguments the function does not take are dropped. A function that takes
-    `call` runs over an `OrchestratorCall` on the response's state view. An
-    answer that is not a dict is wrapped under `result`. A body that raises an
-    `Exception` is answered with `harness.tools.arguments.raised_answer`
-    and logged at ERROR with its traceback. A cancellation propagates and logs
-    nothing. An answer that records a hand-off (`HANDED_OFF`) defers the call,
-    with the answer as the deferral's `record`.
+    Arguments the function does not take are dropped. A body that raises is answered with
+    `raised_answer`, so the run goes on. An answer that records a hand-off (`HANDED_OFF`) defers the
+    call, with the answer as the deferral's `record`.
     """
     parameters = set(inspect.signature(function).parameters)
     takes_call = CALL_PARAMETER in parameters

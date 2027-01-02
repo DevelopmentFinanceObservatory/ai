@@ -19,5 +19,4 @@ from common.reading.waits import wait_words
     ],
 )
 def test_a_wait_reads_in_the_largest_unit_that_keeps_it_short(seconds: float, said: str) -> None:
-    """Whole seconds up to two minutes, then minutes, then hours, each rounded up."""
     assert wait_words(seconds) == said

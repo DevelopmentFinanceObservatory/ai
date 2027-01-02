@@ -1,21 +1,7 @@
 """The canned plan `ScriptedPlannerModel` drafts, and the schemas it is compiled against.
 
-`scripted_plan` builds a real `harness.plan.model.plan.Plan`: one `Decision`, the
-`DatasetRequirement` and `AggregateRequirement` behind it, a `Translation`,
-and the `Workflow` `harness.pipeline.compilation.compile.compile_plan` builds from it against
-`SCRIPTED_TOOL_SCHEMAS`. Compiling is what pins the workflow's
-`input_schema_hash`, `output_schema_hash` and `implementation_version`: they
-come out of the same `ToolSchema` objects `testkit.harness.scripted.ScriptedSurface`
-declares through `list_tools()`, so `Run._surface_as_compiled` (`harness.pipeline.execution.run`)
-reads the plan's pins against the surface's own schemas and finds them
-already equal, by construction rather than by a hash copied in by hand.
-
-Retrieval and the one analysis step it feeds mirror `ScriptedExecutor`'s own
-two-tool vocabulary: `get_data`, then `aggregate`. `_SCRIPTED_CAPABILITIES`
-re-pins the production capability table's `get_data`/`aggregate` rows to
-`SCRIPTED_TOOL_SCHEMAS`, the same technique `services/harness/tests/pipeline/conftest.py` uses
-to compile against a fixture surface without tripping the drift gate the
-table exists to hold against the real servers.
+Compiling pins the workflow's schema hashes and implementation version from the same `ToolSchema`
+objects `ScriptedSurface` declares, so the run finds the pins equal without a hash copied by hand.
 """
 
 from __future__ import annotations
@@ -40,16 +26,13 @@ from harness.plan.terms.operations import AggregateOperation, RetrieveOperation,
 from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 
-# The requirement, the retrieval operation and the aggregate operation the
-# canned plan always states, under these fixed ids.
 _REQUIREMENT_ID = "life_expectancy"
 _DERIVED_ID = "life_expectancy_by_period"
 _RETRIEVE_STEP_ID = "retrieve"
 _AGGREGATE_STEP_ID = "totals"
 
-# What `get_data` mints for a retrieval: `ops_`/`ocv_` ids distinct from the
-# `spec_`/`cv_` ids `testkit.harness.scripted`'s own frames use, so a scripted-plan
-# frame is never mistaken for one `ScriptedExecutor` answers directly.
+# Distinct from the `spec_`/`cv_` ids `testkit.harness.scripted`'s frames use, so a scripted-plan
+# frame is never mistaken for one `ScriptedExecutor` answers.
 _RESULT_SPEC_ID = "ops_" + "9" * 32
 _RESULT_CONTENT_VERSION = "ocv_" + "9" * 32
 _MANIFEST_CONTENT_VERSION = "cv_" + "9" * 32
@@ -81,10 +64,6 @@ _AGGREGATE_PARAMETERS: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-# The scripted surface's own declared tools: `get_data` and the one analysis
-# verb the canned plan's workflow calls. `ScriptedSurface.list_tools()`
-# returns exactly these, so a plan compiled against them passes
-# `_surface_as_compiled` by construction.
 SCRIPTED_TOOL_SCHEMAS: list[ToolSchema] = [
     ToolSchema(
         server="data-mcp",
@@ -102,12 +81,8 @@ SCRIPTED_TOOL_SCHEMAS: list[ToolSchema] = [
 
 _SCHEMAS_BY_NAME = {schema.name: schema for schema in SCRIPTED_TOOL_SCHEMAS}
 
-# The production table's `get_data`/`aggregate` rows, re-pinned to
-# `SCRIPTED_TOOL_SCHEMAS`. `implements`/`inputs`/`outputs` are structural,
-# which tool implements which operation kind, and carry over unchanged; only
-# the schema-hash and version pins, which the production rows read off the
-# real servers, would otherwise read as drift against a surface that declares
-# neither.
+# The production table's rows, re-pinned to `SCRIPTED_TOOL_SCHEMAS`: the production pins are read
+# off the real servers and would read as drift here.
 _SCRIPTED_CAPABILITIES: tuple[ToolCapability, ...] = tuple(
     capability.model_copy(
         update={
@@ -121,18 +96,14 @@ _SCRIPTED_CAPABILITIES: tuple[ToolCapability, ...] = tuple(
 )
 
 
-# The identity version 2 definition the scripted dataset is: dfo-apis' recorded import
-# of WDI life expectancy at birth (`spec_061d2667f65bcde9c4d7aabd9b8475f7` in
-# `services/data-mcp/tests/fixtures-v2/imports.json`), stated for Kenya over the years
-# the scripted series covers. The approved source and the manifest a retrieval of it
-# answers both state it, so a scripted run finds no drift between them.
+# dfo-apis' recorded import of WDI life expectancy at birth, stated for Kenya over the years the
+# scripted series covers.
 SCRIPTED_DEFINITION: Final[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "scripted_definition.json").read_text(encoding="utf-8")
 )
 
 
 def _scripted_source(spec_id: str) -> SelectedSource:
-    """The discovered source `scripted_plan` compiles its retrieval against."""
     return SelectedSource(
         spec_id=spec_id,
         sentence="life expectancy at birth in Kenya, 1960 to 2023",
@@ -160,14 +131,8 @@ _SCRIPTED_SERIES: list[dict[str, Any]] = [
 
 
 def scripted_version_result(spec_id: str) -> dict[str, Any]:
-    """The `get_data` result `ScriptedSurface` answers a retrieval of `spec_id` with.
-
-    Sixty-four annual observations, its years unstated, read from a version of `spec_id`, so
-    `Run._check_evidence` (`harness.pipeline.execution.run`) finds no drift between the
-    approved dataset and the one read. A version names its series by label alone, so
-    `scripted_fetch_series_stats` (this module's own `FetchSeriesStats`, wired in
-    wherever a scripted workflow is built) answers `_SCRIPTED_SERIES` for it directly,
-    since a scripted run makes no upstream call.
+    """It states the version of `spec_id`, so the run finds no drift between the approved dataset
+    and the one read. A version names its series by label alone.
     """
     pair = {"spec_id": spec_id, "content_version": _MANIFEST_CONTENT_VERSION}
     return {
@@ -193,11 +158,8 @@ def scripted_version_result(spec_id: str) -> dict[str, Any]:
 
 
 async def scripted_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
-    """`harness.pipeline.execution.records.FetchSeriesStats` for a scripted run:
-    `_SCRIPTED_SERIES`, always, never a read. `scripted_version_result` is the only
-    result a scripted run reads, so there is nothing to key this on; a caller passing
-    this in for any other retrieval is a wiring bug, not a case this function needs to
-    detect.
+    """`_SCRIPTED_SERIES`, always. A caller passing this in for a retrieval other than
+    `scripted_version_result`'s is a wiring bug that this does not detect.
     """
     del retrieved
     return series_statistics_table(
@@ -206,7 +168,6 @@ async def scripted_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
 
 
 def scripted_aggregate_result() -> dict[str, Any]:
-    """The `aggregate` result `ScriptedSurface` answers the canned plan's terminal step with."""
     return {
         "spec_id": _RESULT_SPEC_ID,
         "content_version": _RESULT_CONTENT_VERSION,
@@ -217,24 +178,8 @@ def scripted_aggregate_result() -> dict[str, Any]:
 
 
 def scripted_plan(question: str, *, spec_id: str | None) -> Plan:
-    """Build the canned plan `ScriptedPlannerModel` proposes.
-
-    One `Decision`, the `DatasetRequirement` and `AggregateRequirement` it
-    fixes, a `Translation` retrieving that requirement and reducing it to one
-    figure per period, and the `Workflow` the compiler builds from them
-    against `SCRIPTED_TOOL_SCHEMAS`. Walks `DRAFT` to `PENDING_APPROVAL`
-    through `with_translation()`, the same transition a model-drafted plan
-    goes through.
-
-    Args:
-        question: The plan's stated question, cut to `MAX_QUESTION_CHARS` by
-            `cut_user_text` when it is longer.
-        spec_id: The source to retrieve. Falls back to
-            `testkit.harness.scripted.SCRIPTED_SPEC` when `None`.
-
-    Returns:
-        A `Plan` in `PENDING_APPROVAL`, its workflow's pins equal to what
-        `testkit.harness.scripted.ScriptedSurface.list_tools()` declares.
+    """Build the canned plan `ScriptedPlannerModel` proposes, in `PENDING_APPROVAL`. `question` is
+    cut to `MAX_QUESTION_CHARS`, and `spec_id` falls back to `SCRIPTED_SPEC`.
     """
     resolved_spec_id = spec_id if spec_id is not None else "spec_" + "f" * 32
 

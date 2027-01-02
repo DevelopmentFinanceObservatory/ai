@@ -1,31 +1,9 @@
 """What a planner entry reads, from a task and its recording, and the record of a run.
 
-A task (`task.json` in its case folder, `recordings.CASES_DIR`) states a user's
-question, the searches the orchestrator ran for it, and the brief and asks its `plan`
-tool handed over. Its recording (`recording.json` beside it) holds what data-mcp
-answered: each search's route 4 answer, and the answers to each skill a planner may load,
-stored in the case's `answers/`, and under `translation` every call the translation of
-each of the task's payloads makes. An entry replays them through production code:
-
-- the orchestrator's own `search` tool (`harness.tools`) reads each
-  recorded answer through `recorded_answer_digest`, Studio's digest, its route 6 and
-  route 7 reads answered from the search's recorded `apis` exchanges (`search_digest`),
-  and stores the readings, spec blocks and
-  warnings as a served turn does (`harness.turn.slots.searches.store_search`), and its `plan`
-  tool checks the asks and records the hand-off (`orchestrator_state`);
-- the planner's tool calls read the recording through `RecordedSurface`, and
-  production's translation (`harness.agents.planner.translate.tool.build_translate`) reads it
-  through `TranslationCalls`, its calls to data-mcp and the graph's resolve door answered from
-  the recording;
-- the planner's model calls go through a google-genai client the eval wraps
-  (`Probe.client`), where it notes each request and answer and applies an arm's
-  edits (`RequestEdit`).
-
-An arm runs its planner through an `Entry`, which takes the task, its recording and an
-`EntrySurface` and returns an `EntryRun`: the planner's output, whether translation
-compiled it, the workflow, and its cost. The served planner's entry is
-`minimal_entry.minimal_entry`, which every arm runs unless it names another, and
-`entry_record` writes any arm's run.
+An entry replays a recording through production code: the orchestrator's `search` and `plan` tools,
+the planner's tools and the translation. Only the calls that leave the process are answered from the
+recording. The eval wraps the planner's google-genai client, where it notes each request and answer
+and applies an arm's edits.
 """
 
 from __future__ import annotations
@@ -86,43 +64,33 @@ from evals.planner_entry.run_types import EntryRun, EntrySurface, TranslationSur
 
 
 def eval_module(name: str) -> ModuleType:
-    """The eval's module `name` (`evals.planner_entry.<name>`). A module that imports
-    another only when it runs, such as an arm's entry, reads it here."""
+    """For a module that imports another only when it runs, such as an arm's entry."""
     return importlib.import_module(f"evals.planner_entry.{name}")
 
 
-# The refusal `propose_plan` answers a plan reducing across years for an ask not marked
+# The refusal `propose_plan` answers a plan that reduces across years for an ask not marked
 # `across_years`.
 PERIOD_REFUSAL = ProblemCode.PERIOD_REDUCTION_UNSTATED.value
 
 
-# --- Translation replay --------------------------------------------------------------
-
 type LiveCall = Callable[[str, Mapping[str, object]], Awaitable[dict[str, Any]]]
-# One dfo-apis exchange made live (`record.py`): the method, the path with its query,
-# and the JSON body sent, `None` for none; answered with what a recording keeps of the
-# response (`RecordedSurface.apis_exchange`).
+# Method, path with its query, and JSON body (`None` for none).
 type LiveApisCall = Callable[[str, str, Any], Awaitable[dict[str, Any]]]
 
-# The tool name a recording files a dfo-apis exchange under (`apis_key`).
 APIS_EXCHANGE = "dfo-apis"
 
 
 def apis_key(method: str, path: str, body: Any) -> str:
-    """The key a recording files one dfo-apis exchange under: `method` and `path`, its
-    query included, then the JSON body sent (`surface_key`)."""
     return surface_key(f"{APIS_EXCHANGE} {method} {path}", {"body": body})
 
 
 def _apis_keepable(answer: Mapping[str, Any]) -> bool:
-    """Whether a recording keeps `answer`, a dfo-apis response: anything but a refusal
-    to retry later, a `5xx` or a `/v2` problem whose `action` is `retry`."""
+    """Anything but a refusal to retry later: a `5xx`, or a `/v2` problem whose `action` is `retry`."""
     body = answer.get("body")
     return answer["status"] < 500 and not (isinstance(body, dict) and body.get("action") == "retry")
 
 
-# The `/v2` problem a dfo-apis exchange the recording lacks is answered with: retry
-# later, as an apis that did not answer is.
+# An exchange the recording lacks is answered as an apis that did not answer is.
 _APIS_UNRECORDED = {
     "type": "about:blank",
     "title": "Not recorded",
@@ -141,8 +109,7 @@ async def _live_answer(
     key: str,
     failures: list[str],
 ) -> dict[str, Any]:
-    """`live`'s answer to one call filed under `key`. A call that raised (the raise
-    propagates) and an answer `_keepable` rejects are listed in `failures`."""
+    """A call that raised (the raise propagates) or is not keepable is listed in `failures`."""
     try:
         answer = await live(op, arguments)
     except BaseException as exc:
@@ -154,7 +121,6 @@ async def _live_answer(
 
 
 def _keepable(answer: Mapping[str, Any]) -> bool:
-    """Whether a recording keeps `answer`: anything but a refusal to retry later."""
     return not (
         answer["is_error"]
         and (answer["structured_content"] or {}).get("retry_mode") == "retry_after_delay"
@@ -162,21 +128,12 @@ def _keepable(answer: Mapping[str, Any]) -> bool:
 
 
 class TranslationCalls:
-    """The `ToolSurface`, resolve door and node door production's translation reads,
-    answered from `held`, a recording's `translation`: tool answers under `calls`, by
-    `surface_key`, each name the resolve door was asked under `resolved`, the graph
-    entity it resolved to or `None`, and each dcid the node door was asked under
-    `nodes`, the envelope it answered.
+    """The calls production's translation makes, answered from `held`, a recording's `translation`.
 
-    A call `held` lacks is answered as an unreachable server is and listed in `misses`,
-    so a payload whose translation asks anything its recording does not hold
-    fails. With `live` (`record.py`), it is made instead: a tool call through `live`, a
-    name through the graph's own door
-    (`harness.pipeline.translation.discovery.definitions.graph_resolve`), a dcid through its node
-    door (`harness.pipeline.translation.discovery.definitions.graph_describe`), and kept. A live
-    call that raised, or answered a refusal to retry later (`retry_mode: retry_after_delay`), is
-    kept out and listed in `failures`. `kept` is what a recording of the calls made so far holds.
-    The tools listed are `schemas`, the real servers' own.
+    A call `held` lacks is answered as an unreachable server is and listed in `misses`, so a payload
+    whose translation asks anything its recording lacks fails. With `live`, it is made instead and
+    kept. A live call that raised, or answered a refusal to retry later, is kept out and listed in
+    `failures`.
     """
 
     def __init__(
@@ -222,8 +179,7 @@ class TranslationCalls:
     async def resolve_entities(
         self, scope: Mapping[str, Sequence[str]]
     ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
-        """The graph's resolve door over the recorded names. The translation reads only
-        whether a name resolved to one entity, and to which."""
+        """The translation reads only whether a name resolved to one entity, and to which."""
         names = list(dict.fromkeys(name.strip() for names in scope.values() for name in names))
         missing = [name for name in names if name not in self._resolved]
         if missing and self._live is None:
@@ -248,8 +204,6 @@ class TranslationCalls:
         }
 
     async def describe_nodes(self, dcids: Sequence[str]) -> dict[str, NodeOutcome]:
-        """The graph's node door over the recorded envelopes, as
-        `data_mcp.upstream.nodes.describe_nodes` answers them."""
         asked = list(dict.fromkeys(dcids))
         missing = [dcid for dcid in asked if dcid not in self._nodes]
         if missing and self._live is None:
@@ -269,8 +223,6 @@ class TranslationCalls:
         return dict(zip(asked, entries.nodes, strict=True))
 
     def kept(self) -> dict[str, Any]:
-        """The calls, names and dcids asked so far, as a recording's `translation` holds
-        them."""
         return {
             "calls": {key: self._calls[key] for key in sorted(self._used)},
             "resolved": {name: self._resolved[name] for name in sorted(self._names)},
@@ -278,7 +230,6 @@ class TranslationCalls:
         }
 
     def unasked(self) -> list[str]:
-        """What `held` records that no call asked for so far."""
         return (
             sorted(set(self._calls) - self._used)
             + [f"resolve {name}" for name in sorted(set(self._resolved) - self._names)]
@@ -295,9 +246,9 @@ def _outcome(recorded: Mapping[str, Any] | None) -> resolution.ResolutionOutcome
 
 
 async def no_anchor_read(workflow: Any, plan: Plan, *, surface: Any, held: Any) -> None:
-    """The newest-year read a replayed translation makes: none. That read reads the
-    data, which no recording holds, so it is skipped, as production skips it when the
-    entry has no time left for it."""
+    """The newest-year read reads the data, which no recording has, so a replay skips it, as
+    production does when the entry has no time left for it.
+    """
     del workflow, plan, surface, held
 
 
@@ -306,10 +257,9 @@ class TaskStateError(RuntimeError):
 
 
 def search_context_meta(context: SearchContext | None) -> dict[str, Any] | None:
-    """The `_meta` a search carries for `context`, as `harness.studio.clients.resolver.McpResolver`
-    sends it, or `None` when `context` states nothing Search reads
-    (`data_mcp.search.tool.to_wire_request`): no user message and no carried
-    entries send the same request as no context."""
+    """`None` when `context` states nothing Search reads, since that sends the same request as no
+    context.
+    """
     if context is None or (context.user_message is None and not context.carried_entries):
         return None
     return context.model_dump(mode="json", exclude_none=True)
@@ -323,14 +273,10 @@ async def search_digest(
     held: PartRecords | None,
     reads: RecordedSurface,
 ) -> dict[str, Any]:
-    """The digest `harness.studio.clients.resolver.McpResolver` returns for `answer`
-    (`recorded_answer_digest`): the route 6 definition and route 7 currencies of each
-    definite part's dataset that `held` lacks, read through the dfo-apis client `reads`
-    answers (`RecordedSurface.apis`), so a recorder keeps those exchanges and a replay
-    answers them from what it kept.
+    """The digest Studio's resolver returns for `answer`. Its route 6 and route 7 reads go through
+    `reads`, so a recorder keeps those exchanges and a replay answers from them.
 
-    Raises:
-        harness.pipeline.contracts.ResolverError: The answer is `declined`.
+    Raises `ResolverError` when the answer is `declined`.
     """
     async with reads.apis():
         return await recorded_answer_digest(
@@ -344,17 +290,13 @@ async def search_digest(
 class RecordedResolver:
     """The orchestrator's `Resolver`, answering each search from a recording, in order.
 
-    A call whose arguments differ from the recorded call's is refused
-    (`RecordingMismatchError`), so a task edited after recording cannot replay stale
-    answers, as is a call recorded as a version 1 search envelope, which no reader
-    digests, and one whose digest reads a dataset's route 6 or route 7 record the call's
-    `apis` exchanges do not hold (`search_digest`). A search is compared by its parts and
-    context.
+    A call whose arguments differ from the recorded call's is refused (`RecordingMismatchError`), so
+    a task edited after recording cannot replay stale answers. So is a call recorded as a version 1
+    search envelope, which no reader digests.
     """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]], *, question: str | None = None) -> None:
-        """`question` is the user's message, which a digest reads the prices the user named
-        from, whether or not the recorded searches carried it."""
+        """`question` is the user's message, from which a digest reads the prices the user named."""
         self._calls = list(calls)
         self._question = question
 
@@ -403,35 +345,17 @@ class RecordedResolver:
 
 
 def surface_key(tool: str, arguments: Mapping[str, object]) -> str:
-    """The key a recording files one tool call's answer under."""
     return f"{tool} {json.dumps(arguments, sort_keys=True, separators=(',', ':'))}"
 
 
 class RecordedSurface:
-    """The planner's `ToolSurface`, answering calls from a recording.
+    """The planner's tool calls and dfo-apis exchanges, answered from a recording.
 
-    The planner reaches data-mcp for `get_skill` and for a pinned dataset's first year.
-    A recording files a skill's first page under the key `get_skill` and each file's
-    pages under the key `get_skill_file`, with the call's arguments after it
-    (`surface_key`). A `get_skill` call is looked up under whichever of the two its
-    `path` selects, a first page's under its key with no `offset`, and the call lines
-    a recorded page prints, which name `get_skill_file`, are rewritten to name
-    `get_skill`. A call the recording lacks is answered as an unreachable server is
-    (`ToolSurfaceUnavailableError`), which the planner's tool turns into a sentence
-    saying the call did not complete, and is listed in `misses`.
-
-    With `live` (`record.py`), a call the recording lacks is made through `live` instead,
-    as the op it names with the arguments its key holds, such as the `resolve_definition`
-    call `propose_plan` makes to admit a `whole_of`, and kept in `added` under its key. A
-    live call that raised, or answered a refusal to retry later, is kept out and listed in
-    `failures`.
-
-    The planner reaches dfo-apis too, through the process's dfo-apis client
-    (`common.materialisation.records.record_lookup.record_lookup_client`): route 5 for a
-    dataset's edit, whole or window, route 4 to describe the dataset it stored, and route 6
-    for its definition. `apis` installs a client whose every exchange this surface answers
-    (`apis_exchange`), filed under `apis_key` beside the tool calls, and made through
-    `live_apis` where the recording lacks it.
+    A recording files a skill's first page under `get_skill` with no `offset` and each file's pages
+    under `get_skill_file`, so a `get_skill` call is looked up under whichever its `path` selects. A
+    call the recording lacks is answered as an unreachable server is and listed in `misses`. With
+    `live`, it is made instead and kept in `added`. A live call that raised, or answered a refusal
+    to retry later, is kept out and listed in `failures`.
     """
 
     def __init__(
@@ -449,11 +373,6 @@ class RecordedSurface:
         self.failures: list[str] = []
 
     async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
-        """dfo-apis' response to `request` as the recording holds it, made through
-        `live_apis` where it holds none. One the recording lacks with no `live_apis` is
-        answered as an apis that did not answer is, and listed in `misses`; a live one
-        that raised, or answered a refusal to retry later, is kept out and listed in
-        `failures`."""
         path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
         body = json.loads(request.content) if request.content else None
         key = apis_key(request.method, path, body)
@@ -477,9 +396,9 @@ class RecordedSurface:
         return _apis_response(self._results[key])
 
     def apis(self) -> contextlib.AbstractAsyncContextManager[LiveApisClient]:
-        """A dfo-apis client answered by `apis_exchange`, which the block's context and the
-        tasks it starts read in place of the installed client (`record_lookup_swapped`),
-        and which closes on exit."""
+        """The block's context and the tasks it starts read this client in place of the installed
+        one.
+        """
         return record_lookup_swapped(
             LiveApisClient(
                 base_url="http://apis.recorded",
@@ -504,12 +423,12 @@ class RecordedSurface:
             name = "get_skill_file"
             arguments.setdefault("offset", 0)
         elif name == "get_skill" and arguments.get("offset") == 0:
-            # A skill's first page, which the recording files without the offset.
+            # A recording files a skill's first page without the offset.
             del arguments["offset"]
         key = surface_key(name, arguments)
         if key not in self._results and self._live is not None:
-            # Made as data-mcp serves it, `get_skill` for a file's page too, and
-            # filed under the key `get_skill_file` (`record._skill_results`).
+            # Made as `get_skill`, which data-mcp serves for a file's page too, and filed under
+            # `get_skill_file`.
             answer = await _live_answer(self._live, op, arguments, key=key, failures=self.failures)
             if not _keepable(answer):
                 return ToolCallResult.model_validate(answer)
@@ -526,7 +445,6 @@ class RecordedSurface:
 
 
 def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
-    """The response `answer`, a dfo-apis exchange as a recording keeps it, states."""
     headers = {"location": answer["location"]} if answer.get("location") else {}
     if answer["status"] in (429, 503):
         # The contract requires the header, which a recording leaves out.
@@ -538,22 +456,15 @@ def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
     return httpx2.Response(answer["status"], json=answer["body"], headers=headers)
 
 
-# --- The orchestrator's hand-off -----------------------------------------------------
-
-
 class _NoExecutor:
-    """The executor `build_orchestrator_tools` requires; `search` and `plan` never call it."""
+    """`build_orchestrator_tools` requires an executor, and `search` and `plan` never call it."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         raise AssertionError(f"the eval runs no plan step: {kwargs.get('tool')}")
 
 
 async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
-    """The session state the orchestrator's `search` and `plan` calls leave for `task`.
-
-    Raises:
-        TaskStateError: If a search answers an error or `plan` hands nothing off.
-    """
+    """Raises `TaskStateError` if a search answers an error or `plan` hands nothing off."""
     tools = {
         tool.__name__: tool
         for tool in build_orchestrator_tools(resolver=resolver, executor=_NoExecutor())
@@ -578,14 +489,10 @@ async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
 
 
 class EntryEnded(Exception):  # noqa: N818 -- an event, not a fault
-    """Raised by an entry's own step inside a planner tool to end the run, its record
-    holding why (`minimal_entry.TranslationRaised`). The planner logs a tool that
-    raised; `quiet_logs` drops that line for this event."""
+    """Raised by an entry's step inside a planner tool to end the run, its record saying why."""
 
 
 class _DropEntryEnded(logging.Filter):
-    """Drops the planner's log of a tool that raised `EntryEnded`."""
-
     def filter(self, record: logging.LogRecord) -> bool:
         return not (record.exc_info and isinstance(record.exc_info[1], EntryEnded))
 
@@ -594,27 +501,25 @@ _ENTRY_ENDED = _DropEntryEnded()
 
 
 def quiet_logs() -> None:
-    """Silence what a run's record already holds: the served planner's line for a tool
-    that raised `EntryEnded`."""
+    """The run's record already has what these lines say."""
     logging.getLogger("harness.agents.planner.run").addFilter(_ENTRY_ENDED)
 
 
-# The `translation_error` of a translation the entry's time limit cancelled.
 TRANSLATION_CANCELLED = "cancelled by the entry's time limit"
 
 
 def _stored(value: Any) -> Any:
-    """`value` as the turn store hands it back: through JSON that holds no NaN or
-    infinity (`harness.turn.store`), raising `ValueError` or `TypeError` where the
-    store's write would."""
+    """`value` as the turn store hands it back. Raises `ValueError` or `TypeError` where the store's
+    write would, as on NaN or infinity.
+    """
     return json.loads(json.dumps(value, allow_nan=False))
 
 
 @dataclass(frozen=True)
 class Translated:
-    """One translation of a recorded plan: what `translator` answered, the plan as it
-    left translation (`None` when translation raised), the fault it raised, the
-    seconds it took and the session state it ended in."""
+    """One translation of a recorded plan. `plan` is as it left translation, `None` when that
+    raised.
+    """
 
     answer: dict[str, object] | None
     plan: Plan | None
@@ -624,7 +529,7 @@ class Translated:
 
     @property
     def compiled(self) -> bool | None:
-        """Whether the plan compiled into a workflow; `None` when translation raised."""
+        """`None` when translation raised."""
         if self.error is not None:
             return None
         outcome = (self.answer or {}).get("outcome")
@@ -632,8 +537,6 @@ class Translated:
 
 
 class _SnapshotCall:
-    """The planner call a translation reads: the session state and nothing else."""
-
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
         self.call_id = None
@@ -645,10 +548,7 @@ class _SnapshotCall:
 async def translate_snapshot(
     snapshot: Mapping[str, Any], *, task: Task, surface: TranslationSurface
 ) -> Translated:
-    """The plan in `snapshot`, the session state an entry recorded it in
-    (`EntryRun.snapshot`), translated over `surface` as the entry translates it: the
-    same translation on the same plan, with no model call. The turn's spec blocks,
-    recorded identity and user words are those the entry held."""
+    """The same translation as the entry's on the same plan, with no model call."""
     state = _stored(dict(snapshot))
     recorded = load_plan(_stored(dict(snapshot)))
     translate = build_translate(
@@ -680,8 +580,6 @@ async def translate_snapshot(
 
 
 def with_translation(run: EntryRun, translated: Translated, *, misses: Sequence[str]) -> EntryRun:
-    """`run` with `translated` in place of the translation it holds, `misses` the calls
-    the translation asked that its surface could not answer."""
     plan = None if translated.plan is None else translated.plan.model_dump(mode="json")
     return dataclasses.replace(
         run,
@@ -696,11 +594,11 @@ def with_translation(run: EntryRun, translated: Translated, *, misses: Sequence[
 
 
 def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
-    """A digest of what a run of `task` shows the planner: the question, the searches,
-    the brief and asks, and the recorded search answers and tool answers. Runs pair
-    only where their digests agree. An ask not marked `across_years` digests without
-    that field, and the searches digest as `Search` models, so a baseline stored with an
-    older shape of either pairs only where the digests agree."""
+    """A digest of what a run of `task` shows the planner. Runs pair only where their digests agree.
+
+    An ask not marked `across_years` digests without that field, so a baseline stored before the
+    field existed can pair.
+    """
     asks = [
         ask
         if isinstance(ask, str)
@@ -725,9 +623,7 @@ def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
 
 
 async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]) -> list[str]:
-    """The first-year reads an entry that left `state` can make
-    (`harness.agents.planner.submit.chain.first_year_reads`) that `recording` holds no answer for,
-    by the key `RecordedSurface` looks each up under."""
+    """The first-year reads an entry that left `state` can make and `recording` has no answer for."""
     surface = RecordedSurface(recording["tools"])
     for spec_id in first_year_reads(cast(SessionState, state)):
         with contextlib.suppress(DefinitionNotResolvedError):
@@ -736,9 +632,7 @@ async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]
 
 
 def apis_installed(tools: object) -> contextlib.AbstractAsyncContextManager[Any]:
-    """The block an entry runs in over `tools`: the dfo-apis client `tools` answers
-    (`RecordedSurface.apis`) where it is a recorded surface, and nothing where it is a
-    surface of another kind, whose reads are made some other way."""
+    """Does nothing for a surface that is not recorded, whose reads are made some other way."""
     if isinstance(tools, RecordedSurface):
         return tools.apis()
     return contextlib.nullcontext()
@@ -747,9 +641,7 @@ def apis_installed(tools: object) -> contextlib.AbstractAsyncContextManager[Any]
 def recorded_surface(
     recording: Mapping[str, Any], *, schemas: Sequence[ToolSchema]
 ) -> EntrySurface:
-    """The surface a replayed entry reads: the recording's tool answers, and its
-    translation's calls over the real servers' tool `schemas` (`TranslationCalls`).
-    Build one per entry, since each lists its own misses."""
+    """Build one per entry, since each lists its misses."""
     return EntrySurface(
         tools=RecordedSurface(recording.get("tools") or {}),
         translation=TranslationCalls(recording.get("translation") or {}, schemas=schemas),

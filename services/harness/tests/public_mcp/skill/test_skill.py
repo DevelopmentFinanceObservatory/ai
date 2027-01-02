@@ -1,5 +1,4 @@
-"""The `dfo` skill (`harness.public_mcp.skill`): generated from the catalogue and served
-on `/mcp`."""
+"""The `dfo` skill, generated from the catalogue and served on `/mcp`."""
 
 from __future__ import annotations
 
@@ -80,7 +79,6 @@ def bundle(catalogue: Catalogue) -> SkillBundle:
 
 
 def _printed_plans(bundle: SkillBundle) -> list[dict[str, Any]]:
-    """Every `run_steps` argument object the skill prints in a JSON block."""
     text = "\n".join(file.text for file in bundle.files)
     blocks = [json.loads(block) for block in _JSON_BLOCK.findall(text)]
     return [block for block in blocks if "steps" in block]
@@ -99,7 +97,7 @@ async def test_every_worked_plan_the_skill_prints_validates(
 
 _PROVIDER, _RECIPIENT = "financingProvider", "financingRecipient"
 _VERSION = {"identity_version": identity_v2.vector("no-family")["identity_version"]}
-# The members each frame of the worked plans holds, by the search the plan names.
+# By the search the plan names.
 _EXAMPLE_FRAMES = {
     "oda-germany-kenya": {_PROVIDER: 1, _RECIPIENT: 1},
     "oda-all-donors-kenya": {_PROVIDER: 1, _RECIPIENT: 1},
@@ -109,8 +107,7 @@ _EXAMPLE_FRAMES = {
 
 
 class _Compiling:
-    """Answers each verb by the definition the compiler writes for it, whose result a later
-    call reads, and each `describe_frame` from the lines of the frame."""
+    """Answers each verb by its compiled definition, whose result a later call reads."""
 
     def __init__(self) -> None:
         self.refused: list[DeriveRefusal] = []
@@ -166,7 +163,6 @@ async def _over_versions(frame: Mapping[str, str]) -> VersionFrame:
 
 
 async def _compiled(plan: Mapping[str, Any]) -> _Compiling:
-    """The calculations of `plan` compiled in order, each over the results before it."""
     executor = _Compiling()
     macros = macro_handlers(state_of=_over_versions)
     made: dict[str, Mapping[str, str]] = {}
@@ -224,8 +220,7 @@ def test_the_contract_filters_by_place_level() -> None:
 async def test_a_plan_reading_a_bare_spec_id_would_fail_the_same_check(
     catalogue: Catalogue, bundle: SkillBundle
 ) -> None:
-    """The check above can fail: the first plan the skill prints, a bare `spec_` id in
-    `frame_ref`, refuses."""
+    """Proves that the check above can fail."""
     plan = _printed_plans(bundle)[0]
     plan["steps"][0]["args"]["frame_ref"] = plan["steps"][0]["args"]["frame_ref"]["spec_id"]
 
@@ -255,7 +250,7 @@ async def test_the_operation_signatures_are_the_catalogues(
     assert catalogue.types_line() in operations.text
 
 
-# `SKILL.md` as served, pinned so a change to its prose or front matter is deliberate.
+# Pinned so that a change to the prose or front matter is deliberate.
 _SKILL_MD_DIGEST = "sha256:552c2106b82d959b08ea9ba913f20bf453091d39dcc8f734744390c6d6964b9b"
 _SKILL_MD_MAX_CHARS = 1600
 
@@ -263,8 +258,7 @@ _SKILL_MD_MAX_CHARS = 1600
 async def test_skill_md_is_its_pinned_prose_and_its_front_matter_parses(
     bundle: SkillBundle,
 ) -> None:
-    """`SKILL.md` stays short, names no generated part, and reads as data-mcp's skill
-    helpers read a Skills API skill's front matter."""
+    """data-mcp's skill helpers must read the front matter."""
     without_chart = build_skill(await read_catalogue(CHILDREN, shape=public_tool, chart=None))
 
     assert len(bundle.main.text) < _SKILL_MD_MAX_CHARS
@@ -280,7 +274,7 @@ def native_readers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("native_readers")
 async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_chart() -> None:
-    """The chart and skill state the native create's 24-hour replay window."""
+    """The native create's replay window is 24 hours."""
     read = await read_catalogue(CHILDREN, shape=public_tool)
     (operations,) = [f for f in build_skill(read).files if f.path == OPERATIONS_FILE]
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
@@ -293,7 +287,7 @@ async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_ch
         assert "24 hours" in text
     hints = {name: tool.annotations.idempotent_hint for name, tool in tools.items()}
     assert (hints["chart"], hints["run_steps"]) == (False, False)
-    assert hints["get_data"] is True
+    assert hints["get_data"] is None
 
 
 def test_the_description_fits_a_digest_and_heads_skill_md(bundle: SkillBundle) -> None:
@@ -376,8 +370,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
         missing = await client.call_tool(
             "describe", {"ref": "skill:dfo/references/none.md"}, raise_on_error=False
         )
-        # `get_methodology` reads the methodology guides alone, and names the call
-        # that reads this one.
+        # `get_methodology` reads the methodology guides alone.
         refused = await client.call_tool(
             "get_methodology", {"skill_id": "dfo"}, raise_on_error=False
         )
@@ -406,8 +399,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
 async def test_the_skill_is_built_again_when_the_server_reads_a_new_catalogue(
     catalogue: Catalogue,
 ) -> None:
-    """A restart reads the catalogue again, as with or without `chart`, and the skill's
-    reference follows it."""
+    """The catalogue differs with and without `chart`."""
     without_chart = await read_catalogue(CHILDREN, shape=public_tool, chart=None)
     read = [catalogue]
 

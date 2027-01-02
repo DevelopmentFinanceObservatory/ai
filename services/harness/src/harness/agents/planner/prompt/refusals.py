@@ -1,52 +1,11 @@
 """Admission's and translation's refusals in the draft program's words.
 
-The minimal planner writes a draft (`harness.agents.planner.draft.model.Draft`); admission and
-translation refuse the lowered plan in `propose_plan`'s words, naming
-requirement ids, plan fields and the calls an `action` names. Each refusal a
-`plan` call answers is turned here into problems the draft can act on, each
-`{step, asks, field, code, say, fix}`. Two kinds of refusal take two kinds of text.
+The planner writes a draft, while admission and translation refuse the lowered plan in
+`propose_plan`'s words. Each refusal becomes problems the draft can act on, which name only draft
+ops, draft fields and the planner's tools.
 
-Refusals with a shape of their own carry their own text:
-
-- a `result_scope_unstated` refusal listing gaps offers, per gap, a total of the
-  read or one figure per member, or says which step the program's own total serves
-  (`_scope_problems`);
-- a side read whole over a read no step totals names that read and the total it
-  lacks, whether the plan's rules or the compiler refused it (`_untotalled_problem`);
-- an `operation_unsupported` refusal names each step that computes from a comparison
-  or a join, and what to do for each (`_unsupported_problems`), or the share whose whole
-  no search found (`_whole_not_found`);
-- an `ask_role_dropped` refusal gives one problem per ask, naming the ask, the side it
-  lost and the step to change, and why where lowering or the reads say
-  (`_dropped_side_problems`);
-- a refusal whose `detail` lists validation errors gives one problem per error,
-  with the draft step, the field path and admission's own message, whole for a plan
-  rule's;
-- a refusal of rolling years says what the draft can change for the rule it names
-  (`ROLLING_WORDS`), whole, with none of admission's message;
-- a `requirement_unmeetable` translation offers each candidate as a read, or, where a
-  step pairs two results no unit reconciles, the join that shows them side by side
-  (`_apart_problem`);
-- a `requirement_needs_repair` translation says what the step can change for the
-  compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
-  reason before it to keep within `SAY_CHARS`;
-- a translation whose choice is the user's (`harness.pipeline.translation.referral.USER_DECIDES`)
-  passes on the translator's reason and repair after "The choice is the user's."
-
-Every other refusal opens with draft words (`WORDS`), which name only draft
-ops, draft fields and the minimal planner's own tools. A translation's `reason`
-follows them, as do the asks and decline codes an admission refusal's `detail`
-lists, and an invalid plan's message. `WORDS` holds an entry for every
-`harness.pipeline.results.ProblemCode` and every
-`harness.pipeline.translation.referral.ReferralKind`
-outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
-
-A problem's `say` ends with what to change: what comes before it is shortened to keep
-the whole within `SAY_CHARS`. What to change can quote names the model wrote, of any
-length, so past `REMEDY_CHARS`, longer than the server's own words run, its middle is
-cut. `problem` sets every bound. Under `CAUSE` a problem keeps why alone, for the record
-of an ask that could not be planned (`harness.agents.planner.asks`); the model does not
-read it.
+A problem's `say` ends with what to change, and what comes before it is shortened to fit. `WORDS`
+must have an entry for every `ProblemCode` and every `ReferralKind` outside `KEPT_KINDS`.
 """
 
 from __future__ import annotations
@@ -79,25 +38,17 @@ from harness.plan.terms.parties import (
 from harness.plan.terms.records import GroupBy, RollingIssue
 from harness.plan.texts import ASK_USER_NAME
 
-# The longest a problem's `say` runs, save where what to change is itself longer.
 SAY_CHARS = 300
-# The longest what to change, or why alone, runs: past it the text quotes a name of the
-# model's too long to repeat.
 REMEDY_CHARS = 1_000
-# The longest a problem's `fix` runs as JSON. A longer one repeats names of the model's too
-# long to send back, and is left out whole, since a step with a name cut is another step.
+# A longer fix repeats names of the model's too long to send back, and is left out whole, since a
+# step with a name cut is another step.
 FIX_CHARS = 8_000
-# The longest step id or field path a problem names. A step id longer than
-# `harness.plan.terms.records.MAX_IDENTIFIER_CHARS` is refused in any case.
 _NAME_CHARS = 200
-# The key a problem keeps why alone under, which no answer to the model holds
-# (`harness.agents.planner.carried.problems_answer`).
+# A problem's `why` alone, for the record. No answer to the model has it.
 CAUSE = "cause"
-# The key a problem keeps the refusal under as the user reads it, a clause naming no step,
-# code or field; no answer to the model holds it either.
+# The refusal as the user reads it. No answer to the model has it.
 USER_WHY = "user_why"
 
-# The translation kinds whose text keeps its own shape (`translation_problems`).
 KEPT_KINDS: frozenset[str] = frozenset(
     kind.value
     for kind in (
@@ -107,14 +58,11 @@ KEPT_KINDS: frozenset[str] = frozenset(
     )
 )
 
-# The change to a program that asks a read for sectors it does not have.
 _TOTAL_NO_SECTORS = (
     "total the read with no sector in by or over for the asks that need no sectors, and "
     "decline the asks by sector"
 )
-# What a step can change for each compile issue a `requirement_needs_repair`
-# referral names, in the draft's words; the referral's own `repair` names the
-# lowered plan's fields.
+# In the draft's words, since the referral's `repair` names the lowered plan's fields.
 _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SHARE_AXIS_REQUIRED: (
         "share_of divides a result holding several members by a total: use "
@@ -139,7 +87,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "read the part and the whole apart; where they are the same parties, the part is the "
         "whole, so decline the share"
     ),
-    CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
+    CompileIssueCode.KEYS_DISJOINT: (
+        "read the same members on both sides; results of different parties need no join, so let "
+        "each answer the ask"
+    ),
     CompileIssueCode.MEMBERS_NOT_READ: (
         "name the members the question needs in the read's who; where the name stands for "
         "every member of a side, as World does for countries, name no party there and list "
@@ -162,30 +113,24 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",
 }
-# The change a repair constraint `_REPAIRS` does not hold names.
 UNMAPPED_REPAIR = "change the step or what it reads"
 
-# Draft words for each refusal that reaches the draft in the server's own text.
-# A refusal no change to the program causes:
+# A refusal no change to the program causes.
 _SERVER_SIDE = (
     "The server could not take this program for a reason in its own state, not in "
     "the program. Send the same program again once."
 )
-# A service that did not answer just now:
 _TRY_AGAIN = "A service did not answer just now. Send the same program again once."
-# A read data-mcp refused to search for:
 _SEARCH_REFUSED = "Search refused a read. Read a listed reading, or decline the ask."
-# A step the system has no operation for:
 _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
     "in declined with this code as why, and plan the rest."
 )
-# A reading Search counted another way than a read's words state, which the run puts
-# to the user in code before the model reads any problem (`harness.agents.planner.run`):
+# The run puts this to the user in code before the model reads any problem.
 _STATED_NOT_APPLIED = (
     "Search counts a read another way than its words state. The user is asked which reading to use."
 )
-# A refusal that lowering is meant to prevent:
+# A refusal that lowering is meant to prevent.
 _LOWERING = (
     "The server wrote this step's plan fields wrong. Send the program again with the "
     "step stated more simply, or decline the ask."
@@ -230,6 +175,10 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ProblemCode.SOURCE_NOT_OFFERED: (
         "A read names a reading no search offered. Read a spec id the readings list."
+    ),
+    ProblemCode.SOURCE_REFUSED: (
+        "The run refused the dataset this read takes, and would refuse the same read again. "
+        "Read another listed reading, or change what it reads."
     ),
     ProblemCode.COMBINATION_UNASKED: (
         "A compare with how=sum adds two datasets, and whether they add up without "
@@ -357,8 +306,7 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
 
 
 def no_series_words(gap: Gap) -> str:
-    """What a read Search gives no series for says, by why (`common.mcp.search_gap.Gap`),
-    and what the planner does next: a decline only where no other call can put it right."""
+    """What a read Search gives no series for says, with a decline only where nothing else helps."""
     why = (
         "Search finds no data for this read" if gap is Gap.NO_DATA else gap_clause(gap, "this read")
     )
@@ -397,7 +345,6 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
     ReferralKind.INTERNAL_FAILURE: _SERVER_SIDE,
 }
 
-# The text a code no entry holds says.
 UNMAPPED = "The program was refused. Change the step it names, or decline the ask."
 
 WORDS: Mapping[str, str] = {
@@ -406,8 +353,6 @@ WORDS: Mapping[str, str] = {
 }
 
 
-# What a draft changes for each rule of rolling years a plan breaks (`detail.issue`), within
-# `SAY_CHARS`.
 ROLLING_WORDS: Mapping[RollingIssue, str] = {
     RollingIssue.NEEDS_OPEN_PERIOD: (
         "A step counts from the newest year, and a read under it cannot follow new data. State "
@@ -438,14 +383,12 @@ ROLLING_WORDS: Mapping[RollingIssue, str] = {
 
 
 def repairable_codes() -> frozenset[CompileIssueCode]:
-    """The compile issue codes a `requirement_needs_repair` referral names."""
     return frozenset(
         code for code in CompileIssueCode if issue_resolution(code) is IssueResolution.REPAIR
     )
 
 
 def repair_words(constraint: str) -> str:
-    """What a step can change for compile issue `constraint`."""
     try:
         return _REPAIRS[CompileIssueCode(constraint)]
     except (KeyError, ValueError):
@@ -463,10 +406,7 @@ def problem(
     cause: str = "",
     asks: Sequence[int] = (),
 ) -> dict[str, Any]:
-    """One problem a `plan` call answers. `remedy`, what to change, ends its `say`, which is
-    shortened to keep the two within `SAY_CHARS`. `cause` is why alone, kept under `CAUSE`,
-    and `asks` the asks it is about, where the refusal names them. `remedy` and `cause` lose
-    their middle past `REMEDY_CHARS` (`_ends_kept`), and a `fix` past `FIX_CHARS` is left out."""
+    """One problem a `plan` call answers. `remedy` ends its `say`. Length bounds are set here."""
     remedy = _ends_kept(remedy, REMEDY_CHARS)
     room = max(SAY_CHARS - (len(remedy) + 1 if remedy else 0), 0)
     found: dict[str, Any] = {
@@ -485,7 +425,6 @@ def problem(
 
 
 def _ends_kept(text: str, cap: int) -> str:
-    """`text` within `cap` characters: past it, its start and its end around an ellipsis."""
     if len(text) <= cap:
         return text
     kept = (cap - 1) // 2
@@ -493,9 +432,7 @@ def _ends_kept(text: str, cap: int) -> str:
 
 
 def draft_step(requirement_id: str, ids: Sequence[str]) -> str:
-    """The draft step a lowered requirement came from: the step of that id, else the
-    longest step id it extends with `_`, as the server names the steps it adds (a
-    place-level filter, a share's whole, a total over the years); else the id itself."""
+    """The draft step a requirement came from: the longest step id it is or extends with `_`."""
     if requirement_id in ids:
         return requirement_id
     owners = [step for step in ids if requirement_id.startswith(f"{step}_")]
@@ -507,12 +444,10 @@ def _mapping(value: object) -> dict[str, Any]:
 
 
 def _said(code: str, *facts: str) -> str:
-    """The words for `code`, then each fact that is not empty."""
     return " ".join([WORDS.get(code, UNMAPPED), *(fact for fact in facts if fact)])
 
 
 def _listed(detail: Mapping[str, Any]) -> str:
-    """The asks and decline codes `detail` lists, in the draft's words."""
     asks = [*(detail.get("uncovered") or ()), *(detail.get("asks") or ())]
     codes = [detail["operation"]] if detail.get("operation") else []
     codes += list(detail.get("operations") or ())
@@ -532,14 +467,7 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
     unkeyed: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
     serves: Mapping[str, Sequence[int]] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
-    """Admission's refusal `answer` of the lowered `arguments` of a draft of `steps`, whose
-    shares are `unkeyed` for the reasons lowering gave, as problems: one per
-    gap of a `result_scope_unstated` refusal (`_scope_problems`), per ask of an
-    `ask_role_dropped` one (`_dropped_side_problems`), or per step of a calculation the system
-    does not make (`_unsupported_problems`), else one per
-    validation error its `detail` lists, else one in `WORDS` for each step the `detail`
-    names. `serves` holds the asks each draft step serves
-    (`harness.agents.planner.draft.model.asks_served`)."""
+    """Admission's refusal `answer` of the lowered `arguments`, as problems."""
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (
@@ -565,6 +493,8 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
         [step, *_] = _steps_named(detail, ids) or [""]
         why = str(answer.get("message") or "")
         return [problem(step, "", code, "", remedy=words, cause=why)]
+    if code in _HELD_BACK and (held := _held_back_problems(detail, code, ids)):
+        return held
     if detail.get("party") and (whole := _side_whole_problem(detail, code, arguments, ids)):
         return [whole]
     message = str(answer.get("message") or "") if code == ProblemCode.INVALID_PLAN else ""
@@ -576,8 +506,31 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
     ]
 
 
+_HELD_BACK = frozenset(
+    {ProblemCode.PERIOD_PARTIAL_UNNAMED.value, ProblemCode.PERIOD_PROJECTED_UNASKED.value}
+)
+
+
+def _held_back_problems(
+    detail: Mapping[str, Any], code: str, ids: Sequence[str]
+) -> list[dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for gap in map(_mapping, detail.get("gaps") or ()):
+        change = _mapping(gap.get("change"))
+        years = _mapping(change.get("period")) or {
+            "start": change.get("window_start"),
+            "end": change.get("window_end"),
+        }
+        remedy = (
+            f"The newest complete year is {gap['newest_complete']}: state from as "
+            f"{years['start']} and to as {years['end']}."
+        )
+        step = draft_step(str(gap["requirement_id"]), ids)
+        found.setdefault(step, problem(step, "to", code, _said(code), remedy=remedy))
+    return list(found.values())
+
+
 def _steps_named(detail: Mapping[str, Any], ids: Sequence[str]) -> list[str]:
-    """The draft steps a refusal's `detail` is about, once each."""
     gaps = [_mapping(gap).get("requirement_id") for gap in detail.get("gaps") or ()]
     named = [
         detail.get("requirement_id"),
@@ -589,8 +542,6 @@ def _steps_named(detail: Mapping[str, Any], ids: Sequence[str]) -> list[str]:
 
 
 def _asks_named(detail: Mapping[str, Any], arguments: Mapping[str, Any]) -> list[int]:
-    """The asks a refusal's `detail` is about: those it numbers, and those the program
-    declines with a code it lists."""
     codes = set(detail.get("operations") or ())
     named = [detail.get("ask"), *(detail.get("uncovered") or ()), *(detail.get("asks") or ())]
     named += [_mapping(dropped).get("ask") for dropped in detail.get("dropped") or ()]
@@ -599,13 +550,11 @@ def _asks_named(detail: Mapping[str, Any], arguments: Mapping[str, Any]) -> list
 
 
 def _asks(asks: Sequence[int]) -> str:
-    """`asks` by number, as "ask 1" or "asks 0 and 2"; "the ask" for none."""
     if not asks:
         return "the ask"
     return f"ask{'s' if len(asks) > 1 else ''} {joined([str(ask) for ask in asks])}"
 
 
-# What a draft step no other computes from gives, by the kind it lowers to.
 _COMBINED = {"comparison": "one result less another", "join": "two results side by side"}
 
 
@@ -615,9 +564,6 @@ def _unsupported_problems(
     ids: Sequence[str],
     serves: Mapping[str, Sequence[int]],
 ) -> list[dict[str, Any]]:
-    """An `operation_unsupported` refusal, one problem per step that asks for the
-    calculation: what it computes from that nothing computes from, or admission's reason,
-    then how to plan it, or the decline of the asks it serves."""
     lowered = _lowered(arguments)
     operation = str(detail.get("operation") or "")
     code = ProblemCode.OPERATION_UNSUPPORTED.value
@@ -652,15 +598,12 @@ def _unsupported_problems(
 
 
 def _lowered(arguments: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """The lowered requirements of `arguments`, by id."""
     return {r["id"]: r for r in arguments.get("evidence_requirements") or () if r.get("id")}
 
 
 def _untotalled(
     lowered: Mapping[str, dict[str, Any]], ids: Sequence[str], start: str, reader: str
 ) -> list[tuple[str, str]]:
-    """Each read under lowered requirement `start` that no aggregate sums on the way, with
-    the draft step that reads it: `reader`, or the nearest draft step below it."""
     reader = start if start in ids else reader
     found: list[tuple[str, str]] = []
     for ref in requirement_inputs(lowered.get(start, {})):
@@ -675,8 +618,6 @@ def _untotalled(
 def _total_of(
     read: str, lowered: Mapping[str, dict[str, Any]], ids: Sequence[str], *, yearly: bool
 ) -> str | None:
-    """The draft step that totals every row of draft step `read`, per year where `yearly`,
-    `None` where the program holds none."""
     for requirement in lowered.values():
         grouped = set(requirement.get("group_by") or ())
         if (
@@ -693,7 +634,6 @@ def _total_of(
 
 
 def _added_total(read: str, ids: Sequence[str]) -> str:
-    """The id a fix gives the total of `read`, which no draft step has."""
     added = f"{read}_total"
     while added in ids:
         added += "_"
@@ -709,8 +649,7 @@ def _untotalled_problem(
     lowered: Mapping[str, dict[str, Any]],
     ids: Sequence[str],
 ) -> dict[str, Any]:
-    """The problem of `step` taking as one figure what `reader` computes from `read`, a
-    read holding `held` with no total: the total it lacks, or the one the program holds."""
+    """The problem of `step` taking as one figure what `reader` makes of an untotalled `read`."""
     through = "" if reader == step else f"{reader}, which computes from "
     why = f"{step} takes one figure from {through}{read}, and {read} holds {held}, not totalled."
     total = _total_of(read, lowered, ids, yearly=True)
@@ -726,8 +665,7 @@ def _untotalled_problem(
 def _side_whole_problem(
     named: Mapping[str, Any], code: str, arguments: Mapping[str, Any], ids: Sequence[str]
 ) -> dict[str, Any] | None:
-    """A side the plan's rules refuse to read whole (`SideReadWholeError`), as the read
-    holding every member of its party with no total; `None` where a total is on the way."""
+    """The refusal to read a side whole, as the problem of a read with no total, or `None`."""
     lowered = _lowered(arguments)
     [refused, *_] = named["requirement_ids"]
     step, dataset = draft_step(refused, ids), named["dataset_requirement_id"]
@@ -743,9 +681,7 @@ def _side_whole_problem(
 def _whole_not_found(
     detail: Mapping[str, Any], ids: Sequence[str], steps: Sequence[Step]
 ) -> dict[str, Any] | None:
-    """An `operation_unsupported` refusal of an input no search settles on a dataset
-    (`detail.basis`), where a share divides by that input alone: the share can count its whole
-    from its part's own data. None for any other input."""
+    """A share divided by an input no search settles. Its whole can come from its part's data."""
     basis = _mapping(detail.get("basis"))
     if not basis or basis.get("spec_id") is not None:
         return None
@@ -768,10 +704,9 @@ def _whole_not_found(
 def _validation_problem(
     error: Mapping[str, Any], code: str, arguments: Mapping[str, Any], ids: Sequence[str]
 ) -> dict[str, Any]:
-    """One validation error as a problem: the draft step the requirement it names
-    came from (`draft_step`), the field path inside it, and admission's message. A plan
-    rule's error names its requirements itself, and its message, which ends with what to
-    change, is said whole."""
+    """One validation error as a problem. A plan rule's message ends with what to change, so it is
+    said whole.
+    """
     if named_by_rule := error.get("requirement_ids"):
         if error.get("party") and (whole := _side_whole_problem(error, code, arguments, ids)):
             return whole
@@ -799,15 +734,13 @@ def _dropped_side_problems(
     steps: Sequence[Step],
     unkeyed: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, Any]]:
-    """An `ask_role_dropped` refusal in the draft's words: for each ask whose total, or whose
-    comparison of two results, loses a side the ask lists, the ask, the step and the side. The
-    fix has the ask answered by the steps that keep the side (`_keeping`), beside the
-    comparison, which holds no side whatever it compares, or in place of the total.
+    """An `ask_role_dropped` refusal: for each ask, the side it loses and the step to change.
 
-    `held` names the sides admission finds a read can keep, which it lets no decline cover
-    (`harness.agents.planner.submit.pins.sides_held`). A side it names counts as held where
-    the read names one party, whose figure is its whole list. Where it names none, and no read
-    states one, the ask keeps its step and declines the breakdown."""
+    The fix has the ask answered by the steps that keep the side, beside a comparison, which keeps
+    no side whatever it compares, or in place of a total. `held` names the sides a read can keep,
+    which no decline covers. With none, and no read stating a side, the ask keeps its step and
+    declines the breakdown.
+    """
     drafted = {step.id: step for step in steps}
     reads = {step.id: inputs(step) for step in steps}
     lowered = {str(r.get("id")): r for r in arguments.get("evidence_requirements") or ()}
@@ -868,12 +801,7 @@ def _lost_side(
     ids: Sequence[str],
     unkeyed: Mapping[str, Mapping[str, str]],
 ) -> tuple[str, str, bool] | None:
-    """Where the answer to an ask loses a side (`requirement_id`, `lost`): the draft step, the
-    sentence naming the ask, the side and the step, and whether it says why. A share says
-    why lowering left it unkeyed (`harness.agents.planner.draft.lower_ops.Lowering.unkeyed`).
-    A total by no party says the `by` that keeps the side, whether its reads name the members
-    or hold it open, and one by another side, the read that keeps an open one. `None`
-    where no step under the answer loses one."""
+    """Where the answer to an ask loses a side, and the sentence saying so, or `None`."""
     lost = dropped.get("requirement_id")
     if lost is None:
         return None
@@ -908,10 +836,9 @@ def _lost_problem(
     ids: Sequence[str],
     unkeyed: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, Any]]:
-    """The problem of an ask whose dropped sides no fix is known for: where the answer loses
-    one (`_lost_side`), or, where no step is known to, that one step has to keep the sides a
-    read can keep, those in `held`. Any other side may be declined, unless the words say what
-    keeps it. None where no step in the draft answers the ask."""
+    """The problem of an ask whose dropped sides no fix is known for. A side no read can keep may be
+    declined, unless the words say what keeps it. None where no step answers the ask.
+    """
     if not answering:
         return []
     ask, sides, held = dropped["ask"], list(dropped["by"]), list(dropped.get("held") or ())
@@ -933,7 +860,6 @@ def _lost_problem(
         remedy = _said(code)
     if held and set(sides) - set(held):
         remedy = f"{remedy} Add {decline} for the rest.".lstrip()
-    # What the answer loses, and the way to keep it where the fact says one, are said whole.
     if not remedy or (lost is not None and lost[2]):
         remedy = f"{why} {remedy}".rstrip()
         return [problem(step, "", code, "", remedy=remedy, cause=why, asks=[ask])]
@@ -941,14 +867,11 @@ def _lost_problem(
 
 
 def _names(read: Mapping[str, Any], side: BreakdownWord, *, lone: bool = False) -> bool:
-    """Whether the lowered `read` names several members of `side`, or a set for its members,
-    or, with `lone`, any party there."""
     named = [entity for entity in read.get("entities") or () if on_side(entity.get("role"), side)]
     return len(named) > (0 if lone else 1) or any(entity.get("members") for entity in named)
 
 
 def _holds(read: Mapping[str, Any], side: BreakdownWord) -> bool:
-    """Whether the lowered `read` names members of `side` or holds it open."""
     return _names(read, side) or any(
         same_party(flow_word(side), party) or (side == COUNTRY and across_party(party) == "place")
         for party in read.get("across") or ()
@@ -964,10 +887,10 @@ def _keeping(
     *,
     lone: bool,
 ) -> Step | None:
-    """The step answering `ask` with one figure per `side` where the step `id_` is a read or a
-    total of one: the total by that side where the read names its members, else the read, where
-    it holds the side open, since a total sums an open side away. `None` where neither does.
-    With `lone`, one party named is all the members the read has."""
+    """The step answering `ask` with one figure per `side`: a total by that side where the read
+    names its members, else the read where it has the side open, since a total sums an open side
+    away.
+    """
     step = drafted.get(id_ or "")
     read = drafted.get(step.of or "") if step is not None and step.op == "aggregate" else step
     if step is None or read is None or read.op != "read" or read.id not in lowered:
@@ -983,16 +906,15 @@ def _keeping(
 
 
 def _sent(step: Step) -> dict[str, Any]:
-    """`step` as the `plan` tool takes it, holding the fields it states."""
     return step.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
 
 def _listed_total_problem(
     output: str, listing: str, side: str, answered: Sequence[int], steps: Sequence[Step]
 ) -> dict[str, Any]:
-    """The problem of a result `output` that step `listing` totals by `side` for asks that
-    total across it: its fix is the same total by no side, a step of its own since another
-    ask or step may use the list."""
+    """The problem of a result totalled by `side` for asks that total across it. The fix is a
+    separate total by no side, since another ask or step may use the list.
+    """
     ids = [step.id for step in steps]
     why = (
         f"{output} answers {_asks(answered)} with one figure per {side}, since {listing} totals "
@@ -1021,18 +943,13 @@ def _scope_problems(
     ids: Sequence[str],
     steps: Sequence[Step] = (),
 ) -> list[dict[str, Any]]:
-    """A `result_scope_unstated` refusal in the draft's words: for each result kept
-    per member of a side nobody named, the two programs that settle it, a total of
-    the read, or one figure per member, by sector through an aggregate and by party
-    through a whole ranking. Where the program totals the read already, a read
-    answering an ask leaves the ask to that total, and a step computed from
-    the read computes from the total. A result with a gap for several asks is one problem.
-    A result listed by a party its asks total across has one program, the total
-    (`_listed_total_problem`).
+    """A `result_scope_unstated` refusal: for each result per member of a side nobody named, the two
+    programs that settle it, a total of the read or one figure per member. A result listed by a
+    party its asks total across has one program, the total.
 
-    The rule reads the step an ask is on, so a step added beside a read or a result that
-    keeps its ask leaves the draft refused. Each fix that ends the calculation holds the
-    asks, and the words say which step gives them up."""
+    The rule reads the step an ask is on, so a step added beside one that keeps its ask leaves the
+    draft refused. Each fix takes the asks, and the words say which step gives them up.
+    """
     code = ProblemCode.RESULT_SCOPE_UNSTATED.value
     lowered = _lowered(arguments)
     problems = []
@@ -1069,7 +986,6 @@ def _scope_problems(
         held = {"ask": answered} if answered else {}
         added: dict[str, Any] = {"id": _added_total(read, ids), "op": "aggregate", "of": read}
         why = f"{output} gives one figure per {side}, since {read} reads every {side}"
-        # Which step answers the ask once a figure per member is added after `output`.
         moved = "" if side == "sector" else f"take {_asks(answered)} off {output} and "
         if output == read:
             why += "."
@@ -1099,8 +1015,6 @@ def _scope_problems(
 
 
 def _holds_several(read: Mapping[str, Any]) -> bool:
-    """Whether the lowered `read` holds several members of a side: each of one it reads
-    across, a set's named for its members, or several it names."""
     named = read.get("entities") or ()
     roles = [entity.get("role") for entity in named]
     return bool(
@@ -1113,9 +1027,7 @@ def _holds_several(read: Mapping[str, Any]) -> bool:
 def _several_read_whole(
     kind: str, refused: str, arguments: Mapping[str, Any], ids: Sequence[str]
 ) -> dict[str, Any] | None:
-    """A step that takes a whole side from a read holding several members, as the total that
-    read lacks; `None` where every read under it is totalled. The compiler names in
-    `refused` the read, whose several members it resolved, or the step."""
+    """The read of several members whose whole side a step takes. `None` where all are totalled."""
     lowered = _lowered(arguments)
     is_read = lowered.get(refused, {}).get("kind") == "dataset"
     steps = [r["id"] for r in lowered.values() if len(requirement_inputs(r)) > 1]
@@ -1131,13 +1043,13 @@ def _several_read_whole(
 
 
 def _apart_problem(step: Step, code: str, steps: Sequence[Step]) -> dict[str, Any] | None:
-    """The problem of a `step` of a draft of `steps` pairing two results whose prices or
-    currencies no operation states in one unit: its fix is a join of the two, which shows both
-    by year and computes nothing between them. No step reads a join, so the words leave out
-    each step reading `step`, with those only they read (`_left_out`). The join answers the
-    asks of those that read nothing it does not hold; an ask resting on another read too is
-    declined, unless a step left in the draft answers it. None for a step that pairs no two
-    results."""
+    """The problem of a `step` pairing two results whose prices or currencies no operation states in
+    one unit. Its fix is a join of the two, which computes nothing between them.
+
+    No step reads a join, so the words leave out each step reading `step`, with those only they
+    read. The join takes their asks, save those that rest on another read, which are declined unless
+    a step left in the draft answers them. None for a step that pairs no two results.
+    """
     other = step.with_ or step.per
     if step.of is None or other is None:
         return None
@@ -1176,8 +1088,7 @@ def _apart_problem(step: Step, code: str, steps: Sequence[Step]) -> dict[str, An
 
 
 def _left_out(paired: Step, steps: Sequence[Step]) -> list[Step]:
-    """The steps of a draft that go when `paired` becomes a join: each one reading it, through
-    others too, and each step answering no ask that only those read."""
+    """The steps that go when `paired` becomes a join."""
     joined = {paired.of, paired.with_, paired.per}
     gone = {paired.id}
     for step in steps:
@@ -1197,13 +1108,6 @@ def translation_problems(  # noqa: PLR0911 -- one return per kind of referral
     *,
     arguments: Mapping[str, Any] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
-    """A translation of the lowered `arguments` that did not compile, as one problem;
-    none for one that did.
-    An unmeetable read offers the candidates as reads, a step among the draft's `steps`
-    that pairs two results no unit reconciles the join of the two, a step needing repair says
-    what the step can change, a choice that is the user's passes on the
-    translator's reason and repair; any other opens with its `WORDS` and the reason.
-    A party's name that fits several places lists what each name could be."""
     if translation.get("outcome") == Outcome.OK.value:
         return []
     kind = str(translation.get("kind") or translation.get("code") or translation.get("outcome"))
@@ -1259,7 +1163,6 @@ def translation_problems(  # noqa: PLR0911 -- one return per kind of referral
 
 
 def tool_problem(answer: Mapping[str, Any]) -> dict[str, Any]:
-    """A tool's refusal other than `plan`'s, such as `ask_user`'s, as one problem."""
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     return problem(str(detail.get("requirement_id") or ""), "", code, _said(code))

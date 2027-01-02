@@ -1,16 +1,8 @@
-"""`frame_words`: a `describe_frame` view as the text a model reads.
+"""A `describe_frame` view as the text a model reads.
 
-A view is one of dfo-apis' three frame view bodies (`FrameStructuralViewResponse`,
-`FrameDimensionValuesResponse`, `FrameFilteredViewResponse`), with the frame's
-`spec_id` and `content_version` when the call named a `spec_` id alone, and a
-`FRAME_NOTE_KEY` sentence when the frame was built again. The view itself rides in `structuredContent` for the
-harness's readers; this text carries what the model chooses from.
-
-A listed value prints by the label the view's `labels` gives it, since a step resolves
-a label to its value. It keeps its id in brackets where a later call takes the id: a
-measure or source, which `describe` explains by id (`_DESCRIBED`), and a value whose
-label another value of the same dimension shares, which a step refuses as ambiguous.
-A value with no label prints its id.
+A value prints by its label, since a step resolves a label to its value. It keeps its id in brackets
+where a later call takes the id: a measure or source, which `describe` explains by id, and a value
+whose label another value of the dimension shares, which a step refuses as ambiguous.
 """
 
 from __future__ import annotations
@@ -24,13 +16,11 @@ from common.reading.periods import span_words
 
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 
-# The most values a dimension lists in a frame's overview. A dimension with more
-# prints its count and the call that lists them all.
 LISTED_VALUES = 8
 
 _GRAIN_WORDS: Mapping[str, str] = {"year": "Yearly", "month": "Monthly", "day": "Daily"}
 
-# The dimensions whose values `describe` explains by id: the measure and its source.
+# The dimensions whose values `describe` explains by id.
 _DESCRIBED = frozenset({"stat_var", "provenance"})
 _DESCRIBE_SENTENCE = "Pass an id in brackets to describe for what it means."
 _SHARED_SENTENCE = "A step takes the id in brackets where two values share a label."
@@ -46,10 +36,9 @@ def _labels(view: Mapping[str, Any]) -> Mapping[str, str]:
 def _printed_values(
     name: str, values: Sequence[str], labels: Mapping[str, str], *, counted: Mapping[str, str]
 ) -> tuple[list[str], set[str]]:
-    """`values` of dimension `name` as they print, and the sentences saying what a
-    bracketed id among them is for. A label is shared when two values of `counted`, the
-    labels of that one dimension, carry it, since a step resolves a label within a
-    column and a query lists only the values it matched."""
+    """`values` as they print, and the sentences saying what a bracketed id is for. `counted` is
+    every label of the dimension, since a query lists only the values it matched.
+    """
     shared = Counter(counted.values())
     printed: list[str] = []
     reasons: set[str] = set()
@@ -73,8 +62,6 @@ def _reason_lines(reasons: set[str]) -> list[str]:
 
 
 def frame_words(view: Mapping[str, Any]) -> str:
-    """The lines a model reads for `view`: the frame's pair when the call named a
-    `spec_` id alone, then what the view holds, then the rebuilt frame's note."""
     lines: list[str] = []
     spec_id, content_version = view.get("spec_id"), view.get("content_version")
     if isinstance(spec_id, str) and isinstance(content_version, str):
@@ -90,9 +77,9 @@ def frame_words(view: Mapping[str, Any]) -> str:
 
 
 def _overview_lines(view: Mapping[str, Any]) -> list[str]:
-    """The period line and one line per dimension of a structural or query-filtered
-    view. A filtered view's dimension carries `matched_count` in place of
-    `total_count`, and one no value matched is left out."""
+    """A filtered view has `matched_count` in place of `total_count`. A dimension no value matched
+    is left out.
+    """
     lines = [_period_line(view)]
     labels, reasons = _labels(view), set[str]()
     dimensions = [d for d in view.get("dimensions") or () if isinstance(d, Mapping)]
@@ -127,9 +114,6 @@ def _span(start: Any, end: Any) -> str:
 def _dimension_line(
     dimension: Mapping[str, Any], *, labels: Mapping[str, str], reasons: set[str]
 ) -> str | None:
-    """One dimension as `name: value, value`, or its count and the call that lists
-    its values when it holds more than `LISTED_VALUES`. A dimension with no values
-    is left out."""
     name = str(dimension.get("name"))
     values = [str(v) for v in dimension.get("values") or ()]
     count = dimension.get("matched_count", dimension.get("total_count", len(values)))
@@ -147,7 +131,6 @@ def _dimension_line(
 
 
 def _values_lines(view: Mapping[str, Any]) -> list[str]:
-    """A one-dimension view: its value count, then every value on its own line."""
     name = str(view.get("dimension"))
     values = [str(v) for v in view.get("values") or ()]
     if not values:

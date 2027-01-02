@@ -1,8 +1,7 @@
-"""The order a search envelope's skills are presented in. apis' resolve envelope
-carries skills once, in a map keyed by id, and each spec's `resolved.skills` lists the
-ids that apply, most specific first. The harness planner's brief reads every skill in
-`ordered_skill_ids` order; data-mcp's search digest lists only those the specs it shows
-name, through `skill_ids_named_by`."""
+"""The order a search envelope's skills are presented in.
+
+Each spec's `resolved.skills` lists the ids that apply, most specific first.
+"""
 
 from __future__ import annotations
 
@@ -11,13 +10,7 @@ from typing import Any
 
 
 def ordered_skill_ids(envelope: Mapping[str, Any]) -> list[str]:
-    """Every id in `envelope`'s `skills` map, in presentation order.
-
-    Ids come in first-appearance order across the specs of each part, in part order,
-    so the first result's most specific skill leads. Ids the map carries that no spec
-    names follow in id order. A spec's id the map lacks is skipped. A `None` or empty
-    map gives an empty list.
-    """
+    """By first appearance across the parts' specs, then the ids no spec names, in id order."""
     skills = envelope.get("skills") or {}
     if not skills:
         return []
@@ -27,8 +20,7 @@ def ordered_skill_ids(envelope: Mapping[str, Any]) -> list[str]:
 
 
 def skill_ids_named_by(specs: Iterable[Mapping[str, Any]], skills: Mapping[str, Any]) -> list[str]:
-    """The ids of `skills` that `specs` name, in first-appearance order, each spec's
-    most specific first. An id `skills` lacks is skipped."""
+    """In first-appearance order. An id `skills` lacks is skipped."""
     named: dict[str, None] = {}
     for spec in specs:
         for skill_id in (spec.get("resolved") or {}).get("skills") or []:
@@ -38,8 +30,7 @@ def skill_ids_named_by(specs: Iterable[Mapping[str, Any]], skills: Mapping[str, 
 
 
 def _part_specs(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Every spec a part carries, in the order a digest block renders them, with an
-    equivalent reading (`alternate_match`) last."""
+    """In the order a digest block renders them, an equivalent reading last."""
     status = part.get("status")
     if status == "definite":
         spec = part.get("spec")

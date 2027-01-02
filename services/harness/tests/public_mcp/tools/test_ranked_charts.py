@@ -1,5 +1,4 @@
-"""How `chart` keeps and orders the members of a frame whose plan ranks them, and what it
-answers when the ranking or the frame's record cannot be read."""
+"""How `chart` keeps and orders the members of a frame whose plan ranks them."""
 
 from __future__ import annotations
 
@@ -40,8 +39,6 @@ _OVER = _MEMBERS[: _CAP + 6]
 
 
 def _plan(monkeypatch: pytest.MonkeyPatch, answer: PlanRanking | Exception | None) -> None:
-    """`answer` as the ranking dfo-apis' definitions state for the frame `DEU`."""
-
     async def plan_ranking(frame: FrameRef) -> PlanRanking | None:
         assert frame == FrameRef(**DEU)
         if isinstance(answer, Exception):
@@ -88,9 +85,7 @@ async def test_a_ranked_bar_keeps_and_orders_the_members_its_plan_puts_first(
 async def test_a_bar_of_another_value_keeps_the_members_its_plans_values_rank_first(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The plan ranked the lowest of the values another version holds, and this frame holds
-    values that run the other way. The members come from that version, and the bars are in
-    its direction."""
+    """The plan ranked another version's lowest values, and this frame's run the other way."""
     ranked = _growing(_OVER, ["2022"])
     drawn = {member: {"2022": 100.0 - number} for number, member in enumerate(_OVER)}
     await held(GBR, ranked)
@@ -120,9 +115,9 @@ async def test_a_bar_of_another_value_keeps_the_members_its_plans_values_rank_fi
 async def test_a_ranking_that_cannot_be_read_refuses_only_where_a_repeat_can_read_it(
     held: Hold, monkeypatch: pytest.MonkeyPatch, retryable: bool
 ) -> None:
-    """A chart drawn while the ranking is unread could keep other members, so it is refused
-    to be drawn again. A definition that is gone leaves no ranking, and the largest are
-    drawn first."""
+    """A chart drawn meanwhile could keep other members. A definition that is gone leaves no
+    ranking.
+    """
     await held(DEU, _growing(_OVER, ["2022"]))
     status, code = (503, "service_unavailable") if retryable else (404, "dataset_unknown")
     _plan(
@@ -145,8 +140,6 @@ async def test_a_ranking_that_cannot_be_read_refuses_only_where_a_repeat_can_rea
 
 
 class _UnreadStore(InMemoryMaterialisationStore):
-    """A store whose backend fails every read of a mint record."""
-
     async def get_mint_record(self, ref: FrameRef) -> Any:
         raise OSError("the store is down")
 
@@ -171,7 +164,6 @@ async def test_a_chart_of_a_frame_whose_record_went_unread_calls_no_child() -> N
 async def _edited(
     view: Any, card: dict[str, Any], change: dict[str, Any], record: CardRecord
 ) -> decide.EditDecided:
-    """Studio's `change` of the stored `card`, drawn over the frame `view` describes."""
     retyped = "type" in change
     draft = {**card, **change} if retyped else change
     edit = await decide.decided_edit(
@@ -197,8 +189,7 @@ async def _edited(
 async def test_a_user_who_removes_a_charts_order_gets_none_until_they_pick_one(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Studio records the choice, so a later change of the chart's type names no order
-    either, though the plan ranks its members."""
+    """Studio records the choice, so a later change of the chart's type names no order either."""
     members = _MEMBERS[:5]
     await held(DEU, _growing(members, ["2022"]))
     _plan(
@@ -223,9 +214,7 @@ async def test_a_user_who_removes_a_charts_order_gets_none_until_they_pick_one(
 async def test_a_recut_card_with_no_record_states_the_new_cut_in_place_of_its_own(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A card stored before DFO kept what its title states of its cut. Its title's end is read
-    as DFO's own where it states the cut the card's members and period make. Any other title
-    is its user's, whole, and gains the new cut."""
+    """The title's end is DFO's only where it states that cut. Any other title is its user's."""
     await held(DEU, _growing(_OVER, ["2022"]))
     _plan(monkeypatch, None)
     _, executor = await _ranked_bar(_OVER)

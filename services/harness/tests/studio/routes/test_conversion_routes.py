@@ -1,11 +1,4 @@
-"""The studio routes over a conversation stored before Studio read `/v2` datasets.
-
-A request on a conversation its load could not convert is refused 503 and serves
-nothing of it (`harness.studio.routes.router.conversion_pending_response`). A request
-on a converted conversation naming a version 1 id names the `/v2` dataset it became,
-and one naming a dataset dfo-apis refused to import is refused 422
-`dataset_history_only` (`harness.studio.answers.canonical_request`).
-"""
+"""The studio routes over a conversation stored before Studio read `/v2` datasets."""
 
 from __future__ import annotations
 
@@ -51,7 +44,6 @@ _V1: Final = _DAC2A["spec_id"]
 _V2: Final = "spec_" + "2" * 32
 _GONE: Final = "spec_" + "9" * 32
 _CONVERSATION: Final = "conv_01convert00"
-# The principal `AUTH`'s bearer token resolves to (`harness.studio.auth.principal_for`).
 _PRINCIPAL: Final = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 
@@ -80,7 +72,6 @@ def _body(**members: Any) -> _Json:
 
 
 def _member(name: str, spec_id: str) -> _Json:
-    """`name`'s request member naming `spec_id`, as the wire fixtures state it."""
     if name == "apply_choice":
         return {"choice_id": f"{spec_id}:donor", "option_id": "o1", "turn": 1, "spec_id": spec_id}
     fixture = {
@@ -115,10 +106,7 @@ async def test_a_conversation_whose_conversion_failed_is_refused_503_retryable(
 async def test_a_stop_closes_a_paused_turn_of_an_unconverted_conversation_with_no_conversion(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A Stop closes the open turn of a conversation stored before Studio read `/v2`
-    datasets, paused on a question, without converting it: no dfo-apis client is
-    installed, so a conversion would fail, and the conversation stays unconverted for
-    its next load."""
+    """No dfo-apis client is installed, so a conversion would fail."""
     await _store(
         pg_engine,
         {"turn_index": 1},
@@ -190,9 +178,7 @@ async def test_a_load_converts_under_the_conversation_and_the_end_caller(
     request_members: _Json,
     end_caller: str | None,
 ) -> None:
-    """The conversion a request's load or read runs sends dfo-apis the conversation's
-    caller always, and the end caller only when the request's `x-dfo-caller` names
-    one, as the turn's own calls do."""
+    """The end caller is sent only when the request's `x-dfo-caller` names one."""
     sent: list[dict[str, str]] = []
 
     async def converting(values: Any) -> Any:
@@ -220,8 +206,7 @@ async def test_a_load_converts_under_the_conversation_and_the_end_caller(
 async def test_a_state_read_converts_an_unconverted_conversation_or_refuses_503(
     pg_engine: AsyncEngine, imports: bool
 ) -> None:
-    """`GET /state` reads through `StudioStore.peek`, which converts as a load does, so
-    it serves the `/v2` records or refuses as a turn would, and never version 1 ones."""
+    """`StudioStore.peek` converts as a load does, so version 1 records are never served."""
     await _store(
         pg_engine,
         {"turn_index": 1, "turn_recorded": True},

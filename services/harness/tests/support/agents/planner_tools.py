@@ -1,19 +1,8 @@
-"""Test helpers that call a planner tool's function in `harness.agents.planner.tools` by its name.
+"""Calls a planner tool's function in `harness.agents.planner.tools` by its name, as the served
+planner does.
 
-A tool is named by a `PlannerTool`: the tool's name and what its function runs
-over, the translation, tool surface and stated-scope reader the served planner
-hands it. `planner_tools` builds one of each. A call passes the arguments as
-given, as the served planner passes its own, to `harness.agents.planner.tools.propose`,
-`propose_reading_sources` or `propose_and_translate` for `propose_plan` (chosen by
-what the tool runs over), `harness.agents.planner.tools.ask_user` for `ask_user_question`,
-and `harness.pipeline.surface.skills.read_skill_page` for `get_skill`. A bare
-`propose` refused for windowed copies of its pins asks route 5 for them
-(`harness.agents.planner.reads.source_reads.mint_window`, served by `route5_wholes`) and
-proposes again, as the served planner's source reads do.
-
-A tool call runs on a context holding the turn's `state`, its transcript
-`records`, the served call's `function_call_id` and `run_ended`, which the tool's
-`end_run` sets (`harness.agents.planner.tools.EndRun`).
+A bare `propose` refused for windowed copies of its pins asks route 5 for them and proposes again,
+as the served planner's source reads do.
 """
 
 from __future__ import annotations
@@ -53,10 +42,10 @@ GET_SKILL = "get_skill"
 
 @dataclass(frozen=True)
 class PlannerTool:
-    """A planner tool a test calls by `name`, over the `translate`, `surface` and
-    `stated_scope` the served planner hands its function. With `apis` off a call
-    installs no dfo-apis client (`route5_wholes`): the process holds only the one the
-    test installed, if any."""
+    """A planner tool, over the `translate`, `surface` and `stated_scope` the served planner gives
+    its function. With `apis` off a call installs no dfo-apis client, so the process has only the
+    one the test installed.
+    """
 
     name: str
     translate: Translate | None = None
@@ -74,14 +63,11 @@ def planner_tools(
     mints_windows: bool = True,
     apis: bool = True,
 ) -> dict[str, PlannerTool]:
-    """Each planner tool by its name, over `translate`, `surface` and `stated_scope`.
+    """Each planner tool by its name.
 
-    `propose_plan` translates the plan it records when given `translate`, reads
-    sources through `surface` and the stated scope through `stated_scope` when given
-    either, and otherwise only records it, its call answering at once once route 5
-    answered the windowed copies it asks for, or with the refusal asking for them where
-    `mints_windows` is off. With `apis` off no call installs a dfo-apis client, so a
-    test can state that the process holds none. `get_skill` needs a `surface`."""
+    `propose_plan` only records the plan unless given `translate`. With `mints_windows` off it
+    returns the refusal asking for windowed copies. `get_skill` needs a `surface`.
+    """
     return {
         name: PlannerTool(
             name,
@@ -96,27 +82,22 @@ def planner_tools(
 
 
 def session_call(tool_context: Any) -> SessionCall:
-    """The `SessionCall` of a tool call on `tool_context`."""
     return SessionCall(tool_context.records, tool_context.state, tool_context.function_call_id)
 
 
 def end_run_on(tool_context: Any) -> EndRun:
-    """The `EndRun` of a tool call on `tool_context`: it sets `run_ended`."""
-
     def end_run() -> None:
         tool_context.run_ended = True
 
     return end_run
 
 
-# What `ask_user` takes for an argument the call leaves out.
 _ASK_DEFAULTS: Mapping[str, Any] = {
     "candidates": [],
     "options": [],
     "recommended_spec_id": None,
     "rationale": None,
 }
-# The arguments each tool takes, by the tool's name.
 _ARGUMENTS: Mapping[str, frozenset[str]] = {
     PLANNER_ASK: frozenset({"message", *_ASK_DEFAULTS}),
     PROPOSE_PLAN: frozenset(field.name for field in fields(Proposal)),
@@ -125,25 +106,21 @@ _ARGUMENTS: Mapping[str, frozenset[str]] = {
 
 
 def call_planner_tool(tool: PlannerTool, /, *, tool_context: Any, **arguments: Any) -> Any:
-    """Return the tool's answer to `arguments`, a coroutine when its function is async.
-
-    Every keyword must name one of the tool's arguments, so a misspelt one fails
-    here."""
+    """The tool's answer to `arguments`, a coroutine when its function is async. Every keyword must
+    name one of the tool's arguments, so a misspelt one fails here.
+    """
     unknown = set(arguments) - _ARGUMENTS[tool.name]
     assert not unknown, f"{tool.name} has no argument {sorted(unknown)}"
     return _call(tool, arguments, tool_context=tool_context)
 
 
 async def serve_planner_tool(tool: PlannerTool, *, args: dict[str, Any], tool_context: Any) -> Any:
-    """Return the awaited answer to a call of `tool` with the model's `args`, each
-    argument the tool does not take left out."""
     taken = {name: value for name, value in args.items() if name in _ARGUMENTS[tool.name]}
     answer = _call(tool, taken, tool_context=tool_context)
     return await answer if inspect.isawaitable(answer) else answer
 
 
 def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any) -> Any:
-    """The answer of `tool`'s function to `arguments` on `tool_context`."""
     call = session_call(tool_context)
     end_run = end_run_on(tool_context)
     if tool.name == PLANNER_ASK:
@@ -166,8 +143,6 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
                 )
             )
         if tool.surface is not None or tool.stated_scope is not None:
-            # A declared whole is route 5's: served from the surface's resolve-route
-            # double of Search's `whole` request (`route5_wholes`).
             return served(
                 planner_functions.propose_reading_sources(
                     call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
@@ -189,14 +164,13 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
 
 
 async def _unserved[T](answer: Awaitable[T]) -> T:
-    """`answer` awaited with no dfo-apis client installed for it."""
     return await answer
 
 
 def _run[T](coroutine: Coroutine[Any, Any, T]) -> T:
-    """`coroutine`'s result, run to completion from synchronous code: on a loop of its
-    own, in a thread of its own where the caller's loop is running, in the caller's
-    context either way."""
+    """`coroutine`'s result from synchronous code, in the caller's context. It runs in a separate
+    thread when the caller's loop is running.
+    """
     context = contextvars.copy_context()
     try:
         asyncio.get_running_loop()
@@ -209,10 +183,6 @@ def _run[T](coroutine: Coroutine[Any, Any, T]) -> T:
 def with_minted_windows[T](
     state: SessionState, attempt: Callable[[Mapping[str, MintedWindow]], T]
 ) -> T:
-    """`attempt`'s answer over the window copies `state` holds
-    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`), once route 5 answered each copy
-    it wants (`WindowsUnminted`), served by `route5_wholes`, as admission's reads ask
-    them. A copy asked again is raised."""
     while True:
         held = MINTED_WINDOWS_SLOT.read(state)
         try:
@@ -233,18 +203,15 @@ async def _minted(wanted: Iterable[WindowWanted], state: SessionState) -> None:
 def with_window_copies(
     state: SessionState, attempt: Callable[[], dict[str, object]]
 ) -> dict[str, object]:
-    """`attempt`'s answer, an admission on `state` such as a switch's revision, once
-    route 5 answered every windowed copy it was refused for, served by `route5_wholes`,
-    each copy asked once, as `harness.agents.planner.reads.source_reads.with_source_reads`
-    asks them."""
+    """`attempt`'s answer, an admission on `state`, once route 5 answered every windowed copy it was
+    refused for, each asked once.
+    """
     return _run(_attempted_with_windows(attempt, state=state))
 
 
 async def _proposed_with_windows(
     call: SessionCall, arguments: Mapping[str, Any], *, state: SessionState
 ) -> dict[str, object]:
-    """`propose`'s answer once route 5 answered every windowed copy it was refused for
-    (`with_window_copies`)."""
     return await _attempted_with_windows(
         lambda: planner_functions.propose(call, arguments), state=state
     )

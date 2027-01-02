@@ -1,9 +1,3 @@
-"""Contract tests: the `Assembler` protocol and the types that cross it.
-
-The echo fake exists to pin the contract itself: assigning it to an
-`Assembler`-typed name makes conformance a lint failure.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -77,8 +71,7 @@ class _EchoAssembler:
         return RELEASE
 
 
-# The point of the fake: this assignment fails `just lint` if the fake and
-# the protocol ever drift apart.
+# `just lint` fails here if the fake and the `Assembler` protocol drift apart.
 ASSEMBLER: Assembler = _EchoAssembler()
 
 
@@ -114,8 +107,7 @@ _WELL_FORMED = {
 def test_period_members_leave_out_a_malformed_member_and_keep_the_rest(
     member: str, value: object
 ) -> None:
-    """A platform reply's malformed period member is left out without raising, so a
-    committed write never fails on it. The window's two ends go together."""
+    """A committed write must not fail on a malformed member. The window's two ends go together."""
     kept = period_members({**_WELL_FORMED, member: value})
 
     paired = {"period_start", "period_end"} if member in ("period_start", "period_end") else set()

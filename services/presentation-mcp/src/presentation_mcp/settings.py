@@ -16,15 +16,12 @@ from common.service.settings import (
 )
 from pydantic import Field, SecretStr, field_validator, model_validator
 
-# Letters, digits, and hyphens in dot-separated labels. The origin goes into a
-# Content-Security-Policy source list, where a space, `;`, quote, or `*` would
+# The origin goes into a Content-Security-Policy source list, where a space, `;`, quote or `*` would
 # change the policy.
 _HOSTNAME = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
 
 
 def _is_host(host: str | None) -> bool:
-    """Whether `host` (brackets already stripped) is a plain hostname or an
-    IPv6 literal."""
     if not host:
         return False
     if _HOSTNAME.fullmatch(host):
@@ -37,12 +34,8 @@ def _is_host(host: str | None) -> bool:
 
 
 def _is_browser_url(url: str) -> bool:
-    """Whether `url` is an absolute `http(s)` URL with a hostname (letters,
-    digits, hyphens, and dots) or bracketed IPv6 literal, a port from 1 to
-    65535 where it has one, and nothing a stylesheet path cannot be appended
-    to: no query, fragment, credentials, whitespace, or control character.
-    `urlsplit` drops tabs and newlines before parsing, so the raw string is
-    checked for them first.
+    """Whether `url` is an absolute `http(s)` URL to which a stylesheet path can be appended.
+    `urlsplit` drops tabs and newlines, so the raw string is checked for them first.
     """
     if any(char.isspace() or not char.isprintable() for char in url):
         return False
@@ -178,11 +171,8 @@ class Settings(BaseServiceSettings):
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
 
-    # A blank env value means "unconfigured", as in
-    # `BaseServiceSettings._blank_mcp_token_is_unset`: an env file that sets
-    # `DFO_CALLER_PRINCIPAL=` (present but empty) degrades like an absent
-    # variable, and sends no empty header that apis would refuse as a
-    # non-matching principal.
+    # A blank value counts as absent. Otherwise an empty header would go out, which apis refuses as
+    # a non-matching principal.
     _blank_principal_is_unset = field_validator(
         "dfo_caller_principal",
         "live_refresh_principal",
@@ -198,8 +188,7 @@ class Settings(BaseServiceSettings):
 
     @model_validator(mode="after")
     def _deployment_keys_its_charts(self) -> Self:
-        """Refuse a deployment with no `DFO_CALLER_PRINCIPAL` at startup: the public
-        `chart` keys its creates with it."""
+        """The public `chart` keys its creates with `DFO_CALLER_PRINCIPAL`."""
         if self.presentation_release_required and self.dfo_caller_principal is None:
             msg = (
                 "DFO_CALLER_PRINCIPAL must be set when PRESENTATION_RELEASE_REQUIRED is on: "
@@ -213,9 +202,8 @@ class Settings(BaseServiceSettings):
     @field_validator("presentation_public_url")
     @classmethod
     def _public_url_is_an_absolute_http_url(cls, value: str) -> str:
-        """Refuse an unset, blank, or malformed `PRESENTATION_PUBLIC_URL`
-        loudly at startup: a view whose theme URL a browser cannot resolve
-        renders unstyled with no error to point at.
+        """Refused at startup, since a view whose theme URL a browser cannot resolve renders
+        unstyled with no error.
         """
         url = value.strip()
         if _is_browser_url(url):
@@ -229,9 +217,6 @@ class Settings(BaseServiceSettings):
         )
 
 
-# This process's presentation-mcp `Settings`, read from the environment on the first
-# call. Importing presentation-mcp reads no settings, so a process that never calls its
-# tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
-# `PRESENTATION_PUBLIC_URL`. The server's lifespan calls it at startup, so a deployment
-# missing a required value fails to start.
+# Read on the first call and not on import, so that a process that never calls these tools runs
+# without `PRESENTATION_PUBLIC_URL`. The lifespan calls it at startup.
 settings = SettingsAccessor(Settings)

@@ -1,33 +1,8 @@
 """How a Studio stream's owner ends a segment (`harness.studio.stream.stream`).
 
-`test_every_ending_is_the_tables` pins `ending`, cell by cell.
-
-`test_every_run_of_the_owner_keeps_the_invariants` runs the real owner and
-the real response class over an in-memory model of the store and of a
-segment's work, for every script, input, place the input lands, and fault of
-the closing write, and checks ten invariants after each run:
-
-- I1: a present client receives exactly one ending frame, and it is the last
-  frame; a client that left is owed none, and gets nothing after one.
-- I2: the wire implies the store: `done` means the turn is stored done, a
-  pause frame that it is stored paused with the interrupt answerable, and
-  `cancelled` that it is stored cancelled or holds a live Stop.
-- I3: `seq` rises along the stream, every number sent lies inside the claim's
-  reservation, and a closing write that committed stored `seq` past them.
-- I4: a committed closing write cleared the lease, the local lock is free, no
-  task of the segment runs, the owner finished uncancelled, and the span
-  ended once with the table's status for how the work and the write ended.
-- I5: every Activity line the stream opened is closed before an `error` frame.
-- I6: no store write follows the closing write.
-- I7: after a Stop the store accepted, the turn is cancelled, already closed,
-  or holds a live Stop.
-- I8: the instance's live state equals the stored row, or is evicted.
-- I9: every event the drive emitted is translated, unless the lease was
-  lost.
-
-The response runs its real ASGI call over an in-memory transport that
-delivers `http.disconnect` when the client leaves, as uvicorn's protocols do
-at ASGI spec 2.3.
+`test_every_run_of_the_owner_keeps_the_invariants` runs the real owner and response class over an
+in-memory store, for every script, input, landing place and closing-write fault, and checks the
+invariants `_broken` lists.
 """
 
 from __future__ import annotations
@@ -115,10 +90,9 @@ _ERROR = ErrorFrame(
     ),
 )
 
-# The ending table, as `ending` must give it: by the work's finish and the
-# closing write's result, the ending frame (`held` for the work's own, an
-# error code, or `None`) and the span's status. Written out here so the test
-# does not read the table it checks.
+# The ending frame (`held` for the work's, an error code, or `None`) and the span's status, by the
+# work's finish and the closing write's result. Written out so the test does not read the table it
+# checks.
 _HELD = "held"
 _CANCELLED = ErrorCode.CANCELLED.value
 _TRANSIENT = ErrorCode.TRANSIENT_UNAVAILABLE.value
@@ -161,7 +135,6 @@ _HELD_FRAMES = {Finish.PAUSED: _PAUSE, Finish.DONE: _DONE, Finish.FAILED: _ERROR
 
 
 def _frame_name(frame: BaseModel | None) -> str | None:
-    """`held`-free name of an ending frame: its error code, or its event."""
     if frame is None:
         return None
     if isinstance(frame, ErrorFrame):
@@ -221,7 +194,6 @@ def _cursor(status: TurnStatus, error: dict[str, Any] | None) -> Cursor:
 
 
 def _wire_code(recorded: str) -> ErrorCode:
-    """The code a frame states for a record's error."""
     if recorded in ErrorCode:
         return ErrorCode(recorded)
     return wire_error(harness_refusal(code=HarnessCode(recorded), message=""))[0]
@@ -242,12 +214,11 @@ def _wire_code(recorded: str) -> ErrorCode:
 def test_a_turn_whose_close_failed_is_recorded_with_the_code_its_stream_sent(
     finish: Finish, status: TurnStatus, error: dict[str, Any] | None
 ) -> None:
-    # The work of every finish whose cursor closes, its closing write
-    # failed: the load that finds the cursor closed records the turn with
-    # the code of the frame `ending` sent. A failed turn's frame is the one
-    # its cursor's error gives, and the live record it closed holds the
-    # same code. A turn the segment closed `abandoned` on a node's failure
-    # ends `failed` on that failure's frame.
+    # The closing write failed, so the load that finds the cursor closed records the turn with the
+    # code of the frame `ending` sent.
+    #
+    # A failed turn's frame is the one its cursor's error gives. A turn closed `abandoned` on a
+    # node's failure ends `failed` on that failure's frame.
     held: Any = _DONE if finish is Finish.DONE else None
     live = ConversationState(conversation_id=CONVERSATION)
     if finish is Finish.FAILED:
@@ -258,11 +229,6 @@ def test_a_turn_whose_close_failed_is_recorded_with_the_code_its_stream_sent(
     assert _wire_code(recorded) is sent.error.error
     if finish is Finish.FAILED:
         assert live.turns[-1]["error"] == recorded
-
-
-# ---------------------------------------------------------------------------
-# The enumerated runs of the owner
-# ---------------------------------------------------------------------------
 
 
 class Script(StrEnum):
@@ -326,9 +292,10 @@ class Case:
 
 
 def _cases() -> list[Case]:
-    """Every case whose input can land where it says. An input lands at a
-    cancel point only after the client left early, which is what cancels the
-    work; the hanging work waits for an input that ends it."""
+    """An input lands at a cancel point only after the client left early.
+
+    The hanging work waits for an input that ends it.
+    """
     cases: list[Case] = []
     for script, inputs, fault in itertools.product(Script, INPUTS, Fault):
         if not inputs:
@@ -351,8 +318,7 @@ type Durable = tuple[bool, str | None, Pending, int]
 
 
 def _durable(conversation: ConversationState) -> Durable:
-    """The fields of the conversation the model's store keeps: whether the
-    turn is recorded and its error, the pending interrupts, and `seq`."""
+    """The fields of the conversation the model's store keeps."""
     return (
         conversation.turn.recorded,
         conversation.turns[-1].get("error") if conversation.turn.recorded else None,
@@ -368,8 +334,7 @@ _OPEN = ("running", "paused")
 
 @dataclass
 class World:
-    """The model of the store: the turn's cursor, the lease, a Stop, and the
-    conversation row as last committed."""
+    """The store's turn cursor, lease, Stop, and conversation row as last committed."""
 
     stored: Durable
     cursor: str = "running"
@@ -392,8 +357,6 @@ class _Cut(Exception):  # noqa: N818 -- carries the outcome the cut leaves
 
 @dataclass
 class Run:
-    """One run of the owner over `case`."""
-
     case: Case
     conversation: ConversationState
     world: World
@@ -404,17 +367,15 @@ class Run:
     finish: Finish | None = None
     close: SegmentClose | None = None
     work_task: asyncio.Task[Any] | None = None
-    # How many events the drive has emitted.
     emitted: int = 0
-    # Whether a card write in the owner's translation found the lease lost,
-    # and whether the owner translated a card after the drive had stopped.
+    # Whether a card write in the owner's translation found the lease lost, and whether a card was
+    # translated after the drive stopped.
     card_lost: bool = False
     card_after_stop: bool = False
     translated: int = 0
     left: Callable[[], None] | None = None
 
     async def land(self, point: Point) -> None:
-        """Apply the case's inputs that land at `point`."""
         case = self.case
         if case.point is None or point in self.landed:
             return
@@ -442,9 +403,7 @@ class Run:
         await asyncio.Future()
 
     async def _leave(self) -> None:
-        """The client closes, and the response sets the gone flag. A drive
-        that emits as the flag is set (`left`) emits then, with no await
-        between, so its event waits for the owner past the flag."""
+        """The drive emits with no await between (`left`), so its event waits past the flag."""
         self.disconnect.set()
         for _ in range(1000):
             if self.gone.is_set():
@@ -455,18 +414,18 @@ class Run:
         raise AssertionError("the response never set the client-gone flag")
 
 
-# An event of a fake drive: what the owner's translation of it sends and
-# changes, run in the owner's task.
+# An event of a fake drive: what the owner's translation of it sends and changes, run in the owner's
+# task.
 type Make = Callable[[], list[BaseModel]]
 type AsyncMake = Callable[[], Awaitable[list[BaseModel]]]
 
 
 class FakeWork:
-    """A segment's work over the model. Its drive moves the turn's cursor,
-    as the turn loop does, sees a Stop or a lost lease at each of its ticks
-    as the turn loop's heartbeat would, and emits events. The owner's
-    translation of each event numbers its frames and writes the conversation
-    state they change, as the translator does."""
+    """A segment's work over the model.
+
+    Its drive sees a Stop or a lost lease at each tick. The owner's translation numbers the frames
+    and writes the state they change.
+    """
 
     def __init__(self, run: Run) -> None:
         self._run = run
@@ -480,8 +439,7 @@ class FakeWork:
         self._emit(make)
 
     def _card(self) -> AsyncMake:
-        """A card: its translation awaits the card's write, fenced on the
-        lease, as `Translator._land` does."""
+        """The translation awaits the card's write, fenced on the lease."""
 
         async def land() -> list[BaseModel]:
             run = self._run
@@ -596,7 +554,6 @@ class FakeWork:
                 await self._tick(Point.WORK_LATE)
                 return Outcome.PAUSED
             case Script.EDIT:
-                # The edit's second line is still open when `done` comes.
                 self._send(self._step("s2", StepStatus.RUNNING))
             case _:
                 self._send(self._step("s1", StepStatus.COMPLETE, done=True))
@@ -630,8 +587,6 @@ class FakeWork:
 
 
 class FakeStore:
-    """The owner's writes, over the model."""
-
     def __init__(self, run: Run) -> None:
         self._run = run
         self._c = run.conversation
@@ -658,8 +613,8 @@ class FakeStore:
             return SegmentClose.FAILED
         stopped = world.stop_live()
         if stopped:
-            # The Stop closes the record `cancelled`, whatever error the
-            # work's own close recorded first.
+            # The Stop closes the record `cancelled`, whatever error the work's close recorded
+            # first.
             world.cursor = "cancelled"
             world.stored = (True, ErrorCode.CANCELLED.value, (), c.seq)
         else:
@@ -717,14 +672,12 @@ _ENDING_EVENTS = {"error", "done", "plan.proposed", "elicitation.request"}
 
 
 async def _one(case: Case, spans: Spans) -> list[str]:
-    """Run the owner and the response over `case`; the invariants it broke."""
     broken, _ = await _run_case(case, spans)
     return broken
 
 
 async def _run_case(case: Case, spans: Spans) -> tuple[list[str], Run]:
-    """Run the owner and the response over `case`; the invariants it broke,
-    and the run."""
+    """The invariants the run over `case` broke, and the run."""
     conversation = ConversationState(conversation_id=CONVERSATION, trace_id="tr", seq=FIRST_SEQ)
     await conversation.lock.acquire()
     hold = LockHold(conversation.lock)
@@ -766,7 +719,6 @@ async def _run_case(case: Case, spans: Spans) -> tuple[list[str], Run]:
 
 
 def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> list[str]:
-    """The invariants `run` broke."""
     world, conversation, case = run.world, run.conversation, run.case
     broken: list[str] = []
     if case.point is not None and case.point not in run.landed:
@@ -779,14 +731,16 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
     endings = [i for i, frame in enumerate(frames) if frame["event"] in _ENDING_EVENTS]
     left = GONE in case.inputs and run.disconnect.is_set()
 
-    # I1
+    # I1: a present client gets exactly one ending frame, the last. A client that left is owed none,
+    # and gets nothing after one.
     if left:
         if len(endings) > 1 or (endings and endings[-1] != len(frames) - 1):
             broken.append(f"I1: a client that left got {len(endings)} ending frames, not last")
     elif len(endings) != 1 or endings[0] != len(frames) - 1:
         broken.append(f"I1: {len(endings)} ending frames, at {endings} of {len(frames)}")
 
-    # I2
+    # I2: `done`, a pause and `cancelled` each match what is stored. `cancelled` may also mean a
+    # live Stop.
     last = frames[-1] if endings and endings[-1] == len(frames) - 1 else None
     if last is not None:
         recorded, error, pending, _ = world.stored
@@ -799,9 +753,8 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
                 if recorded or not answerable or world.cursor != "paused":
                     broken.append(f"I2: pause sent, stored {world.stored} cursor {world.cursor}")
             case "error" if last["error"]["error"] == ErrorCode.CANCELLED.value:
-                # A committed close stores the turn `cancelled`, record and
-                # cursor both; an unsaved one leaves a cursor closed
-                # `cancelled`, or a Stop live, for the next load or claim.
+                # A committed close stores the turn `cancelled`. An unsaved one leaves a cursor
+                # closed `cancelled`, or a Stop live, for the next load or claim.
                 closed = (
                     recorded and error == ErrorCode.CANCELLED.value and world.cursor == "cancelled"
                 )
@@ -813,7 +766,8 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
             case _:
                 pass
 
-    # I3
+    # I3: `seq` rises, inside the claim's reservation, and a committed closing write stored `seq`
+    # past them.
     seqs = [frame["seq"] for frame in frames]
     if seqs != sorted(set(seqs)):
         broken.append(f"I3: seq does not rise: {seqs}")
@@ -822,11 +776,11 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
     if world.committed_close and seqs and max(seqs) >= world.stored[3]:
         broken.append(f"I3: sent {max(seqs)} with seq_next stored at {world.stored[3]}")
 
-    # A card write that finds the lease lost ends the work `lost`, however its
-    # drive ended.
+    # A card write that finds the lease lost ends the work `lost`, however its drive ended.
     finish = Finish.LOST if run.card_lost else run.finish
 
-    # I4
+    # I4: a committed close cleared the lease. The lock is free, no task runs, and the span ended
+    # once with the table's status.
     if run.close in (SegmentClose.SAVED, SegmentClose.STOPPED) and world.lease == SEGMENT:
         broken.append("I4: a committed close left the lease held")
     if conversation.lock.locked():
@@ -847,7 +801,7 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
         ):
             broken.append("I4: the span's dfo.saved")
 
-    # I5
+    # I5: every Activity line opened is closed before an `error` frame.
     open_lines: set[str] = set()
     for frame in frames:
         if frame["event"] == "activity.step":
@@ -858,24 +812,23 @@ def _broken(run: Run, owner: asyncio.Task[None], spans: Spans, wire: str) -> lis
         elif frame["event"] == "error" and open_lines:
             broken.append(f"I5: lines {sorted(open_lines)} open at the error frame")
 
-    # I6
+    # I6: no store write follows the closing write.
     if "close" in world.writes:
         after = world.writes[world.writes.index("close") + 1 :]
         if any(write != "evict" for write in after):
             broken.append(f"I6: writes after the close: {after}")
 
-    # I7
+    # I7: after an accepted Stop the turn is cancelled, already closed, or has a live Stop.
     if world.stop_accepted and not (
         world.cursor in ("cancelled", "done", "failed") or world.stop_live()
     ):
         broken.append(f"I7: a Stop left the turn {world.cursor}")
 
-    # I8
+    # I8: the live state equals the stored row, or is evicted.
     if not world.evicted and _durable(conversation) != world.stored:
         broken.append(f"I8: live {_durable(conversation)} stored {world.stored}")
 
-    # I9: every event the drive emitted is translated, unless the lease was
-    # lost.
+    # I9: every event the drive emitted is translated, unless the lease was lost.
     if finish is not Finish.LOST and run.translated != run.emitted:
         broken.append(f"I9: translated {run.translated} of {run.emitted} events")
 
@@ -909,18 +862,14 @@ async def test_every_run_of_the_owner_keeps_the_invariants(spans: Spans) -> None
 async def test_the_owner_ends_a_present_clients_stream_on_the_pause_it_saved(
     spans: Spans,
 ) -> None:
-    # A control: the run with no input and no fault ends on the pause frame,
-    # stored, with the span `paused`.
+    # A control: with no input and no fault the run ends on the stored pause frame, its span
+    # `paused`.
     assert not await _one(Case(Script.PAUSES, frozenset(), None, Fault.NONE), spans)
     assert spans.ended[0][0] == Status.PAUSED.value
 
 
-# --- the frames that end a stream, keepalives ---
-
-
 class _ScriptedWork:
-    """Work that sends `frames` and returns `outcome`, or raises `raises` when
-    given."""
+    """Sends `frames` and returns `outcome`, or raises `raises` when given."""
 
     def __init__(
         self,
@@ -960,8 +909,6 @@ class _ScriptedWork:
 
 
 class _LandingStore:
-    """The owner's writes, each landing, recorded in order."""
-
     def __init__(self) -> None:
         self.writes: list[str] = []
 
@@ -982,8 +929,9 @@ async def _owned(
     *,
     gone: asyncio.Event | None = None,
 ) -> list[dict[str, Any]]:
-    """Run the owner over `work` to its end; the frames it put on the
-    channel, as the wire carries them. The client leaves once `gone` is set."""
+    """The frames the owner put on the channel, as on the wire. The client leaves once `gone` is
+    set.
+    """
     channel: Channel = asyncio.Queue()
     await conversation.lock.acquire()
     await own_segment(
@@ -1004,14 +952,11 @@ async def _owned(
 
 
 class _RemovingSegment(SegmentWork):
-    """The Studio's own segment work, its translation, `owed`, `end` and
-    `fatal` as served, over a conversation whose agent removes `cmp_01` of
-    two cards. Its drive stands in for the turn loop: it emits the
-    removal's call, removes the card once the call is translated, emits the
-    call's answer when `answered`, a response drawing a chart when `draws`,
-    and then raises `raises`, ends `ends`, or runs until it is cancelled.
-    With `calls` false it makes no removal call and goes straight to the
-    drawing. `hold` is the request's `hold_removals`, left out when `None`."""
+    """The Studio's real segment work over a conversation whose agent removes `cmp_01` of two cards.
+
+    Its drive stands in for the turn loop: the removal's call, its answer when `answered`, a drawing
+    when `draws`, and then `raises`, `ends`, or running until cancelled.
+    """
 
     def __init__(
         self,
@@ -1083,8 +1028,7 @@ class _RemovingSegment(SegmentWork):
 
 
 class _LoadingSegment(_RemovingSegment):
-    """A segment whose drive starts an early load and, once the load's `get_data` is
-    running, ends as `_RemovingSegment`'s does. The call runs until it is cancelled."""
+    """Ends as `_RemovingSegment` does, once an early load's `get_data` is running."""
 
     def __init__(self, conversation: ConversationState, **ends: Any) -> None:
         super().__init__(conversation, calls=False, **ends)
@@ -1150,11 +1094,7 @@ async def test_a_removal_goes_out_before_the_stream_ends_however_it_ends(
     raises: BaseException | None,
     ends: Outcome | None,
 ) -> None:
-    """With `hold_removals`, the drive raises, its turn is abandoned, or
-    another instance takes its lease, after the agent removed a card, whether
-    or not the removal's answer was translated. The stream sends the canvas
-    without the card once, after the removal's line closed, then the `error`
-    frame. With nothing removed, it sends the error alone."""
+    """The canvas goes out once, after the removal's line and before `error`."""
     current_conversation_id.set(CONVERSATION)
     conversation = _two_cards()
     work = _RemovingSegment(
@@ -1181,11 +1121,7 @@ async def test_a_removal_goes_out_before_the_stream_ends_however_it_ends(
 async def test_an_owner_that_fails_still_sends_the_removal_before_its_transient_frame(
     spans: Spans, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    """A fault in the owner: the drive raises and the work's fatal frame
-    raises too (`fatal-frame`), or the turn is abandoned with the removal
-    held and building its update raises the first time the owner takes
-    what the work owes (`first-settle`). The stream sends the removal once,
-    before the transient frame."""
+    """`fatal-frame`: the work's fatal frame raises too. `first-settle`: the update does once."""
     current_conversation_id.set(CONVERSATION)
     conversation = _two_cards()
     if fault == "fatal-frame":
@@ -1218,8 +1154,7 @@ async def test_an_owner_that_fails_still_sends_the_removal_before_its_transient_
 
 
 def _order(frames: list[dict[str, Any]]) -> list[str]:
-    """The removal's and the drawing's lines, canvas updates and the error,
-    in stream order."""
+    """The removal's and the drawing's lines, canvas updates and the error, in stream order."""
     return [
         f"{f.get('tool')}:{f['status']}" if f["event"] == "activity.step" else f["event"]
         for f in frames
@@ -1258,13 +1193,10 @@ _HELD_ORDER = [
 async def test_a_removal_then_a_drawing_streams_in_the_order_the_request_asks(
     spans: Spans, hold: bool | None, answered: bool, order: list[str], left_marked: bool
 ) -> None:
-    """A turn removes a card, then draws one. Without `hold_removals` the
-    canvas update goes out as the removal's answer is drained, ahead of the
-    removal's closing line. With it, the update waits for the drawing line
-    and follows it. The abandoned turn fails the drawing line. Without the
-    member, a drive that raises before the removal's answer sends no update
-    and leaves the removal marked on the conversation for the turn's next
-    stream."""
+    """Without `hold_removals` the canvas update precedes the removal's closing line.
+
+    A drive that raises before the removal's answer then leaves it marked for the next stream.
+    """
     current_conversation_id.set(CONVERSATION)
     conversation = _two_cards()
     work = _RemovingSegment(
@@ -1307,15 +1239,7 @@ async def test_a_client_that_leaves_has_its_removal_reported_once_whatever_the_n
     left_sent: int,
     resumed_sends: str | None,
 ) -> None:
-    """The client leaves after the agent removed a card, before or after the
-    removal's answer was translated, and a later stream picks the turn up
-    and draws. A segment with `hold_removals` reports the removal as it
-    ends, on the stream the client left. One without it reports it when its
-    answer is drained, and otherwise leaves it marked on the conversation.
-    The later stream, whose first response draws,
-    then reports it at its first drain, ahead of the drawing line, without
-    the member, and holds it to right after that line with it. Across both
-    streams it goes out once."""
+    """The first segment reports it as it ends with `hold_removals`. Else the later stream may."""
     current_conversation_id.set(CONVERSATION)
     conversation = _two_cards()
     work = _RemovingSegment(conversation, answered=answered, hold=first)
@@ -1374,9 +1298,7 @@ def _running(conversation: ConversationState, step_id: str, **fields: Any) -> Ac
 async def test_an_owner_whose_hold_let_go_leaves_the_next_request_s_lock_alone(
     spans: Spans,
 ) -> None:
-    """The owner lets go of the lock through the hold the route handed it.
-    A hold that already let go releases nothing, so the lock another
-    request took since stays held."""
+    """A hold that already let go releases nothing."""
     conversation = ConversationState(conversation_id=CONVERSATION, trace_id="tr")
     conversation.begin_turn()
     await conversation.lock.acquire()
@@ -1403,12 +1325,7 @@ async def test_an_owner_whose_hold_let_go_leaves_the_next_request_s_lock_alone(
 async def test_a_stream_ending_on_an_error_closes_the_activity_lines_it_left_open(
     spans: Spans, outcome: Outcome
 ) -> None:
-    """A Stop, a failed turn and a lost lease each end the stream mid-step on
-    an `error` frame. Studio would show the step's line pending for good,
-    since nothing reports on its `step_id` on this stream again, so the
-    owner closes it as failed first, on the error's own sentence. A line
-    already timed stays as sent, `seq` keeps rising, and a lost lease
-    leaves the turn open for the instance that holds it now."""
+    """Nothing reports on an open line's `step_id` again, so the owner closes it as failed."""
     conversation = ConversationState(conversation_id=CONVERSATION, trace_id="tr")
     conversation.begin_turn()
     sent: list[BaseModel] = [
@@ -1461,8 +1378,7 @@ async def test_a_stream_ending_on_an_error_closes_the_activity_lines_it_left_ope
 async def test_plan_approved_goes_out_with_no_write_before_the_closing_write(
     spans: Spans,
 ) -> None:
-    """The owner sends `plan.approved` as it sends any frame and makes no
-    write for it: the segment's one store write is the closing write."""
+    """The segment's one store write is the closing write."""
     conversation = ConversationState(conversation_id=CONVERSATION, trace_id="tr")
     conversation.begin_turn()
     store = _LandingStore()
@@ -1490,9 +1406,7 @@ async def test_plan_approved_goes_out_with_no_write_before_the_closing_write(
 async def test_an_owner_that_fails_numbers_its_transient_frame_past_every_frame_sent(
     spans: Spans,
 ) -> None:
-    """The work raises, and so does its fatal frame, a fault in the owner
-    itself. The owner ends the stream on the transient frame, numbered past
-    the frames the work numbered as the owner translated them."""
+    """The work raises, and so does its fatal frame, which is a fault in the owner itself."""
     conversation = ConversationState(conversation_id=CONVERSATION, trace_id="tr")
     conversation.begin_turn()
 
@@ -1522,9 +1436,7 @@ async def test_an_owner_that_fails_numbers_its_transient_frame_past_every_frame_
 
 
 async def test_the_response_sends_keepalive_comments_while_the_next_frame_is_slow() -> None:
-    """The response sends `: ka` comment lines while the next frame is slow.
-    They are SSE comments outside the frame sequence and carry no `seq`, and
-    the first frame goes out undelayed."""
+    """`: ka` comments are outside the frame sequence. The first frame goes out undelayed."""
     channel: Channel = asyncio.Queue()
 
     async def owner() -> None:
@@ -1563,8 +1475,7 @@ async def test_the_response_sends_keepalive_comments_while_the_next_frame_is_slo
 async def test_an_early_load_ends_with_its_segment_however_that_ends(
     spans: Spans, ends: dict[str, Any]
 ) -> None:
-    """The route gives the segment a holder of its own, and the segment's end cancels
-    the load's running call."""
+    """The segment's end cancels the load's running call."""
     conversation = _two_cards()
     before = asyncio.all_tasks()
     set_turn_context(PRINCIPAL, CONVERSATION, conversation, Settings())

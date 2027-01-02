@@ -1,6 +1,3 @@
-"""Tests for `harness.cards.units.offer`: the units a unit question offers, read off Search's
-blocks."""
-
 from __future__ import annotations
 
 import json
@@ -50,9 +47,7 @@ from ...support.cards.v2_units import constant_usd, v2_block
 def test_a_v2_part_offers_the_units_its_unit_axis_lists(
     options: list[dict[str, Any]], offered: UnitCurrency | None
 ) -> None:
-    """A `/v2` part converts into the units its unit axis lists with a ready edit, beside
-    the unit it is served in: constant prices at the base years listed and at none between
-    them, the start on the last."""
+    """Constant prices are offered at the base years listed and at none between them."""
     offer = unit_offer([v2_block(*options)])
 
     if offered is None:
@@ -72,9 +67,6 @@ def _held(
     roles: tuple[str, ...] = (),
     current: bool = True,
 ) -> dict[str, Any]:
-    """Route 7's `axis=currency` item for `code` of the dataset `spec_a`: current prices
-    stored by an edit where `current`, else listed with neither edit nor active, and
-    constant prices over `years`, one span or several, completing an unnamed base year to `base_year`."""
     coverage = {"from": 2010, "to": 2022}
     unit = {"currency": code, "prices": "constant", "base_year": base_year}
     return {
@@ -112,19 +104,14 @@ def _held(
 def _holding(
     *items: dict[str, Any], spec_id: str = "spec_a"
 ) -> tuple[dict[str, Any], HeldCurrencies]:
-    """`v2_block` of the dataset `spec_id`, listing constant 2015 US dollars on its unit
-    axis, and the conversation's held map holding `items` as the currencies dfo-apis
-    converts that dataset to."""
     block = {**v2_block(constant_usd(2015)), "spec_id": spec_id}
     return block, held_currency_map({spec_id: list(items)})
 
 
 def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() -> None:
-    """The held currencies are the offer: each under its noun, constant prices over its
-    base-year range, a currency whose current prices route 5 neither stores nor serves
-    offered at constant prices alone, US dollars then each role's currency as presets,
-    and the start on the base year US dollars complete an unnamed one to. The unit axis,
-    listing constant 2015 US dollars alone, is not read."""
+    """The unit axis lists constant 2015 US dollars alone and is not read. A currency whose current
+    prices route 5 neither stores nor serves is offered at constant prices alone.
+    """
     block, held = _holding(
         _held("EUR", "euros", roles=("provider",), current=False),
         _held("USD", "US dollars", years=(1990, 2023), base_year=2021),
@@ -188,10 +175,9 @@ def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() ->
 def test_parts_holding_currencies_offer_what_every_part_serves(
     other: tuple[dict[str, Any], HeldCurrencies], shared: list[tuple[int, int]] | None
 ) -> None:
-    """Held currencies intersect across parts: a currency is offered over the base years
-    every part serves, and parts that share no year, that convert to no
-    common currency, or of which one holds an empty list share no offer. A dataset with
-    none held offers its unit axis."""
+    """Parts that share no base year or no currency, or one of which has an empty list, share no
+    offer.
+    """
     first, held = _holding(_held("USD", "US dollars"))
     second, theirs = other
     offer = unit_offer([first, second], currencies={**held, **theirs})
@@ -204,8 +190,6 @@ def test_parts_holding_currencies_offer_what_every_part_serves(
     assert [(span.first, span.last) for span in currency.base_years or ()] == shared
 
 
-# dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
-# options: current and constant 2024 US dollars, Nigerian naira and euros.
 _UNIT_ROWS = (
     Path(__file__).parents[2]
     / "fixtures/answers_v2/unit_rows/answer-definite-fetch.exchanges_0_response_json.json"
@@ -213,9 +197,6 @@ _UNIT_ROWS = (
 
 
 def test_a_recorded_v2_part_offers_each_currency_its_unit_options_name() -> None:
-    """Each currency a recorded part's unit options list is offered under the noun their
-    labels give it, with the prices and base year listed, starting on constant US
-    dollars."""
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
     offer = unit_offer([entry_block(part)])
@@ -347,8 +328,6 @@ def test_a_currency_with_an_inverted_base_year_range_is_left_out() -> None:
 def test_a_constant_unit_without_a_base_year_reads_as_no_served_unit(
     unit: dict[str, Any], served: UnitChoice | None
 ) -> None:
-    """A part whose active unit option states constant prices with no base year, and
-    whose unit name names no node, is served in no unit the harness reads."""
     block = v2_block(served={"label": "US dollars", "params": {"unit": unit}}, node=None)
 
     assert served_unit(block) == served
@@ -391,8 +370,7 @@ def test_whole_units_offer_both_bases_the_start_s_basis_first(
 
 
 def test_a_card_drawing_a_copy_offers_the_currencies_route_7_gives_for_the_copy() -> None:
-    """A card moved from Kenya to Uganda draws a copy of its spec. Its unit offer lists
-    the currencies route 7 gives for that copy, not the spec's Kenyan shillings."""
+    """The spec is Kenya's and the copy Uganda's, so Kenyan shillings are not offered."""
     block, _ = _holding()
     held = held_currency_map(
         {

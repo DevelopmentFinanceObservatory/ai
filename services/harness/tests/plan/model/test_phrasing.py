@@ -1,13 +1,3 @@
-"""Tests for `harness.plan.model.phrasing`: the words a plan card states a reading in.
-
-`test_a_rank_and_a_keyed_share_state_their_population_claims_on_the_card`
-is the strongest test of this module's job: a plan's rank and keyed
-share_of requirements render `among`, `axis`, `per_period` and
-`denominator_scope` in words on the plan card's own sentences, through
-`harness.cards.plan_card.display`, built from this module rather than from a
-hand-maintained copy of the same prose.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -66,8 +56,7 @@ def test_entities_phrase_joins_names_in_order_deduplicated() -> None:
 
 
 def test_entities_phrase_is_empty_for_no_entity_and_no_across_word() -> None:
-    """A whole (`whole_of`) states no entity and no `across` word, so its phrase is
-    empty and a caller phrasing a plan's first dataset can drop its "for" clause."""
+    """A whole states neither, and its caller then drops the "for" clause."""
     assert phrasing.entities_phrase([]) == ""
 
 
@@ -131,8 +120,7 @@ def test_a_plural_across_reads_in_the_singular(across: str, every: str) -> None:
 def test_a_party_reads_as_every_member_and_the_place_as_every_place_with_data(
     across: str, every: str
 ) -> None:
-    # A retrieval that names no place holds every level of place, so the card
-    # does not call it "every country".
+    # A retrieval that names no place has every level of place, so "every country" would be wrong.
     assert phrasing.entities_phrase([], across=(across,)) == every
 
 
@@ -183,7 +171,6 @@ def test_among_phrase_states_named_versus_population() -> None:
 
 
 def test_among_phrase_states_a_population_rank_over_across_with_no_focus() -> None:
-    # Every member of the party `across` covers is unnamed, so none is a focus.
     assert (
         phrasing.among_phrase(RankAmong.POPULATION, across="country")
         == "ranks every country the source holds"
@@ -286,16 +273,7 @@ def test_a_narrowed_pooled_total_is_named_by_the_step_that_narrows_it(
 
 
 def test_denominator_scope_phrase_refuses_none() -> None:
-    """`denominator_scope_phrase` refuses `None` itself, with no caller assert to strip.
-
-    `ShareOfRequirement._denominator_scope_needs_an_axis` should reject a
-    plan whose keyed share carries no `denominator_scope` before it ever
-    reaches this function, but the field's type is `DenominatorScope |
-    None`: nothing in `denominator_scope_phrase`'s own signature stops a
-    caller from passing `None` anyway. This is a test of that refusal, not
-    of the model validator -- it calls the function directly, past any
-    model construction, so the validator upstream is not what is on trial.
-    """
+    """The type admits `None`, which only the model validator refuses earlier."""
     with pytest.raises(ValueError, match="denominator_scope"):
         phrasing.denominator_scope_phrase(
             None, measure="lending", step="Fetch lending for China", narrowed_by=None, entity=None
@@ -331,7 +309,6 @@ def test_datasets_of_walks_a_derived_requirement_back_to_its_dataset(
     )
 
     assert phrasing.datasets_of(rank, plan) == (dataset,)
-    # A quotient's entities are its numerator's, as a share's are.
     assert phrasing.datasets_of(per_head, plan) == (dataset,)
 
 
@@ -403,13 +380,11 @@ def test_narrowing_step_walks_past_an_unlimited_rank_and_through_a_numerator(
     assert phrasing.narrowing_step(limited, plan) is limited
     assert phrasing.narrowing_step(whole, plan) is None
     assert phrasing.narrowing_step(kenya, plan) is kenya
-    # A quotient over one total keeps its numerator's rows; one keyed on both
-    # sides drops each entity its denominator does not hold.
+    # A quotient keyed on both sides drops each entity its denominator lacks.
     assert phrasing.narrowing_step(per_total, plan) is None
     assert phrasing.narrowing_step(kenya_per_total, plan) is kenya_per_total
     assert phrasing.narrowing_step(per_counterpart, plan) is per_counterpart
-    # The filter and the rank both drop rows; the rank, nearest the total, is
-    # the one whose output the total sums.
+    # The filter and the rank both drop rows. The rank is the one whose output the total sums.
     assert phrasing.narrowing_step(top_totals, plan) is top_of_big
 
 
@@ -468,15 +443,12 @@ def test_a_rank_and_a_keyed_share_state_their_population_claims_on_the_card(
     )
     card_sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
 
-    # `among` and `per_period` are the two rank fields a reader cannot infer
-    # from a value. The card states both in words.
     for phrase in (
         phrasing.among_phrase(RankAmong.POPULATION),
         phrasing.per_period_phrase(True, limited=False),
     ):
         assert phrase in card_sentences["rank_a"]
 
-    # A keyed share states its denominator scope by the denominator's measure.
     assert (
         phrasing.denominator_scope_phrase(
             DenominatorScope.POOLED,

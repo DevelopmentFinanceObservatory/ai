@@ -1,12 +1,5 @@
-"""The `series-statistics/1` table: one row per series of a frame, with its first,
-latest, minimum and maximum points and its change.
-
-`SERIES_STATISTICS_ARROW_SCHEMA` is the producer's own schema
-(`materialise.statistics.SERIES_STATISTICS_SCHEMA` in apis' `dfo-data-tools`).
-`data_mcp.frames.frame_statistics.frame_series_statistics_table` computes a
-registered frame's statistics in it, and `series_statistics_table` builds it from
-models. `series_index` groups a table's rows into series as apis' producer folds them,
-a row of the `continuing` method counting under the series it continues.
+"""The `series-statistics/1` table: one row per series of a frame, with its first, latest, minimum
+and maximum points and its change.
 """
 
 from __future__ import annotations
@@ -29,9 +22,9 @@ _ENTITY_TYPE = pa.struct(
     [pa.field("role", pa.string(), nullable=False), pa.field("ref", pa.string(), nullable=False)]
 )
 
-# The columns, types and nullability `series-statistics/1` carries, as apis'
-# producer writes them. Nullable exactly where `SeriesStatisticsModel` accepts
-# `None`: a series with one observation has no change.
+# Must match apis' producer (`materialise.statistics.SERIES_STATISTICS_SCHEMA` in `dfo-data-tools`).
+# Nullable where `SeriesStatisticsModel` accepts `None`: a series with one observation has no
+# change.
 SERIES_STATISTICS_ARROW_SCHEMA = pa.schema(
     [
         pa.field("stat_var", pa.string(), nullable=False),
@@ -55,17 +48,10 @@ SERIES_STATISTICS_ARROW_SCHEMA = pa.schema(
 
 
 def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
-    """The series each row of `table` belongs to, as the position of its series'
-    head row: a row of the `continuing` method belongs to the first row of
-    another method holding the same variable, entities and facet apart from
-    `measurementMethod`, as apis' producer folds them
-    (`materialise.statistics._FiguresFold`). Every other row heads its own
-    series, so with nothing `continuing` each row is its own.
-
-    Computed on integer codes, one per distinct `stat_var`, entities list
-    (its elements in order) and facet apart from its method, the facet read
-    as JSON once per distinct string. `continued_series` applies the same
-    rule.
+    """The position of the head row of each row's series. A row of the `continuing` method belongs
+    to the first row of another method with the same variable, entities and other facets, as
+    apis' producer folds them (`materialise.statistics._FiguresFold`). `continued_series` must
+    apply the same rule.
 
     Raises:
         TypeError: a row's `facet` or `entities` is null.
@@ -101,9 +87,9 @@ def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
 
 
 def _facet_codes(facets: pa.Array) -> tuple[pa.Array, pa.Array]:
-    """Per row of `facets`: a dense code for the facet apart from its
-    `measurementMethod`, and that method (null when not a string), each
-    decoded once per distinct facet string."""
+    """A code for the facet apart from its `measurementMethod`, and that method, null when it is no
+    string.
+    """
     if facets.null_count:
         raise TypeError("a series-statistics row has a null facet")
     encoded = array_kernel("dictionary_encode", facets)
@@ -123,12 +109,7 @@ def _facet_codes(facets: pa.Array) -> tuple[pa.Array, pa.Array]:
 
 
 def _entity_list_codes(entities: pa.Array) -> pa.Array:
-    """A dense code per entities list: lists share a code exactly when they hold
-    equal elements, nulls included, in the same order.
-
-    Pairs the list's length with its element at each position in turn, so a
-    table of two-entity lists costs two passes.
-    """
+    """Lists share a code exactly when they have equal elements, nulls included, in the same order."""
     assert isinstance(entities, pa.ListArray | pa.LargeListArray)
     elements = _struct_codes(entities.flatten())
     lengths = array_kernel("cast", array_kernel("list_value_length", entities), pa.int64())
@@ -147,8 +128,7 @@ def _entity_list_codes(entities: pa.Array) -> pa.Array:
 
 
 def _struct_codes(values: pa.Array) -> pa.Array:
-    """A dense code per struct of `values`: equal codes for equal fields, with a
-    null struct apart from one whose fields are all null."""
+    """A null struct is apart from one whose fields are all null."""
     assert isinstance(values, pa.StructArray)
     codes = _dense(array_kernel("is_valid", values))
     for field in values.flatten():
@@ -157,15 +137,13 @@ def _struct_codes(values: pa.Array) -> pa.Array:
 
 
 def _dense(values: pa.Array) -> pa.Array:
-    """`values` as dense `int64` codes, null its own code."""
     encoded = array_kernel("dictionary_encode", values, null_encoding="encode")
     assert isinstance(encoded, pa.DictionaryArray)
     return array_kernel("cast", encoded.indices, pa.int64())
 
 
 def _pair_codes(left: pa.Array, right: pa.Array) -> pa.Array:
-    """A dense code per row for the pair of two dense code arrays, each
-    below the row count, so the combined key stays inside `int64`."""
+    """Each code is below the row count, so the combined key stays inside `int64`."""
     if not len(right):
         return right
     width = pa.scalar(len(right), pa.int64())
@@ -177,8 +155,6 @@ def _combined(values: pa.Array | pa.ChunkedArray) -> pa.Array:
 
 
 def series_statistics_table(series: Sequence[SeriesStatisticsModel]) -> pa.Table:
-    """`series` as a `SERIES_STATISTICS_ARROW_SCHEMA` table, one row each, for a
-    caller that holds the series as models (a scripted run, a test)."""
     return pa.Table.from_pylist(
         [
             {

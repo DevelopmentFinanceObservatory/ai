@@ -1,18 +1,8 @@
 """The version routes of dfo-apis' `/v2` datasets, read once for every service.
 
-`post_version_request` asks for a dataset's latest version (`POST
-/v2/datasets/{id}/versions`, route 8), `version_answered` reads its answer to the version's
-facts, following the build job a 202 names (route 12) to the version it built (route 10),
-and `fetch_file` reads one of the version's files (route 11), a redirect to a signed storage
-URL read with no dfo-apis credential.
-
-Each call goes through an `ApisSender`, the client of the service that calls: data-mcp's
-`UpstreamClient` or `common.apis.client.LiveApisClient`. The sender adds the caller headers
-and credentials and raises `ApisCallError` for a call dfo-apis refused, which passes through
-here with its problem. What these functions find wrong themselves is a `VersionUnread`.
-
-Every request, wait and file read ends by the `CallDeadline` the caller passes, and all of
-it runs in the caller's own task, so a cancelled call leaves nothing running.
+A refused call raises the sender's `ApisCallError`. What these functions find wrong themselves is a
+`VersionUnread`. Everything ends by the caller's `CallDeadline` and runs in the caller's task, so a
+cancelled call leaves nothing running.
 """
 
 from __future__ import annotations
@@ -34,6 +24,7 @@ from common.apis.v2_problem import V2Problem, v2_problem
 from common.http import default_sleep, stated_wait_s
 from common.mcp.refusal import unparsed_detail
 from common.service.call_limit import CallDeadline
+from common.service.caller import signed_in
 
 VERSIONS_ROUTE = "/v2/datasets/{id}/versions"
 VERSION_ROUTE = "/v2/datasets/{id}/versions/{cv}"
@@ -42,31 +33,28 @@ JOB_ROUTE = "/v2/jobs/{id}"
 _DATASETS_PATH = "/v2/datasets/"
 _DATASET_LINK_PATH = re.compile(r"/v2/datasets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+")
 
-# The wait between two job reads dfo-apis did not hold, and the one a caller is told before
-# it repeats a call whose answer names none.
+# Between two job reads dfo-apis did not hold, and for a caller told of no other wait.
 RETRY_AFTER_S = 5.0
 
-# The longest `Prefer: wait` the version request and the job read take (RFC 7240 `wait`).
+# The longest `Prefer: wait` the version request and the job read take.
 _MAX_WAIT_S = 60
 
-# Seconds a read that asked dfo-apis to hold it `wait` seconds waits for the answer past
-# that wait, so the hold never outlasts the read's own timeout (`_answer_timeout_s`).
+# Added to the `Prefer: wait` for the read's timeout, so a hold never outlasts it.
 _ANSWER_MARGIN_S = 5.0
 
-# Seconds the storage GET may take at most, within what the call's deadline leaves.
+# The least `Prefer: wait` a guest's build starts for.
+GUEST_START_WAIT_S = 1
+
 _STORAGE_GET_TIMEOUT_S = 30.0
 
 type Sleep = Callable[[float], Awaitable[None]]
 
 
 class ApisSender(Protocol):
-    """A client that sends one dfo-apis call with its service's credentials and the headers
-    that name the current caller."""
+    """Sends with its service's credentials and the headers that name the current caller."""
 
     @property
-    def read_timeout_s(self) -> float:
-        """The read timeout of a call that passes no `timeout`."""
-        ...
+    def read_timeout_s(self) -> float: ...
 
     async def request(
         self,
@@ -82,13 +70,7 @@ class ApisSender(Protocol):
         headers: Mapping[str, str] | None = None,
         redirects: bool = False,
     ) -> httpx2.Response:
-        """The 2xx answer of `method path`, or with `redirects` a 3xx one, unfollowed.
-        `route` is the path's template. The call ends by `deadline`, and is sent once when
-        `retry` is false.
-
-        Raises:
-            ApisCallError: dfo-apis refused the call, or no answer arrived.
-        """
+        """`redirects` returns a 3xx unfollowed. Raises `ApisCallError` also when no answer arrived."""
         ...
 
 
@@ -113,9 +95,7 @@ class BuildFailed(VersionUnread):
 
 
 class StillBuilding(VersionUnread):
-    """The job `job_id` had not ended when the call stopped waiting. The same request sent
-    again joins the job, or answers the version once it is built. `last_error` is the
-    failure of the last job read, `None` where it answered."""
+    """The same request sent again joins the job, or answers the version once it is built."""
 
     def __init__(
         self,
@@ -135,15 +115,14 @@ class StillBuilding(VersionUnread):
 
 
 class JobLost(VersionUnread):
-    """dfo-apis holds the build job no longer. The same request asks for the version again."""
+    """The same request asks for the version again."""
 
 
 class FileUnread(VersionUnread):
-    """The store of a version's files did not serve one, which a later read may."""
+    """The file store did not serve a file, which a later read may."""
 
 
 def json_object(response: httpx2.Response, *, what: str) -> dict[str, Any]:
-    """The JSON object `response` holds, which `what` names in the failure."""
     try:
         body = response.json()
     except ValueError as exc:
@@ -161,23 +140,18 @@ def _location(response: httpx2.Response, *, what: str) -> str:
 
 
 def api_path(location: str, *, what: str) -> str:
-    """`location`, a dfo-apis `/v2/datasets/` path a redirect or a link named, or a
-    refusal for one elsewhere, so no call follows a link off the dfo-apis origin."""
+    """Refuses a path elsewhere, so no call follows a link off the dfo-apis origin."""
     if not _DATASET_LINK_PATH.fullmatch(location.partition("?")[0]) or "#" in location:
         raise AnswerUnusable(f"the {what} named {location!r}, outside {_DATASETS_PATH}")
     return location
 
 
 def wait_s(deadline: CallDeadline) -> int:
-    """The whole seconds of `Prefer: wait` a request can ask for and still answer
-    before `deadline`, one second kept back for the answer itself."""
+    """One second is kept back for the answer itself."""
     return max(0, min(_MAX_WAIT_S, math.floor(deadline.remaining() - 1.0)))
 
 
 def _answer_timeout_s(sender: ApisSender, wait: int) -> float:
-    """The read timeout of a request that asks dfo-apis to hold it `wait` seconds: the
-    sender's own, or the wait and `_ANSWER_MARGIN_S` when that is longer, so a hold
-    dfo-apis keeps to the end still answers inside the timeout."""
     return max(sender.read_timeout_s, wait + _ANSWER_MARGIN_S)
 
 
@@ -189,9 +163,7 @@ async def post_version_request(
     deadline: CallDeadline,
     background: bool = False,
 ) -> httpx2.Response:
-    """The answer of the version request for `dataset_id` with `Prefer: wait=`: 200, 201 or
-    202. With `background` its body asks for `priority: "background"`, and otherwise names
-    no priority. Follows one 308."""
+    """Follows one 308. Without `background`, the body names no priority."""
     path = VERSIONS_ROUTE.format(id=segment(dataset_id))
     for _ in range(2):
         response = await sender.request(
@@ -214,6 +186,21 @@ async def post_version_request(
     raise AnswerUnusable("the version request redirected twice")
 
 
+async def start_version(
+    sender: ApisSender, dataset_id: str, *, deadline: CallDeadline, background: bool = False
+) -> httpx2.Response:
+    """dfo-apis refuses a guest `wait=0` and the background priority, and builds for one only where
+    its request waits, so a guest's asks for `GUEST_START_WAIT_S`.
+    """
+    if signed_in(VERSIONS_ROUTE):
+        return await post_version_request(
+            sender, dataset_id, wait=0, deadline=deadline, background=background
+        )
+    return await post_version_request(
+        sender, dataset_id, wait=GUEST_START_WAIT_S, deadline=deadline
+    )
+
+
 async def version_answered(
     sender: ApisSender,
     response: httpx2.Response,
@@ -222,16 +209,8 @@ async def version_answered(
     follow_job: bool = True,
     sleep: Sleep = default_sleep,
 ) -> dict[str, Any]:
-    """The facts the version request's `response` gives: its own on 200 or 201, else those
-    of the version its job built, read at the link the job's `result.href` names.
-
-    Raises:
-        StillBuilding: The job had not ended by `deadline`, or at all with `follow_job`
-            false.
-        BuildFailed: The job ended in a problem.
-        JobLost: dfo-apis holds the job no longer.
-        AnswerUnusable: An answer is outside the contract.
-        ApisCallError: dfo-apis refused a call.
+    """Raises `StillBuilding` when the job had not ended by `deadline`, or at all with `follow_job`
+    false.
     """
     if response.status_code in (200, 201):
         return _answered_facts(response)
@@ -255,13 +234,7 @@ def _job_id(job: Mapping[str, Any]) -> str:
 
 
 def _ended_job_link(job: Mapping[str, Any], *, job_id: str) -> str:
-    """The version route of the version an ended `job` built: its `result.href`.
-
-    Raises:
-        BuildFailed: The job states a `problem` and no `result`.
-        AnswerUnusable: It states neither, a result of another `kind` than `version`, or a
-            result with no link.
-    """
+    """Raises `BuildFailed` when the job states a `problem` and no `result`."""
     result = job.get("result")
     if isinstance(result, Mapping):
         if (kind := result.get("kind")) != "version":
@@ -281,12 +254,12 @@ def _ended_job_link(job: Mapping[str, Any], *, job_id: str) -> str:
 async def _follow_job(
     sender: ApisSender, job: Mapping[str, Any], *, deadline: CallDeadline, sleep: Sleep
 ) -> str:
-    """The version route of the version `job` built (`_ended_job_link`), read through
-    the job route until its `done` is true or `deadline` passes, when the call raises
-    `StillBuilding`. A job read that fails is read again while time is left, and names its
-    failure there. One that asks for a wait longer than `_pause_s` is not read again: the
-    call stops at once with that wait. One no repeat can mend, such as a 4xx other than 408
-    and 429, is raised as itself."""
+    """Reads the job until it is done or `deadline` passes, when it raises `StillBuilding`.
+
+    A read that fails is repeated while time is left. One that asks for a wait longer than
+    `_pause_s` stops the call at once with that wait, and one no repeat can mend is raised as
+    itself.
+    """
     started = deadline.clock()
     last_error: str | None = None
 
@@ -301,8 +274,7 @@ async def _follow_job(
 
     while True:
         job_id, status, done = _job_id(job), job.get("status"), job.get("done")
-        # A job is read by `done`, whatever its status: a status this client does not
-        # list (`cancelled`, or one added later) ends or waits as `done` says.
+        # Read by `done`, whatever the status, so a status this client does not list still works.
         if done is True:
             return _ended_job_link(job, job_id=job_id)
         if done is not False:
@@ -348,8 +320,7 @@ async def _follow_job(
 
 
 def _pause_s(deadline: CallDeadline) -> float:
-    """The wait between two job reads dfo-apis did not hold, at most `RETRY_AFTER_S` and
-    never past the last second of `deadline`."""
+    """Never past the last second of `deadline`."""
     return min(RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0))
 
 
@@ -361,7 +332,6 @@ async def read_version(
     deadline: CallDeadline,
     allow_redirect: bool = True,
 ) -> dict[str, Any]:
-    """The facts of the version `cv` of `dataset` (route 10, `read_version_at`)."""
     return await read_version_at(
         sender,
         VERSION_ROUTE.format(id=segment(dataset), cv=segment(cv)),
@@ -373,8 +343,7 @@ async def read_version(
 async def read_version_at(
     sender: ApisSender, path: str, *, deadline: CallDeadline, allow_redirect: bool = True
 ) -> dict[str, Any]:
-    """The facts of the version route `path` names. A pinned version's `cv_` answers 308
-    to its kept version under that version's own dataset, which is followed once."""
+    """A pinned version's `cv_` answers 308 to its kept version, which is followed once."""
     for _ in range(2):
         response = await sender.request(
             "GET", path, route=VERSION_ROUTE, deadline=deadline, redirects=True
@@ -391,14 +360,7 @@ async def read_version_at(
 
 
 def _answered_facts(response: httpx2.Response) -> dict[str, Any]:
-    """The version facts `response` holds, once they name the pair of the route that
-    answered them: the dataset of the version request's route (route 8), or the dataset
-    and version of the version route (route 10). That route is the one asked for, or the
-    one a 308 named, dfo-apis' mapping of an identity version 1 id or a pinned version.
-
-    Raises:
-        AnswerUnusable: The facts name another pair.
-    """
+    """The facts must name the pair of the route that answered them, which a 308 may have changed."""
     facts = json_object(response, what="version facts")
     segments = [
         unquote(part) for part in response.request.url.path.removeprefix(_DATASETS_PATH).split("/")
@@ -417,16 +379,14 @@ def _answered_facts(response: httpx2.Response) -> dict[str, Any]:
 
 
 def canonical_format(facts: Mapping[str, Any]) -> str:
-    """The format of the file that holds the version's canonical frame: `frame` when the
-    facts list it, where `parquet` has names and extra columns and does not hash to
-    `rows_sha256`, else `parquet`."""
+    """`parquet` beside a listed `frame` has names and extra columns and does not hash to
+    `rows_sha256`.
+    """
     files = facts.get("files")
     return "frame" if isinstance(files, Mapping) and "frame" in files else "parquet"
 
 
 def file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: str) -> str:
-    """The rows route of the version's file in `file_format` (`frame`, `parquet`, `csv`): the
-    link its facts name, or the route itself when they name none."""
     files = facts.get("files")
     entry = files.get(file_format) if isinstance(files, Mapping) else None
     href = entry.get("href") if isinstance(entry, Mapping) else None
@@ -444,15 +404,9 @@ async def fetch_file(
     budget_s: float | None = None,
     storage: httpx2.AsyncBaseTransport | None = None,
 ) -> bytes:
-    """The bytes of the version's file `what` names: the rows route answers 302 to a
-    signed storage URL, which is read with no dfo-apis credential, through `storage` where
-    given. The whole read ends within `_STORAGE_GET_TIMEOUT_S`, `budget_s` where given, and
-    what `deadline` leaves, whichever is least.
-
-    Raises:
-        FileUnread: The store did not serve the file in that time.
-        AnswerUnusable: The rows route answered no storage URL.
-        ApisCallError: dfo-apis refused the call.
+    """The signed storage URL is read with no dfo-apis credential. The whole read ends within
+    `_STORAGE_GET_TIMEOUT_S`, `budget_s` and `deadline`, whichever is least, or raises
+    `FileUnread`.
     """
     response = await sender.request(
         "GET", link, route=ROWS_ROUTE, retry=False, deadline=deadline, redirects=True
@@ -477,8 +431,8 @@ async def fetch_file(
         max(deadline.remaining(), 0.0),
     )
     try:
-        # `asyncio.timeout` bounds the whole GET, the body's stream included, where
-        # `httpx2.Timeout` bounds each connect or read alone.
+        # `asyncio.timeout` bounds the whole GET, body included, where `httpx2.Timeout` bounds each
+        # connect or read alone.
         async with (
             asyncio.timeout(timeout),
             httpx2.AsyncClient(transport=storage, timeout=httpx2.Timeout(timeout)) as store,
@@ -494,11 +448,7 @@ async def fetch_file(
 
 
 def check_file(data: bytes, facts: Mapping[str, Any], *, file_format: str) -> None:
-    """Hold `data` to the sha256 the version's `facts` name for its `file_format` file.
-
-    Raises:
-        AnswerUnusable: It hashes to another.
-    """
+    """Raises `AnswerUnusable` when `data` does not hash to the sha256 the facts name."""
     files = facts.get("files")
     entry = files.get(file_format) if isinstance(files, Mapping) else None
     sha256 = entry.get("sha256") if isinstance(entry, Mapping) else None

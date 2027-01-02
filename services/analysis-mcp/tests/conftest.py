@@ -1,21 +1,8 @@
-"""No `__init__.py` in this directory (deliberately -- see below): pytest's
-`--import-mode=importlib` module-naming falls back to a root-relative unique
-name only when no `__init__.py` chain resolves a package for a test file.
-`services/analysis-mcp`, like every service directory in this workspace,
-has a hyphen in its name, so it can never itself join that package chain
-(`_pytest.pathlib.resolve_package_path` stops at the first ancestor whose
-name isn't a valid identifier). With a `__init__.py` present in `tests`, every
-service's own `tests` package therefore resolves to the identical dotted
-name `tests.<module>`, and pytest's importlib import mode silently reuses
-whichever service's module it imported first for every later same-named
-file (`test_server.py`, `test_settings.py`, ...) instead of raising -- tests
-never fail, they just quietly stop being the ones this file wrote. Run from
-the workspace root (`uv run pytest`, what CI runs), that would mask every
-one of this service's own `test_server.py`/`test_settings.py` cases
-behind `data-mcp`'s identically-named, identically-shaped ones.
-
-Removing `__init__.py` sends every file here through the root-relative
-fallback name instead, which is unique by construction.
+"""This directory must have no `__init__.py`. The service directory's name has a hyphen, so it
+cannot be a package, and with an `__init__.py` every service's tests would resolve to the same
+dotted name, `tests.<module>`. Under `--import-mode=importlib` pytest then silently reuses the
+first `test_server.py` or `test_settings.py` it imported for every later one, and the others'
+cases never run.
 """
 
 from __future__ import annotations
@@ -33,8 +20,6 @@ from testkit.harness.analysis_reads import hold_no_dataset
 
 @pytest.fixture(autouse=True)
 def _no_dataset_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The verbs' own reads, answered by a dfo-apis that holds nothing, so no test reaches a
-    network."""
     hold_no_dataset(monkeypatch)
     yield
     runner_holder.set(None)
@@ -43,15 +28,6 @@ def _no_dataset_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 async def _reset_materialisation_store() -> Any:
-    """A defensive backstop, not a fix for a known leak: every verb test
-    file's own `seeded` fixture already calls `set_store(None)` in its own
-    teardown, so this guarantees the process-wide holder is clear after
-    every test in this package regardless -- including `test_server.py`'s
-    `_build_store`-focused tests (which never touch the holder themselves)
-    and anything future that might call `set_store(...)` without its own
-    explicit teardown. The whole workspace suite runs in one pytest
-    process, so a store left set here is exactly as reachable by a later
-    data-mcp or harness test as the reverse.
-    """
+    """The suite runs in one process, so a store left set would reach a later test."""
     yield
     set_store(None)

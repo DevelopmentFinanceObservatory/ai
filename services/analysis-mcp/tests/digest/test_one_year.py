@@ -1,5 +1,3 @@
-"""When a change that rests on members with a figure in one year alone is stated, and how."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -137,7 +135,6 @@ def test_members_of_the_end_year_alone_lack_the_start_year_and_the_rest_are_coun
 @pytest.mark.parametrize(
     ("group", "unit", "text"),
     [
-        # Three figures give -4.46 and -27.7%, where a card of the change prints -4.45.
         pytest.param(
             _group(16.1263e9, 11.672993e9, start_only={"a": 1.5237e9}),
             "USDollar",
@@ -239,7 +236,6 @@ _PASSING = ("country/NGA", "country/KEN", "country/MLI")
 
 
 def _ranked(*, last: float = 10, omitted: int = 0) -> OneYearMembers:
-    """Three recipients that pass, and one whose gap is `last` of a change of 1,000."""
     return _entry(
         *(_group(5000, 4000, start_only={"gavi": 500}, key=one) for one in _PASSING),
         _group(200_000, 199_000, start_only={"gavi": last}, key="country/TCD"),
@@ -283,14 +279,11 @@ def test_a_key_that_holds_a_columns_kind_reads_by_the_entity_alone() -> None:
 @pytest.mark.parametrize(
     ("entry", "role_keys", "opening"),
     [
-        # The last one listed is under the limit, as is then every one omitted.
         pytest.param(_ranked(omitted=7), ("recipient",), "For 3 of", id="omitted-under"),
-        # The last one listed is over the limit on the change, so an omitted one may pass.
         pytest.param(
             _ranked(last=150, omitted=7), ("recipient",), "For at least 3 of", id="omitted-unknown"
         ),
         pytest.param(
-            # A last one with no net amount beside no change is under the limit.
             _entry(
                 *(_group(5000, 4000, start_only={"a": 500}, key=one) for one in _PASSING),
                 _group(5000, 5000, start_only={"a": 5}, end_only={"b": 5}, key="country/TCD"),

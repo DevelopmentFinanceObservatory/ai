@@ -1,9 +1,4 @@
-"""What a verb over `/v2` frames answers: its `VerbResult` and its digest, read from the
-version dfo-apis built and its rows.
-
-The version's facts state the years, the warnings, the members a step left out, those with a
-figure in one of two years compared alone (`one_year_members`), and the inputs it read; the rows state the keys, values and unit.
-"""
+"""What a verb over `/v2` frames answers, read from the version dfo-apis built and its rows."""
 
 from __future__ import annotations
 
@@ -19,8 +14,14 @@ from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading, unit_reading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
-from common.reading.version_notes import moved_note, series_lines, unstated_side_note
-from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
+from common.reading.version_notes import (
+    citation_note,
+    moved_note,
+    series_lines,
+    unstated_side_note,
+    version_heading,
+)
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES
 from dfo_analysis_engine.definition.values import Values
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
@@ -34,6 +35,7 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import ValidationError
 
+from analysis_mcp.derive.lines import step_word
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords, frame_arguments
 from analysis_mcp.digest.one_year import one_year_cells, one_year_warning
@@ -62,12 +64,10 @@ from analysis_mcp.opspec.types import Verb
 from analysis_mcp.summary.one_year import OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 
-# The longest caution a digest prints. A warning that two members overlap names both of them
-# before it says what follows.
+# Room for a warning that two members overlap, which names both before it says what follows.
 _CAUTION_CHARS = 600
 
-# The kinds of `members_left_out` that count keys one side of a step has and the other has no
-# value to pair with.
+# Keys one side of a step has and the other has no value to pair with.
 _UNMATCHED = frozenset({"unmatched", "period_unmatched", "zero_denominator"})
 
 
@@ -77,14 +77,13 @@ class _Row:
     period: str
     value: float
     unit: UnitCell | None
-    # The two amounts a row of a share was divided from.
     amounts: Amounts | None = None
 
 
 class DerivedDigest(NamedTuple):
-    """A digest's `text`, and the `[start, end)` lines of it that a reader short of room drops
-    one by one, the last first (`common.mcp.meta_keys.DIGEST_LIST_LINES_META_KEY`). A list of one
-    line is the figure itself, so it is none of them."""
+    """`list_lines` are the `[start, end)` lines a reader short of room drops one by one, last
+    first.
+    """
 
     text: str
     list_lines: tuple[tuple[int, int], ...]
@@ -92,10 +91,7 @@ class DerivedDigest(NamedTuple):
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedAnswer:
-    """The answer of a call. `rows` are the ones the digest can list, in the order it lists
-    them, `units` each distinct unit of the result, and `caveats` what a reader of the figures must
-    know beside them. `carried` are the role columns of the result that tell no row apart, by
-    its definition (`Lines.held_to_one`)."""
+    """`carried` are the role columns of the result that tell no row apart."""
 
     result: VerbResult
     op_spec: OpSpecVariant
@@ -104,18 +100,13 @@ class DerivedAnswer:
     units: tuple[UnitReading, ...]
     periods: tuple[str, str] | None
     positions: bool
-    # Whether each value is a move between two rank positions, and the positions of each
-    # member that are known.
+    # Whether each value is a move between two rank positions, and the known positions.
     places: bool
     caveats: tuple[str, ...]
     moves: Mapping[Member, tuple[int, int]] = field(default_factory=dict)
     carried: tuple[str, ...] = ()
-    # The version of each dataset the call names, by the dataset's id.
     read: Mapping[str, str] = field(default_factory=dict)
-    # The amounts behind each row of a share.
     amounts: ShareAmounts | None = None
-    # What the version states of the members behind each change with a figure in one of its two
-    # years alone, until `stating_one_year` words them.
     one_year_members: tuple[OneYearMembers, ...] = ()
 
     @property
@@ -124,24 +115,23 @@ class DerivedAnswer:
 
     @property
     def cells(self) -> list[Cell]:
-        """The cells the digest names, those of the one-year statement first, so that a cut in
-        how many labels are read leaves it named."""
         named = [cell for entity in _entities(self.op_spec) for cell in entity]
         rows = (cell for row in self.rows for cell in row.key)
         return [*one_year_cells(self.one_year_members), *named, *rows]
 
     def read_version(self, dataset_id: str) -> str | None:
-        """The version of `dataset_id` the result was built from, or the one the call read of a
-        dataset whose steps the calculation holds."""
+        """A dataset whose steps are written into the calculation has no built version, only a read
+        one.
+        """
         return next(
             (read.built for read in self.version.inputs if read.dataset_id == dataset_id),
             self.read.get(dataset_id),
         )
 
     def stating_one_year(self, labels: CellLabels) -> DerivedAnswer:
-        """The answer with its `one_year_members` worded as the first of its warnings and
-        caveats (`one_year_warning`), each member by its label in `labels`, so that its result and
-        its digest state one text."""
+        """Words `one_year_members` as the first caveat, so the result and the digest state one
+        text.
+        """
         token = cell_label.set(labels.label)
         try:
             own = one_year_warning(self.one_year_members, role_keys=self.result.role_keys)
@@ -149,19 +139,25 @@ class DerivedAnswer:
             cell_label.reset(token)
         if own is None:
             return replace(self, one_year_members=())
+        # dfo-apis words the same members in a warning of this calculation's build. A warning an
+        # input passes on is about other members.
+        said = {
+            each.detail
+            for each in self.version.warnings
+            if each.code == own.code and not each.inputs
+        }
+        others = (each for each in self.result.warnings if each.message not in said)
         return replace(
             self,
-            result=self.result.model_copy(update={"warnings": (own, *self.result.warnings)}),
-            caveats=(own.message, *self.caveats),
+            result=self.result.model_copy(update={"warnings": (own, *others)}),
+            caveats=(own.message, *(each for each in self.caveats if each not in said)),
             one_year_members=(),
         )
 
     def digest(self, labels: CellLabels = NO_LABELS) -> str:
-        """The answer as text, its cells read as `labels` names them."""
         return self.written(labels).text
 
     def written(self, labels: CellLabels = NO_LABELS) -> DerivedDigest:
-        """The digest with where its list lines sit."""
         if self.one_year_members:
             return self.stating_one_year(labels).written(labels)
         token = cell_label.set(labels.label)
@@ -175,26 +171,20 @@ class DerivedAnswer:
                 sections.append(result_warnings_block(self.caveats, limit=self._caution_chars))
         finally:
             cell_label.reset(token)
-        if isinstance(cited := self.version.facts.get("cite_as"), str):
-            sections.append(f"Cite this result as {cited}")
+        sections.append(citation_note(self.version.facts))
         text = "\n\n".join(section for section in sections if section)
         start = len("".join(f"{section}\n\n" for section in head).splitlines())
         runs = tuple((start + at, start + at + 1) for at in range(len(lines)))
         return DerivedDigest(text, runs if len(runs) > 1 else ())
 
     def _heading(self) -> str:
-        if isinstance(sentence := self.version.facts.get("sentence"), str) and sentence:
-            return sentence
+        if heading := version_heading(self.version.facts):
+            return "\n\n".join(heading)
         size = counted(self.result.rows, ("row", "rows"))
         years = "" if self.periods is None else f", {span_text(*self.periods)}"
         return f"The result has {size}{years}."
 
     def _figure_lines(self) -> list[str]:
-        """The lines that state the result's figures, its rows or its series, none where it has
-        too many of both. A caller that asks for lists as counts (`counts_only`) hands the digest
-        to a writer who may have no card to read a figure from, so it gets them too: a result over
-        several periods by its series, which take the fewest lines, and the caller cuts the lines
-        to its own bound (`DerivedDigest.list_lines`)."""
         by_series = counts_only() and self._by_period and not isinstance(self.op_spec, RankOpSpec)
         if by_series and (lines := self._series_lines()):
             return lines
@@ -218,8 +208,7 @@ class DerivedAnswer:
 
     @property
     def _caution_chars(self) -> int:
-        """The longest caution the digest prints. The one-year statement, which words at most
-        `common.reading.one_year.MAX_STATED` changes, prints whole."""
+        """The one-year statement prints whole, since it words at most `MAX_STATED` changes."""
         own = (len(each.message) for each in self.result.warnings if each.code == ONE_YEAR_MEMBERS)
         return max(_CAUTION_CHARS, *own, 0)
 
@@ -257,8 +246,6 @@ class DerivedAnswer:
         return self.moves.get((*member, row.period))
 
     def _series_lines(self) -> list[str]:
-        """One line for each series the facts state whole, by its first, latest, lowest and
-        highest values, or none when they state more than a list holds."""
         if self.positions or self.places:
             return []
         lines = series_lines(
@@ -271,8 +258,6 @@ class DerivedAnswer:
         return [f"  - {line}" for line in lines]
 
     def _latest(self) -> str | None:
-        """The year the call's relative years were counted from, and how many series have no
-        value for it."""
         resolved = self.version.resolved_periods
         if resolved is None or resolved.period is None:
             return None
@@ -289,15 +274,12 @@ class DerivedAnswer:
 
 
 def _reads_whole(unit: UnitReading) -> bool:
-    """Whether a figure printed in `unit` says all of it, where a money unit's price basis or
-    another unit's name is left out."""
     if unit.kind == "money":
         return unit.label == unit.currency_noun
     return unit.kind in ("percent", "relative_change") or not unit.label
 
 
 def moves_places(words: CallWords) -> bool:
-    """Whether the call of `words` gives the change of rank positions, in places."""
     return (
         words.derive.lines.ordinal
         and isinstance(words.op_spec, GrowthOpSpec)
@@ -306,8 +288,6 @@ def moves_places(words: CallWords) -> bool:
 
 
 def lists_past_preview(version: DerivedVersion, words: CallWords) -> bool:
-    """Whether the digest can name a row that the preview of `version` does not reach: the head of
-    a ranking, or the latest year of a series among few enough to list."""
     total = version.facts.get("series_total")
     return isinstance(words.op_spec, RankOpSpec) or (type(total) is int and total <= LIST_CAP)
 
@@ -320,9 +300,6 @@ def answer_of(
     moves: Mapping[Member, tuple[int, int]] | None = None,
     amounts: ShareAmounts | None = None,
 ) -> DerivedAnswer:
-    """The answer of the call of `words`, from the `version` it built, whose warnings are in
-    dfo-apis' words for a reader, and that version's `rows`. `moves` holds the two positions of each member whose change of position is known
-    by them (`analysis_mcp.derive.positions`), and `amounts` those behind each row of a share."""
     op_spec, lines = words.op_spec, words.derive.lines
     table = rows.frame.table
     count = table.num_rows
@@ -376,7 +353,7 @@ def answer_of(
         places=moves_places(words),
         moves=moves or {},
         amounts=amounts,
-        carried=tuple(column for column in rows.keys if column_word(column) in lines.held_to_one),
+        carried=tuple(column for column in rows.keys if step_word(column) in lines.held_to_one),
         read={
             source.frame.dataset_id: source.frame.version_id for source in words.sources.values()
         },
@@ -386,12 +363,7 @@ def answer_of(
 
 
 def _one_year_members(version: DerivedVersion, words: CallWords) -> tuple[OneYearMembers, ...]:
-    """The `one_year_members` of `version`, each with the frame whose totals it compares. Empty
-    where dfo-apis states none, or does not know them.
-
-    Raises:
-        AnswerUnusable: The facts are outside the contract.
-    """
+    """Raises `AnswerUnusable` when the facts are outside the contract."""
     try:
         return tuple(
             OneYearMembers.model_validate({**entry, "frame": _compared(entry, version, words)})
@@ -402,11 +374,12 @@ def _one_year_members(version: DerivedVersion, words: CallWords) -> tuple[OneYea
 
 
 def _compared(entry: Mapping[str, Any], version: DerivedVersion, words: CallWords) -> FrameRef:
-    """The frame of the totals that `entry` compares, by the pair the call names it by. Totals
-    that are a step of the calculation have no frame of their own, so theirs is the first one
-    they add up. An input the build read at another version than the call is at that version,
-    which has the figures stated, and the result's own pair stands for a frame whose steps were
-    calculated again from later data."""
+    """The frame of the totals that `entry` compares, by the pair the call names it by.
+
+    Totals that are a step of the calculation have no frame, so theirs is the first one they add up.
+    An input the build read at another version is given at that version, which has the figures
+    stated. The result's pair stands for a frame whose steps were calculated again from later data.
+    """
     derive = words.derive
     datasets = {**derive.inputs, **derive.within}
     name = entry["step"] if entry["step"] in datasets else entry["inputs"][0]
@@ -424,8 +397,6 @@ def _compared(entry: Mapping[str, Any], version: DerivedVersion, words: CallWord
 
 
 def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
-    """What the figures cover on each side of the flow that an input's definition says nothing
-    of and the calculation keeps no column for."""
     if not reads_parties_alone(version.facts):
         return []
     inputs = [source.frame.rows.unbound for source in words.sources.values()]
@@ -439,7 +410,6 @@ def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
 
 
 def _with_amounts(table: pa.Table, amounts: ShareAmounts | None) -> pa.Table:
-    """`table` with the amounts of each row beside it, so that a ranking orders both."""
     if amounts is None:
         return table
     stated = [row.amounts for row in amounts.rows]
@@ -453,9 +423,7 @@ def _with_amounts(table: pa.Table, amounts: ShareAmounts | None) -> pa.Table:
 def _listed_rows(
     table: pa.Table, keys: Sequence[str], *, op_spec: OpSpecVariant, positions: bool
 ) -> tuple[_Row, ...]:
-    """The rows a digest lists: all of them where a list holds them, else the first of one
-    ranking, else none. A ranking's rows come in rank order, within each period and group it
-    ranks apart; the rows of a version do not."""
+    """A ranking's rows come in rank order, and the rows of a version do not."""
     apart: tuple[str, ...] = ()
     if isinstance(op_spec, RankOpSpec):
         period = (TIME_PERIOD_COLUMN,) if op_spec.per_period else ()
@@ -485,8 +453,6 @@ def _listed_rows(
 
 
 def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
-    """How many keys of the call's `frame_ref`, and of its other frame, its last step left out
-    for want of a match."""
     last, verb = words.derive.steps[-1], words.op_spec.verb
     if verb not in SIDES:
         return 0, 0
@@ -504,8 +470,7 @@ def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
 
 
 def _places_text(change: float, move: tuple[int, int] | None) -> str:
-    """A change of rank position in words, since a negative number for an improvement
-    misreads, with the two positions of `move` where they are known."""
+    """In words, since a negative number for an improvement misreads."""
     if not change:
         return (
             "no change of place" if move is None else f"no change of place, {ordinal_text(move[0])}"
@@ -520,16 +485,12 @@ def _places_text(change: float, move: tuple[int, int] | None) -> str:
 
 
 def _moved(version: DerivedVersion) -> tuple[AnalysisWarning, ...]:
-    """The warning that `version` was built from later data than its caller read. It is a fact
-    of this call, so the version's stored warnings do not hold it. A card and a later step
-    repeat its words, which hold for them too."""
     if not version.moved:
         return ()
     return (AnalysisWarning(code=DATASET_MOVED, severity="warn", message=moved_note()),)
 
 
 def _entities(op_spec: OpSpecVariant) -> tuple[tuple[Cell, ...], ...]:
-    """The members each side of a two-sided verb is narrowed to, its `frame_ref` side first."""
     match op_spec:
         case CompareOpSpec() | SumOfOpSpec():
             sides = (op_spec.left_entity, op_spec.right_entity)

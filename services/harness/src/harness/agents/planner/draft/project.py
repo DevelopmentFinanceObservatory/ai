@@ -47,17 +47,16 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.terms.parties import flow_side
+from harness.plan.terms.records import key_phrases
 from harness.plan.terms.workflow import SelectedSource
 
 
 def project(proposal: Proposal, readings: Readings) -> Draft:
     """The smallest draft whose lowering states `proposal`'s requirements.
 
-    Raises `InexpressibleError` for a proposal whose requirements the draft vocabulary
-    cannot state, naming why, and for one the full draft lowers to another plan
-    (`_same_plan`), so a draft shown as a plan is always that plan. A total of the years
-    lowering writes folds into the step it totals, which brings its note back, and stays a
-    step of its own where the step without it lowers to another plan.
+    Raises `InexpressibleError` for a proposal the draft vocabulary cannot state, and for one the
+    draft lowers to another plan, so a draft shown as a plan is always that plan. A total of the
+    years folds into the step it totals, unless the step without it lowers to another plan.
     """
     if totals := _year_totals(proposal):
         try:
@@ -68,7 +67,6 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
 
 
 def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -> Draft:
-    """`proposal` as a draft (`project`), the requirements `totals` folded into their input."""
     requirements = _yearly_shares(
         _sides_unnarrowed([dict(r) for r in proposal.evidence_requirements], readings)
     )
@@ -98,7 +96,7 @@ def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -
         declined=declined,
         removed_asks=tuple(int(ask) for ask in proposal.removed_asks),
     )
-    # A sum the user agreed to add stays theirs: the plan's own record of the pick.
+    # A sum the user agreed to add stays theirs: the plan's record of the pick.
     readings = dataclasses.replace(readings, picks={**_user_picks(proposal), **readings.picks})
     try:
         lowered = lower(draft, readings)
@@ -122,9 +120,6 @@ def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -
 
 
 def _user_picks(proposal: Proposal) -> dict[str, str]:
-    """The user's pick on each sum `proposal` adds, by the slot its compare step's
-    sum cites (`{step id}_combine`): the option a decision resolved by the user that
-    the sum cites chose."""
     chosen = {
         d["slot"]: str(d["chosen"]) for d in proposal.decisions if d.get("resolved_by") == "user"
     }
@@ -138,15 +133,12 @@ def _user_picks(proposal: Proposal) -> dict[str, str]:
 
 
 def _same_plan(readings: Readings, proposal: Proposal, lowered: Proposal) -> None:
-    """Refuse a proposal the full draft lowers to another plan: one whose
-    requirements, answered asks, answering results, decisions (what each settles,
-    the option chosen, who chose it) or declines (code and ask) differ from the
-    lowering's once both are in `_canonical` form. A pinned read's `unit` and
-    `source` stated on one side alone are its reading's, so they are compared only
-    where both state them. A decision the planner settled by default that the
-    lowering does not write, such as a stored plan's growth kind or ranked
-    year, is left out: the requirements state the value it settled, and a decision
-    compiles to nothing in the workflow."""
+    """Refuse a proposal the full draft lowers to another plan, once both are in `_canonical` form.
+
+    A pinned read's `unit` and `source` stated on one side alone are its reading's, so they are
+    compared only where both state them. A decision the planner settled by default that lowering
+    does not write is left out, since the requirements state its value.
+    """
     stated, found = _canonical(proposal, readings), _canonical(lowered, readings)
     stated = dataclasses.replace(
         stated,
@@ -198,11 +190,9 @@ def _same_plan(readings: Readings, proposal: Proposal, lowered: Proposal) -> Non
 _REQUIREMENTS = TypeAdapter(list[EvidenceRequirement])
 # The pinned read fields a reading supplies where a proposal leaves them out.
 _READING_STATED = ("unit", "source")
-# The requirement fields that name a requirement, which `_canonical` renames.
 _ID_FIELDS = frozenset({"id", "input_id", "left_id", "right_id", "part"})
-# The requirement fields naming a role dimension by a party word, which the compiler
-# reads by the side of the flow the word names, so "debtor" and "recipient" compile
-# alike (`harness.plan.terms.parties.flow_side`).
+# The compiler reads these by the side of the flow the word names, so "debtor" and "recipient"
+# compile alike.
 _AXIS_FIELDS = ("axis", "denominator_axis")
 
 
@@ -217,16 +207,7 @@ class _Canonical:
 
 
 def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
-    """`proposal`'s plan with what does not change it left out: each requirement
-    validated and dumped without its defaults or `decision_ids`; a pinned read or a
-    whole without its `measure`, since neither is searched for by it; a pinned read's
-    parties and open sides as the refs its reading's source resolves them to
-    (`_resolved_parties`); grouped sides sorted; an axis named by a party word as the
-    side of the flow it names (`_AXIS_FIELDS`); each requirement renamed by its
-    position; the answered asks sorted;
-    and the results that answer under its answer mode, or the mode admission takes
-    for one left unstated. The place-level filter after a read over every country
-    stays a requirement: a step reading the read past it reads other rows."""
+    """`proposal`'s plan with what does not change it left out or put in one form."""
     requirements = _REQUIREMENTS.validate_python([dict(r) for r in proposal.evidence_requirements])
     dumped = [r.model_dump(mode="json", exclude_defaults=True) for r in requirements]
     names = {r["id"]: f"r{index}" for index, r in enumerate(dumped)}
@@ -242,8 +223,8 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
     for model, requirement in zip(requirements, dumped, strict=True):
         requirement.pop("decision_ids", None)
         if requirement.get("source_spec_id") or requirement.get("whole_of"):
-            # A pin decides the series, and a whole is its part's; neither is
-            # searched for by its measure.
+            # A pin decides the series, and a whole is its part's, so neither is searched for by its
+            # measure.
             requirement.pop("measure", None)
         reading = readings.readings.get(str(requirement.get("source_spec_id")))
         if isinstance(model, DatasetRequirement) and reading and reading.source:
@@ -263,15 +244,15 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
             if name in requirement:
                 requirement[name] = sorted(requirement[name])
         for name in _AXIS_FIELDS:
-            if isinstance(word := requirement.get(name), str) and (side := flow_side(word)):
-                requirement[name] = f"side:{side}"
+            if name in requirement:
+                words = key_phrases(requirement[name])
+                requirement[name] = [flow_side(word) or word for word in words]
         out.append(renamed(requirement))
     answered = sorted(
         (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
     )
-    # The answer mode changes the plan only through the results that answer, as
-    # `harness.plan.model.plan.answering_results` reads them: under `computed`, or with no ask
-    # answered, every requirement nothing reads answers too.
+    # The answer mode changes the plan only through the results that answer. Under `computed`, or
+    # with no ask answered, every requirement nothing reads answers too.
     mode = (
         AnswerMode(proposal.answer_mode) if proposal.answer_mode else answer_mode_of(requirements)
     )
@@ -279,8 +260,8 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
     if mode is AnswerMode.COMPUTED or not answered:
         read = {names.get(i, i) for requirement in requirements for i in inputs_of(requirement)}
         results |= {names[r.id] for r in requirements if names[r.id] not in read}
-    # A decision is told by the requirements citing it, since a slot's name is the
-    # author's own; one no requirement cites, by its slot.
+    # A decision is told by the requirements citing it, since a slot's name is the author's. One no
+    # requirement cites is told by its slot.
     citing: dict[str, list[str]] = {}
     for model in requirements:
         for slot in model.decision_ids:
@@ -302,14 +283,13 @@ def _resolved_parties(
     source: SelectedSource,
     words: Mapping[str, str],
 ) -> list[list[Any]]:
-    """What a pinned read holds on each side, by the graph refs its pinned source
-    resolves its parties to (`harness.pipeline.evidence.entities.own_parties`), so "G7" and "Group
-    of Seven" hold the same party. A side the source covers in full
-    (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
-    its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
-    the source binds there. A name the source resolves nothing for is kept as the
-    name. A set the source reads as the total its dataset publishes
-    (`ResolvedGroup.total`) is that total, whatever words state the set."""
+    """What a pinned read has on each side, by the graph refs its source resolves its parties to, so
+    "G7" and "Group of Seven" are the same party.
+
+    A side the source covers in full is open only where the read's `across` names it. A name the
+    source resolves nothing for is kept as the name. A set the source reads as its published total
+    is that total, whatever words state the set.
+    """
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
@@ -337,9 +317,9 @@ def _resolved_parties(
 
 
 def _scope_fields(requirements: Sequence[Mapping[str, Any]], lowered: Proposal) -> None:
-    """Refuse a proposal whose reads declare a provider option lowering does not
-    derive from the user's words: two options, one per figure, are a judgement the
-    draft has no field for, and one option the words do not state has no source."""
+    """Refuse a proposal whose provider option lowering does not derive. A draft has no field for
+    it.
+    """
     derived = {r["id"]: r for r in lowered.evidence_requirements}
     declared = {
         requirement["id"]: list(requirement.get("scope_options") or ())
@@ -367,11 +347,9 @@ _SIDES = ("numerator", "denominator", "minuend", "subtrahend", "left", "right")
 def _sides_unnarrowed(
     requirements: list[dict[str, Any]], readings: Readings, *, to_filters: bool = True
 ) -> list[dict[str, Any]]:
-    """`requirements` with no side narrowed to one entity: a narrowing its input
-    already satisfies, every read under it holding that entity alone on its role and
-    not holding the role open, is dropped; any other becomes a filter keeping the
-    entity, placed before the step, or stays as stated where `to_filters` is false.
-    A pinned read holds what its reading holds."""
+    """`requirements` with no side narrowed to one entity. A narrowing its input already satisfies
+    is dropped; any other becomes a filter before the step, or stays where `to_filters` is false.
+    """
     by_id = {r["id"]: _as_read(r, readings) for r in requirements}
     out: list[dict[str, Any]] = []
     for original in requirements:
@@ -409,8 +387,6 @@ def _sides_unnarrowed(
 
 
 def _as_read(requirement: dict[str, Any], readings: Readings) -> dict[str, Any]:
-    """`requirement` with the parties and open sides lowering writes for it: a pinned
-    read's from its reading, any other's as stated."""
     reading = readings.readings.get(str(requirement.get("source_spec_id")))
     if requirement["kind"] != "dataset" or reading is None:
         return requirement
@@ -434,7 +410,6 @@ def _dataset_roots(by_id: Mapping[str, Mapping[str, Any]], step_id: str) -> list
 
 
 def _holds_only(read: Mapping[str, Any], entity: str, role: str | None) -> bool:
-    """Whether `read` names `entity` alone on `role` and does not hold `role` open."""
     on_role = [p["name"] for p in read.get("entities") or () if p.get("role") == role]
     return on_role == [entity] and (role is None or role not in (read.get("across") or ()))
 
@@ -447,8 +422,7 @@ _UNSTATED_FIELDS = {
 
 
 def _unstated_fields(requirements: Sequence[Mapping[str, Any]], lowered: Proposal) -> None:
-    """Refuse a proposal whose reads state a `stat_vars` or `breakdown` lowering does
-    not derive: the draft has no field for either."""
+    """Refuse a proposal whose reads state a `stat_vars` or `breakdown` lowering does not derive."""
     derived = {r["id"]: r for r in lowered.evidence_requirements}
     for requirement in requirements:
         if requirement["kind"] != "dataset":
@@ -495,8 +469,6 @@ def _minimal(draft: Draft, readings: Readings, target: tuple[Any, ...]) -> Draft
 
 
 def _defaulted_limits(proposal: Proposal) -> frozenset[str]:
-    """The rankings whose limit a planner default of `DEFAULT_TOP_N` settles, which a
-    draft states by leaving `n` out."""
     slots = {
         d["slot"]
         for d in proposal.decisions
@@ -510,8 +482,9 @@ def _defaulted_limits(proposal: Proposal) -> frozenset[str]:
 
 
 def _year_totals(proposal: Proposal) -> frozenset[str]:
-    """The totals over the years lowering writes for asks that put several years to one figure
-    and name no way: each cites a planner default of its reduction, and no step reads it."""
+    """The totals over the years lowering writes: each cites a default reduction, and no step reads
+    it.
+    """
     slots = {
         d["slot"]
         for d in proposal.decisions
@@ -528,8 +501,6 @@ def _year_totals(proposal: Proposal) -> frozenset[str]:
 
 
 def _fixed(decision: Mapping[str, Any]) -> tuple[str, ...]:
-    """The requirement fields `decision` fixes: the names a lowered decision lists, or
-    the fields a stored one states a value for."""
     fixes = decision.get("fixes")
     if isinstance(fixes, Mapping):
         return tuple(sorted(name for name, value in fixes.items() if value is not None))
@@ -537,11 +508,6 @@ def _fixed(decision: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def _picked_steps(proposal: Proposal) -> dict[str, Picked]:
-    """The user's picks `proposal` records on what lowering writes, by the step each
-    lands on (`Step.picked`): the count of a ranking whose limit decision the user
-    resolved, and the denominator of a share whose scope decision the user resolved,
-    as a card switch of a stored plan with no program records them
-    (`harness.agents.host.switch_outcome.picked_revision`)."""
     chosen = {
         str(d["slot"]): (str(d["chosen"]), _fixed(d))
         for d in proposal.decisions
@@ -573,9 +539,7 @@ def _full_steps(
     defaulted: frozenset[str] = frozenset(),
     totals: frozenset[str] = frozenset(),
 ) -> list[Step]:
-    """One step per requirement, every field the vocabulary has stated, with the
-    server's own expansions `_folded` tells by shape, and its `totals` over the years,
-    folded back into the step they came from."""
+    """One step per requirement, with the server's expansions folded back."""
     skipped = _folded(requirements, by_id) | totals
     steps: list[Step] = []
     rewire = {
@@ -587,10 +551,8 @@ def _full_steps(
     def unfolded(ref: str) -> str:
         return unfolded(rewire[ref]) if ref in rewire else ref
 
-    # A total may follow a read's place-level filter, and that the filter to its latest years.
     rewire = {folded: unfolded(source) for folded, source in rewire.items()}
     last = {rewire[i]: years for i, years in _year_filters(requirements).items()}
-    # A folded filter's asks are those of the step it follows, which answers through it.
     owned = {key: list(value) for key, value in asks.items()}
     for folded, read in rewire.items():
         owned[read] = sorted({*owned.get(read, ()), *asks.get(folded, ())})
@@ -604,9 +566,6 @@ def _full_steps(
 
 
 def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """The read each place-level filter lowering writes follows, by the filter's id:
-    a filter to countries alone (`is_place_level`) whose input is a read over every
-    country (`_finish_read`)."""
     by_id = {r["id"]: r for r in requirements}
     found: dict[str, str] = {}
     for requirement in requirements:
@@ -623,8 +582,6 @@ def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 
 
 def _year_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """How many latest years each filter lowering writes after a read of them keeps, by
-    the filter's id (`latest_years_kept`)."""
     by_id = {r["id"]: r for r in requirements}
     return {
         r["id"]: last
@@ -635,7 +592,6 @@ def _year_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def _unfiltered(step_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
-    """The requirement `step_id` names, or the read it keeps the latest years of."""
     requirement = by_id.get(step_id, {})
     if requirement and latest_years_kept(requirement) is not None:
         return by_id.get(requirement["input_id"], {})
@@ -643,22 +599,20 @@ def _unfiltered(step_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> Mapping
 
 
 def _totalled(ref: str, by_id: Mapping[str, dict[str, Any]], whole: str) -> str:
-    """What the numerator `ref` of a share totals where `whole`, the denominator, is a total of
-    the whole Search derives, else `ref` itself."""
+    """What `ref` totals where `whole` is a total of the whole Search derives, else `ref`."""
     top, bottom = by_id.get(ref, {}), by_id.get(whole, {})
     if bottom.get("kind") != "aggregate" or top.get("kind") != "aggregate":
         return ref
     return top["input_id"] if top["reduction"] == bottom["reduction"] else ref
 
 
-# The bound of a ranking's window each threshold of a filter on the years states.
 _WINDOW = {"gte": "window_start", "lte": "window_end"}
 
 
 def _yearly_shares(requirements: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`requirements` with each share a ranking alone reads, of every member's total over the
-    years in the one total over them, stated as lowering takes it: the share of the sides it
-    totals, ranked over the years those keep."""
+    """`requirements` with each share of multi-year totals that a ranking alone reads stated as
+    lowering takes it: the share of the sides it totals, ranked over their years.
+    """
     by_id = {r["id"]: dict(r) for r in requirements}
     folded: set[str] = set()
     for top in by_id.values():
@@ -684,10 +638,7 @@ def _yearly_shares(requirements: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
-    """The requirements lowering writes itself, told by their shape alone: the filter
-    after a read of its latest years, a place-level filter alone after a read over every
-    country, and a whole that a share
-    divides the whole's part by."""
+    """The requirements lowering writes itself, told by their shape alone."""
     folded = {*_place_filters(requirements), *_year_filters(requirements)}
     readers: dict[str, list[dict[str, Any]]] = {}
     for requirement in requirements:
@@ -726,8 +677,6 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
 
 
 def _bounds(requirement: Mapping[str, Any]) -> tuple[str | None, str | None]:
-    """A rank's or growth's window as a draft states it: a bound that follows the
-    newest data as the years before it (`before_latest`), a fixed one as its year."""
     rolling = requirement.get("rolling") or {}
 
     def bound(name: str) -> str | None:
@@ -859,8 +808,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
 
 
 def _adds_named(by_id: Mapping[str, Mapping[str, Any]], step_id: str) -> bool:
-    """Whether a share reads the total `step_id` and a read under it names several parties in one
-    role, which lowering keeps apart unless the total states otherwise."""
+    """Whether a share reads `step_id` over several parties in one role, kept apart by lowering."""
     shared = any(
         each["kind"] in ("share_of", "quotient_of") and step_id in requirement_inputs(each)
         for each in by_id.values()
@@ -874,8 +822,6 @@ def _adds_named(by_id: Mapping[str, Mapping[str, Any]], step_id: str) -> bool:
 
 
 def _read_step(requirement: Mapping[str, Any]) -> Step:
-    """A read of `requirement`: a pinned one by its spec and years alone, an unpinned
-    one by everything it states."""
     step_id = requirement["id"]
     for unstated in ("source_ref", "source_exclude", "whole_of"):
         if requirement.get(unstated):
@@ -895,7 +841,7 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
         unit = {**searched, "model_chosen": True}
     across = tuple(requirement.get("across") or ())
     if _sector_breakdown(requirement):
-        # Read member by member, sector is the read's breakdown (`unpinned_read`).
+        # Read member by member, sector is the read's breakdown.
         across += (SECTOR,)
     return Step(
         id=step_id,
@@ -912,7 +858,6 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
 
 
 def _sector_breakdown(requirement: Mapping[str, Any]) -> bool:
-    """Whether a read states the sector breakdown lowering derives (`_finish_read`)."""
     return (
         requirement.get("breakdown")
         == {
@@ -976,12 +921,12 @@ def _share_step(
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=whole["axis"])
     if numerator == denominator:
-        if requirement.get("denominator_scope") is None or requirement.get("axis") is None:
+        sides = key_phrases(requirement.get("axis"))
+        if requirement.get("denominator_scope") is None or len(sides) != 1:
             raise InexpressibleError(f"{step_id}: a share of itself over no side")
-        return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=requirement["axis"])
-    # A keyed share is the share step: lowering keys it by the sides its inputs hold
-    # member by member, or by sector (`_lower_share_of`), and `_same_plan` judges
-    # whether that is the key the plan states, as for a keyed quotient.
+        return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=sides[0])
+    # Lowering keys a share by the sides its inputs are on member by member, and `_same_plan` judges
+    # whether that is the key the plan states.
     return Step(
         id=step_id,
         op=Op.SHARE_OF,
@@ -993,8 +938,6 @@ def _share_step(
 
 
 def _step_over(requirement: Mapping[str, Any]) -> str | None:
-    """The share_of step's `over` for a share or quotient's `over` (`share_over`):
-    none where it states none, `NO_PARTY` for an empty one, else its one party."""
     over = requirement.get("over")
     if over is None:
         return None
@@ -1004,9 +947,9 @@ def _step_over(requirement: Mapping[str, Any]) -> str | None:
 
 
 def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None:
-    """The side whose group read by member the total `step_id` splits: the `axis` of a share
-    that reads it, itself or through filters and totals, where a read under it names such a
-    group there. Lowering splits a group only by a total stated by its side."""
+    """The side whose group read by member the total `step_id` splits. Lowering splits a group only
+    by a total stated by its side.
+    """
 
     def under(ref: str) -> list[str]:
         requirement = by_id.get(ref, {})
@@ -1015,23 +958,23 @@ def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None
         return [ref]
 
     for share in by_id.values():
-        if share["kind"] != "share_of" or share.get("axis") is None:
+        if share["kind"] != "share_of":
             continue
+        sides = key_phrases(share.get("axis"))
         for side in ("numerator", "denominator"):
             path = under(str(share[side].get("input_id")))
-            if step_id in path and any(
-                entity.get("members") and (entity.get("role") or "country") == share["axis"]
-                for entity in by_id.get(path[-1], {}).get("entities") or ()
-            ):
-                return str(share["axis"])
+            for entity in by_id.get(path[-1], {}).get("entities") or ():
+                role = entity.get("role") or "country"
+                if step_id in path and entity.get("members") and role in sides:
+                    return role
     return None
 
 
 def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:
-    """A side word for an aggregate keeping its named entities: the side a read under
-    `step_id` names several of, or a group's members on, whose total keeps the lone party of
-    any other side on its rows (`stated_side`), else the role of its first named entity that
-    has one, else `country`."""
+    """A side word for an aggregate keeping its named entities: a side with several parties or a
+    group's members, whose total keeps the lone party of any other side on its rows, else the
+    role of its first named entity, else `country`.
+    """
     requirement = by_id.get(step_id, {})
     if requirement.get("kind") == "dataset":
         entities = requirement.get("entities") or ()

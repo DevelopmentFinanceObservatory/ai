@@ -1,5 +1,3 @@
-"""Tests for `harness.pipeline.results`: the one result shape every tool answers with."""
-
 from __future__ import annotations
 
 import pytest
@@ -11,9 +9,7 @@ def test_ok_sets_the_outcome_and_carries_the_fields() -> None:
 
 
 def test_ok_refuses_a_caller_that_passes_its_own_outcome() -> None:
-    # Every caller is code in this repository, so an override is a programmer
-    # error, not
-    # something to paper over.
+    # Every caller is code in this repository, so an override is a programmer error.
     with pytest.raises(TypeError, match="outcome"):
         ok(outcome="refused")
 
@@ -39,9 +35,7 @@ def test_an_actions_needs_round_trips_when_set() -> None:
 
 
 def test_an_actions_needs_is_omitted_when_not_set() -> None:
-    # Scoped to `Action` alone (its own `model_serializer`), not to
-    # `exclude_defaults` on the enclosing dump: plain `exclude_none=True` is
-    # enough here, same as everywhere else in this module.
+    # `Action`'s serializer omits an unset `needs`, so `exclude_none=True` is enough here.
     action = Action(call="discover_source", arguments={"requirement_id": "x"})
 
     dumped = action.model_dump(mode="json", exclude_none=True)

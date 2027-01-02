@@ -1,32 +1,6 @@
-"""The digest reads the same entries from a `/v2` answer as from the v1 envelope it projects.
-
-`tests/fixtures-v2/` holds one v2 answer per recorded v1 envelope, its `manifest.json` and
-its `equality.json`, which dfo-apis projected before it dropped version 1.
-`tests/fixtures-v2/v1/` holds, under the v2 answer's file name, the v1 envelope it was
-projected from (the manifest row's `source` at `pointer`), whose hash the manifest row
-states as `v1_sha256`. `equality.json` holds dfo-apis's consumer-equality register (`rows`: one row
-per v1 member ai reads, with its v2 home and comparator), the row differences dfo-apis's
-replay judge approved per file and part (`differences`), and the keys the digest may offer on
-one side only (`may_differ`). `support.consumer_equality` mirrors the generator's
-comparators, so each row's counts here equal the manifest's.
-
-For each valid pair, the entries v1's digest gathered from the v1 envelope
-(`support.v1_digest_entries`) and `collect_v2(v2)` are compared entry by entry, after each side
-drops the warnings and departures whose keys `may_differ` licenses on that side
-(`test_digest_v2_offered` holds every other key to equality), and the v2 side drops a unit
-choice v1 did not offer (`support.consumer_equality.unit_axis_offered`). Each entry is read from the
-register rows `_ENTRY_ROWS` names. An entry that differs passes only when one of its rows
-explains it on that part:
-
-- `differences` records the row as different on that part, or on the answer;
-- the row compares by id, the ids are equal, and only the label beside them differs;
-- the register serves the row outside the answer (blocked, route 7, or no v2 path) and the
-  v2 entry is empty, since the answer holds nothing there; a false flag is a statement, not
-  an empty entry.
-
-An entry `_ENTRY_RELATIONS` names passes, on that part only, when its exact relation holds.
-
-Any other difference fails. Where no entry differs, `render` writes the same digest from both.
+"""The digest reads the same entries from a `/v2` answer as from the v1 envelope it projects, over
+the pairs dfo-apis recorded in `tests/fixtures-v2/`. An entry that differs passes only when a
+register row of `equality.json`, or an exact relation in `_ENTRY_RELATIONS`, explains it.
 """
 
 from __future__ import annotations
@@ -62,8 +36,6 @@ _ROWS = _EQUALITY["rows"]
 _BY_MEMBER = {row["member"]: row for row in _ROWS}
 _VALID = [row for row in _MANIFEST["rows"] if row["status"] == "valid"]
 
-# The register rows each digest entry reads, keyed by the entry's path in `DigestEntries`. The
-# longest key that prefixes a differing entry's path names its rows.
 _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".answered": ("Resolution.parts", "Part.status"),
     ".skills": ("Resolution.skills", "Skill.description"),
@@ -117,17 +89,15 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
 }
 
 
-# Entries v2 states as a flag, warning, departure or year span where v1 states another
-# value or none: the keys `may_differ` licenses for that statement on the v2 side explain the
-# entry's difference. `{years}` stands for the v2 spec's served years, `from-to`.
+# Entries v2 states in another form than v1, each explained by a key `may_differ` licenses.
+# `{years}` is the v2 spec's served years.
 _ENTRY_KEYS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.spec.confidence": ("warning:loose_match",),
     ".parts[].body.spec.served": ("served:{years}",),
     ".parts[].body.spec.served_is_asked": ("asked:{years}",),
 }
 
-# Entries an exact relation explains on one part of one pair, where v2's statement is the
-# truer one (`support.consumer_equality`'s digest relations).
+# Relations that hold on one part of one pair, where v2's statement is the truer one.
 _ENTRY_RELATIONS: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any], int], bool]] = {
     ".parts[].body.spec.confidence": eq.merged_spec_unrated,
     ".parts[].body.spec.served_is_asked": eq.clamped_window_served,
@@ -136,15 +106,12 @@ _ENTRY_RELATIONS: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any], i
     ".parts[].body.near_series": eq.unelected_reading_in_words,
 }
 
-# The members that hold an entry's words, and those that hold the id beside them. Words
-# beside an equal id are a label, and a label is not compared where an id exists.
 _WORDS = frozenset({"label", "text", "description", "sentence", "counted_as"})
 _IDS = ("ref", "spec_id", "dcid", "skill_id", "measured_property")
 
 
 @cache
 def _v1(name: str) -> Any:
-    """The v1 envelope the v2 answer `name` was projected from."""
     return json.loads((_FIXTURES / "v1" / name).read_text())
 
 
@@ -153,8 +120,6 @@ def _pair(row: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _differences(v1: object, v2: object, path: str = "") -> Iterator[str]:
-    """The paths of the entries that differ between `v1` and `v2`, each list index stated
-    (`.parts[0].warnings[1].code`)."""
     if type(v1) is not type(v2):
         yield path
     elif dataclasses.is_dataclass(v1) and not isinstance(v1, type):
@@ -177,21 +142,17 @@ _PART = re.compile(r"^\.parts\[(\d+)\]")
 
 
 def _rows_of(path: str) -> tuple[str, ...]:
-    """The register rows the entry at `path` reads: those of the longest `_ENTRY_ROWS` key
-    that prefixes it, list indexes read as `[]`."""
     path = _INDEX.sub("[]", path)
     keys = [key for key in _ENTRY_ROWS if path == key or path.startswith((f"{key}.", f"{key}["))]
     return _ENTRY_ROWS[max(keys, key=len)] if keys else ()
 
 
 def _part_of(path: str) -> int | None:
-    """The index of the part the entry at `path` sits in; None for an answer-level entry."""
     found = _PART.match(path)
     return int(found[1]) if found else None
 
 
 def _entry_at(entries: object, path: str) -> object:
-    """The entry at `path` in `entries`."""
     for name, index in re.findall(r"\.(\w+)|\[(\d+)\]", path):
         entries = (
             getattr(entries, name) if name else cast("tuple[object, ...]", entries)[int(index)]
@@ -200,7 +161,6 @@ def _entry_at(entries: object, path: str) -> object:
 
 
 def _label_beside_equal_id(left: DigestEntries, right: DigestEntries, path: str) -> bool:
-    """Whether the entry at `path` is words whose entry on both sides holds the same id."""
     parent, _, member = path.rpartition(".")
     if member not in _WORDS:
         return False
@@ -211,9 +171,6 @@ def _label_beside_equal_id(left: DigestEntries, right: DigestEntries, path: str)
 
 
 def _licensed_statement(path: str, file: str, right: DigestEntries) -> bool:
-    """Whether `may_differ` licenses, on the v2 side of the entry's part, a key that states
-    the entry at `path` as a flag, warning, departure or year span (`_ENTRY_KEYS`); `right`
-    is the v2 side's entries, whose spec gives the served years."""
     served = getattr(_entry_at(right, path.rpartition(".")[0]), "served", None)
     years = f"{served[0]}-{served[1]}" if served else ""
     keys = [k.format(years=years) for k in _ENTRY_KEYS.get(_INDEX.sub("[]", path), ())]
@@ -223,7 +180,6 @@ def _licensed_statement(path: str, file: str, right: DigestEntries) -> bool:
 
 
 def _recorded(file: str) -> set[tuple[str, int | None]]:
-    """The register rows `differences` records as different on `file`, with their part."""
     return {(item["name"], item["part"]) for item in _EQUALITY["differences"].get(file, [])}
 
 
@@ -236,7 +192,6 @@ def _explains(
     recorded: set[tuple[str, int | None]],
     v2_empty: bool,
 ) -> bool:
-    """Whether `member`'s row explains a difference of its entry in `part` on this pair."""
     row = _BY_MEMBER.get(member)
     if row is None:
         return False
@@ -248,12 +203,14 @@ def _explains(
 
 
 def _without_licensed(entries: DigestEntries, licences: list[set[str]]) -> DigestEntries:
-    """`entries` without the warnings and departures whose keys `licences` (per part, the
-    keys `may_differ` licenses on this side) holds."""
     parts = tuple(
         dataclasses.replace(
             part,
-            warnings=tuple(w for w in part.warnings if f"warning:{w.code}" not in licensed),
+            warnings=tuple(
+                w
+                for w in part.warnings
+                if f"warning:{w.code}" not in licensed | eq.GROUP_MEMBER_WARNINGS
+            ),
             departures=tuple(d for d in part.departures if f"departure:{d.code}" not in licensed),
         )
         for index, part in enumerate(entries.parts)
@@ -265,8 +222,7 @@ def _without_licensed(entries: DigestEntries, licences: list[set[str]]) -> Diges
 def _without_unit_axis(
     entries: DigestEntries, v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> DigestEntries:
-    """`entries`, read from `v2`, without the unit choice of each definite part on which v2
-    alone offers one (`support.consumer_equality.unit_axis_offered`)."""
+    """v1 may have offered no unit choice where v2 does."""
     parts = []
     for index, part in enumerate(entries.parts):
         body = part.body
@@ -280,7 +236,6 @@ def _without_unit_axis(
 
 
 def _licensed(file: str, side: str) -> list[set[str]]:
-    """Per part, the digest keys `may_differ` licenses on `side` of `file`."""
     return [
         set((part.get("digest") or {}).get(side) or {})
         for part in _EQUALITY["may_differ"].get(file, [])
@@ -308,8 +263,6 @@ def test_the_manifest_hashes_the_v1_envelopes_the_tests_hold() -> None:
 
 
 def unexplained(row: Mapping[str, Any]) -> tuple[list[str], DigestEntries, DigestEntries]:
-    """The entries that differ on `row`'s pair with no row to explain them, and the two
-    sides' entries the comparison read."""
     v1, v2 = _pair(row)
     file = row["v2"]
     left = _without_licensed(v1_entries(file), _licensed(file, "v1_only"))
@@ -331,7 +284,8 @@ def unexplained(row: Mapping[str, Any]) -> tuple[list[str], DigestEntries, Diges
         if relation is not None and part is not None and relation(v1, v2, part):
             continue
         members = _rows_of(path)
-        # A flag states a value: only an absent or empty entry is the answer holding nothing.
+        # A false flag states a value, so only an absent or empty entry means the answer has
+        # nothing.
         found = _entry_at(right, path)
         empty = found is None or (not isinstance(found, bool) and found in ((), "", 0))
         if not any(
@@ -357,13 +311,12 @@ def _pairs() -> tuple[tuple[str, dict[str, Any], dict[str, Any]], ...]:
 
 
 def _counts(row: Mapping[str, str]) -> dict[str, Any]:
-    """Row `row` counted over every valid pair, as the manifest's `equality` counts it."""
     pairs = _pairs()
     if row["blocked"] or not row["v2_path"]:
         return {"v1_present": sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)}
     if row["v2_path"] == eq.ROUTE_7:
-        # dfo-apis judges a route 7 row on the pages its replay reads; a projected pair calls
-        # no route 7, so every pair is not evidenced.
+        # dfo-apis judges a route 7 row on the pages its replay reads, and a projected pair calls no
+        # route 7.
         return {"equal": 0, "different": 0, "not_evidenced": len(pairs)}
     tally: Counter[str] = Counter()
     different: list[str] = []
@@ -387,7 +340,6 @@ def test_each_register_row_counts_as_the_manifest_counts_it(row: dict[str, str])
 
 
 def test_the_v1_envelopes_keep_the_inputs_to_the_options_replay() -> None:
-    """Count the source values independently of evidence from the options route."""
     assert {
         row["member"]: sum(eq.v1_holds(row, v1) for _, v1, _ in _pairs())
         for row in _ROWS
@@ -557,6 +509,31 @@ def test_series_with_their_own_facets_are_said_to_vary_by_unit_source_or_method(
 
 
 @pytest.mark.parametrize(
+    ("label", "said"),
+    [("France", "Left out: FRA."), ("FRA", "«Left out: FRA.»")],
+    ids=["labelled", "unlabelled"],
+)
+@pytest.mark.parametrize("code", ["members_left_out", "group_total_differs"])
+def test_a_warning_about_the_members_of_a_group_is_said(code: str, label: str, said: str) -> None:
+    """A detail that repeats an id without a label is fenced, as `get_data` does."""
+    params = {"members": [{"id": "FRA", "label": label}]}
+    part = {
+        "status": "definite",
+        "question": "aid",
+        "dataset": {"id": "spec_" + "1" * 32},
+        "sentence": "Aid.",
+        "warnings": [
+            {"code": code, "severity": "warn", "detail": "Left out: FRA.", "params": params}
+        ],
+    }
+
+    text = render(collect_v2({"status": "definite", "parts": [part]}))
+
+    assert said in text
+    assert ("«" in text) == ("«" in said)
+
+
+@pytest.mark.parametrize(
     ("alternative", "named"),
     [({"label": "Net aid"}, "Net aid"), ({}, "spec_gone")],
     ids=["label", "id"],
@@ -608,7 +585,6 @@ _REFUSED = 'No series for "aid per person" is in the form it asks for.'
 
 
 def _refused(heading: str, detail: str, **members: Any) -> str:
-    """The digest of a refused part with `heading`, a departure after it, and `detail`."""
     limit = " This check covered only gross."
     part = {
         "status": "no_data",
@@ -753,7 +729,6 @@ _OTHER_ID = "spec_" + "1" * 32
             " Data exists for Kenya's GDP.",
             f'Nearby, for another measure: "Kenya\'s GDP."  [{_OTHER_ID}]',
         ),
-        # dfo-apis leaves an alternate with the question's sides swapped out of the heading.
         ("", SOURCES_POINTER),
     ],
 )
@@ -800,7 +775,6 @@ _CLAMPED = (
 
 
 def _named_pair(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A deep copy of the valid pair whose v2 file is `name`."""
     (row,) = [row for row in _VALID if row["v2"] == name]
     return cast("tuple[dict[str, Any], dict[str, Any]]", copy.deepcopy(_pair(row)))
 

@@ -1,26 +1,8 @@
-"""FastMCP server scaffold for analysis-mcp.
+"""The FastMCP server of analysis-mcp: the nine verbs and `calculate`.
 
-Holds infrastructure: the FastMCP instance, the `/healthz` liveness route,
-the fixture-store lifespan, and the console-script entry point (settings,
-logging, telemetry, transport). Registers the closed nine-verb set, one
-tool per verb, each under an explicit wire name, and `calculate`, which runs several of
-them as one derived dataset. dfo-apis computes every one of them. `filter` needs
-the explicit name because the Python function backing it cannot be called
-`filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
-
-Refusal policy: every anticipated failure gets its own typed refusal, built
-and returned via `to_tool_result`: an op-spec that does not validate, a frame
-that stands for no dataset version (`analysis_mcp.runner.frames`), and each
-refusal of dfo-apis (`analysis_mcp.derive.refusals`). Underneath all of them sits the
-backstop: `_with_internal_error_backstop` wraps each verb at its
-registration site, so an exception the verb's own typed handling missed
-becomes an `internal_error` refusal instead of a raw traceback crossing the
-MCP wire. Wrapping the verb puts that backstop inside the tool boundary,
-after `fastmcp` has resolved the tool and validated its arguments, which
-leaves a bad argument to report itself as the protocol error it is. An
-unknown tool name is also left to report itself as a protocol error, but
-`_NameUnknownVerbsMiddleware` names the nine registered verbs and points
-the caller at `tools/list` in that error's text.
+Every anticipated failure gets a typed refusal. An exception the typed handling missed becomes an
+`internal_error` refusal, caught inside the tool boundary, so that an unknown tool name or an
+argument fastmcp refuses still reports itself as a protocol error.
 """
 
 from __future__ import annotations
@@ -50,8 +32,8 @@ from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 
-# Imported for its registration of the frame store's content_version deriver, which
-# `_build_store` needs when `frame_store_verify_content_version` is set.
+# Registers the frame store's content_version deriver, which `_build_store` needs when
+# `frame_store_verify_content_version` is set.
 import analysis_mcp.frames.resolution  # noqa: F401
 from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
@@ -81,17 +63,11 @@ logger = logging.getLogger(__name__)
 def _with_internal_error_backstop(
     fn: Callable[..., Awaitable[ToolResult]], wire_name: str
 ) -> Callable[..., Awaitable[ToolResult]]:
-    """Wrap a verb function so an exception its own typed handling missed
-    becomes an `internal_error` refusal rather than escaping raw. The broad
-    `except` is the point: it catches what the typed handling could not
-    enumerate in advance. The exception is logged under a trace id, and the
-    refusal carries none of the exception's text.
+    """The broad `except` catches what the typed handling could not enumerate. The refusal has none
+    of the exception's text.
 
-    `functools.wraps` sets the `__wrapped__` attribute that
-    `inspect.signature` follows by default, and that signature is what
-    `fastmcp.tools.function_parsing` reads to build a tool's schema, so a
-    verb registered through this wrapper produces the schema the bare
-    function would.
+    `functools.wraps` is required: fastmcp builds the tool's schema from the signature that
+    `inspect.signature` follows through `__wrapped__`.
     """
 
     @functools.wraps(fn)
@@ -106,15 +82,7 @@ def _with_internal_error_backstop(
 
 
 async def _build_store(settings: Settings) -> MaterialisationStore:
-    """Build the materialisation store this process serves: a
-    `GcsMaterialisationStore` when `settings.frame_store_bucket` names a
-    bucket, an in-process `InMemoryMaterialisationStore` otherwise (see
-    `common.materialisation.stores.factory.build_store`).
-
-    Fixture seeding (`settings.seed_fixture_frames`, default off) targets only
-    the in-memory store: the fixtures are for local development against the
-    restart-losing default backend, and a durable bucket never receives them.
-    """
+    """Fixtures go only into the in-memory store, so a durable bucket never receives them."""
     store = build_store(
         bucket_name=settings.frame_store_bucket,
         verify_content_version_on_read=settings.frame_store_verify_content_version,
@@ -127,41 +95,22 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
-    """Build the materialisation store on startup, unless one is already installed;
-    closes it on shutdown regardless of which side installed it.
+    """Build the store on startup, unless one is installed, and close it on shutdown either way.
 
-    In production the harness runs this lifespan via `combine_lifespans` and
-    never calls `main()`. `combine_lifespans` runs every service's lifespan
-    before the composed app starts serving, and data-mcp's may run first and
-    already have installed a durable store over the same bucket (see
-    `common.materialisation.stores.factory.install_store_if_unset` for the
-    ownership rule). `store_is_set()` is this lifespan's side of that rule: it
-    skips building, and with it fixture seeding, rather than replace the
-    installed store.
-
-    The store serves `get_data`'s mint records, which name each root the
-    runner reads, and `resolve_anchor`'s anchor records. The dfo-apis client that
-    resolves a frame the store holds no mint record for, and reads the definitions of
-    `/v2` datasets, is installed with a durable store and without one
-    (`common.materialisation.records.record_lookup.install_record_lookup`) and
-    released on shutdown, which closes it once no service of the process holds
-    it. The runner client (`analysis_mcp.runner.derived.runner_holder`), the client of
-    the `/v2` datasets (`analysis_mcp.derive.sources.derived_apis_holder`) and the Jev
-    client (`common.moves.jev`) close on shutdown too.
-
-    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
-    and closes it first as it shuts down, so every kept task ends before a store or
-    client closes.
+    In production the harness runs every service's lifespan in one process, and data-mcp's may
+    already have installed a durable store over the same bucket, which this must not replace. The
+    record lookup client is installed with a durable store and without one.
     """
     LIFECYCLE.open()
     config = settings()
     if not store_is_set():
         set_store(await _build_store(config))
-    principal = config.dfo_caller_principal
+    principal, live = config.dfo_caller_principal, config.live_refresh_principal
     install_record_lookup(
         base_url=config.dfo_apis_url,
         names_frames=config.frame_store_bucket is not None,
         caller_principal=None if principal is None else principal.get_secret_value(),
+        live_refresh_principal=None if live is None else live.get_secret_value(),
     )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
@@ -170,8 +119,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
         closers.push_async_callback(derived_apis_holder.aclose)
-        # Pushed last, so it runs first: the process's gate shuts and its kept work
-        # ends before any store or client closes.
+        # Pushed last, so it runs first: kept work ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)
         yield
 
@@ -193,13 +141,8 @@ _TITLES: Mapping[str, str] = {
 
 
 def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
-    """Register one verb under its wire name, behind the internal-error
-    backstop, declaring its `_TITLES` and `IMPLEMENTATION_VERSIONS` entries and
-    `VERB_OUTPUT_SCHEMA` -- the schema `result.VerbResult` derives and
-    `analysis_mcp.runner.pipeline.run_on_runner` builds every successful payload
-    from. `-> ToolResult` on the wrapped function suppresses fastmcp's own
-    schema derivation, so `output_schema` is passed explicitly here rather
-    than left to be derived. The input schema is `common.mcp.declaration`'s.
+    """`output_schema` is passed explicitly because `-> ToolResult` suppresses fastmcp's schema
+    derivation.
     """
     tool = Tool.from_function(
         _with_internal_error_backstop(fn, wire_name),
@@ -238,11 +181,8 @@ mcp.add_tool(
 )
 
 
-# The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
-# it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
-# `anchor_key`, and only the harness calls `resolve_anchor` and `calculate`. Every public verb lets
-# a derived input's rolling years follow the call's tree, and rebuilds a frame the
-# runner no longer holds.
+# Where a verb's public form differs from this server's. A rolling call needs `resolve_anchor`'s
+# `anchor_key`, and only the harness calls `resolve_anchor` and `calculate`.
 _PUBLIC_FLAGS = {FOLLOWS_TREE: True, REBUILD_LOST_FRAMES: True}
 _PUBLIC_VERB = PublicShape(hidden=frozenset(_PUBLIC_FLAGS), forced=_PUBLIC_FLAGS)
 _PUBLIC_ROLLING_VERB = PublicShape(
@@ -255,18 +195,10 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
 
 
 class _NameUnknownVerbsMiddleware(Middleware):
-    """On an unknown tool name, replaces fastmcp's bare `NotFoundError` with
-    a `ToolError` that also names the server's registered verbs and points
-    the caller at `tools/list`.
+    """Names the registered verbs when the tool name is unknown.
 
-    `FastMCP.call_tool` runs middleware before it resolves the tool name, so
-    `call_next` raises `NotFoundError` for a name no tool is registered
-    under, and this handler is the one place that sees that failure before
-    it crosses the MCP wire as the caller's error text. The replacement is
-    a `ToolError`: the MCP SDK's own `call_tool` handler catches
-    `NotFoundError` past this point and discards its message in favour of a
-    fixed `Unknown tool: {name!r}`, which would erase everything this
-    handler adds.
+    It must raise a `ToolError`: the MCP SDK's `call_tool` handler catches `NotFoundError` past this
+    point and replaces its message with a fixed one.
     """
 
     async def on_call_tool(
@@ -290,7 +222,6 @@ healthz = add_healthz(mcp)
 
 
 def main() -> None:
-    """Console-script entry point: run analysis-mcp over streamable HTTP."""
     config = settings()
     start_process(service_name="analysis-mcp")
     serve(mcp, settings=config, logger=logger, start_message="Starting analysis-mcp on port %d")

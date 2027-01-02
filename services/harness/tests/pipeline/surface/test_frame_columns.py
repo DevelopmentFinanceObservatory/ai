@@ -1,10 +1,4 @@
-"""Tests for `harness.pipeline.surface.frame_columns`: binding a plan's role columns to a frame's,
-and bounding a step's StatVar count by the frame it reads.
-
-`tests/pipeline/execution/test_wide_frame.py` runs every verb over a CRS family frame
-end to end; these pin the binding rules, the argument rewrite and the StatVar
-bounds on their own.
-"""
+"""Binding a plan's role columns to a frame's, and bounding a step's `StatVar` count."""
 
 from __future__ import annotations
 
@@ -82,9 +76,7 @@ def test_a_strict_population_level_is_rebound_with_its_type_column() -> None:
 
 
 def test_a_pairings_keys_are_spelled_by_the_frames_each_is_read_from() -> None:
-    # aid names the recipient under its flow axis, WHO as observationAbout.
-    # The outer join's key reads the inner pairing's left side, aid, and debt,
-    # never WHO, which holds that key under the inner pairing's own map.
+    # The outer key reads aid and debt, never WHO, which has that key under the inner pairing's map.
     aid, who, debt = ("spec_" + letter * 32 for letter in "abc")
     flow = frame_columns(
         role_keys=("financingRecipient",),
@@ -127,8 +119,7 @@ def test_a_pairings_keys_are_spelled_by_the_frames_each_is_read_from() -> None:
 
 
 def test_an_outer_key_is_spelled_by_the_inner_sides_that_carry_it() -> None:
-    # join(join(aid by donor and recipient, gni by donor) on donor, WHO) on the
-    # recipient: gni carries no recipient, so only aid spells the outer key.
+    # gni has no recipient, so only aid spells the outer key.
     aid, gni, who = ("spec_" + letter * 32 for letter in "abc")
     flow = frame_columns(
         role_keys=("financingProvider", "financingRecipient"),
@@ -274,8 +265,7 @@ def test_a_two_sided_argument_binds_each_side_against_its_own_frame() -> None:
 
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_a_dividing_verb_binds_each_sides_columns_against_its_own_frame(verb: str) -> None:
-    # `denominator_by` pairs a numerator column with the denominator's, so its
-    # keys take the numerator frame's spelling and its values the other's.
+    # Keys take the numerator frame's spelling and values the denominator's.
     population = frame_columns(
         role_keys=("observationAbout",),
         axis_by_column={"observationAbout": None},
@@ -343,8 +333,7 @@ def test_any_other_verb_must_declare_its_predicted_roles_as_the_frame_spells_the
 def test_a_verb_keeping_a_role_declares_the_roles_enrichment_column_its_input_carries(
     suffix: str,
 ) -> None:
-    # The recipient's kind or types come along with the recipient; the provider's do
-    # not, since the rank keeps no provider column.
+    # The provider's kind is left out, since the rank keeps no provider column.
     assert bound_role_keys(
         _analysis("rank"),
         ("destination",),

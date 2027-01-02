@@ -1,12 +1,5 @@
-"""The response of a Studio stream, which relays the frames its owner puts on
-a channel (`harness.studio.stream.stream`) as SSE.
-
-`StudioStream` serialises the channel's frames as SSE `data:` lines and sends
-a `: ka` comment while the next frame is slow. A `finally` around its ASGI
-call sets the client-gone flag and waits, shielded, for the owner to finish,
-however the call ends: the client left, the body ended, or the server
-cancelled the request. It holds the channel, the flag and the owner's task,
-and imports neither the conversation nor the store.
+"""The response of a Studio stream, which relays the frames its owner puts on a channel as SSE. It
+imports neither the conversation nor the store.
 """
 
 from __future__ import annotations
@@ -21,17 +14,17 @@ from starlette.types import Receive, Scope, Send
 
 SSE_MEDIA_TYPE = "text/event-stream"
 
-# How long the response waits for a frame before it sends a `: ka` comment.
+# Seconds without a frame before a `: ka` comment goes out.
 KEEPALIVE_S = 5.0
 
-# The channel from an owner to its response: frames, then `None` at its end.
+# `None` ends the channel.
 type Channel = asyncio.Queue[BaseModel | None]
 
 
 class StudioStream(StreamingResponse):
-    """The response of a Studio stream: relays its owner's channel as SSE
-    and, however its ASGI call ends, sets the client-gone flag and waits for
-    the owner to finish (module docstring)."""
+    """However its ASGI call ends, it sets the client-gone flag and waits, shielded, for the owner
+    to finish.
+    """
 
     def __init__(
         self,

@@ -1,29 +1,11 @@
 """The `skill://` resources: every skill file, in the layout FastMCP's skill provider uses.
 
-`SkillsProvider` serves three URI shapes, read from apis' Skills API
-through `data_mcp.skills.client`:
+`resources/list` names only the skills `skills/list` can also name, and a direct read serves any
+skill by id. `Client.read_skill` reads `_manifest` when the client has not negotiated the Skills
+extension.
 
-- `skill://{id}/SKILL.md`: `SKILL.md` verbatim, with the front matter's
-  `description` as the resource's, which FastMCP's
-  `Client.list_skill_resources` reads.
-- `skill://{id}/_manifest`: `{"skill": id, "files": [{"path", "size", "hash"}]}`
-  as JSON, which FastMCP's `Client.read_skill` reads when the
-  client has not negotiated the Skills extension. `hash` is the Skills API's
-  `digest`.
-- `skill://{id}/{path*}`: one file, through a resource template.
-
-`resources/list` names the first two for each skill `data_mcp.skills.client.listed_skills`
-returns: one whose front matter marks it for every conversation
-(`SkillSummary.advertised`) and which `skills/list` can also name. A
-model learns of every other skill when a `search` result names it. A direct
-read, or a read through the template, serves any skill by id. Each read
-fetches its bytes at read time and carries the media type the Skills API
-reports.
-
-A read that fails raises `ResourceError` with no chained cause, written for
-the caller as `"<code>: <prose>"`, so the combined server passes it through as
-written. A `resources/list` whose Skills API read fails lists no skills and
-logs why. The skill tools refuse loudly in the same state.
+A failed read raises `ResourceError` with no chained cause, so the combined server passes it through
+as written. A `resources/list` whose Skills API read fails lists no skills and logs why.
 """
 
 from __future__ import annotations
@@ -63,12 +45,9 @@ _MANIFEST_MEDIA_TYPE = "application/json"
 
 
 def refusal_prose(refused: SkillReadRefused, *, skill_id: str, path: str | None = None) -> str:
-    """What a failed read of `skill_id` (and `path`) tells a resource or extension caller.
-
-    An unmounted Skills API and an index still building get fixed prose. A
-    `service_unavailable` with no Skills API code behind it means apis is
-    unreachable, and the refusal's own message says so. Every other refusal
-    keeps its own message.
+    """An unmounted Skills API and an index still building get fixed prose. Every other refusal
+    keeps its message, which for a `service_unavailable` with no Skills API code says that apis
+    is unreachable.
     """
     refusal = refused.refusal
     if refusal.code is ToolErrorCode.SKILL_NOT_FOUND:
@@ -86,10 +65,7 @@ def refusal_prose(refused: SkillReadRefused, *, skill_id: str, path: str | None 
 
 
 def parse_skill_uri(uri: str) -> tuple[str, str] | None:
-    """The skill id and bundle path of a `skill://{id}/{path}` URI, or `None` for any other.
-
-    The parts are returned as written. The Skills API reads check their grammar.
-    """
+    """The parts are returned as written, with their grammar unchecked."""
     if not uri.startswith(SKILL_SCHEME):
         return None
     skill_id, slash, path = uri.removeprefix(SKILL_SCHEME).partition("/")
@@ -120,7 +96,7 @@ def _refuse(refused: SkillReadRefused, *, skill_id: str, path: str) -> NoReturn:
 
 
 class _SkillFile(Resource):
-    """One file of a skill, read from the Skills API's resources door."""
+    """Read from the Skills API's resources door."""
 
     skill_id: str
     path: str
@@ -143,7 +119,7 @@ class _SkillFile(Resource):
 
 
 class _SkillManifest(Resource):
-    """A skill's file list in FastMCP's manifest shape, read from the skill door."""
+    """In FastMCP's manifest shape, read from the skill door."""
 
     skill_id: str
 
@@ -174,8 +150,6 @@ class _SkillManifest(Resource):
 
 
 class _SkillFileTemplate(ResourceTemplate):
-    """`skill://{skill_id}/{path*}`: any file of any skill."""
-
     @override
     async def create_resource(self, uri: str, params: dict[str, Any]) -> Resource:
         return _skill_file(uri, skill_id=str(params["skill_id"]), path=str(params["path"]))
@@ -240,12 +214,10 @@ _TEMPLATE = _SkillFileTemplate(
 
 
 class SkillsProvider(Provider):
-    """Serves the Skills API's skills as `skill://` resources."""
-
     @override
     async def get_tasks(self) -> Sequence[FastMCPComponent]:
-        # No skill resource runs as a background task, and the base class
-        # would list resources, a Skills API read, at every server startup.
+        # No skill resource runs as a background task, and the base class would list resources, a
+        # Skills API read, at every server startup.
         return []
 
     @override

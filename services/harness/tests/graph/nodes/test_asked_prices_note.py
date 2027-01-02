@@ -1,5 +1,3 @@
-"""The plan card opens with what the plan could not put in the prices the user asked for."""
-
 from __future__ import annotations
 
 import pytest

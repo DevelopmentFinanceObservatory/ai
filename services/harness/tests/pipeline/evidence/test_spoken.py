@@ -1,4 +1,4 @@
-"""What `harness.pipeline.evidence.spoken` reads of the money and the years a sentence names."""
+"""The money and the years a sentence names."""
 
 from __future__ import annotations
 

@@ -1,42 +1,10 @@
 """Exports the frame pairs the stored conversations cite, for dfo-apis' cited-frame backfill.
 
-`python -m harness.cited_frames_export --bucket BUCKET` reads three sources in one read-only,
-repeatable-read transaction, each through the decoder the harness itself reads it with:
-
-- `conversation_card_lineage`: each card's served pair (`spec_id`, `content_version`), the pair
-  its write named (`requested_spec_id`, `requested_content_version`), and the served pair of each
-  member of its lineage (`harness.cards.frames.provenance.lineage_from_json`, `_served_pair`);
-- `turn_frame_lineage`: each frame an open turn's state names, and the served pair of each member
-  of its lineage;
-- the frames registry in each turn's state (`turn_cursors.state` under
-  `harness.turn.slots.keys.ORCHESTRATOR_FRAMES_KEY`), each entry's `ref` and `store_ref`
-  (`harness.turn.slots.frames.frame_store_keys`). A closed turn keeps the registry: closing drops
-  only `harness.turn.store.WAITING_HISTORY_KEY` from the state, and nothing deletes a closed
-  `turn_cursors` row but its conversation's deletion. `serialize.stored_in` does not list the
-  registry because it names the keys of the `conversations` row, and the registry lives in the
-  turn's own row.
-
-It writes JSON Lines to `gs://BUCKET/exports/conversation-frames/v1/<UTC timestamp>.jsonl`,
-create-only: a header `{"export_version": 1, "generated_at", "conversations", "pairs"}`, then one
-line per distinct pair, sorted, `{"spec_id", "content_version", "roles", "conversations",
-"last_seen"}`. `roles` lists how the conversations name the pair (`Role`), `conversations` counts
-the conversations that name it, and `last_seen` is the latest time one did: the card row's
-`created_at`, or the turn's `updated_at`. The export holds no principal, conversation id, message
-text or any other field of a conversation. It prints the object's URL, the pair count and the
-SHA-256 of the bytes written.
-
-A row it cannot decode refuses the run: a card lineage whose members do not decode or whose pair
-names one member and not the other, a registry that is not a mapping or holds an entry that is
-not a mapping or names no frame, or a pair member that is not text. Every such row is printed to
-stderr by its table and database key, with no stored value, and nothing is written.
-
-The module sits outside the harness layers, beside `harness.langfuse_export`, because it reads
-with the decoders of `harness.cards` and `harness.turn`, which `harness.db` sits below. It connects
-as the harness does (`harness.db.engine.run_job`). The identity that runs it
-needs object create on the bucket's `exports/conversation-frames/` prefix.
-
-Exit status: 0 when the export was written, 1 when a row does not decode or the write failed, and
-2 on a usage error or with no or an invalid database configuration.
+The export has no principal, conversation id or message text. A row it cannot decode refuses the
+run: it is printed by its table and key, with no stored value, and nothing is written. The module
+sits outside the harness layers because it reads with the decoders of `harness.cards` and
+`harness.turn`, which `harness.db` sits below. Exit status: 0 when written, 1 when a row does not
+decode or the write failed, 2 on a usage or configuration error.
 """
 
 from __future__ import annotations
@@ -90,13 +58,14 @@ _REGISTRY_ROWS = text(
 class Role(StrEnum):
     """How a conversation names a pair."""
 
-    # A card's frame, the pair the platform's resolved revision names.
+    # The pair the platform's resolved revision names.
     SERVED = "served"
-    # The pair a card's write named when that was another pair.
+    # The pair a card's write named, when that was another pair.
     REQUESTED = "requested"
-    # A retrieval a card's or a fetched frame's lineage rests on, by the pair apis serves it under.
+    # A retrieval a lineage rests on, by the pair apis serves it under.
     MEMBER = "member"
-    # A frame a turn fetched or built, by its registry `ref` or `store_ref`.
+    # A frame a turn fetched or built, by its registry `ref` or `store_ref`. A closed turn keeps its
+    # registry.
     FETCHED = "fetched"
 
 
@@ -112,8 +81,6 @@ class _Seen:
 
 @dataclass
 class Collected:
-    """The pairs the conversations cite and the rows that did not decode."""
-
     pairs: dict[Pair, _Seen] = field(default_factory=dict)
     refusals: list[str] = field(default_factory=list)
 
@@ -134,10 +101,8 @@ class _UndecodablePairError(ValueError):
 
 
 def _pair(spec_id: object, content_version: object) -> Pair | None:
-    """The pair of two stored members, `None` when both are null.
-
-    Raises:
-        _UndecodablePairError: one member is null and not the other, or a member is not text.
+    """`None` when both are null. Raises `_UndecodablePairError` when one alone is null, or either
+    is not text.
     """
     if spec_id is None and content_version is None:
         return None
@@ -148,14 +113,9 @@ def _pair(spec_id: object, content_version: object) -> Pair | None:
 
 
 def _served_pair(member: ProvenanceInput) -> Pair | None:
-    """The pair dfo-apis serves a lineage member under, from either stored form.
-
-    A conversation the version 1 conversion has not reached holds version 1 `get_data`
-    manifests, each naming its own pair. One that names none was minted under its frame key.
-    Every other member holds a version result (`ProvenanceInput.served_ref`).
-
-    Raises:
-        _UndecodablePairError: the pair is not two strings, or a version result does not parse.
+    """The pair dfo-apis serves a lineage member under. A conversation the version 1 conversion has
+    not reached has version 1 manifests, and one that names no pair was minted under its frame
+    key. Raises `_UndecodablePairError`.
     """
     if "version" in member.manifest:
         try:
@@ -171,12 +131,7 @@ def _served_pair(member: ProvenanceInput) -> Pair | None:
 
 
 def _member_pairs(members: object) -> list[Pair]:
-    """The pair apis serves each member of a stored lineage under.
-
-    Raises:
-        CardLineageDecodeError: `members` is not a stored lineage.
-        _UndecodablePairError: a member's served pair is not two strings.
-    """
+    """Raises `CardLineageDecodeError` or `_UndecodablePairError`."""
     pairs = []
     for member in lineage_from_json(members):
         pair = _served_pair(member)
@@ -187,7 +142,7 @@ def _member_pairs(members: object) -> list[Pair]:
 
 
 def _reason(exc: CardLineageDecodeError | _UndecodablePairError) -> str:
-    """Why a row does not decode, with no stored value: a decoder's own message can quote one."""
+    """Why a row does not decode, with no stored value: a decoder's message can quote one."""
     if isinstance(exc, _UndecodablePairError):
         return str(exc)
     behind = f" ({type(exc.__cause__).__name__})" if exc.__cause__ is not None else ""
@@ -253,7 +208,6 @@ def _add_registry(collected: Collected, row: Any) -> None:
 
 
 async def collect(conn: AsyncConnection) -> Collected:
-    """The pairs every stored conversation cites, read on `conn`."""
     collected = Collected()
     async for row in await conn.stream(_CARD_ROWS):
         _add_card(collected, row)
@@ -269,7 +223,6 @@ def _timestamp(at: datetime) -> str:
 
 
 def encode(collected: Collected, *, generated_at: datetime) -> bytes:
-    """The export's JSON Lines: the header, then one line per pair in sorted order."""
     header = {
         "export_version": EXPORT_VERSION,
         "generated_at": _timestamp(generated_at),
@@ -292,7 +245,6 @@ def encode(collected: Collected, *, generated_at: datetime) -> bytes:
 
 
 def object_name(at: datetime) -> str:
-    """The export's object name for a run at `at`."""
     return f"{PREFIX}/{at.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}.jsonl"
 
 
@@ -318,7 +270,7 @@ async def run(
     out: TextIO = sys.stdout,
     err: TextIO = sys.stderr,
 ) -> int:
-    """Read the cited pairs, write the export to `bucket` and print where. Returns the exit status."""
+    """Returns the exit status."""
     repeatable = engine.execution_options(isolation_level="REPEATABLE READ")
     async with repeatable.connect() as conn, conn.begin():
         await conn.execute(text("SET TRANSACTION READ ONLY"))
@@ -358,7 +310,6 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 @job("cited_frames_export")
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the export and print where it went. Returns the exit status."""
     arguments = _arguments(argv)
 
     async def work(engine: AsyncEngine) -> int:

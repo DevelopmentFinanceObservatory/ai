@@ -1,5 +1,3 @@
-"""Tests for the `sources` tool: the catalogue digest, one dataset's documentation, and refusals."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -21,7 +19,6 @@ from ..support.upstream_client import _client
 
 
 def _search_catalogue() -> dict[str, Any]:
-    """The search catalogue counts as the Search catalogue reports them."""
     return {
         "catalogue_version": "2026-10-11T04:00:00Z",
         "counts": {
@@ -55,7 +52,7 @@ async def test_only_a_v2_not_found_says_the_deployment_holds_no_such_source(
     answer: httpx2.Response, code: str
 ) -> None:
     def reply(request: httpx2.Request) -> httpx2.Response:
-        # `/v2` is what tells a mounted group's `not_found` from an absent one's.
+        # `/v2` tells a mounted group's `not_found` from an absent one's.
         if request.url.path == "/v2":
             return httpx2.Response(200, json=service_document())
         return answer

@@ -1,10 +1,5 @@
-"""The minimal planner (`harness.agents.planner`) run through the eval's `minimal` entry, scripted.
-
-Each run replays a task's recording through the eval's entry (`evals/src/evals/planner_entry`),
-with a scripted model in place of Gemini (`validate.ScriptedModel`), so the brief,
-the three tools, lowering, admission, translation and the record are production's
-and the eval's own. Recorded drafts of earlier live runs replay through lowering and
-admission (`replay_drafts`). No network.
+"""The minimal planner through the eval's `minimal` entry, with a scripted model in place of Gemini
+and no network.
 """
 
 from __future__ import annotations
@@ -15,6 +10,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +84,7 @@ from harness.cards.plan_card.sentence_tables import (
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
@@ -104,7 +101,9 @@ from harness.plan.state.plan_slots import (
     UNITS_APART_REASON,
     UNSPLIT_SECTOR_REASON,
     YEARS_APART_REASON,
+    RefusedSpec,
     current_earlier_blocks,
+    save_refused_specs,
 )
 from harness.plan.terms.records import RollingIssue
 from harness.public_mcp.catalogue import compact_json
@@ -132,8 +131,6 @@ from ...support.agents.planner_entry import (
 
 pytestmark = pytest.mark.usefixtures("helium_studio")
 
-# One translation of a scripted run: given production's translation and the call,
-# what the entry's translation answers.
 type Translating = Callable[[Any, Any], Awaitable[dict[str, object]]]
 
 
@@ -156,8 +153,6 @@ def _refused(translate: Any, call: Any) -> Awaitable[dict[str, object]]:
 def _scripted_translation(
     monkeypatch: pytest.MonkeyPatch, steps: Sequence[Translating]
 ) -> list[float]:
-    """Production's translation, each call answered by the next of `steps`; the
-    seconds each call took."""
     build = minimal_entry.build_translate
     seconds: list[float] = []
 
@@ -179,7 +174,6 @@ def _scripted_translation(
 
 
 def _answers(request: Any) -> list[dict[str, Any]]:
-    """The function responses a request carries in its last message."""
     return [
         dict(part.function_response.response)
         for part in request.contents[-1].parts or ()
@@ -218,7 +212,7 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer(
 async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A bound that is no year, and a step's id, can hold the user's words and are left out."""
+    """A bound that is no year, and a step's id, can contain the user's words and are left out."""
     caplog.set_level(logging.INFO, logger="harness.agents.planner.run")
     read = {"id": "oda", "op": "read", "spec": MALAWI_SPEC}
     change = {"id": "change", "op": "change_over", "of": "oda", "ask": [0]}
@@ -242,8 +236,9 @@ async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
 async def test_no_log_line_of_a_run_holds_the_users_words(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The model can write the user's words into a step's id, a key it makes up and a
-    source, and the evidence check quotes the source in its reason."""
+    """The model can write the user's words into a step's id or a source, and the evidence check
+    quotes the source.
+    """
     caplog.set_level(logging.DEBUG, logger="harness")
     words = "the loan my sister Amina took"
 
@@ -352,8 +347,9 @@ async def test_two_generations_that_call_no_tool_end_the_run() -> None:
 def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
     unfound: str, pin: str | None, counted: bool
 ) -> None:
-    """The share is the step to change whichever input has no data. It can count its whole
-    from its part's own data only where the whole is what no search found."""
+    """The share can count its whole from its part's data only where the whole is what was not
+    found.
+    """
     draft = Draft.model_validate(
         {
             "reads": [{"id": "kenya", "spec": "a"}, {"id": "total", "measure": "aid"}],
@@ -420,8 +416,6 @@ def test_a_translation_refusal_names_the_draft_step_in_draft_words(constraint: s
     ids=["compare", "ratio"],
 )
 def test_two_results_no_unit_reconciles_are_offered_side_by_side(paired: dict[str, Any]) -> None:
-    """A step computing between two results in prices no operation puts in one unit is
-    refused with a join of the two in its place, which answers the same ask."""
     reads = [{"id": "domestic", "spec": "spec_a"}, {"id": "oda", "spec": "spec_b"}]
     total = {"id": "oda_total", "op": "aggregate", "of": "oda"}
     program = Draft.model_validate(
@@ -446,7 +440,6 @@ def test_two_results_no_unit_reconciles_are_offered_side_by_side(paired: dict[st
         {"id": "gap", "op": "join", "of": "domestic", "with": "oda_total", "ask": [0]}
     ]
     assert problem["say"].endswith(".")
-    # The fix is a step the program takes in the refused one's place.
     mended = Draft.model_validate({"reads": reads, "steps": [total, *problem["fix"]]})
     assert mended.steps[-1].op == "join"
 
@@ -571,8 +564,6 @@ def test_a_dropped_side_no_step_is_known_to_lose_is_said_with_its_ask() -> None:
 def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
     output: str, side: str, total_asks: dict[str, Any], each: dict[str, Any]
 ) -> None:
-    """Whichever step ends the calculation holds the ask, as the rule reads the step an
-    ask is on, and the whole of the words reaches the planner."""
     gap = {"requirement_id": output, "ask": 0, "role": side, "dataset_requirement_id": "oda"}
     [problem] = admission_problems(
         {"code": "result_scope_unstated", "detail": {"gaps": [gap]}}, {}, ("oda", "growth")
@@ -583,7 +574,6 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
 
 
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """How each run the entry makes ends (`harness.agents.host.answers.ended`), in order."""
     ends: list[Any] = []
     ended = answers.ended
 
@@ -605,8 +595,7 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry's ask fails on the code the third counted call was refused on, never on
-    # the refusal of the extra call after it.
+    # The third counted call's code, and not that of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
     assert [said["code"] for said in ends[-1].asks] == [counted]
 
@@ -614,8 +603,6 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first draft is refused in lowering, the next two in translation: the entry
-    names the translation's code."""
     ends = _ends(monkeypatch)
     _scripted_translation(monkeypatch, [_refused, _refused])
     unknown = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
@@ -715,8 +702,6 @@ async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> Non
 
 
 async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored() -> None:
-    """The same readings, searched this turn or in an earlier one whose blocks the
-    conversation holds, lower alike."""
     base = next(t for t in recordings.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
     payload = validate.task_payloads(base)[0]
     admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
@@ -744,9 +729,6 @@ async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored(
 async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """As a served turn does (`harness.studio`), so a reading of an earlier turn
-    lowers from the block that turn stored. The replay of recorded drafts runs the
-    entry, so it reads them alike."""
     seen: list[object] = []
     planner = planner_adapter.run_minimal_planner
 
@@ -762,8 +744,6 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
 
 
 async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
-    """A part that offered its source only as a candidate: once the user picks it,
-    the candidate reads as the reading Search's block for it states, years and all."""
     base = next(t for t in recordings.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
     payload = validate.task_payloads(base)[0]
     admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
@@ -847,7 +827,6 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
     assert [(p["outcome"], p["code"]) for p in run.fields["proposals"]] == [
         ("refused", "declined_answered_ask")
     ]
-    # The card the user changed stays on record in the session.
     task = next(task for task in recordings.load_every_task() if task.id == task_id)
     assert task.amendment is not None
     assert load_plan(states[-1]) == Plan.model_validate(task.amendment.prior_plan)
@@ -861,10 +840,9 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
 async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     monkeypatch: pytest.MonkeyPatch, prior_declined: int, outcome: tuple[str, str | None]
 ) -> None:
-    """The whole-program redraft declines ask 1 as `unsupported_ask`. Where the prior
-    plan declined ask 1 the redraft carries that decline; where it declined ask 0 with
-    the same code, the redraft's decline is new and nothing in the entry earned it,
-    and the plan the user changed, declines naming no ask and all, stays on record."""
+    """In the second case the prior plan declined ask 0 alone, so the decline of ask 1 is new and
+    nothing earned it.
+    """
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
@@ -878,8 +856,8 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
             r for r in prior["evidence_requirements"] if r["id"] != "diff_health_edu"
         ]
     else:
-        # The prior plan answered ask 1, which the entry refuses to decline before
-        # admission sees it; let it through so admission judges the decline.
+        # The entry itself refuses to decline an answered ask. Let it through so admission judges
+        # the decline.
         monkeypatch.setattr(agent._Run, "_declines_answered", lambda *_: False)
     prior["answered"] = [a for a in prior["answered"] if a["ask"] != prior_declined]
     prior["declined"] = [
@@ -917,8 +895,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
 async def test_an_amended_plan_keeps_the_reason_it_declines_an_ask_for(
     monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
-    """The program sends the decline back under any `why`, on an entry that permits no
-    decline: the plan is admitted, and the card still says the search ran out of time."""
+    """The entry permits no decline, and the program sends the earlier one back under any `why`."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
@@ -959,8 +936,7 @@ async def test_an_amended_plan_keeps_the_reason_it_declines_an_ask_for(
 async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_asks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The prior plan declined ask 1 and, naming no ask, an operation; the redraft
-    answers both asks and declines nothing, so the plan admitted declines nothing."""
+    """The prior plan declined ask 1 and an operation. The redraft answers both asks."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     tasks = recordings.load_every_task()
@@ -1034,9 +1010,7 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
 @pytest.mark.parametrize(
     ("oof", "first"),
     [
-        # The spec Search answered the part with: a provider's flows, as the ODA is.
         ("spec_57e8910f35b96b2c786ce7d1291b9d1c", None),
-        # An alternative measure of the part, which the brief shows as no reading.
         ("spec_954d8b34e66d21aedec8737e844a6732", ProblemCode.COMBINATION_UNASKED.value),
     ],
     ids=["the-shown-specs", "an-unshown-spec"],
@@ -1044,9 +1018,9 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
 async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     oof: str, first: str | None
 ) -> None:
-    """Admission adds two tables of a provider's flows the plan pins with no ask of the
-    user (`harness.agents.planner.submit.pins._combination_unasked`), as the task's reference plan
-    does. A sum pinning another spec asks the user first."""
+    """A provider's flows in two tables are added with no ask of the user. A sum pinning another
+    spec asks first.
+    """
     task = next(task for task in recordings.load_tasks() if task.id == "sum-oda-oof-ethiopia")
     body = copy.deepcopy(task.reference_payload)
     (oof_read,) = [r for r in body["evidence_requirements"] if r["id"] == "oof"]
@@ -1064,9 +1038,6 @@ async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
 async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The refusal, the ask and the user's pick are steps of the session admission
-    reads (`harness.agents.planner.call.combination_picks`), and lowering reads the pick too. A
-    replay of the run's record puts them back before the resumed draft."""
     task_id = "sum-oda-oof-ethiopia"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     (payload,) = [
@@ -1083,7 +1054,6 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     ask = {"questions": [{"question": "Add ODA and OOF into one total?", "options": labels}]}
 
     def reply(task: Any, runs: Sequence[Any]) -> str | None:
-        # The user's pick, once, as each entry, the run and its replay, scripts it.
         asked = len(runs) == 1 and runs[-1].ending == "asked"
         return COMBINATION_OPTIONS[0]["label"] if asked else None
 
@@ -1152,7 +1122,7 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     planner = planner_adapter.run_minimal_planner
 
     async def spied(*args: Any, **kwargs: Any) -> Any:
-        # Closed once the run ends: a run that starts on a closed budget makes no call.
+        # A run that starts on a closed budget makes no call.
         budgets.append(current_turn_budget.get())
         run = await planner(*args, **kwargs)
         closing = closes[len(budgets) - 1]
@@ -1173,17 +1143,12 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
 
 
 def _recorded_answer() -> Mapping[str, Any]:
-    """The Malawi task's recorded route 4 answer, whose dataset covers 1960 to 2024."""
     return recordings.load_recording(MALAWI)["searches"][0]["answer"]
 
 
 def _search_answering(
     answer: Mapping[str, Any] | str, *, then: Mapping[str, Any] | None = None
 ) -> Any:
-    """A tools surface over the recording's that answers `search` with the route 4
-    `answer`, or fails as `answer` names: "refused", "unreached" or "outage". Each search
-    after the first answers `then` when given."""
-
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
             del recording
@@ -1253,8 +1218,6 @@ async def test_a_read_search_gives_no_years_for_says_why(part: dict[str, Any], c
 def _noting_runs(
     monkeypatch: pytest.MonkeyPatch, *, first_draft: bool = True
 ) -> list[tuple[dict[str, Any], agent.MinimalRun]]:
-    """Each run of the planner with the state it left, on an entry with the permissions of
-    a first draft or none."""
     runs: list[tuple[dict[str, Any], agent.MinimalRun]] = []
     planner = planner_adapter.run_minimal_planner
 
@@ -1269,7 +1232,7 @@ def _noting_runs(
     return runs
 
 
-# A program refused as it is lowered: its one step reads a step it does not hold.
+# Refused in lowering: its step reads a step that does not exist.
 _FAULTY = {"steps": [{"id": "total", "op": "aggregate", "of": "nowhere", "ask": [0]}]}
 
 
@@ -1277,9 +1240,9 @@ _FAULTY = {"steps": [{"id": "total", "op": "aggregate", "of": "nowhere", "ask": 
 async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     monkeypatch: pytest.MonkeyPatch, then: str
 ) -> None:
-    """The answer asks once about the decline. The plan stands where the draft is sent again,
-    and where the model sends no other that compiles. A release that lacks the reasons rejects a stored plan holding a code it does not
-    know, so the plan holds one of the codes every release reads."""
+    """An older release rejects a stored plan with a code it does not know, so the plan has one
+    every release reads.
+    """
     task_id = "comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
@@ -1345,10 +1308,6 @@ async def test_every_ask_declined_for_no_reason_a_code_states_is_asked_about_onc
 async def test_a_split_of_a_sector_with_no_parts_is_declined_for_that_reason(
     monkeypatch: pytest.MonkeyPatch, constraint: CompileIssueCode, reason: str, words: str
 ) -> None:
-    """Aid by sector over a reading that holds one sector, which the graph holds nothing
-    below, or whose amounts all sit under one code: the program is refused, and the decline
-    after it tells the reader why."""
-
     async def describe_nodes(self: Any, dcids: Sequence[str]) -> dict[str, Any]:
         return {dcid: _top_sector(dcid, divided=divided) for dcid in dcids}
 
@@ -1384,9 +1343,6 @@ async def test_a_split_of_a_sector_with_no_parts_is_declined_for_that_reason(
 async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_that_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A user's constant prices that only one side of a ratio has: the program is refused
-    with a way on, and the decline after it tells the reader why."""
-
     task_id = "aggregate-total-education-oda-kenya-all-providers"
     program = await base_program(task_id)
 
@@ -1414,8 +1370,6 @@ async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_tha
 async def test_a_share_over_different_years_is_declined_for_that_reason(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], code: str, answered: bool
 ) -> None:
-    """The latest years of one amount over every year of another: the program is refused, and
-    the decline of that ask alone keeps the reason, also where one of its amounts is shown."""
     task_id = "quotient-gdp-per-person-guatemala"
     program = await base_program(task_id)
     spec = next(step["spec"] for step in program["steps"] if step["op"] == "read")
@@ -1456,8 +1410,9 @@ async def test_a_share_over_different_years_is_declined_for_that_reason(
 async def test_a_run_out_of_drafts_gives_the_reason_the_share_asked_for_is_refused(
     monkeypatch: pytest.MonkeyPatch, restated: bool
 ) -> None:
-    """Two more drafts, refused for faults of their own, leave the first refusal standing where
-    neither states the share again. A share restated is judged on its own years."""
+    """The later drafts fail for other faults, so the first refusal stands unless the share is
+    stated again.
+    """
     task_id = "quotient-gdp-per-person-guatemala"
     program = await base_program(task_id)
     spec = next(step["spec"] for step in program["steps"] if step["op"] == "read")
@@ -1487,8 +1442,6 @@ async def test_a_run_out_of_drafts_gives_the_reason_the_share_asked_for_is_refus
 
 
 def _top_sector(dcid: str, *, divided: bool) -> CodeNode:
-    """`dcid` as the graph's node door answers a purpose code with no parent, `divided` where
-    it has children."""
     return CodeNode.model_validate(
         {
             "built_from": {},
@@ -1513,8 +1466,6 @@ def _top_sector(dcid: str, *, divided: bool) -> CodeNode:
 async def _declined_after_a_gap(
     monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], *, first_draft: bool
 ) -> agent.MinimalRun:
-    """The run whose first program reads what `answer` refuses under a calculation, and
-    whose second declines the ask in the model's own words."""
     read = {"id": "debt", "op": "read", "measure": "external debt", "who": [{"name": "Malawi"}]}
     program = {"steps": [read, {"id": "growth", "op": "change_over", "of": "debt", "ask": [0]}]}
     declined = {"steps": [], "declined": [{"ask": 0, "why": "the figures are missing"}]}
@@ -1539,8 +1490,7 @@ async def _declined_after_a_gap(
 async def test_a_decline_after_a_read_search_gives_none_for_says_why(
     monkeypatch: pytest.MonkeyPatch, code: str, warnings: Sequence[str], gap: Gap, first_draft: bool
 ) -> None:
-    """The reason is Search's, whatever the model writes, on any entry: Search's answer
-    earns the decline, with no permission of the entry's."""
+    """Search's answer earns the decline, so the entry's permissions do not matter."""
     part = {"refusal": {"code": code}, "warnings": [{"code": w} for w in warnings]}
     answer = {"parts": [{"index": 0, "status": "no_data", **part}]}
 
@@ -1570,8 +1520,6 @@ async def test_a_repair_declines_no_ask_over_a_gap_another_call_can_put_right(
 
 
 async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> None:
-    """The read is searched again within the same call of the planner's, so nothing of
-    the first search reaches the planner or the reader."""
     read = {"id": "aid", "op": "read", "measure": "aid", "who": [{"name": "Malawi"}], "ask": [0]}
     program = {"steps": [read]}
     late = {"parts": [{"index": 0, "status": "no_data", "refusal": {"code": "timed_out"}}]}
@@ -1584,7 +1532,6 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
 
 
 async def test_the_years_of_several_reads_are_searched_at_once() -> None:
-    """The problems of the reads Search gives none for stand in the order of the plan."""
     places = ["Malawi", "Kenya", "Ghana", "Togo"]
     reads = [
         {"id": place.lower(), "op": "read", "measure": "aid", "who": [{"name": place}], "ask": [0]}
@@ -1637,8 +1584,7 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     years: dict[str, Any],
     expected: dict[str, int] | str,
 ) -> None:
-    """An outage and an unsettled reading are told apart from data that does not exist, to the
-    model and to the user."""
+    """An outage and an unsettled reading are told apart from data that does not exist."""
     empty = {"index": 0, "status": "no_data", "refusal": {"code": "no_observations"}}
     answered = {
         "found": _recorded_answer(),
@@ -1669,7 +1615,6 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     if found == "found":
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
         assert read["period"] == expected
-        # The question names no prices, so the plan settles them.
         assert (read.get("unit"), read["search_unit"]) == (None, program["steps"][0]["unit"])
     else:
         (answer,) = _answers(model.requests[1])
@@ -1715,8 +1660,9 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
 def test_the_years_search_for_an_unpinned_read_sends_the_part_translation_sends(
     read: dict[str, Any], part: dict[str, Any]
 ) -> None:
-    """Only the sides of a flow go as open roles, and a constant unit with no base
-    year goes without one."""
+    """Only the sides of a flow go as open roles, and a constant unit with no base year goes without
+    one.
+    """
     step = DraftStep.model_validate({"id": "oda", "op": "read", **read})
 
     assert carried.search_part(step) == part
@@ -1735,7 +1681,6 @@ def test_the_years_search_for_an_unpinned_read_sends_the_part_translation_sends(
 def test_a_drafts_unit_is_the_plans_only_where_the_user_named_its_prices(
     words: str, stated: bool
 ) -> None:
-    """Search is asked for the same data either way."""
     unit = {"currency": "EUR", "prices": "constant", "base_year": 2015}
     step = {"id": "gdp", "op": "read", "measure": "GDP", "who": [{"name": "Malawi"}]}
     draft = Draft.model_validate(
@@ -1779,8 +1724,6 @@ _PINNED = {"id": "oda", "spec": "spec_" + "0" * 32}
 def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
     args: dict[str, Any], named: list[tuple[str, str]]
 ) -> None:
-    """A step with no id is named by its place in the list the call sent it in, and
-    `reads` sent as anything but a list is itself the field at fault."""
     with pytest.raises(ValidationError) as raised:
         Draft.model_validate(args)
 
@@ -1792,8 +1735,9 @@ def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
 
 
 async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing_data() -> None:
-    """A read naming a party its own `across` covers lowers to no dataset requirement;
-    the model is told why, and Search is not asked."""
+    """A read naming a party its `across` covers lowers to no dataset requirement, so Search is not
+    asked.
+    """
     program = {
         "steps": [
             {
@@ -1839,8 +1783,6 @@ def test_a_brief_over_readings_naming_eight_skills_lists_six_and_counts_the_rest
 
 
 def _served(name: str) -> types.FunctionDeclaration:
-    """The orchestrator's served minimal declaration of `name`."""
-
     async def unused(**kwargs: Any) -> Any:
         raise AssertionError("no call expected")
 
@@ -1853,9 +1795,6 @@ def _served(name: str) -> types.FunctionDeclaration:
 
 
 def test_ask_user_and_get_skill_are_the_shared_objects() -> None:
-    """The planner declares `ask_user` and `get_skill` from `harness.tools.shared`'
-    own objects, as the orchestrator serves them, and validates an ask with the
-    shared `AskQuestion`."""
     for built, name, description in (
         (ask_user_declaration(), plan_texts.ASK_USER_NAME, plan_texts.ASK_USER_DESCRIPTION),
         (get_skill_declaration(), plan_texts.GET_SKILL_NAME, plan_texts.GET_SKILL_DESCRIPTION),
@@ -1887,9 +1826,6 @@ def test_a_changed_shared_text_reaches_the_planners_declarations(
 
 
 def test_the_eval_counts_the_static_prefix_the_planner_sends() -> None:
-    """The eval's `prefix_tokens` is the instruction and the three declarations in
-    o200k tokens; `test_context_budget.PREFIX_TOKEN_BOUND` bounds that prefix as the
-    served planner's requests carry it."""
     encoding = tiktoken.get_encoding("o200k_base")
     counted = len(encoding.encode(INSTRUCTION)) + sum(
         len(encoding.encode(compact_json(d.model_dump(mode="json", exclude_none=True))))
@@ -1934,14 +1870,48 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say
 
 
+def test_a_dataset_the_run_refused_is_named_as_refused_and_is_no_candidate() -> None:
+    """A later search lifts a refusal that a refreshed definition recovers from."""
+    at = datetime(2026, 1, 2, tzinfo=UTC)
+    readings = [
+        SearchReading(text="aid", status="definite", spec_id="spec_a", observed_at=at),
+        SearchReading(
+            text="grants",
+            status="candidates",
+            candidates=(
+                {"spec_id": "spec_b", "label": "ODA"},
+                {"spec_id": "spec_c", "label": "OOF"},
+            ),
+        ),
+        SearchReading(text="debt", status="definite", spec_id="spec_d", observed_at=at),
+    ]
+    state = {
+        ORCHESTRATOR_BRIEF_KEY: "q",
+        ORCHESTRATOR_SEARCHES_KEY: [each.model_dump(mode="json") for each in readings],
+    }
+    lifted = next(iter(RECOVERABLE_SPEC_CODES))
+    save_refused_specs(
+        state,
+        [
+            RefusedSpec(spec_id="spec_a", code="unit_unverified", refused_at=at),
+            RefusedSpec(spec_id="spec_b", code="unit_unverified", refused_at=at),
+            RefusedSpec(spec_id="spec_d", code=lifted, refused_at=at - timedelta(days=1)),
+        ],
+    )
+
+    lines = render_brief(state, skill_descriptions={}).text.splitlines()[-3:]
+
+    assert ["refused" in line for line in lines] == [True, False, False]
+    assert "spec_b" not in lines[1] and "spec_c (OOF)" in lines[1]
+
+
 async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:
     run, _ = await run_minimal([], task_id="series-oda-by-sector-kenya")
 
     assert "open donor, sector |" in run.output["brief"]
 
 
-# The first draft of a recorded run on sum-oda-debt-disbursements-kenya, its reads sent
-# apart: its compare names no `of`.
+# The first draft of a recorded run on sum-oda-debt-disbursements-kenya: its compare names no `of`.
 _COMPARE_WITHOUT_OF = {
     "reads": [
         {"id": "r1", "spec": "spec_0ee20478f9e6641ad176d9b80e4dc898", "from": "2015", "to": "2022"},
@@ -1955,10 +1925,9 @@ _COMPARE_WITHOUT_OF = {
 
 
 def test_the_plan_declaration_takes_reads_apart_and_of_on_every_other_step() -> None:
-    """Every op but a read takes `of` (`harness.agents.planner.draft.lower.lower`), so the
-    declaration
-    requires it on each step, and reads go apart: a compare sent without it is no
-    call the declaration allows."""
+    """Every op but a read takes `of`, so reads go apart and the declaration can require it on each
+    step.
+    """
     schema = plan_declaration().parameters_json_schema
     ops = schema["properties"]["steps"]["items"]["properties"]["op"]["enum"]
     with_of = copy.deepcopy(_COMPARE_WITHOUT_OF)
@@ -1981,13 +1950,11 @@ def test_the_share_of_line_says_which_how_each_pair_of_sides_takes() -> None:
         if line.startswith("share_of(")
     ]
     assert line == (
-        "share_of(of, per, how, over: side|none): how=share when of is part of per, a "
-        "percentage; ratio for two measures"
+        "share_of(of, per, how, over: side|none): how=share for a percentage of per; "
+        "ratio for of per unit of per"
     )
 
 
-# Words that name `propose_plan`'s fields or the served planner's tools, which a
-# draft does not hold.
 _SERVED_WORDS = ("`", "propose_plan", "ask_user_question", "evidence_requirement", "input_id")
 
 
@@ -2113,8 +2080,6 @@ def test_each_referral_kind_has_new_words_or_a_kept_shape() -> None:
         assert (kind.value in KEPT_KINDS) is not (kind.value in WORDS), kind
 
 
-# The compile issues a `requirement_needs_repair` problem names a change for; any
-# other repairable issue says `UNMAPPED_REPAIR`.
 _REPAIRED = {
     "country_not_listed",
     "degenerate_sides",
@@ -2237,9 +2202,7 @@ async def _compiled_then_raises(translate: Any, call: Any) -> dict[str, object]:
 async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
     monkeypatch: pytest.MonkeyPatch, step: Translating, error: str
 ) -> None:
-    """`run.py` translates a plan again from its snapshot when its translation raised
-    or was cancelled and the entry ended with no error of its own
-    (`translation_faulted`); an entry error is the arm's loss instead."""
+    """`run.py` translates the plan again only when the entry ended with no error of its own."""
     _scripted_translation(monkeypatch, [step])
 
     run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]], timeout_s=3.0)
@@ -2248,8 +2211,6 @@ async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
     assert run.accepted and run.compiled is None and run.translation is None
     assert run.translation_error == error
     assert run.snapshot is not None and run.plan is not None
-    # The plan as the translation read it, whatever the translation saved before it
-    # raised.
     assert Plan.model_validate(run.plan).workflow is None
     assert run.plan_calls == 1 and run.fields["proposals"][0]["outcome"] == "ok"
     surface = entry.recorded_surface(
@@ -2275,19 +2236,16 @@ def _transient(translate: Any, call: Any) -> Awaitable[dict[str, object]]:
 
 def _failed_call(translate: Any, call: Any) -> Awaitable[dict[str, object]]:
     async def answer() -> dict[str, object]:
-        # What the fault watch keeps for a call to dev that raised.
         _WATCHES[-1].faults.append({"kind": "transport_failure", "detail": "search: 503"})
         return await _refused(translate, call)
 
     return answer()
 
 
-# The translation surfaces of the scripted runs, newest last.
 _WATCHES: list[Any] = []
 
 
 def _watch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Note each translation surface of the entry in `_WATCHES`."""
     built = minimal_entry._Translation
 
     def watching(surface: Any) -> Any:
@@ -2301,10 +2259,9 @@ def _watch(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_a_fault_in_a_translation_before_the_last_is_the_drafts(
     monkeypatch: pytest.MonkeyPatch, first: Translating
 ) -> None:
-    """The model read the answer of a translation before the last and drafted again,
-    so a fault dev did that translation shaped the draft and voids the attempt
-    (`attribution.observed_fault` over the draft's faults, `attribution.stage_faults`);
-    the last translation's faults alone are the translate stage's."""
+    """The model read that answer and drafted again, so the fault shaped the draft and voids the
+    attempt.
+    """
     _scripted_translation(monkeypatch, [first, _real])
     _watch(monkeypatch)
 
@@ -2336,7 +2293,6 @@ async def test_a_run_cut_off_by_the_time_limit_keeps_its_plan_calls(
 
 
 async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As a served turn's (`minimal_entry.served_run`), the clock starts before `plan_start`."""
     opened = minimal_entry.plan_start
 
     class Slow:
@@ -2354,8 +2310,8 @@ async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyP
 async def test_draft_and_translation_seconds_add_up_to_the_final_translations_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The entry reads `time.perf_counter`; a fake clock that moves only inside a
-    # scripted translation makes every stage time exact, whatever the load.
+    # A clock that moves only inside a scripted translation makes every stage time exact, whatever
+    # the load.
     now = 100.0
 
     class FakeTime:
@@ -2381,8 +2337,6 @@ async def test_draft_and_translation_seconds_add_up_to_the_final_translations_en
     run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]] * 3)
 
     assert (run.stop_reason, run.plan_calls, len(taken)) == ("accepted", 3, 3)
-    # The last translation alone is the translate stage's; the two before it are the
-    # draft's.
     assert run.translation_s == 1.0
     assert run.draft_s == 0.75
     assert run.wall_s == 1.75
@@ -2391,8 +2345,7 @@ async def test_draft_and_translation_seconds_add_up_to_the_final_translations_en
 async def test_a_run_ending_on_a_failed_plan_call_holds_no_earlier_program(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No plan stands, so every translation the run made is the draft's: the faults dev
-    did the first are the draft's, and none is the translate stage's."""
+    """No plan stands, so every translation the run made is the draft's."""
     _scripted_translation(monkeypatch, [_failed_call])
     _watch(monkeypatch)
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
@@ -2410,7 +2363,6 @@ async def test_a_run_ending_on_a_failed_plan_call_holds_no_earlier_program(
 
 def _missing_then_refused(translate: Any, call: Any) -> Awaitable[dict[str, object]]:
     async def answer() -> dict[str, object]:
-        # What the recorded surface keeps for a call it holds no answer to.
         _WATCHES[-1].misses.append("resolve_entities: Malawi")
         return await _refused(translate, call)
 
@@ -2429,9 +2381,6 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
 
 
 async def test_a_read_naming_no_unit_plans_none() -> None:
-    """The model's read states no unit and neither does the dataset requirement lowering
-    writes, on a task whose question names no unit, so the summary counts none stated in
-    the program or in the plan."""
     task_id = "comparison-uganda-health-education-aid"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
@@ -2461,7 +2410,6 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
 
     run, _ = await run_minimal([[("plan", unlowered)], [("plan", MALAWI_PROGRAM)]])
 
-    # A call lowering refused stands as admission's refusal of its arguments would.
     first, second = run.fields["proposals"]
     assert first == {
         "outcome": "invalid_input",
@@ -2477,7 +2425,6 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
         "unknown_step",
     )
     assert run.fields["first_proposal"] == {"outcome": "invalid_input", "code": "unknown_step"}
-    # The record's readers take a call refused before admission.
     task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
     assert not task.unit_asked
     record = run_types.entry_record(
@@ -2503,8 +2450,6 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
 async def test_a_refused_change_removing_an_ask_records_no_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A change removing an ask goes as a patch of the prior plan, which the state holds
-    while it is translated; a run whose patches all refuse records no plan."""
     _scripted_translation(monkeypatch, [_refused] * 3)
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -2520,8 +2465,7 @@ async def test_a_refused_change_removing_an_ask_records_no_plan(
 async def test_a_session_state_the_store_refuses_leaves_the_plan_untranslated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """As the entry's (`minimal_entry._Translation`): the plan stands, and is not
-    translated, since it could not be translated again."""
+    """The plan stands untranslated, since it could not be translated again."""
     propose = planner_tools.propose_and_translate
 
     async def unstorable(call: Any, *args: Any, **kwargs: Any) -> dict[str, object]:

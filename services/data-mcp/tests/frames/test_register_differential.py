@@ -1,16 +1,9 @@
-"""Record-and-replay for the artifact decode step: every table in
-`fixtures/frames/frame_materialisation_differential.jsonl` is written as a Parquet
-artifact shaped like the apis service's `get_data` output, decoded by
-`data_mcp.frames.parse.frame_from_parquet_bytes`, and the outcome must equal
-the recorded one: the frame's `frame_sha256`, a `FrameError` category, or the
-type of any other exception.
+"""Replays every table in `fixtures/frames/frame_materialisation_differential.jsonl` through the
+artifact decode. The tables are shaped like apis' output, where every column but `value` is a
+string, plus the other Arrow types the decoder accepts and malformed tables it must refuse.
 
-apis writes every column as a string except `value` (float64), and a
-column whose cells are all null (`status` always, often `unit` and the facet
-axes) as a nullable string column. The fixture adds the other Arrow types the
-decoder accepts (`date32`, timestamps, decimals, integers, dictionaries, a unit
-struct) and malformed tables it must refuse. Record the fixture again with
-`uv run --package data_mcp python services/data-mcp/tests/frames/test_register_differential.py`.
+Record it again with `uv run --package data_mcp python
+services/data-mcp/tests/frames/test_register_differential.py`.
 """
 
 from __future__ import annotations
@@ -100,8 +93,6 @@ def _column(name: str, kind: str, values: list[object]) -> Column:
 def _dfo_apis_columns(
     rng: random.Random, *, row_count: int, roles: tuple[str, ...], unit: object = "dcid:USDollar"
 ) -> list[Column]:
-    """A `get_data` artifact's columns: stat_var, roles, time_period, value,
-    unit, measurementMethod, provenance, status, one row per distinct cell."""
     cells = sorted(
         {
             (
@@ -128,7 +119,6 @@ def _dfo_apis_columns(
 
 
 def _replace(columns: list[Column], name: str, column: Column | None) -> list[Column]:
-    """`columns` with `name` swapped for `column`, or dropped when `None`."""
     return [
         (column if existing["name"] == name else existing)
         for existing in columns
@@ -137,7 +127,6 @@ def _replace(columns: list[Column], name: str, column: Column | None) -> list[Co
 
 
 def generate_cases() -> list[dict[str, Any]]:
-    """Seeded artifact tables, as column descriptions."""
     rng = random.Random(_SEED)
     cases: list[tuple[str, list[Column]]] = []
     for index, roles in enumerate(
@@ -320,8 +309,9 @@ def _outcome(columns: list[Column]) -> dict[str, object]:
 
 
 def _load() -> list[dict[str, Any]]:
-    """The recorded cases; empty before the first recording, which
-    `test_generator_reproduces_fixture_inputs` then fails on."""
+    """Empty before the first recording, which `test_generator_reproduces_fixture_inputs` then fails
+    on.
+    """
     if not _FIXTURE_PATH.exists():
         return []
     return [json.loads(line) for line in _FIXTURE_PATH.read_text().splitlines() if line]

@@ -1,5 +1,3 @@
-"""A data-mcp whose every read and call fails, as `ParentSurface` meets it."""
-
 from typing import override
 
 import mcp.types as mt
@@ -11,8 +9,7 @@ from harness.pipeline.surface.parent import ParentSurface
 
 
 class _Refused(Middleware):
-    """Refuses every tool listing and call with the error a dropped connection
-    raises."""
+    """Refuses every tool listing and call with the error a dropped connection raises."""
 
     @override
     async def on_list_tools(
@@ -32,14 +29,13 @@ class _Refused(Middleware):
 
 
 def refusing_data_mcp() -> FastMCP:
-    """A data-mcp that fails every read and call."""
     server = FastMCP(name="data-mcp")
     server.add_middleware(_Refused())
     return server
 
 
 def unreachable_surface() -> ParentSurface:
-    """A real `ParentSurface` over a data-mcp that fails every read and call. Its
-    `list_tools` and `call_tool` raise the `ToolSurfaceUnavailableError` a failing
-    data-mcp gives, marked retryable because a later attempt may find it well."""
+    """A real `ParentSurface` over a data-mcp that fails every call, which raises a retryable
+    `ToolSurfaceUnavailableError`.
+    """
     return ParentSurface(servers=(refusing_data_mcp(),), executor=child_executor)

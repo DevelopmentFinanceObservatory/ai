@@ -19,7 +19,7 @@ from harness.pipeline.surface.context import (
     ledger_conversation_id,
 )
 from harness.settings import Settings
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.approvals import taken_approval, turn_approvals
 from harness.studio.routes.claim import (
     acquire_or_conflict,
@@ -63,14 +63,10 @@ from harness.wire.requests import (
 
 
 def _resume_refusal(standing: TurnStanding, turn_index: int) -> JSONResponse | None:
-    """The 409 `edit_conflict` a `/resume` of turn `turn_index`, the
-    conversation's latest turn, answers for `standing`, or `None` when the
-    resume claims the turn: a closed turn is no open turn to carry on, and a
-    turn paused on a question awaits its answer on `/interrupt`. A `CARRY`
-    the route carries on before its claim; after the claim it means another
-    client's answer landed in between, and the client reads the state again.
-    A `HELD` turn goes on to the claim, which answers the 409
-    `transient_unavailable` every claim conflict answers."""
+    """The 409 `edit_conflict` for `standing`, or `None` when the resume claims the turn. After the
+    claim, `CARRY` means another client's answer landed in between. A `HELD` turn goes on to the
+    claim, which answers the 409 every claim conflict answers.
+    """
     match standing.standing:
         case Standing.CLOSED:
             return _not_open_turn_response(turn_index)
@@ -85,13 +81,11 @@ def _resume_refusal(standing: TurnStanding, turn_index: int) -> JSONResponse | N
 def _cursor_standing(
     cursor: Cursor | None, state: ConversationState, *, lease_live: bool
 ) -> TurnStanding:
-    """Where `state`'s latest turn stands (`turn_standing`) by `cursor`, the
-    conversation's open turn (`TurnStore.open_cursor`), `None` once every
-    turn closed. An open cursor of another turn says nothing of the latest
-    one's, and a closed cursor of the latest turn stands as `None` does:
-    `StudioStore.load`, which ran first, recorded a turn whose cursor closed
-    under an open record when no lease was live, and a live lease holds the
-    turn whatever its cursor says."""
+    """Where `state`'s latest turn stands by the conversation's open `cursor`, `None` once every
+    turn closed. A closed cursor of the latest turn counts as `None`, since `StudioStore.load`
+    ran first and recorded a turn whose cursor closed under an open record when no lease was
+    live.
+    """
     current = cursor if cursor is not None and cursor.turn_index == state.turn_index else None
     return turn_standing(
         cursor_status=current.status if current is not None else None,
@@ -106,12 +100,10 @@ def _cursor_standing(
 
 
 def _carried_answer(response: Response, turn_index: int) -> Response:
-    """What `/resume` answers for the `/interrupt` retry it delegated a
-    carried answer to (`Standing.CARRY`): the stream, or a busy 409
-    `transient_unavailable`, as the retry answered, and the 409
-    `edit_conflict` `/resume` answers for any other refusal, a 404 for an
-    answer no longer pending, a 422, or a stale plan revision, since the
-    turn moved between the resume's read and the retry."""
+    """What `/resume` answers for the `/interrupt` retry it delegated an answer to: the stream or a
+    busy 409 as it came, and `edit_conflict` for any other refusal, since the turn moved between
+    the resume's read and the retry.
+    """
     if response.status_code == 409:
         refused = json.loads(bytes(response.body))
         if refused.get("error") != ErrorCode.EDIT_CONFLICT.value:
@@ -122,12 +114,10 @@ def _carried_answer(response: Response, turn_index: int) -> Response:
 
 
 def _not_open_turn_response(turn_index: int) -> JSONResponse:
-    """The 409 `edit_conflict` for a `/resume` of a turn that is not open."""
     return _resume_conflict(f"turn {turn_index} is not the conversation's open turn")
 
 
 def _resume_conflict(detail: str) -> JSONResponse:
-    """A `/resume` refused for the turn it names: 409 `edit_conflict`."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.EDIT_CONFLICT,
@@ -143,13 +133,12 @@ def _resume_conflict(detail: str) -> JSONResponse:
 def _answer_again(
     conversation_id: str, interrupt_id: str, pending: PendingInterrupt
 ) -> InterruptResponse:
-    """The `interrupt.response` that recorded `pending`'s answer, rebuilt
-    from what `/interrupt` stored (`PendingInterrupt.answer`), so a retry
-    of it carries the turn on as the client's own retry would. A switch
-    names the revision of the plan it switched on, the entry's own."""
+    """The `interrupt.response` that recorded `pending`'s answer, rebuilt from the stored answer, so
+    a retry of it carries the turn on as the client's would.
+    """
     answer = pending.answer or {}
     switch = answer.get("switch") or {}
-    # A stored answer is carried whole, whatever its length (`STORED_INTERRUPT`).
+    # A stored answer is accepted whole, whatever its length.
     return InterruptResponse.model_validate(
         {
             "kind": "interrupt.response",
@@ -168,8 +157,6 @@ def _answer_again(
 def build_resume(
     studio: StudioRunner, *, settings: Settings, interrupt: FunctionType
 ) -> FunctionType:
-    """The `POST /api/studio/resume` handler, bound to `studio`, `settings` and `interrupt`."""
-
     async def resume(  # noqa: PLR0911 -- one distinct refusal per claim guard the route enforces
         body: ResumeRequest,
         authorization: str | None = Header(default=None),
@@ -204,7 +191,9 @@ def build_resume(
         `_replay_pause` marks one, so the stream's closing write drops it on
         every ending but another client that leaves, which keeps it for the
         next resume."""
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
@@ -214,14 +203,12 @@ def build_resume(
         hold = await acquire_or_conflict(studio.store, principal, conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
-        # As in `/interrupt`: the working copy of the claim, whose trace
-        # records how the request let go of it, the segment the claim save
-        # claims, and that segment while the save runs (`saving`).
+        # For `release_claim`, should the request let go before its stream starts.
         claiming: ConversationState | None = None
         segment_id: str | None = None
         saving: str | None = None
-        # The answer a client left before the turn took it, carried on as a
-        # retry of it once this request let go of the conversation.
+        # The answer a client left before the turn took it, retried once this request let go of the
+        # conversation.
         carry: InterruptResponse | None = None
         try:
             name_callers(principal, conversation_id, end_caller)
@@ -232,8 +219,7 @@ def build_resume(
                 hold.release()
                 return unknown_conversation_response(conversation_id)
             if await studio.store.stop_live(principal, conversation_id):
-                # A Stop live for the turn closes it, which leaves no turn to
-                # carry on.
+                # A Stop live for the turn closes it, which leaves no turn to carry on.
                 return await answer_after_stop(
                     studio,
                     principal,
@@ -248,9 +234,8 @@ def build_resume(
                 lease_live=studio.store.lease_live(principal, conversation_id),
             )
             if body.turn_index == conversation.turn_index and standing.standing is Standing.CARRY:
-                # A client left after its answer was recorded and before the
-                # turn took it: carry the turn on as a retry of that answer
-                # does, which claims the conversation itself.
+                # A client left after its answer was recorded and before the turn took it. A retry
+                # of that answer carries the turn on and claims the conversation itself.
                 assert cursor is not None and cursor.pause is not None
                 found = pause_entry(conversation.pending, cursor.pause.interrupt_id)
                 assert found is not None
@@ -280,8 +265,7 @@ def build_resume(
                         ),
                     )
                 claiming = work
-                # The resumed turn keeps who asked it, and names its own id, as
-                # an `/interrupt` resume does.
+                # The resumed turn keeps who asked it.
                 current_turn_id.set(work.trace_id)
                 set_supplied_turn(work.trace_id)
                 surface = cursor.state.get("surface") if cursor is not None else None
@@ -331,8 +315,7 @@ def build_resume(
             raise
 
         if carry is not None:
-            # The retry claims the conversation itself, outside this
-            # request's cleanup, which holds no claim of its own here.
+            # Outside this request's cleanup, since the retry claims the conversation itself.
             return _carried_answer(
                 await interrupt(
                     carry,
@@ -349,8 +332,7 @@ def build_resume(
             claimed = await studio.turns.open_cursor(principal, conversation_id)
             live = studio.store.current(principal, conversation_id)
             assert live is not None
-            # The claim is this request's own lease, so it holds nothing
-            # against the resume.
+            # The live lease is this request's, so it does not count against the resume.
             standing = _cursor_standing(claimed, live, lease_live=False)
             refusal = (
                 _resume_refusal(standing, body.turn_index)
@@ -368,9 +350,8 @@ def build_resume(
             for pending in left:
                 pending.resuming_segment = segment_id
             if standing.standing is Standing.REPLAY:
-                # No entry holds the pause the cursor stands on: send it
-                # again with no node run, and its stream's closing write
-                # stores the entry the next answer answers.
+                # No entry has the pause the cursor stands on: send it again with no node run, and
+                # the stream's closing write stores the entry the next answer answers.
                 assert claimed.pause is not None
                 return await _replay_pause(
                     studio,
@@ -417,9 +398,7 @@ def build_resume(
                 and answered.answer.get("decision") == InterruptDecision.APPROVE.value
                 else None
             )
-            # An approval the turn took before its client left goes out
-            # first, with every other the turn recorded, since the page may
-            # have read none of them.
+            # Approvals the turn took go out first, since the page may have read none of them.
             taken = taken_approval(conversation, claimed, approving)
             # The segment's owner takes the lease and the lock hold from here on.
             return run_segment(

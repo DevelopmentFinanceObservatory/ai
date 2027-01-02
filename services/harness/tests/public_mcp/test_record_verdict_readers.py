@@ -1,7 +1,7 @@
-"""What a cold chart row reader answers for each outcome of reading a `spec_` frame's mint
-record (`common.materialisation.records.record_verdict`), and the modules that read one.
-A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
-`test_every_reader_of_a_verdict_is_known`."""
+"""What each cold chart row reader answers for each outcome of a frame's mint record.
+
+A new outcome or a new reader fails here until it is listed.
+"""
 
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ def _record(**options: object) -> MintRecord:
     )
 
 
-# Each outcome, and the reason the rows are not read. Only a record that names a possible
-# historical pair lets the reader ask for its certification, which this service refuses.
+# Only a record naming a possible historical pair lets the reader ask for its certification, which
+# this service refuses.
 _TABLE: dict[str, tuple[RecordOutcome, str]] = {
     "read": (_record(), "version_unknown"),
     "unknown-rendering": (_record(currency="EUR"), "version_unknown"),
@@ -106,7 +106,7 @@ def test_the_table_covers_every_outcome() -> None:
 
 
 def test_every_reader_of_a_verdict_is_known() -> None:
-    """A module that reads a frame's record reads its verdict, and no outcome itself."""
+    """No reader may read an outcome itself."""
     root = Path(__file__).resolve().parents[4]
     readers: set[str] = set()
     outcome_readers: set[str] = set()

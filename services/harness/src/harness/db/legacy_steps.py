@@ -1,28 +1,9 @@
-"""Stored plans, submissions and run records rewritten to name each step's op by its bare name.
+"""Rewrites stored plans, submissions and run records to name each step's op by its bare name, and
+recomputes the revisions, keys and digests the legacy rows were stored under.
 
-A step stored in the legacy shape names its tool as `{"server", "name"}`; the op
-shape names it as `"op": name`. The `migrate_*` functions rewrite JSON in either
-shape to the op shape and leave everything else as stored. `migrate_step` is the
-one rule for a step, and plans and submissions go through it. A run record's
-outcome names its steps' tools in three holders, which take the same op.
-
-Each legacy tool becomes the op of the same name, and a step keeps its pins.
-`_LEGACY_SERVERS` is the frozen record of the tools a legacy step could name and
-the server each ran on; a step naming another tool, or a known tool on another
-server, is refused.
-
-`legacy_revision`, `legacy_key` and `legacy_digest` recompute, from legacy rows,
-the plan revision, run key and submission digest they were stored under, so a
-rewrite can check a row before changing it. Each hashes the stored JSON as
-stored, under the rules its writer hashed by, and validates nothing, since a
-model's validators can rewrite what they read.
-
-Stored JSON is read against the shapes frozen in this module (`_SHAPES`, `_TAGS`,
-`_WHEN_SET`, `_HISTORICAL_DEFAULTS` and `_REQUIRED`) and never against a live
-model, so a later change to a model leaves what a stored row reads as unchanged.
-
-Every function is pure and offline. A value neither shape reads raises
-`UnreadablePlanError`, which names the field path and an `UnreadableCode`.
+Stored JSON is read against the shapes frozen in this module and never against a live model, so a
+later change to a model leaves what a stored row reads as unchanged. Hashes cover the JSON as stored
+and nothing is validated, since a model's validators can rewrite what they read.
 """
 
 from __future__ import annotations
@@ -37,7 +18,8 @@ from typing import Final, override
 from common.canonical import canonical_digest
 from pydantic import JsonValue
 
-# Every tool a legacy step or run record could name, with the server it ran on.
+# Every tool a legacy step or run record could name, with the server it ran on. Any other pairing is
+# refused.
 _LEGACY_SERVERS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "search": "data-mcp",
@@ -57,26 +39,18 @@ _LEGACY_SERVERS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
-# The plan fields `harness.plan.model.plan.plan_revision` leaves out of a revision.
 _UNREVISED: Final = frozenset({"status", "approved_revision", "approved_at"})
 
-# --- the stored shapes, frozen -----------------------------------------------------
-#
-# Stored history is read against these tables alone, never against a live model, so
-# a later change to a model leaves what a stored row reads as unchanged. Each table
-# only grows.
+# Each table below only grows, since stored history is read against it.
 
 
 def _fields(plain: str, /, **nested: str) -> Mapping[str, str | None]:
-    """A model's declared fields: those in `plain` hold no model, and each in `nested`
-    holds the models its shape names (`_SHAPES`)."""
     return MappingProxyType({**dict.fromkeys(plain.split()), **nested})
 
 
-# Every model a stored plan, submission or run record holds, by name, with each
-# field it declares. A field holding models names them by its shape: `A|B` for an
-# object dumped from one of the models, `[A|B]` for a list of them, `{A|B}` for a
-# mapping to them, and `{[A]}` for a mapping to lists of them.
+# Every model in stored rows, by name, with each field it declares. A shape is `A|B` for an object
+# dumped from one of the models, `[A|B]` for a list of them, `{A|B}` for a mapping to them, and
+# `{[A]}` for a mapping to lists of them.
 _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
     {
         "Plan": _fields(
@@ -179,7 +153,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             rolling="RollingWindow",
         ),
         "ShareOfRequirement": _fields(
-            "kind id decision_ids axis denominator_scope over",
+            "kind id decision_ids axis denominator_scope denominator_axis over",
             numerator="RequirementSide",
             denominator="RequirementSide",
         ),
@@ -306,7 +280,9 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             rolling="RollingWindow",
         ),
         "ShareOfOperation": _fields(
-            "kind id requirement_id axis denominator_scope", numerator="Side", denominator="Side"
+            "kind id requirement_id axis denominator_scope denominator_axis",
+            numerator="Side",
+            denominator="Side",
         ),
         "QuotientOfOperation": _fields(
             "kind id requirement_id axis denominator_axis", numerator="Side", denominator="Side"
@@ -359,8 +335,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
     }
 )
 
-# The `Literal` fields of each model that shares a field with another model, with
-# the values each may hold; they tell the models of a union apart.
+# What tells the models of a union apart.
 _TAGS: Final[Mapping[str, Mapping[str, tuple[JsonValue, ...]]]] = MappingProxyType(
     {
         "Accepted": {"kind": ("accepted",)},
@@ -404,8 +379,8 @@ _TAGS: Final[Mapping[str, Mapping[str, tuple[JsonValue, ...]]]] = MappingProxyTy
     }
 )
 
-# The fields hashed only once set (`dfo_analysis_engine.spec.hashed_fields.HASHED_WHEN_SET`),
-# by model and field, with the default at which their writer left them out.
+# The fields hashed only once set (`dfo_analysis_engine.spec.hashed_fields.HASHED_WHEN_SET`), with
+# the default at which their writer left them out.
 _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
     {
         ("Plan", "declined"): [],
@@ -441,7 +416,9 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("GrowthRequirement", "rolling"): None,
         ("RankRequirement", "limit"): None,
         ("RankRequirement", "rolling"): None,
+        ("ShareOfRequirement", "denominator_axis"): None,
         ("ShareOfRequirement", "over"): None,
+        ("ShareOfOperation", "denominator_axis"): None,
         ("QuotientRequirement", "over"): None,
         ("Decline", "ask_ref"): None,
         ("AskBreakdown", "over"): [],
@@ -506,9 +483,8 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
     }
 )
 
-# Earlier defaults of fields hashed only once set, by model and field, where a field
-# was removed, retyped or given another default. A stored field equal to one was
-# left out of its writer's hash, as one at its `_WHEN_SET` default is.
+# Earlier defaults of fields hashed only once set, where a field was removed, retyped or given
+# another default. Their writer left these out of its hash too.
 _HISTORICAL_DEFAULTS: Final[Mapping[tuple[str, str], tuple[JsonValue, ...]]] = MappingProxyType(
     {
         ("ComparisonRequirement", "accept_provider_difference"): (False,),
@@ -537,20 +513,19 @@ _REQUIRED: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     }
 )
 
-# The shape of a run record's `outcome`, which `RunRecord` declares as any JSON.
+# `RunRecord` declares `outcome` as any JSON.
 _OUTCOME: Final = "Accepted|MethodChoiceNeeded|Refused|RediscoveryNeeded"
 
 # The largest integer canonical JSON (RFC 8785) encodes exactly.
 _LARGEST_EXACT_INTEGER: Final = 2**53 - 1
 
-# How deep a stored value may nest. A plan nests a few dozen levels, and a deeper
-# value is refused at its path well before Python's recursion limit.
+# A plan nests a few dozen levels. A deeper value is refused at its path well before Python's
+# recursion limit.
 _MAX_DEPTH: Final = 200
 
 _OUTCOME_KINDS: Final = frozenset(
     {"accepted", "method_choice_needed", "refused", "rediscovery_needed"}
 )
-# The outcome kinds that name the step they stopped at by its tool.
 _STOPPED_AT_A_STEP: Final = frozenset({"method_choice_needed", "rediscovery_needed"})
 
 
@@ -575,10 +550,9 @@ class UnreadableCode(StrEnum):
 class UnreadablePlanError(ValueError):
     """A stored plan, submission or run record that neither step shape reads.
 
-    `path` is the field that fails, dotted with list indexes (`workflow.steps[2].tool`),
-    with `[key]` standing for a key stored under a field that maps keys to values,
-    and empty for the stored value as a whole. `code` says why. The message holds
-    the path and a reason alone, since a stored value or key can hold a user's words.
+    `path` is the dotted field that fails (`workflow.steps[2].tool`), with `[key]` for a key of a
+    mapping, and empty for the whole value. The message has the path and a reason alone, since a
+    stored value or key can have a user's words.
     """
 
     def __init__(self, path: str, code: UnreadableCode, reason: str) -> None:
@@ -593,30 +567,14 @@ class UnreadablePlanError(ValueError):
 
 
 def migrate_step(raw_step: JsonValue) -> dict[str, JsonValue]:
-    """`raw_step`, a workflow step in either shape, in the op shape.
-
-    A legacy step's `tool` becomes `op`, its name, in the same place, and every
-    other field, its pins included, stays as stored. A step already in the op shape
-    is returned unchanged.
-
-    Raises:
-        UnreadablePlanError: If `raw_step` names its op in neither shape, names a
-            tool or op `_LEGACY_SERVERS` does not list, names a tool on another server
-            than it ran on, or holds a value
-            canonical JSON cannot encode or nests too deeply.
+    """`raw_step`, in either shape, in the op shape, with every other field as stored. Raises
+    `UnreadablePlanError` when it is in neither shape or names a tool on another server than it
+    ran on.
     """
     return _migrate_step(raw_step, "")
 
 
 def migrate_plan(raw: JsonValue) -> dict[str, JsonValue]:
-    """The plan `raw` holds, as an object or a JSON string, with every workflow step
-    in the op shape (`migrate_step`) and nothing else changed.
-
-    Raises:
-        UnreadablePlanError: If `raw` is no JSON object, lacks a field every `Plan`
-            holds, holds a value canonical JSON cannot encode, nests too deeply, or
-            its workflow or a step is in neither shape.
-    """
     plan = _loaded(raw)
     _require_fields(plan, "Plan")
     _check(plan, "Plan", "", canonical=True)
@@ -627,24 +585,9 @@ def migrate_plan(raw: JsonValue) -> dict[str, JsonValue]:
 
 
 def migrate_run_record(raw: JsonValue) -> dict[str, JsonValue]:
-    """The run record `raw` holds (`harness.pipeline.execution.ledger.RunRecord`), as an
-    object or a JSON string, with every tool holder in its outcome naming its op by
-    its bare name.
-
-    The holders are each `StepRecord` (an accepted outcome's `steps`, any outcome's
-    `completed`), a `MethodChoiceNeeded` and a `RediscoveryNeeded`, at any depth of
-    `also_stopped`. Each takes the op a plan step naming the same tool takes.
-
-    Only the tool holders change. `authorisation.approved_revision`,
-    `outcome.revision`, `idempotency_key`, `submission_digest` and the call names in
-    `attempts` stay as stored. `legacy_key` and `legacy_digest` recompute the stored
-    key and digest from the legacy rows. A record is not hashed, so its depth is
-    checked and its values are not.
-
-    Raises:
-        UnreadablePlanError: If `raw` is no JSON object, lacks a field every
-            `RunRecord` holds, nests too deeply, or its outcome or a tool holder is in
-            neither shape.
+    """The run record with every tool holder in its outcome naming its op by its bare name.
+    Revisions, key, digest and the call names in `attempts` stay as stored. A record is not
+    hashed, so its depth is checked and its values are not.
     """
     record = _loaded(raw)
     _require_fields(record, "RunRecord")
@@ -658,42 +601,20 @@ def migrate_run_record(raw: JsonValue) -> dict[str, JsonValue]:
 
 
 def legacy_revision(raw_plan: JsonValue) -> str:
-    """The revision the stored plan `raw_plan` was stored under
-    (`harness.plan.model.plan.plan_revision`).
-
-    It hashes the stored JSON as stored, less the fields a revision leaves out and
-    each field its writer hashed only once set that holds its `_WHEN_SET` default
-    or one in `_HISTORICAL_DEFAULTS`. Nothing is validated.
-
-    Raises:
-        UnreadablePlanError: If `raw_plan` is no JSON object, or holds a value
-            canonical JSON cannot encode or nests too deeply.
-    """
+    """The revision the stored plan `raw_plan` was stored under."""
     return canonical_digest(legacy_revision_content(raw_plan))
 
 
 def legacy_revision_content(raw_plan: JsonValue) -> JsonValue:
-    """The content `legacy_revision` hashes: the stored plan `raw_plan` less the
-    fields a revision leaves out, each field its writer hashed only once set at its
-    default dropped. Raises what `legacy_revision` raises."""
     stored = _loaded(raw_plan)
     revised = {key: value for key, value in stored.items() if key not in _UNREVISED}
     return walked(revised, "Plan", "", 0, drop_unset=True, canonical=True)
 
 
 def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
-    """The `submission_digest` a run `record` was admitted under, recomputed from its
-    stored `submission` and its authorisation's source policy
-    (`harness.pipeline.execution.ledger.submission_digest`).
-
-    The submission is hashed as `legacy_revision` hashes a plan, its when-set fields
-    at their default left out. The source policy is hashed whole, as its writer
-    dumped it.
-
-    Raises:
-        UnreadablePlanError: If the record or the submission is no JSON object, the
-            record holds no source policy, or either holds a value canonical JSON
-            cannot encode or nests too deeply.
+    """The `submission_digest` a run `record` was admitted under. The source policy is hashed whole,
+    as its writer dumped it, while the submission leaves out its when-set fields at their
+    default.
     """
     authorisation = _member(_loaded(record), "authorisation", "")
     policy = _member(authorisation, "source_policy", "authorisation")
@@ -708,26 +629,12 @@ def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
 
 
 def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> str:
-    """The `idempotency_key` a run `record` was admitted under, recomputed at
-    generation 0 as its writer computed it.
+    """The `idempotency_key` a run `record` was admitted under, at generation 0.
 
-    The key is the SHA-256 of the canonical JSON of caller, conversation id, task
-    and generation, cut to 32 hex digits behind `rk_`. A run under a plan approval
-    (`harness.pipeline.execution.entry.approved_work`) is keyed by its
-    approver for the approved revision. A run under a request authorisation, which
-    ran one reviewed recipe without a plan, was keyed by the principal whose turn
-    ran it for `direct:<recipe_id>:<recipe_revision>:<submission_digest>`, the
-    digest the record stores. `legacy_digest` checks that digest separately.
-
-    `principal` is the `principal` column of the run's `conversations` row (the row
-    `runs.conversation` names). `conversation_id` is the ledger conversation id the
-    run was admitted under:
-    `harness.pipeline.surface.context.ledger_conversation_id` of the principal and
-    that row's `conversation_id`.
-
-    Raises:
-        UnreadablePlanError: If the record holds no authorisation of a known kind,
-            or one lacking a field its key is built from.
+    A run under a plan approval is keyed by its approver for the approved revision. A run under a
+    request authorisation is keyed by the principal whose turn ran it. `principal` is the column of
+    the run's `conversations` row, and `conversation_id` the `ledger_conversation_id` of it and that
+    row's `conversation_id`.
     """
     stored = _loaded(record)
     authorisation = _member(stored, "authorisation", "")
@@ -751,7 +658,6 @@ def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> st
 
 
 def _run_key(*, caller: str, conversation_id: str, task: str) -> str:
-    """The run key `harness.pipeline.execution.ledger.idempotency_key` writes at generation 0."""
     content = {
         "caller": caller,
         "conversation_id": conversation_id,
@@ -759,9 +665,6 @@ def _run_key(*, caller: str, conversation_id: str, task: str) -> str:
         "generation": 0,
     }
     return f"rk_{canonical_digest(content)[:32]}"
-
-
-# --- steps ----------------------------------------------------------------------
 
 
 def _migrate_workflow(workflow: JsonValue, path: str) -> dict[str, JsonValue]:
@@ -783,11 +686,8 @@ def _migrate_step(step: JsonValue, path: str) -> dict[str, JsonValue]:
     return holder if name is None else _named(holder, name)
 
 
-# --- run records ----------------------------------------------------------------
-
-
 def _migrate_outcome(outcome: JsonValue, path: str) -> dict[str, JsonValue]:
-    """`outcome` with every tool holder renamed; `_check` has bounded its depth."""
+    """`_check` has bounded the depth of `outcome`."""
     migrated = _holder(outcome, path)
     kind = migrated.get("kind")
     if not isinstance(kind, str) or kind not in _OUTCOME_KINDS:
@@ -813,18 +713,13 @@ def _migrate_outcome(outcome: JsonValue, path: str) -> dict[str, JsonValue]:
 
 
 def _renamed(holder: JsonValue, path: str) -> dict[str, JsonValue]:
-    """A record's tool holder naming its op as a plan step naming the same tool does."""
     read = _holder(holder, path)
     name = _legacy_name(read, path)
     return read if name is None else _named(read, name)
 
 
-# --- shapes ---------------------------------------------------------------------
-
-
 def _legacy_name(holder: Mapping[str, JsonValue], path: str) -> str | None:
-    """The legacy tool name `holder` names, checked against `_LEGACY_SERVERS`; `None`
-    when `holder` is in the op shape."""
+    """The legacy tool name `holder` names, or `None` when it is in the op shape."""
     if ("tool" in holder) == ("op" in holder):
         raise UnreadablePlanError(
             path, UnreadableCode.NO_SINGLE_NAME, "must name its op by one of `tool` and `op`"
@@ -858,7 +753,6 @@ def _legacy_name(holder: Mapping[str, JsonValue], path: str) -> str | None:
 
 
 def _named(holder: Mapping[str, JsonValue], op: str) -> dict[str, JsonValue]:
-    """`holder` with its `tool` replaced, in place, by `op`."""
     return {
         ("op" if key == "tool" else key): (op if key == "tool" else value)
         for key, value in holder.items()
@@ -866,19 +760,15 @@ def _named(holder: Mapping[str, JsonValue], op: str) -> dict[str, JsonValue]:
 
 
 def _require_fields(stored: Mapping[str, JsonValue], model: str) -> None:
-    """Refuse `stored` unless it holds every field `_REQUIRED` lists for `model`."""
     for name in _REQUIRED[model]:
         if name not in stored:
             raise UnreadablePlanError(name, UnreadableCode.MISSING_FIELD, "is missing")
 
 
-# --- walking stored JSON ----------------------------------------------------------
-
-
 def _check(value: JsonValue, shape: str | None, path: str, *, canonical: bool) -> None:
-    """Refuse `value` where it nests more than `_MAX_DEPTH` levels and, with
-    `canonical`, where it holds a value canonical JSON cannot encode, at the path
-    `walked` names."""
+    """Refuse `value` where it nests too deeply and, with `canonical`, where canonical JSON cannot
+    encode it.
+    """
     walked(value, shape, path, 0, drop_unset=False, canonical=canonical)
 
 
@@ -891,19 +781,9 @@ def walked(
     drop_unset: bool,
     canonical: bool,
 ) -> JsonValue:
-    """Stored `value`, read against `shape`, the models `_SHAPES` names for it or
-    `None` where it names none, and checked at every level.
-
-    With `drop_unset`, each model field hashed only once set that holds its
-    `_WHEN_SET` default or a default in `_HISTORICAL_DEFAULTS` is left out, as
-    `dfo_analysis_engine.spec.hashed_fields.revision_content` leaves it out. Everything
-    else is kept as stored, a key no model declares included. With `canonical`, a
-    non-finite number, an integer beyond 2**53 - 1, and a string or key that is not
-    valid UTF-8 are refused.
-
-    Raises:
-        UnreadablePlanError: For a value nesting more than `_MAX_DEPTH` levels, or,
-            with `canonical`, a value canonical JSON cannot encode.
+    """Stored `value` read against `shape`, and checked at every level. With `drop_unset`, each
+    field its writer hashed only once set is left out at its default, and everything else stays
+    as stored, a key no model declares included.
     """
     if depth > _MAX_DEPTH:
         raise UnreadablePlanError(path, UnreadableCode.NESTS_TOO_DEEP, "nests too deeply")
@@ -979,7 +859,6 @@ def _walked_model(
 
 
 def _require_canonical(value: JsonValue, path: str) -> None:
-    """Refuse a scalar canonical JSON (RFC 8785) cannot encode."""
     if isinstance(value, str):
         _require_utf8(value, path)
     elif isinstance(value, float) and not math.isfinite(value):
@@ -1004,7 +883,6 @@ def _require_utf8(text: str, path: str) -> None:
 
 
 def _at_a_default(model: str, key: str, member: JsonValue) -> bool:
-    """Whether stored `member` of `model`'s `key` sat at a default its writer left out."""
     defaults = list(_HISTORICAL_DEFAULTS.get((model, key), ()))
     if (model, key) in _WHEN_SET:
         defaults.append(_WHEN_SET[model, key])
@@ -1019,19 +897,14 @@ def _same_json(left: JsonValue, right: JsonValue) -> bool:
 
 
 def _inner(shape: str | None, brackets: str) -> str | None:
-    """The shape of each member of a value of `shape`, when `shape` is a list (`[]`)
-    or a mapping (`{}`) as `brackets` asks; `None` otherwise."""
     if shape is not None and shape[0] == brackets[0] and shape[-1] == brackets[1]:
         return shape[1:-1]
     return None
 
 
 def _model_for(value: Mapping[str, JsonValue], shape: str | None) -> str | None:
-    """The model among those `shape` names that `value` was dumped from, or `None`.
-
-    Models are told apart by their `_TAGS` (a requirement's `kind`), then by which
-    models declare every key `value` holds. Models neither rule tells apart read as
-    no model.
+    """The model among those `shape` names that `value` was dumped from, or `None` when neither the
+    `_TAGS` nor the declared keys tell them apart.
     """
     if shape is None or shape[0] in "[{":
         return None
@@ -1046,16 +919,11 @@ def _model_for(value: Mapping[str, JsonValue], shape: str | None) -> str | None:
 
 
 def _tags_agree(value: Mapping[str, JsonValue], model: str) -> bool:
-    """Whether `value` holds each tag of `model` at one of its values."""
     tags = _TAGS.get(model, {})
     return bool(tags) and all(value.get(name) in allowed for name, allowed in tags.items())
 
 
-# --- reading --------------------------------------------------------------------
-
-
 def _loaded(raw: JsonValue) -> dict[str, JsonValue]:
-    """`raw`, a JSON object or a JSON string of one, as a fresh top-level dict."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)

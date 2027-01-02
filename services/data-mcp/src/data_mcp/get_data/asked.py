@@ -1,18 +1,8 @@
 """The dataset a `get_data` call asks for when it asks for more than `spec_id` as it stands.
 
-A `scope` is an edit of the stored dataset and stays a base dataset
-(`data_mcp.get_data.scope`). `stat_vars` "sum" and a `breakdown` are calculations: one
-`aggregate` over the dataset, edited first where the call sets a `scope` too, which route 5
-stores as a derived dataset (`common.apis.derive`). Either way the call then reads the latest
-version of the dataset it arrived at as `data_mcp.get_data.version_path` reads any other, so
-the frame, the digest and a background call work the same.
-
-The steps of a calculation name a role by the word of its side, `provider`, `recipient` or
-`place`, and `period` for a dataset with none (`_calculate`). An `aggregate` keeps the period
-and the roles it names, and adds up the statistical variables and every other role. A provider or a
-recipient the definition leaves unstated is added up without the totals a source publishes for
-groups of them, which dfo-apis leaves out, and the result says so (`_unstated_notes`). Places the
-calculation cannot keep apart are refused, since groups of places overlap.
+A `scope` is an edit of the stored dataset. A sum or a `breakdown` is one `aggregate` over the
+edited dataset, which adds up the statistical variables and every role it does not name. Places it
+cannot keep apart are refused, since groups of places overlap.
 """
 
 from __future__ import annotations
@@ -80,21 +70,19 @@ from data_mcp.upstream.errors import UpstreamError
 
 _TOOL = "get_data"
 
-# The name of the one input of a calculation, and of its one step.
 _INPUT = "data"
 _STEP = "total"
 
 # An example of the group totals a source publishes on each side of a flow.
 _GROUP_TOTALS = {"provider": "all donors", "recipient": "all developing countries"}
 
-# What to do for a breakdown the dataset cannot give.
 _SEARCH_GROUPS = (
     "Search again naming the groups to compare, such as health and education, and break that "
     "dataset down"
 )
 
-# The argument each part of an edit is (`common.reading.v2_refusals`), and the pointer of each
-# part a cause names as the one at fault.
+# The argument each part of an edit is, and the pointer of each part a cause names as the one at
+# fault.
 _NAMES: Mapping[str, str] = {
     "places": "scope.entities",
     "window": "scope.window",
@@ -112,16 +100,15 @@ _AT: Mapping[str, str] = {
 def changes_dataset(
     *, scope: GetDataScope | None, stat_vars: str, breakdown: Breakdown | None
 ) -> bool:
-    """Whether the call asks for more than the stored dataset as it stands."""
     return sets_a_member(scope) or stat_vars == "sum" or breakdown is not None
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Calculation:
-    """A stored calculation over a base dataset. `argument` is the `get_data` argument that
-    asked for it, `by` the words of the roles it keeps apart, and `read` the version of the
-    base dfo-apis named as its latest before the build. `sources` holds the facts of each
-    version of the base read so far, by its id."""
+    """`argument` is the `get_data` argument that asked for the calculation. `read` is the version
+    of the base dfo-apis named as its latest before the build. `sources` has the facts of each
+    version of the base read so far.
+    """
 
     posted: PostedDerive
     argument: str
@@ -144,10 +131,9 @@ async def read_asked(
     background: bool,
     starts_only: bool,
 ) -> ToolResult:
-    """`get_data`'s result for `spec_id` under the `scope`, sum or `breakdown` a call sets, or
-    its refusal. With `background` no request waits for a build, and with `starts_only` the
-    call starts the build of the dataset it arrives at and reads nothing
-    (`version_path.request_in_background`)."""
+    """With `background` no request waits for a build, and with `starts_only` the call starts the
+    build and reads nothing.
+    """
     argument = "breakdown" if breakdown is not None else "stat_vars"
 
     async def read(
@@ -223,13 +209,13 @@ async def _found(
     breakdown: Breakdown | None,
     deadline: CallDeadline,
 ) -> tuple[BaseDataset, _Calculation | None, str | None]:
-    """The base dataset the call names under its `scope`, and the calculation over it that a
-    sum or a `breakdown` asks for, both stored and neither built. A sum of a dataset that
-    does not say it has several variables is left to the caller, who can count them.
+    """Both stored and neither built. A sum of a dataset that does not say it has several variables
+    is left to the caller, who can count them.
 
-    A dataset that holds one code of the system is broken down at a level below the code where
-    the code has codes there. Any other breakdown of it has one group, the dataset itself, and
-    comes back as the base dataset with the note that says so."""
+    A dataset with one code of the system is broken down only at a level below the code. Any other
+    breakdown of it has one group, the dataset itself, and comes back as the base dataset with a
+    note.
+    """
     try:
         async with asyncio.timeout(_left(deadline, current_call_budget().pre_mint_reserve_s)):
             base = await base_dataset(client, spec_id, scope=scope, deadline=deadline)
@@ -264,7 +250,6 @@ def _slots(definition: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _codes(binding: object) -> list[str]:
-    """The codes a slot's `binding` names: none where the slot is open."""
     members = binding.get("set") if isinstance(binding, dict) else [binding]
     return [code for code in members or () if isinstance(code, str)]
 
@@ -276,8 +261,7 @@ def _several_variables(base: BaseDataset) -> bool:
 
 
 def _columns(base: BaseDataset) -> dict[str, str]:
-    """The state of each column a step over `base` can name, by its word. Refuses a dataset no
-    calculation can read."""
+    """Refuses a dataset no calculation can read."""
     if base.as_input is None:
         raise invalid(
             "/spec_id",
@@ -299,17 +283,13 @@ async def _calculate(
     made_from: Mapping[str, Any] | None = None,
     deadline: CallDeadline,
 ) -> _Calculation:
-    """Store the sum of `base`'s series, or its `breakdown`. `made_from` is the facts of the
-    base's version, where the caller has them. Else those of its latest version are read where
-    dfo-apis names one, so a total over unnamed places is refused before it is built.
+    """Store the sum of `base`'s series, or its `breakdown`. `made_from` is the facts of the base's
+    version. They are read here where the caller has none, so a total over unnamed places is
+    refused before it is built.
 
-    A calculation keeps apart the lines of each role the definition binds or opens. A
-    definition that names none covers every place where its measure is observed at places, which
-    `as_input` then states as a key, and is one total otherwise. A breakdown is by a code system
-    `as_input` states.
-
-    The rows are the dataset's own, added up by code, so parties and years with no figure refuse
-    nothing: the step states `allow_sparse`, and dfo-apis warns how many have one."""
+    The step states `allow_sparse`: the rows are the dataset's, added up by code, so parties and
+    years with no figure refuse nothing, and dfo-apis warns how many have one.
+    """
     columns, place = _columns(base), ROLE_WORDS["place"]
     if breakdown is not None and breakdown.code_system not in columns:
         raise _lists_no_codes(breakdown)
@@ -351,8 +331,6 @@ async def _read_source(
     *,
     deadline: CallDeadline,
 ) -> None:
-    """Add to the `calculation`'s `sources` the facts of the version of the base that the build
-    `facts` states was made from."""
     inputs = facts.get("inputs")
     built = inputs.get(_INPUT) if isinstance(inputs, dict) else None
     if isinstance(built, str) and built not in calculation.sources:
@@ -362,7 +340,6 @@ async def _read_source(
 
 
 def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """What the version `made_from` states varies in its data."""
     stated = made_from.get("dimensions")
     if not isinstance(stated, list):
         raise Refused(
@@ -374,7 +351,6 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
-    """The roles of the base `made_from` states that a total by `by` does not keep apart."""
     return [
         entry
         for entry in _dimensions(made_from)
@@ -383,8 +359,7 @@ def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[st
 
 
 def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
-    """The roles of the base `made_from` states that a total by `by` adds up: those outside
-    `by` with several members or with no count."""
+    """Those outside `by` with several members or with no count."""
     return [
         entry
         for entry in _left_out(made_from, by)
@@ -395,8 +370,7 @@ def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[st
 def _unstated_notes(
     made_from: Mapping[str, Any], by: Collection[str], *, facts: Mapping[str, Any]
 ) -> list[str]:
-    """What the total by `by` whose version has `facts` covers on each side of the flow the
-    definition leaves unstated. The digest names the group totals the facts state as left out."""
+    """What the total covers on each side of the flow the definition leaves unstated."""
     if not reads_parties_alone(facts):
         return []
     return [
@@ -407,8 +381,7 @@ def _unstated_notes(
 
 
 def _check_total(made_from: Mapping[str, Any], by: Collection[str], *, argument: str) -> None:
-    """Refuse a total that adds up places the call has not been told of: a place the base
-    `made_from` states, outside `by`, with several members or with no count."""
+    """Refuse a total that adds up places the call has not been told of."""
     for entry in _added_up(made_from, by):
         word, count = word_of(str(entry.get("name"))), entry.get("count")
         if word != ROLE_WORDS["place"]:
@@ -422,8 +395,9 @@ def _check_total(made_from: Mapping[str, Any], by: Collection[str], *, argument:
 
 
 def _one_code(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None:
-    """The one code of the `breakdown`'s system the dataset holds, `None` where it lists several
-    or leaves the system out. Refuses a system it states no code of."""
+    """`None` where the dataset lists several codes or leaves the system out. Refuses a system it
+    states no code of.
+    """
     slots, system = _slots(definition), breakdown.code_system
     if system not in slots:
         return None
@@ -433,8 +407,7 @@ def _one_code(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None
 
 
 def _lists_no_codes(breakdown: Breakdown) -> Refused:
-    """The refusal of a `breakdown` by a system the dataset has no codes of that add up. It
-    names no other system of the dataset, since the codes of some overlap."""
+    """It names no other system of the dataset, since the codes of some overlap."""
     return invalid(
         "/breakdown/code_system",
         f"this dataset lists no {breakdown.code_system} codes that add up. {_SEARCH_GROUPS}, or "
@@ -445,9 +418,9 @@ def _lists_no_codes(breakdown: Breakdown) -> Refused:
 async def _one_group(
     client: UpstreamClient, code: str, breakdown: Breakdown, *, deadline: CallDeadline
 ) -> str | None:
-    """The note on a `breakdown` of a dataset that holds `code` alone, where its one group is
-    the whole dataset, and `None` where the level is below the code and the code has codes
-    there. Refuses a level above the code, whose group the dataset holds only part of."""
+    """The note that the breakdown's one group is the whole dataset, or `None` where the code has
+    codes at the level. Refuses a level above the code, whose group the dataset has only part of.
+    """
     system, asked = breakdown.code_system, breakdown.level
     place = await code_level(client, code, deadline=deadline)
     if place is None:
@@ -479,8 +452,7 @@ async def _one_group(
 
 
 def _undivided(base: BaseDataset, breakdown: Breakdown, frame: RegisteredFrame) -> str | None:
-    """The note on a `breakdown` below the one code `base` holds, where every row of its `frame`
-    is on that code. The code system has codes below it (`_one_group`), and the data has none."""
+    """The note where the code system has codes below the one `base` has, and the data has none."""
     code = _one_code(base.definition, breakdown)
     held = frame.alone.get(f"stat_var_{breakdown.code_system}")
     if code is None or held is None or bare_dcid(held) != code:
@@ -493,7 +465,6 @@ def _undivided(base: BaseDataset, breakdown: Breakdown, frame: RegisteredFrame) 
 
 
 def _check_bound(base: BaseDataset, frame: RegisteredFrame) -> None:
-    """Refuse a frame without a column for a role the call named places under."""
     columns = {word_of(column) for column in frame.role_keys}
     for noun, role in base.bound.items():
         if axis_of(noun) is not None and word_of(noun) not in columns:
@@ -513,11 +484,10 @@ def _calculated(
     notes: Sequence[str],
     breakdown_note: str | None,
 ) -> ToolResult:
-    """The result of a calculation. The digest reads the sentence, the sources and the warnings of
-    its version, which states those of its base that hold for the total. It takes from the version
-    of the base it was built from what only that one states: how many members each role has, the
-    years held back and the group totals left out. `derived.added_up` states the roles the total
-    does not keep apart as the base's version does, since no row of the total names them."""
+    """What only the base's version states comes from that version: how many members each role has,
+    the years held back and the group totals left out. No row of the total names the roles it
+    adds up, so `derived.added_up` states them.
+    """
     with refusing():
         version = derived_version(facts, inputs=calculation.posted.inputs, read=calculation.read)
     [source] = version.inputs
@@ -535,7 +505,10 @@ def _calculated(
             *(made_from.get("party_totals_left_out") or ()),
             *(facts.get("party_totals_left_out") or ()),
         ],
-        "coverage": {**coverage, "held_back": base_coverage.get("held_back")},
+        "coverage": {
+            **coverage,
+            **{each: base_coverage.get(each) for each in ("held_back", "held_back_runs")},
+        },
     }
     return version_result(
         facts,
@@ -557,9 +530,9 @@ def _calculated(
 
 
 def _opened_notes(base: BaseDataset) -> list[str]:
-    """What the data covers on each side the call left out. An opened provider or recipient
-    lists each one, without the totals a source publishes for groups of them unless the
-    definition keeps those."""
+    """An opened provider or recipient lists each one, without the totals a source publishes for
+    groups of them unless the definition keeps those.
+    """
     kept = base.definition.get("party_totals") == "kept"
     notes: list[str] = []
     for word in map(word_of, base.opened):
@@ -574,15 +547,14 @@ def _opened_notes(base: BaseDataset) -> list[str]:
 
 
 def _keys(frame: RegisteredFrame) -> list[str]:
-    """The role columns of `frame` that name its lines, without the types of their places."""
     roles = frame.role_keys
     return [key for key in roles if enrichment_role(key, roles=roles) is None]
 
 
 def _derived(version: DerivedVersion, frame: RegisteredFrame) -> dict[str, Any]:
-    """What a calculation over the result's frame reads: the version, the version of each
-    input it was built from, and its columns, line keys and unit, `None` where its rows have
-    several."""
+    """What a later calculation over the result's frame reads. The unit is `None` where its rows
+    have several.
+    """
     unit = frame.units[0] if len(frame.units) == 1 else None
     periods = version.resolved_periods
     return {
@@ -599,7 +571,6 @@ def _derived(version: DerivedVersion, frame: RegisteredFrame) -> dict[str, Any]:
 
 
 def _argument_pointer(pointer: str | None, *, argument: str) -> str | None:
-    """A pointer into a route 5 body as one into `get_data`'s arguments."""
     if pointer is None:
         return None
     steps = pointer.strip("/").split("/")
@@ -624,7 +595,6 @@ def _argument_pointer(pointer: str | None, *, argument: str) -> str | None:
 
 
 def _advice(pointer: str) -> str:
-    """An edit of the argument at `pointer` that dfo-apis takes."""
     if pointer.startswith("/scope/entities/"):
         return f"Name other places, or leave {pointer.rsplit('/', 1)[-1]} out of scope.entities."
     if pointer.startswith("/scope/facets/"):
@@ -646,21 +616,15 @@ def _advice(pointer: str) -> str:
 
 
 def _apart(argument: str) -> str:
-    """The edit of `argument` that reads each series in place of a total."""
     if argument == "stat_vars":
         return 'Use stat_vars "separate" to read each series'
     return "Leave breakdown out to read each series"
 
 
 def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = None) -> ToolRefusal:
-    """`get_data`'s refusal of a `/v2` problem, with its reason in the tool's own arguments.
-
-    A step dfo-apis cannot calculate (`derive_step_invalid`) refuses by its cause (`total_words`),
-    or `rollup_not_summable` for any other. It alone goes without dfo-apis' detail, which names
-    steps and inputs a `get_data` caller does not have. A code with a refusal of its own keeps it,
-    `rollup_not_summable` too, and opens with the detail. Any other problem the caller can mend
-    refuses `request_invalid` at the argument at fault, with what dfo-apis
-    answered and an edit that works."""
+    """`get_data`'s refusal of a `/v2` problem, in the tool's arguments. `derive_step_invalid` goes
+    without dfo-apis' detail, which names steps and inputs a `get_data` caller does not have.
+    """
     pointer = _argument_pointer(problem.pointer, argument=argument)
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
         if (fault := total_words(problem.cause, names=_NAMES)) is None:

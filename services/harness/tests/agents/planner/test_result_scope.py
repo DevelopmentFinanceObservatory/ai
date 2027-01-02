@@ -1,12 +1,4 @@
-"""A result kept per member of a party nobody named rests on a decision saying so.
-
-A dataset requirement's `across` reads every donor, and a growth read straight
-off it is one growth per donor. `propose_plan` refuses such a plan with
-`result_scope_unstated` (`harness.plan.model.plan.unstated_result_scopes`) until an
-aggregate sums the donors away or a decision states per-donor results, and
-the plan card says how many figures each answering result gives
-(`harness.cards.plan_card.steps.answer_scopes`, at the end of its step's description).
-"""
+"""A result kept per member of a party nobody named rests on a decision saying so."""
 
 from __future__ import annotations
 
@@ -127,10 +119,6 @@ def _kept(names: tuple[str, ...], role: str | None) -> FilterRequirement:
 
 
 def _requirements(variant: str) -> list[EvidenceRequirement]:
-    """A growth read straight off a per-donor dataset (`per-donor-unstated`), and the ways to settle it.
-
-    The last requirement is the one that answers.
-    """
     variants: dict[str, list[EvidenceRequirement]] = {
         "retrieved-per-donor": [_aid()],
         "recipient-filtered-roleless": [
@@ -179,7 +167,6 @@ def _decisions(variant: str, decision: Callable[..., Decision]) -> list[Decision
 
 
 def _context() -> Any:
-    """The part of a tool call's context `propose_plan` reads: state, events and actions."""
     return SimpleNamespace(state={}, function_call_id=None, run_ended=False, records=[])
 
 
@@ -248,9 +235,7 @@ def test_a_result_per_donor_rests_on_a_decision_stating_it(
 def test_a_result_per_donor_is_offered_the_donors_pooled_per_year(
     decision: Callable[..., Decision], across_years: bool
 ) -> None:
-    """The refusal offers the donors pooled per year, and no figure over the
-    years even for a marked ask: a growth, like every calculation that keeps
-    a party open past the shape checks, reads the years apart."""
+    """A growth reads the years apart, so no figure over the years is offered even for a marked ask."""
     ctx = _context()
     ctx.state[ASKS_STATE_KEY] = [ASK]
     ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = [0] if across_years else []
@@ -297,7 +282,7 @@ def test_one_refusal_names_every_result_kept_per_donor(
 def test_a_decision_stating_the_same_parties_in_another_order_states_the_scope(
     decision: Callable[..., Decision],
 ) -> None:
-    """`across` names a set of parties, so the order a decision lists them in does not matter."""
+    """`across` names a set of parties, so order does not matter."""
     per_pair = PER_DONOR.model_copy(update={"fixes": DecisionFixes(across=("donor", "recipient"))})
     aid = _aid(("measure", "per_donor"), recipients=()).model_copy(
         update={"across": ("recipient", "donor")}

@@ -27,8 +27,6 @@ if TYPE_CHECKING:
 
 
 def build_plan(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `plan` tool over `ctx`."""
-
     def plan(
         brief: str,
         asks: list[AskedOutput],
@@ -63,10 +61,8 @@ def build_plan(ctx: ToolContext) -> FunctionType:
         """
         pinned = ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.read(call.state)
         if pinned and pinned.get("asks"):
-            # The call `plan_done` gave back after a stop may change the brief
-            # only, so the plan keeps the stopped plan's asks in the words the
-            # user asked them in, and the asks sent here are not read. The parts
-            # the stopped plan's call left out stand too.
+            # The call `plan_done` gave back after a stop may change the brief only, so the plan
+            # keeps the stopped plan's asks and left-out parts, and those sent here are not read.
             spent = spend(call, "plan")
             if spent:
                 return spent

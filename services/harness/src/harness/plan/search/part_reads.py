@@ -1,26 +1,7 @@
 """What the readers of a held spec block read of the `/v2` part it keeps.
 
-Every spec block the harness holds keeps a route 4 part, or an entry the part offers,
-whole under `harness.plan.search.envelope.ANSWER_ENTRY_KEY`
-(`harness.plan.search.answer.entry_block`): Search's answers keep it, and a
-stored conversation's older readings are converted to it once, at load
-(`harness.turn.conversation.store.convert`). The readers of a block's counts, units,
-members and currencies read them here, off the part, through the part's own readers
-(`harness.plan.search.answer`, `harness.plan.search.alternatives`):
-
-- the other counts the part offers, its `measure` alternatives (`measure_offers`), and
-  the block each one is read as (`count_block`);
-- the units it lists on its unit axis, each other one with the ready route 5 edit
-  storing the dataset in it (`unit_options`), and the unit it is served in
-  (`served_unit_facts`);
-- route 7's currencies of its dataset, which the conversation holds by dataset id and
-  no block holds (`dataset_currencies`);
-- the parties and places it serves (`served_places`), the years its coverage spans
-  (`served_span`), the years its series hold data in whatever window it reads
-  (`years_with_data`), and the rows of its names the question's words bound
-  (`asked_rows`).
-
-A block keeping no part reads as stating none of these.
+A block keeping no part reads as stating none of these. Route 7's currencies are in the conversation
+by dataset id, and no block has them.
 """
 
 from __future__ import annotations
@@ -48,22 +29,17 @@ from harness.plan.terms.workflow import BoundEntity, MeasureAlternative, Resolve
 
 
 def measure_offers(block: Mapping[str, Any] | None) -> tuple[MeasureAlternative, ...]:
-    """The other measures the part `block` keeps offers (`measure_alternatives`), each
-    by its dataset, label and the axis it differs on, in the part's order."""
     part = answered_part(block)
     return measure_alternatives(part) if part is not None else ()
 
 
 def served_measure(block: Mapping[str, Any] | None) -> str | None:
-    """The label of the measure the part `block` keeps serves (`measure_label`)."""
     part = answered_part(block)
     return measure_label(part) if part is not None else None
 
 
 def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] | None:
-    """The block of `count`, another count the part `block` keeps offers: its `measure`
-    alternative on the `what` axis naming `count`'s dataset, as a block states it
-    (`entry_block`). `None` when the part offers none."""
+    """The block of `count`, another measure the part offers, `None` when it does not offer it."""
     part = answered_part(block)
     if part is None:
         return None
@@ -78,26 +54,19 @@ def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] |
 
 
 def unit_options(block: Mapping[str, Any] | None) -> tuple[UnitAlternative, ...]:
-    """The units the part `block` keeps lists on its unit axis (`unit_alternatives`):
-    the unit it is served in, active, then each other unit with the ready route 5 edit
-    storing its dataset in it. A part with no other unit lists none."""
+    """The units the part lists, the active one first. A part with no other unit lists none."""
     part = answered_part(block)
     return unit_alternatives(part) if part is not None else ()
 
 
 class ServedUnitFacts(NamedTuple):
-    """What the part a block keeps states of the unit it is served in: `stated`, the
-    unit in force its active unit option states (`unit_in_force`: `currency`, `prices`,
-    and `base_year` at constant prices), and `node`, the unit node its `unit` name
-    names; each `None` where the part states none."""
+    """`stated` is the unit in force (`currency`, `prices`, `base_year`), and `node` its unit node."""
 
     stated: dict[str, Any] | None
     node: str | None
 
 
 def served_unit_facts(block: Mapping[str, Any] | None) -> ServedUnitFacts:
-    """What the part `block` keeps states of the unit it is served in
-    (`ServedUnitFacts`)."""
     part = answered_part(block)
     if part is None:
         return ServedUnitFacts(None, None)
@@ -110,9 +79,7 @@ def served_unit_facts(block: Mapping[str, Any] | None) -> ServedUnitFacts:
 
 
 def unit_label(block: Mapping[str, Any] | None) -> str | None:
-    """The unit the part `block` keeps is served in, in Search's words, which name whose
-    prices deflated a converted amount ("Constant 2024 US dollars, donor prices"); `None`
-    where the part names none."""
+    """The unit in Search's words, which name whose prices deflated a converted amount."""
     part = answered_part(block)
     named = named_facet(part, "unit") if part is not None else None
     return named.get("label") if named is not None else None
@@ -121,18 +88,16 @@ def unit_label(block: Mapping[str, Any] | None) -> str | None:
 def dataset_currencies(
     block: Mapping[str, Any] | None, currencies: HeldCurrencies
 ) -> Mapping[str, CurrencyOption] | None:
-    """The currencies dfo-apis converts the dataset of `block` to, as `currencies`, the
-    conversation's held map of route 7's currencies, holds them under the block's
-    spec_id, by code in route 7's order; `None` when it holds none."""
+    """The currencies dfo-apis converts the block's dataset to, by code, `None` when none were read."""
     spec_id = (block or {}).get("spec_id")
     return currencies.get(spec_id) if isinstance(spec_id, str) else None
 
 
 def prices_bound(block: Mapping[str, Any] | None) -> bool:
-    """Whether the question's words fixed the price basis of the part `block` keeps, as
-    "in current dollars" or "in constant 2015 dollars" do: the active option of its unit
-    axis is `settled_by` `asked`. A currency alone leaves the basis open, its unit
-    `assumed`, or `held` on a described dataset; a block keeping no part states none."""
+    """Whether the question's words fixed the price basis, as "in current dollars" does.
+
+    A currency alone leaves the basis open, its unit `assumed`, or `held` on a described dataset.
+    """
     part = answered_part(block)
     if part is None:
         return False
@@ -146,8 +111,7 @@ def prices_bound(block: Mapping[str, Any] | None) -> bool:
 
 
 def heading(block: Mapping[str, Any] | None) -> str | None:
-    """What the part `block` keeps measures and of whom, in Search's words, its years and unit
-    left out; `None` where it has none."""
+    """What the part measures and of whom, in Search's words, its years and unit left out."""
     words: list[str] = []
     for token in sequence((answered_part(block) or {}).get("tokens")):
         if token.get("segment") != "heading" or token.get("about") == "when:":
@@ -157,8 +121,7 @@ def heading(block: Mapping[str, Any] | None) -> str | None:
 
 
 def prices_assumed(block: Mapping[str, Any] | None) -> bool:
-    """Whether the prices of the part `block` keeps are neither the user's nor an edit's: the
-    active option of its unit axis is `settled_by` `assumed`."""
+    """Whether the prices are neither the user's nor an edit's."""
     return any(
         alternative.get("axis") == "unit"
         and alternative.get("active") is True
@@ -168,10 +131,6 @@ def prices_assumed(block: Mapping[str, Any] | None) -> bool:
 
 
 def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]:
-    """The parties and places the part `block` keeps says it serves, each by the
-    column it fills, its node and its label, in the part's order, as
-    `harness.plan.search.answer.source_of_answer` reads them; none for a block keeping
-    no part, or one naming no dataset."""
     part = answered_part(block)
     if part is None:
         return ()
@@ -182,19 +141,17 @@ def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]
 
 
 def served_span(block: Mapping[str, Any] | None) -> tuple[int, int] | None:
-    """The first and last years the coverage of the part `block` keeps states it
-    serves (`served_years`); `None` where it states either not as a whole year. A
-    part states no years between them it holds nothing for."""
     part = answered_part(block)
     return served_years(part) if part is not None else None
 
 
 def years_with_data(block: Mapping[str, Any] | None) -> tuple[int, int, list[int]] | None:
-    """The first and last years the series of the part `block` keeps hold data in, whatever
-    window the part reads, and the years between them with none, off its coverage's
-    `years_with_data`. A part that does not know its gaps states none, so none are listed.
-    `None` where the coverage states no such years, as a part stored before dfo-apis stated
-    them does."""
+    """The first and last years with data, whatever window the part reads, and the gaps between
+    them.
+
+    A part that does not know its gaps states none. `None` for a part stored before dfo-apis stated
+    these years.
+    """
     part = answered_part(block)
     coverage = mapping(part.get("coverage")) if part is not None else {}
     held = mapping(coverage.get("years_with_data"))
@@ -207,8 +164,6 @@ def years_with_data(block: Mapping[str, Any] | None) -> tuple[int, int, list[int
 def block_years_beside(
     block: Mapping[str, Any] | None, *, definition: Mapping[str, Any] | None
 ) -> str | None:
-    """The line counting the members of the years around the one the part `block` keeps
-    serves (`harness.plan.search.answer.years_beside`), `None` where no `definition` was read."""
     part = answered_part(block)
     return years_beside(part, definition) if part is not None and definition is not None else None
 
@@ -216,9 +171,6 @@ def block_years_beside(
 def asked_rows(
     block: Mapping[str, Any] | None, *, sent: Sequence[Mapping[str, object]] = ()
 ) -> tuple[BoundEntity, ...]:
-    """The parties and places the question's words named that the part `block` keeps
-    bound (`bound_rows`), each row's text the words `sent`, the entity rows the part was
-    asked with, gave its name, else the sentence's words for it, else its label. A
-    block keeping no part, or asked with no entity rows, binds none."""
+    """The parties and places the question's words named that the part bound, none without `sent`."""
     part = answered_part(block)
     return bound_rows(part, sent=sent) if part is not None else ()

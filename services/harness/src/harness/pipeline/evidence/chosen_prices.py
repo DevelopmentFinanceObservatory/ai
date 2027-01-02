@@ -1,17 +1,10 @@
-"""The prices a user's words choose for the figures they ask for (`prices_chosen`), and those the
-name of a series in them states (`series_prices`).
+"""The prices a user's words choose for the figures they ask for, and those the name of a series in
+them states.
 
-`harness.pipeline.evidence.spoken` finds every phrase that names prices. A phrase is a choice only
-in one of the forms of a request:
-
-- it says how the figures asked for are shown, as in "US aid in constant prices";
-- it is what a request asks for, as in "use current prices";
-- it is all the user says, as in "constant 2015 dollars, please".
-
-A denial in one of the same forms, as "don't use constant prices", chooses the other kind. In any
-other place the phrase chooses nothing: a question about prices ("what are constant prices?"), a
-remark on the figures shown ("these are in constant prices"), and a denial of something else. So a
-wording this module does not know leaves the prices to the defaults.
+A phrase is a choice only where it says how the figures asked for are shown, is what a request asks
+for, or is all the user says. A denial in one of those forms chooses the other kind. Anywhere else,
+as in a question about prices or a remark on the figures shown, it chooses nothing, so a wording
+this module does not know leaves the prices to the defaults.
 """
 
 from __future__ import annotations
@@ -27,15 +20,13 @@ NO_PRICES: Final = PricesSaid(current=False, constant=False, years=frozenset())
 
 _I: Final = re.IGNORECASE
 _NT: Final = r"n['\u2019]?t"
-# The full stop of "U.S." ends no sentence. A request ends the remark before it, as in "that's in
-# constant prices, I asked for current ones".
+# The full stop of "U.S." ends no sentence, and a request ends the remark before it.
 _SENTENCE: Final = re.compile(
     r"(?:(?<!\b[A-Za-z])[.]|[?!;\n])(?=\s|$)"
     r"|(?:,|(?=\s(?:but|and)\s))(?=\s+(?:(?:but|and)\s+)?(?:i (?:want|need|asked)|please (?!$)|use\b))",
     _I,
 )
 
-# The figures an answer holds, whatever they measure, and the words that point at them.
 _SHOWN: Final = (
     r"(?:figures?|numbers?|amounts?|values?|data|charts?|tables?|graphs?|cards?|answers?|results?"
     r"|totals?|series|units?|prices?)"
@@ -44,7 +35,6 @@ _THESE: Final = (
     rf"(?:(?:it|this|that|these|those|they|them|all|any|the|your|its|their|{_SHOWN})\b ?)"
 )
 
-# --- Sentences that ask for no figures ------------------------------------------
 
 _KIND: Final = r"(?:current|constant|real|nominal|inflation|deflat\w+)"
 _ABOUT_PRICES: Final = re.compile(
@@ -53,7 +43,6 @@ _ABOUT_PRICES: Final = re.compile(
     rf"|\bdiffer\w*(?: \w+){{0,2}}? between (?:the )?{_KIND}\b"
     rf"|\bhow (?:(?:do|did|does|are|is|were|was) (?:you|{_KIND})|(?:are|is|were|was) {_THESE})"
     rf"|\bwhat(?:['\u2019]s| is| are| was| were)(?: the| a| an)? {_KIND}\b"
-    # A question that a yes or a no answers, and a remark, on what the figures shown are.
     rf"|^\W*(?:so |and |but )?(?:is|are|am|was|were)(?:{_NT}| not)?\b"
     rf"|^\W*(?:so |and |but )?(?:has|have) {_THESE}{{1,3}}been\b"
     rf"|^\W*(?:so |and |but )?(?:do|does|did|has|have)(?:{_NT}| not)? you\b"
@@ -68,7 +57,6 @@ _QUESTION: Final = re.compile(
     rf"|shall|can|could|would|will|may)(?:{_NT}|['\u2019]s)?\b|\?\W*$",
     _I,
 )
-# The words of a question that name nothing to measure.
 _NO_MEASURE: Final = re.compile(
     rf"(?:what|which|how|do|does|did|has|have|should|shall|can|could|would|will|may|be|been|i|you|we"
     rf"|me|us|my|our|a|an|in|at|to|of|for|by|with|on|and|or|then|now|so|but|just|only|also|about|use"
@@ -77,19 +65,16 @@ _NO_MEASURE: Final = re.compile(
     _I,
 )
 
-# --- The words before a phrase of prices ----------------------------------------
 
 _FILL: Final = (
     r"(?:(?:the|both|their|its|local|terms of|(?:thousand|million|billion)s? of)\s+)*[\"'\u201c(]?"
 )
 _IN: Final = r"(?:in|at|using|with)"
-# Money is measured in the prices that stand beside a measure, a year or a mark.
 _BESIDE: Final = (
     rf"(?:[,(:\u2013\u2014-]|\b{YEAR}|\b(?:aid|oda|gdp|gni|debt|flows|disbursements|commitments"
     rf"|grants|spending|exports|imports|revenues?|{_SHOWN}))"
 )
 _SHOWS: Final = re.compile(rf"(?:\b{_IN}|{_BESIDE})\s*{_FILL}$", _I)
-# "Convert the aid to Kenya to constant prices."
 _TURNS: Final = re.compile(
     rf"\b(?:switch|change|convert|move|go|put|turn|adjust|deflate)\b[^,;]*\b(?:in)?to\s+{_FILL}$",
     _I,
@@ -101,7 +86,7 @@ _VERB: Final = (
 )
 _REQUESTS: Final = re.compile(
     rf"\b(?:{_VERB}(?:ing)?|asked for|wanted|said|meant)"
-    rf"(?: (?:me|us|it|back|over|with|to|into|for|in|please|only|just|{_THESE}))*\s*{_FILL}$",
+    rf"(?: (?:me|us|it|back|over|to|into|for|as|{_IN}|please|only|just|{_THESE}))*\s*{_FILL}$",
     _I,
 )
 _ALONE: Final = re.compile(
@@ -110,7 +95,6 @@ _ALONE: Final = re.compile(
     _I,
 )
 _ASKED_ON: Final = re.compile(r"\b(?:and|or|now|but|then|same|about)\b", _I)
-# "Constant prices are confusing" says something of them.
 _SAID_OF: Final = re.compile(
     rf"^\W*(?:is|are|was|were|do|does|did|can|could|will|would|have|has|seem|look|make|work|sound"
     rf"|mean|show|give|hide)(?:s|{_NT})?\b",
@@ -132,7 +116,6 @@ _DENIED: Final = re.compile(
     rf" (?:{_THESE}|be |been )*(?:(?:{_IN}|to|into)\s+)?{_FILL}$",
     _I,
 )
-# "I prefer constant prices to current prices."
 _LESS_LIKED: Final = re.compile(rf"\bprefer\w*\b.*\b(?:to|over)\s+{_FILL}$", _I)
 _FROM: Final = re.compile(rf"\bfrom\s+{_FILL}$", _I)
 
@@ -140,16 +123,13 @@ _ASKS_FOR: Final = re.compile(r"^\W*(?:\w+ )?(?:can|could|would|will|may|shall) 
 _LEADING_IN: Final = re.compile(rf"\b{_IN}\s*{_FILL}$", _I)
 _SWITCHED: Final = re.compile(r"\b(?:in)?to current$", _I)
 _JOINED: Final = re.compile(r"^\W*(?:(?:and|or|vs|versus)\b\W*)?(?:(?:in|at) )?$", _I)
-# The words that say of a figure that it is, or is not, adjusted, wherever they stand.
 _ADJECTIVE: Final = re.compile(
     rf"(?:nominal|deflat\w+|adjust\w*|inflation|(?:without|net of|excluding) inflation"
     rf"|{NOT_ADJUSTED})\b",
     _I,
 )
 
-# --- Series ---------------------------------------------------------------------
 
-# What is published under a name that states its prices, as "real GDP" and "nominal wages".
 _SERIES: Final = re.compile(
     rf"^\W*(?:(?:and|or|vs|versus)\W+{_KIND} )?(?:per capita )?"
     r"(?:gdp|gni|gnp|gross|national|income|output|growth|wages?|earnings|(?:\w+ ){0,2}rates?)\b",
@@ -176,8 +156,9 @@ class _Place(Enum):
 
 
 class _Phrase(NamedTuple):
-    """One phrase of prices in a sentence: its kind, its base years, its span, and whether it is
-    an `adjective` of what it prices, as "nominal" and "adjusted for inflation" are."""
+    """One phrase of prices in a sentence. It is an `adjective` where it describes what it prices,
+    as "nominal" does.
+    """
 
     kind: _Kind
     years: frozenset[int]
@@ -187,14 +168,14 @@ class _Phrase(NamedTuple):
 
 
 def prices_chosen(message: str) -> PricesSaid:
-    """The prices `message` asks for its figures in, none where its words settle none. Current
-    and constant ones both, where it asks for each."""
+    """Both current and constant prices, where `message` asks for each."""
     return _read(message)[0]
 
 
 def series_prices(message: str) -> PricesSaid:
-    """The prices of the series `message` names, as "nominal GDP" does. They are those of its data
-    alone, and no choice for any other."""
+    """The prices a series' name states, as in "nominal GDP". They are those of its data alone, and
+    no choice for any other.
+    """
     return _read(message)[1]
 
 
@@ -234,7 +215,8 @@ def _said(phrases: list[_Phrase]) -> PricesSaid:
 
 def _other_than(denied: list[_Phrase]) -> PricesSaid:
     """The one kind left where every one of `denied` is of the other. A denial of one base year
-    leaves the others open, so it settles nothing."""
+    leaves the others open, so it settles nothing.
+    """
     kinds = {each.kind for each in denied}
     if len(kinds) != 1 or any(each.years for each in denied):
         return NO_PRICES
@@ -261,7 +243,6 @@ def _phrases(sentence: str) -> list[_Phrase]:
         )
         for each in matches
     ]
-    # "Not in constant 2015 prices" denies one base year, and names no other prices.
     kept = [
         each
         for each in others
@@ -272,7 +253,6 @@ def _phrases(sentence: str) -> list[_Phrase]:
 
 
 def _placed(sentence: str) -> Iterator[tuple[_Phrase, _Place]]:
-    """Each phrase of prices in `sentence` with what its place makes of it."""
     phrases = _phrases(sentence)
     asks_figures = _ABOUT_PRICES.search(sentence) is None
     before: tuple[_Phrase, _Place] | None = None
@@ -296,7 +276,6 @@ def _placed(sentence: str) -> Iterator[tuple[_Phrase, _Place]]:
 
 
 def _place(sentence: str, phrase: _Phrase, words: str, *, preceded: bool) -> _Place:
-    """What the `words` before `phrase` make of it, in a sentence that is not about prices."""
     said = sentence[phrase.start : phrase.end]
     if _SWITCHED.search(said):
         return _Place.DENIED if _NO.search(said) else _Place.CHOSEN
@@ -326,7 +305,6 @@ def _asked_for(sentence: str, phrase: _Phrase, words: str) -> bool:
 
 
 def _names_a_measure(question: str) -> bool:
-    """Whether `question` has a word beyond those that point at figures shown or name prices."""
     return any(
         word == "US" or not (word.isdigit() or _NO_MEASURE.fullmatch(word))
         for word in re.findall(r"\w+", question)

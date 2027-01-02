@@ -1,31 +1,11 @@
 """The one way a number reaches a model.
 
-A figure prints three significant figures with a scale word (`US$845.5 million`,
-`4.97%`), and a value prints one way wherever it appears, so two values that differ
-past their third figure can print alike. Exact values enter only through the printing
-layer (`printed`, `printed_operands`, `change_operands`), and a figure computed from
-others enters only through the derivation layer (`difference`, `total`,
-`relative_change`, `share`), which takes `Printed` figures and nothing else. So every
-derived figure is
-computed from the printed figures beside it, and may be one unit off the exact value in
-its last digit. A change over time agrees with it: `change_operands` widens the endpoints
-until their change, and any rate stated, round to what the exact ones print as alone. So
-a digest and a card that prints the exact change state one figure.
-A share below 100% that would round to 100% widens until it reads below it (99.994%
-reads `99.99%`), so a part smaller than its whole never reads as all of it.
+A figure prints three significant figures with a scale word, such as `US$845.5 million`. Exact
+values enter only through the printing layer (`printed`, `printed_operands`, `change_operands`). A
+derived figure is computed from the printed figures beside it, so a reader can check it, and may be
+one unit off the exact value in its last digit.
 
-Two private functions choose every precision. `_own` gives a figure its own three
-figures. `_lay_out` gives a set of operands one: operands within ten times of the
-largest share its scale word and the finest exponent among them, and widen, by at most
-`MAX_WIDENING` digits, until their difference or sum shows its third figure; an
-operand ten or more times below the largest prints at `_own`. Operands at one exponent
-give a derived figure with every digit at that exponent; operands at different
-exponents give one rounded once to its own three figures and no finer than the coarsest
-operand, and a ratio one rounded once to its own three figures. A change of
-a per-cent unit reads in percentage points. Exact values come from `download_data`;
-chart images and app views keep their own rules.
-
-Units read through `unit_reading`, which builds on `dfo_spec_kit.units`.
+`_own` and `_lay_out` choose every precision. Chart images and app views keep their rules.
 """
 
 from __future__ import annotations
@@ -54,23 +34,18 @@ from common.reading.price_basis import price_basis_reading
 
 _LOG = logging.getLogger(__name__)
 
-# The most series a reply gives figures for, one line each. Past it, get_data's digest
-# prints the line that says how the series split, and a chart's summary their count with
-# the highest and lowest. A frame of dozens of series has no single summary, and a model
-# holding forty sets of figures is likelier to quote the wrong one than to reason across
-# them.
+# The most series a reply gives figures for, one line each. A model with dozens of sets of figures
+# is likelier to quote the wrong one than to reason across them.
 SERIES_LINE_CAP = 8
 
 # Wide enough to round any finite float's exact expansion.
 _CONTEXT = Context(prec=400)
 
-# Decimals a mantissa below one takes, so float noise such as 7e-15 reads "0".
+# So that float noise such as 7e-15 reads "0".
 _MAX_DECIMALS = 9
-# The most digits a set of operands adds so their difference or sum shows its third
-# figure. Past it nothing widens, and operands that print alike differ by zero.
+# The most digits a set of operands adds so that their difference or sum shows its third figure.
+# Past it nothing widens, and operands that print alike differ by zero.
 MAX_WIDENING = 6
-# How many times the largest operand an operand must be below it to print at its own
-# three figures.
 _APART_RATIO = 10
 
 type UnitKind = Literal["money", "percent", "relative_change", "count", "rate", "other", "none"]
@@ -78,8 +53,7 @@ type UnitInput = str | UnitRequest | ComposedUnit | Mapping[str, Any] | None
 
 _SYMBOLS = {"USD": "US$", "EUR": "€", "GBP": "£"}
 _MAGNITUDE_SCALES = {"K": 1e3, "M": 1e6, "B": 1e9}
-# The `magnitude` values the spec-kit structured unit schema accepts (`structured_unit`
-# in the component schemas), each with the factor that takes a stored value to base units.
+# Must match `structured_unit` in the spec-kit component schemas.
 _MAGNITUDE_WORD_SCALES = {
     "units": 1.0,
     "thousands": 1e3,
@@ -88,34 +62,21 @@ _MAGNITUDE_WORD_SCALES = {
     "trillions": 1e12,
 }
 
-# `SDG_CU_USD_M`, `SDG_CON_1999_EUR`: current or constant prices, a currency and an
-# optional magnitude suffix.
 _SDG_PRICE_BASIS_RE = re.compile(
     r"^SDG_(?P<prices>CU|CON)(?:_(?P<year>\d{4}))?_(?P<currency>[A-Z]{3})"
     r"(?:_(?P<magnitude>K|M|B))?$"
 )
-# `ConstantUSD_2015`: a currency at constant prices in a base year.
 _CONSTANT_RE = re.compile(r"^Constant(?P<currency>[A-Z]{3})_(?P<year>\d{4})$")
 
-# Scale words, smallest first: each word's power of ten, then the word.
 _SCALES: tuple[tuple[int, str], ...] = ((0, ""), (6, "million"), (9, "billion"), (12, "trillion"))
-# Kinds whose values print with scale words.
 _WORDED_KINDS = frozenset({"money", "count", "other", "none"})
-# Kinds whose change states a relative change.
 RELATIVE_KINDS = frozenset({"money", "count", "rate"})
-# Kinds that print as a per cent, whose change reads in percentage points.
 _PER_CENT_KINDS = frozenset({"percent", "relative_change"})
 
 
 @dataclass(frozen=True, kw_only=True)
 class UnitReading:
-    """How one unit reads and prints.
-
-    `label` names the unit once, such as "current prices, US dollars" or "per cent".
-    `symbol` prefixes a money figure ("US$"). `scale` multiplies a stored value to
-    its base unit (1e6 for `SDG_CU_USD_M`). `currency_noun` names the currency a
-    money figure with no symbol follows ("Kenyan shillings").
-    """
+    """`scale` multiplies a stored value to its base unit (1e6 for `SDG_CU_USD_M`)."""
 
     kind: UnitKind
     label: str
@@ -124,36 +85,26 @@ class UnitReading:
     currency_noun: str | None = None
 
 
-# What a value that is no finite number prints as.
 NO_VALUE = "no value"
 
 
 class SeriesPoint(NamedTuple):
-    """One observation of a series: its period label and value."""
-
     period: str
     value: float
 
 
 _PERCENT = UnitReading(kind="percent", label="per cent")
-# What a change of a per-cent unit reads in: unworded, with the noun after the number.
 _POINTS = UnitReading(kind="rate", label="percentage points")
 
 
 def currency_noun(code: str) -> str:
-    """The plural noun for currency `code` ("US dollars").
-
-    The seam for currency nouns. A currency without a name reads as its code. When
-    `dfo_spec_kit.units` publishes nouns, read them here.
-    """
+    """A currency without a name reads as its code."""
     reading = price_basis_reading(currency=code, prices="current", base_year=None)
     return reading.removeprefix("current prices, ")
 
 
 def _log_unlabelled(ref: str) -> None:
-    """Note a unit ref the registry names no kind for and no label came with, which
-    reads as itself. Every reading notes it, at info: a once-per-process warning made
-    what a caller logged depend on what ran before it in the process."""
+    """Logs every reading, since a once-per-process warning would depend on what ran before it."""
     _LOG.info("unit_unlabelled", extra={"unit": ref})
 
 
@@ -187,7 +138,7 @@ def _part_label(part: Any) -> str:
 
 
 def _read_priced_ref(ref: str) -> UnitReading | None:
-    """The reading of an SDG or constant-price ref the kit parses as `Other`."""
+    """For a ref that the kit parses as `Other`."""
     if (found := _SDG_PRICE_BASIS_RE.match(ref)) is not None:
         currency = found["currency"]
         current = found["prices"] == "CU"
@@ -212,7 +163,6 @@ def _read_priced_ref(ref: str) -> UnitReading | None:
 
 
 def _read_parsed(parsed: Unit, *, ref: str, label: str | None) -> UnitReading:
-    """The reading of a kit unit that is not money."""
     match parsed:
         case Percent():
             return UnitReading(kind="percent", label="per cent")
@@ -244,13 +194,10 @@ def _read_ref(ref: str, *, label: str | None) -> UnitReading:
 
 
 def _read_mapping(unit: Mapping[str, Any]) -> UnitReading:
-    """A structured unit: a ratio of two parts, money in a currency, or a bare scale
-    (`{"magnitude": "millions"}`), which reads as a plain number at that scale."""
     magnitude = unit.get("magnitude") or None
     word = magnitude.casefold() if isinstance(magnitude, str) else None
     if magnitude is not None and word not in _MAGNITUDE_WORD_SCALES:
-        # A scale this module cannot read: keep the unit's own words, so the figure
-        # is never taken for a plain number.
+        # Keeps the unit's words, so the figure is never taken for a plain number.
         words = " ".join(str(part) for part in (unit.get("currency"), magnitude) if part)
         return UnitReading(kind="other", label=words)
     scale = _MAGNITUDE_WORD_SCALES[word] if word else 1.0
@@ -273,12 +220,7 @@ def _read_mapping(unit: Mapping[str, Any]) -> UnitReading:
 
 
 def unit_reading(unit: UnitInput, *, label: str | None = None) -> UnitReading:
-    """How `unit` reads: a unit ref, a converted unit, a composed unit, a structured
-    unit mapping (`currency`, `magnitude`, `prices`, `base_year`) or None.
-
-    `label` names a ref the registry does not know; without one that ref reads as
-    itself and is logged at info as `unit_unlabelled`.
-    """
+    """`label` names a ref the registry does not know. Without one the ref reads as itself."""
     match unit:
         case None:
             return UnitReading(kind="none", label=label or "")
@@ -300,22 +242,17 @@ def unit_reading(unit: UnitInput, *, label: str | None = None) -> UnitReading:
     raise TypeError(f"not a unit: {unit!r}")
 
 
-# A value the layers read: a float or int from a frame. The printing layer refuses a
-# Decimal, which is a printed figure's amount.
+# The printing layer refuses a `Decimal`, which is a printed figure's amount.
 type Number = float | Decimal
 
 
 @dataclass(frozen=True, slots=True, init=False)
 class Printed:
-    """A figure as printed.
+    """A figure as printed, built only by this module's layers.
 
-    `amount` is the number the text reads, in the unit's base units (US dollars for
-    `SDG_CU_USD_M`, per cent for a relative change), or None for `NO_VALUE`.
-    `exponent` is the power of ten of the last printed digit, in base units, and `word`
-    indexes the scale word. The text is rendered from these four, so it and `amount`
-    cannot drift.
-
-    Only this module builds one, through the printing and derivation layers.
+    `amount` is the number the text reads, in the unit's base units, or `None` for `NO_VALUE`.
+    `exponent` is the power of ten of the last printed digit. The text is rendered from these
+    fields, so it and `amount` cannot drift.
     """
 
     amount: Decimal | None
@@ -328,24 +265,23 @@ class Printed:
 
     @property
     def text(self) -> str:
-        """The figure, unsigned: `US$5.1 million`, `4.97%`, `no value`."""
         return _render(self, signed=False)
 
     @property
     def signed(self) -> str:
-        """The figure with its sign: `+US$5.1 million`; a zero takes none."""
+        """A zero takes no sign."""
         return _render(self, signed=True)
 
     @property
     def sign(self) -> int | None:
-        """-1, 0 or 1 as the figure reads; None for no value."""
+        """`None` for no value."""
         if self.amount is None:
             return None
         return (self.amount > 0) - (self.amount < 0)
 
 
 def _sealed(amount: Decimal | None, *, unit: UnitReading, exponent: int, word: int) -> Printed:
-    """A `Printed` from the layers; `amount` is already a multiple of `10**exponent`."""
+    """`amount` is already a multiple of `10**exponent`."""
     figure = object.__new__(Printed)
     for name, held in (
         ("amount", amount),
@@ -358,13 +294,8 @@ def _sealed(amount: Decimal | None, *, unit: UnitReading, exponent: int, word: i
 
 
 class Operands(NamedTuple):
-    """`printed_operands`' figures: the operands, then the values printed beside them."""
-
     operands: tuple[Printed, ...]
     beside: tuple[Printed, ...]
-
-
-# Numbers.
 
 
 def _finite(value: Number) -> bool:
@@ -386,7 +317,6 @@ def _decimal(value: Number) -> Decimal:
 
 
 def _factor(unit: UnitReading) -> Decimal:
-    """What a value in `unit` is multiplied by to read in base units."""
     factor = _decimal(unit.scale)
     return _CONTEXT.multiply(factor, Decimal(100)) if unit.kind == "relative_change" else factor
 
@@ -396,34 +326,26 @@ def _effective(value: Number, unit: UnitReading) -> Decimal:
 
 
 def _round_at(value: Decimal, exponent: int) -> Decimal:
-    """`value` rounded half away from zero to a multiple of `10**exponent`."""
+    """Rounds half away from zero."""
     return value.quantize(Decimal(1).scaleb(exponent), rounding=ROUND_HALF_UP, context=_CONTEXT)
 
 
 def _last_digit(value: Decimal) -> int:
-    """The power of ten of `value`'s last non-zero digit: the finest exponent at which
-    it prints exactly."""
+    """The finest exponent at which `value` prints exactly."""
     exponent = value.normalize(_CONTEXT).as_tuple().exponent
     assert isinstance(exponent, int)
     return exponent
 
 
-# Precision.
-
-
 def _word_of(magnitude: Decimal, kind: UnitKind) -> int:
-    """The scale word `magnitude` reads at: the largest whose power of ten it reaches."""
     if kind not in _WORDED_KINDS:
         return 0
     return max(i for i, (power, _) in enumerate(_SCALES) if i == 0 or magnitude >= 10**power)
 
 
 def _three(magnitude: Decimal, word: int, kind: UnitKind) -> int:
-    """The exponent that gives `magnitude` three significant figures at scale `word`.
-
-    A mantissa of 100 or more at a scale word keeps one decimal (`US$845.5 million`), a
-    value below a million keeps every integer digit (`US$12,346`), and a per cent of
-    1,000 or more rounds its integer digits (`56,200%`), since it has no scale word.
+    """A mantissa of 100 or more at a scale word keeps one decimal (`US$845.5 million`), and a value
+    below a million keeps every integer digit.
     """
     power = _SCALES[word][0]
     mantissa = magnitude.scaleb(-power)
@@ -438,9 +360,7 @@ def _three(magnitude: Decimal, word: int, kind: UnitKind) -> int:
 
 
 def _own(amount: Decimal, kind: UnitKind) -> tuple[int, int]:
-    """One figure's own scale word and exponent: three figures, re-picked once from the
-    rounded value so a carry reads at its own precision (99.96 reads `100%`, 999,999.6
-    reads `US$1.00 million`)."""
+    """Re-picked once from the rounded value, so 999,999.6 reads `US$1.00 million`."""
     magnitude = abs(amount)
     if magnitude == 0:
         return 0, 0
@@ -466,18 +386,12 @@ def _lay_out(
 ) -> tuple[list[Place], list[Place]]:
     """The scale word and exponent of each operand and each value beside them.
 
-    The anchor is the largest operand. Operands within `_APART_RATIO` times of it,
-    zeros included, print at its word and the finest three-figure exponent among them;
-    an operand `_APART_RATIO` times or more below it prints at `_own`. With `toward`,
-    the shared exponent moves to the exact result's third figure, or to the finest at
-    which the operands print exactly if that is coarser, when that is at most
-    `MAX_WIDENING` digits finer; past the cap nothing widens. With `widening`, the
-    shared exponent is also at least `widening` digits finer than the unwidened one, and
-    so is the exponent of an operand printed at `_own` unless it reads zero there, each no
-    finer than the finest at which its operands print exactly. A value `beside` within
-    `_APART_RATIO` times of the anchor and at its word prints there, at the finer of its
-    own exponent and the shared one; one further below the anchor prints as an operand
-    there does, and any other at `_own`. Beside values never move the operands.
+    Operands within `_APART_RATIO` times of the largest share its word and their finest exponent.
+    One further below prints at `_own`. With `toward`, the shared exponent moves to the exact
+    result's third figure, or to where the operands print exactly if that is coarser, by at most
+    `MAX_WIDENING` digits, and past the cap nothing widens. `widening` is a minimum, which stops
+    where operands print exactly and leaves alone an `_own` operand that reads zero. Values `beside`
+    never move the operands.
     """
     magnitudes = [abs(value) for value in exact]
     anchor = max(magnitudes, default=Decimal(0))
@@ -531,9 +445,6 @@ def _lay_out(
     return operands, [placed(value) for value in beside]
 
 
-# The printing layer.
-
-
 def _no_value(unit: UnitReading) -> Printed:
     return _sealed(None, unit=unit, exponent=0, word=0)
 
@@ -544,8 +455,6 @@ def _at(exact: Decimal, place: Place, unit: UnitReading) -> Printed:
 
 
 def _lone(value: Number, unit: UnitReading) -> Printed:
-    """`value` at its own three figures; a value that is no finite number reads
-    `NO_VALUE`."""
     if not _finite(value):
         return _no_value(unit)
     exact = _effective(value, unit)
@@ -561,12 +470,7 @@ def _refuse_decimal(values: Sequence[object]) -> None:
 
 
 def printed(value: float, *, unit: UnitReading) -> Printed:
-    """`value` printed at its own three figures in `unit`.
-
-    A value that is no finite number reads `NO_VALUE`. A `Decimal` raises `TypeError`:
-    it is a printed figure's amount, and a figure computed from printed figures comes
-    from the derivation layer.
-    """
+    """Raises `TypeError` for a `Decimal`, which only the derivation layer computes from."""
     _refuse_decimal([value])
     return _lone(value, unit)
 
@@ -607,14 +511,10 @@ def printed_operands(
 ) -> Operands:
     """`values` printed as operands of one figure, and `beside` printed with them.
 
-    Precision comes from `_lay_out`: operands within ten times of the largest share its
-    scale word and exponent, and with `toward` widen until the difference (the last
-    less the first) or the sum shows its third figure, by at most `MAX_WIDENING`
-    digits. With `toward`, `widening` (0 to `MAX_WIDENING`) widens them by at least that
-    many digits, stopping where they print exactly, so a caller ordering several such
-    figures can print them finer. Pass the result to `difference` or `total`. A value
-    that is no finite number reads `NO_VALUE` and stops the widening. A `Decimal`
-    raises `TypeError`, and a `widening` outside 0 to `MAX_WIDENING` `ValueError`.
+    With `toward`, they widen until the difference (the last less the first) or the sum shows its
+    third figure. `widening` widens them at least that far, so a caller ordering several such
+    figures can print them finer. A value that is no finite number stops the widening. Raises
+    `TypeError` for a `Decimal`, and `ValueError` for a `widening` outside 0 to `MAX_WIDENING`.
     """
     if toward == "difference" and len(values) != 2:
         raise ValueError("a difference needs two operands")
@@ -633,13 +533,10 @@ def change_operands(
     beside: Sequence[float] = (),
     widening: int = 0,
 ) -> Operands:
-    """The endpoints of a change over time printed as the operands of their difference
-    (`printed_operands`), at the least widening from `widening` up for which their
-    `difference` rounds to the figure the exact change prints as (`printed`), and with
-    `relative` their `relative_change` is the exact rate as printed. So US$16.126
-    billion to US$11.673 billion, where three figures would give a change of US$4.46
-    billion beside a card's US$4.45 billion. Where no widening within `MAX_WIDENING`
-    does, they print at `widening`."""
+    """Endpoints widened until their `difference`, and with `relative` their `relative_change`, read
+    as the exact ones do, so a digest and a card that prints the exact change state one figure.
+    Where no widening within `MAX_WIDENING` does, they print at `widening`.
+    """
 
     def laid(digits: int) -> Operands:
         return printed_operands(
@@ -659,8 +556,6 @@ def change_operands(
 def _reads_as(
     first: Printed, latest: Printed, *, exact: tuple[Decimal, Decimal], relative: bool
 ) -> bool:
-    """Whether the change of two printed figures rounds to the `exact` one's own three
-    figures, and with `relative` their rate is the exact one's."""
     start, end = exact
     change = difference(first, latest)
     assert change.amount is not None
@@ -673,12 +568,8 @@ def _reads_as(
     return relative_change(first, latest).amount == rate.amount
 
 
-# The derivation layer.
-
-
 def adds_up(parts: Sequence[Printed], whole: Printed) -> bool:
-    """Whether the printed `parts` sum to the printed `whole` at its last digit, as a
-    reader adding them finds. False when any figure reads no value."""
+    """As a reader adding them finds. False when any figure reads no value."""
     _checked(*parts, whole)
     _one_unit((*parts, whole))
     amounts = [part.amount for part in parts]
@@ -702,13 +593,9 @@ def _one_unit(figures: Sequence[Printed]) -> UnitReading:
 
 
 def _derived(amount: Decimal, operands: Sequence[Printed], *, unit: UnitReading) -> Printed:
-    """`amount`, computed from `operands`' amounts, printed in `unit`.
-
-    Operands at one exponent give every digit at it, so the figure agrees exactly and
-    alike operands give zero. Operands at different exponents give `amount` rounded
-    once to its own three figures, never finer than the coarsest operand. A zero operand
-    states no precision and is left out of the comparison. The figure reads at the
-    scale word of its own magnitude.
+    """Operands at one exponent give every digit at it, so alike operands give zero. Others give
+    `amount` rounded once to three figures, never finer than the coarsest operand. A zero operand
+    states no precision.
     """
     exponents = {figure.exponent for figure in operands if figure.amount}
     if len(exponents) <= 1:
@@ -720,23 +607,19 @@ def _derived(amount: Decimal, operands: Sequence[Printed], *, unit: UnitReading)
 
 
 def _ratio(amount: Decimal) -> Printed:
-    """A per cent computed from printed figures, rounded once to its own three figures."""
     word, exponent = _own(amount, _PERCENT.kind)
     return _sealed(_round_at(amount, exponent), unit=_PERCENT, exponent=exponent, word=word)
 
 
 def change_reading(unit: UnitReading) -> tuple[UnitReading, float]:
-    """The unit a difference of two values in `unit` reads in, with the factor that
-    turns a stated difference in `unit` into it: percentage points for a per cent or a
-    relative change, else `unit` itself and 1."""
+    """The factor turns a stated difference in `unit` into the returned unit."""
     if unit.kind in _PER_CENT_KINDS:
         return _POINTS, float(_factor(unit))
     return unit, 1.0
 
 
 def difference(first: Printed, latest: Printed) -> Printed:
-    """`latest` less `first`, from the printed figures; in percentage points for a
-    per-cent unit. No value when either reads no value."""
+    """No value when either reads no value."""
     _checked(first, latest)
     unit = _one_unit((first, latest))
     out = change_reading(unit)[0]
@@ -746,7 +629,6 @@ def difference(first: Printed, latest: Printed) -> Printed:
 
 
 def total(parts: Sequence[Printed]) -> Printed:
-    """The sum of the printed `parts`. No value when any part reads no value."""
     if not parts:
         raise ValueError("a sum needs at least one part")
     _checked(*parts)
@@ -758,9 +640,7 @@ def total(parts: Sequence[Printed]) -> Printed:
 
 
 def relative_change(first: Printed, latest: Printed) -> Printed:
-    """The change from `first` to `latest` as a per cent of `first`, from the printed
-    figures, rounded once to three figures. No value when `first` reads zero or either
-    reads no value."""
+    """No value when `first` reads zero or either reads no value."""
     _checked(first, latest)
     _one_unit((first, latest))
     if not first.amount or latest.amount is None:
@@ -769,11 +649,9 @@ def relative_change(first: Printed, latest: Printed) -> Printed:
 
 
 def share(part: Printed, whole: Printed) -> Printed:
-    """`part` as a per cent of `whole`, from the printed figures, rounded once to three
-    figures. A ratio below 100% in magnitude that rounds to 100% widens a digit at a
-    time until it reads below it (18.007 of 18.008 reads `99.99%`), by at most
-    `MAX_WIDENING` digits; past the cap it reads no value. No value when `whole` reads
-    zero or either reads no value."""
+    """A ratio below 100% that rounds to 100% widens until it reads below it, so a part never reads
+    as all of its whole. Past `MAX_WIDENING` digits it reads no value.
+    """
     _checked(part, whole)
     if part.amount is None or not whole.amount:
         return _no_value(_PERCENT)
@@ -787,9 +665,6 @@ def share(part: Printed, whole: Printed) -> Printed:
         if abs(amount := _round_at(exact, exponent)) < hundred:
             return _sealed(amount, unit=_PERCENT, exponent=exponent, word=0)
     return _no_value(_PERCENT)
-
-
-# Text.
 
 
 def _render(figure: Printed, *, signed: bool) -> str:
@@ -829,17 +704,11 @@ def series_summary(
     label: str | None = None,
     relative: bool = True,
 ) -> str:
-    """One series as a line, such as "Kenya: first 4.968% (2015), latest 4.860% (2022),
-    lowest -0.273% (2020), highest 7.590% (2021); change -0.108 percentage points".
+    """One series as a line, such as "Kenya: first 4.968% (2015), latest 4.860% (2022), lowest
+    -0.273% (2020), highest 7.590% (2021); change -0.108 percentage points".
 
-    The endpoints print as the operands of their change and the extremes beside them
-    (`change_operands`), so the change is their `difference`. With `relative`, a
-    money, count or rate unit whose first figure reads above zero adds their
-    `relative_change` in brackets ("change +US$851 (+77.9%)"); a series of differences
-    passes `relative=False`, since a change of a negative gap reads as a rise. A series
-    of one valued period, whose first and latest are the same point, reads as that
-    value alone ("Kenya: US$412.3 million (2015)"). `label` names the series and is
-    left out for a chart of one.
+    A series of differences passes `relative=False`, since a change of a negative gap reads as a
+    rise. A series whose first and latest are the same point reads as that value alone.
     """
     head = f"{label}: " if label else ""
     if first.period == latest.period:

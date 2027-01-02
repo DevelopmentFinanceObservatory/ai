@@ -1,11 +1,3 @@
-"""Prefab view tests: the shell per catalogue member, the data it binds, and inert text.
-
-Inputs are dfo-spec-kit's catalogue fixtures (`stub_assembler.resolved_revision`).
-Each test reads the Prefab wire JSON `app_shell` returns, the tree a host's
-renderer receives as `structuredContent`, or the payload `app_data` returns,
-the values the result's `_meta` carries to the view.
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,7 +33,6 @@ def _shell(envelope: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _nodes(tree: Any) -> Iterator[dict[str, Any]]:
-    """Every component node in `tree`, depth first."""
     if isinstance(tree, dict):
         if "type" in tree:
             yield tree
@@ -66,13 +57,11 @@ def _more_info(view: dict[str, Any]) -> dict[str, Any]:
 
 
 def _source_line(view: dict[str, Any]) -> str:
-    """The footer's source line, the More info accordion's trigger."""
     (item,) = _more_info(view)["children"]
     return item["title"]
 
 
 def _legend(view: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
-    """Each legend entry's label and swatch style, or nothing without a legend."""
     legends = [node for node in _nodes(view["view"]) if node.get("cssClass") == "dfo-legend"]
     if not legends:
         return []
@@ -86,12 +75,10 @@ def _legend(view: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
 
 
 def _details(view: dict[str, Any]) -> list[str]:
-    """The texts inside the More info accordion."""
     return [node["content"] for node in _nodes(_more_info(view)) if "content" in node]
 
 
 def _face_texts(view: dict[str, Any]) -> list[str]:
-    """The texts drawn outside the More info accordion."""
     hidden = {id(node) for node in _nodes(_more_info(view))}
     return [
         node["content"]
@@ -101,7 +88,6 @@ def _face_texts(view: dict[str, Any]) -> list[str]:
 
 
 def _leaves(tree: Any) -> Iterator[Any]:
-    """Every scalar in `tree`."""
     if isinstance(tree, dict):
         for value in tree.values():
             yield from _leaves(value)
@@ -130,7 +116,6 @@ def _without_conditions(tree: Any) -> Any:
 
 
 def _data_values(component: Mapping[str, Any]) -> list[float]:
-    """Every numeric value a component's points, rows, and headline carry."""
     values = [
         point["value"]
         for one in component.get("series", ())
@@ -358,9 +343,6 @@ def test_line_chart_draws_website_lines_with_compact_ticks(
 
 
 def test_a_chart_mixing_relative_change_with_another_unit_plots_each_series_in_its_terms() -> None:
-    """A per-cent series in a chart of mixed units plots scaled, 0.3158 as 31.58, under a
-    label naming "per cent", beside a plain series as stored; ticks and tooltips share
-    the compact format, and an authored bound fits neither scale, so it is dropped."""
     envelope = resolved_revision("line_chart")
     (one,) = envelope["component"]["series"]
     envelope["component"]["series"] = [
@@ -438,8 +420,8 @@ def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_rela
     [(-0.000004, 0.0), (0.0004, 0.0), (0.3158, 0.316), (0.0015, 0.002), (0.0115, 0.012)],
 )
 def test_a_per_cent_table_binds_each_value_as_its_figure_reads(value: float, bound: float) -> None:
-    # Prefab's `percent:1` writes `(n * 100).toFixed(1)` of the binary value, which
-    # reads a tiny fall "-0.0%" and 0.0015 "0.1%"; the rounded fraction reads the figure.
+    # Prefab's `percent:1` writes `(n * 100).toFixed(1)` of the binary value, which reads a tiny
+    # fall "-0.0%" and 0.0015 "0.1%"; the rounded fraction reads the figure.
     envelope = resolved_revision("table")
     row = envelope["component"]["rows"][0]
     envelope["component"]["rows"] = [{**row, "value": value, "unit": RELATIVE_CHANGE_UNIT}]
@@ -477,7 +459,6 @@ def test_a_table_mixing_units_reads_each_value_cell_by_its_own_rows_unit() -> No
 
 
 def _difference_card(member: str, unit: str, value: float) -> dict[str, Any]:
-    """`member` whose every value is `value`, a `compare` of two values in `unit`."""
     envelope = resolved_revision(member)
     envelope["description"] = resolved_revision("line_chart_description")["description"]
     envelope["description"]["steps"] = [
@@ -504,8 +485,6 @@ def _difference_card(member: str, unit: str, value: float) -> dict[str, Any]:
 def test_a_difference_of_per_cent_values_reads_in_percentage_points_on_every_surface(
     unit: str, value: float, bound: float, figure: str
 ) -> None:
-    """The chart, table and stat card bind the numbers the projection states, a fraction's
-    points moved two places, under "percentage points" and never as per cents."""
     chart = _difference_card("line_chart", unit, value)
     chart["component"]["y_axis"]["range"] = {"min": 0, "max": value}
     model = chart_model(chart)
@@ -531,8 +510,9 @@ def test_a_difference_of_per_cent_values_reads_in_percentage_points_on_every_sur
 
 
 def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() -> None:
-    """A per-cent headline is never compacted, and a difference change under it reads in
-    percentage points."""
+    """A per-cent headline is never compacted, and a difference change under it reads in percentage
+    points.
+    """
     envelope = resolved_revision("stat_card")
     envelope["component"] |= {
         "value": 25.0,
@@ -549,8 +529,9 @@ def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() ->
 
 @pytest.mark.parametrize("unit", ["Percent", "Percentage"])
 def test_a_share_stat_reads_its_change_in_points_to_two_decimals(unit: str) -> None:
-    """A share moving from 0.33 to 0.37 per cent states its change as "+0.04 percentage
-    points", as Studio's card does, where one decimal would read "0"."""
+    """One decimal would read a move from 0.33 to 0.37 as "0". Studio's card also states "+0.04
+    percentage points".
+    """
     envelope = resolved_revision("stat_card")
     envelope["component"] |= {
         "value": 0.37,
@@ -637,8 +618,7 @@ def test_entity_bar_chart_binds_one_bar_per_entity() -> None:
     ids=["long-label", "short-label-with-unit-words"],
 )
 def test_bar_chart_with_long_labels_lays_out_horizontally(label: str, unit: str | None) -> None:
-    """A label is long with the unit words a chart mixing units adds, so "Ethiopia"
-    reads "Ethiopia (per cent)" beside bars in another unit."""
+    """The label counts the unit words a chart mixing units adds, as in "Ethiopia (per cent)"."""
     envelope = resolved_revision("bar_chart")
     one = envelope["component"]["series"][0]
     one["label"] = label
@@ -1090,8 +1070,6 @@ def _assert_carries_the_theme(view: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("member", MEMBERS)
 def test_every_shell_names_the_theme_by_url_in_light_mode(member: str) -> None:
-    """Members with data (the charts, table, and stat card) and without
-    (`note_narration`, `source_card`) build their `PrefabApp` alike."""
     _assert_carries_the_theme(_shell(resolved_revision(member)))
 
 

@@ -1,14 +1,5 @@
-"""Version 1 spec blocks recorded from dev Search, as Studio reads them once a stored
-conversation holding them is converted (`harness.turn.conversation.store.convert`).
-
-The conversion asks route 5 for the dataset each version 1 identity imports to and
-route 4 to describe it, and keeps the described part's block
-(`harness.plan.search.answer.entry_block`) with the old block's record of the
-search that served it. `converted_block` builds that block offline: the definition
-`stored_definition` reads off the block, which keeps each role the block leaves open
-as an open role, with the slots its identity binds, under the id `minted_id` gives it, and the part route 4 describes it
-with, stating what the version 1 block states of its dataset. `converted_source` is
-the source a plan selects from that block and definition.
+"""Version 1 spec blocks recorded from dev Search, as Studio reads them once a stored conversation
+is converted (`harness.turn.conversation.store.convert`), built offline.
 """
 
 from __future__ import annotations
@@ -24,16 +15,11 @@ from harness.plan.terms.workflow import SelectedSource
 
 from ..agents.route5_wholes import minted_id, stored_definition
 
-# The `/v2` name kind of a party or place filling each role column.
 _KIND = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
-# The public role of each role column a part's `entity_axes` counts on.
 _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 
 
 def imported(block: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The id and definition of the `/v2` dataset the identity of `block`, a version 1
-    spec block, imports to: `stored_definition`'s definition, with each slot the
-    identity binds under `shape.slots` (`_slots`), under the id `minted_id` gives it."""
     definition = stored_definition(block)
     if slots := _slots(block):
         definition["shape"] = {**definition["shape"], "slots": slots}
@@ -41,9 +27,6 @@ def imported(block: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 def _slots(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The slots the version 1 identity of `block` lists, by property, as a `/v2`
-    definition states them: a `value` binding as its node, a `set` binding as
-    `{"set": [...]}`, and an unbound one as `None`."""
     identity = (block.get("definition") or {}).get("identity")
     slots: dict[str, Any] = {}
     for slot in (identity.get("slots") if isinstance(identity, Mapping) else None) or ():
@@ -59,21 +42,14 @@ def _slots(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def open_axis(axis: str, *, summable: bool, bound: bool = False) -> dict[str, Any]:
-    """The `open_axes` entry of a `/v2` part for `axis`, listing no value: a version 1 block
-    states which axes its family varies along and none of the values, and the harness reads
-    the axis, whether it sums, and whether the definition binds it. A part states `bound`
-    only where it is true."""
+    """The `open_axes` entry for `axis`, with no values, since a version 1 block states none. A part
+    states `bound` only where it is true.
+    """
     entry = {"axis": axis, "values": [], "distinct": 0, "unstated": 0, "summable": summable}
     return entry | ({"bound": True} if bound else {})
 
 
 def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The `/v2` part route 4 describes the dataset `block`, a version 1 spec block,
-    imports to (`imported`) with: its sentence, coverage, members, the axes its family
-    varies along with whether each sums, whether its mint sums or splices its components,
-    the members it counts on each entity axis it
-    leaves open, the parties and places it serves and the named sets it reads as their
-    members, its unit and its source, as the version 1 block states them."""
     dataset, _ = imported(block)
     read = version_1.source(block)
     names: list[dict[str, Any]] = []
@@ -91,7 +67,6 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             "origin": "asked",
         }
         if group.total is not None:
-            # The set's published total stands for it, read as the total of `node`.
             names.append(name | {"total_of": node})
             totals.add(group.total)
             continue
@@ -162,9 +137,6 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def converted_block(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The block a converted conversation holds for `block`, a version 1 spec block: the
-    block of the part route 4 describes its imported dataset with (`described_part`),
-    keeping the old block's record of the search that served it (`SHOWING_KEYS`)."""
     part = described_part(block)
     converted = entry_block(part)
     for key in SHOWING_KEYS:
@@ -174,9 +146,6 @@ def converted_block(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def converted_source(block: Mapping[str, Any]) -> SelectedSource:
-    """The source a plan selects from the converted `block` (`converted_block`) with the
-    definition route 6 stores for its imported dataset (`imported`), its rows the ones
-    the old block's search bound."""
     converted = converted_block(block)
     _, definition = imported(block)
     source = block_source(converted, definition=definition)
@@ -184,10 +153,6 @@ def converted_source(block: Mapping[str, Any]) -> SelectedSource:
 
 
 def converted_pin(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
-    """The pin source of the dataset `block`, a version 1 spec block, imports to: its
-    converted block (`converted_block`), the part route 4 describes it with
-    (`described_part`) and the definition route 6 stores for it (`imported`). A plan
-    pins it by the converted block's spec_id."""
     _, definition = imported(block)
     return PinSource(
         block=converted_block(block),

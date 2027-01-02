@@ -1,6 +1,3 @@
-"""Tests for what the `sources` tool prints: the catalogue digest and one dataset's
-documentation, both read from the Graph v2 node routes."""
-
 from __future__ import annotations
 
 from datetime import date
@@ -45,7 +42,6 @@ _COUNTS_SENTENCE = (
 
 
 def _published_counts() -> dict[str, Any]:
-    """`_search_catalogue()` as the internal route serves it, its counts split by origin."""
     body = _search_catalogue()
     counts = body["counts"]
     none = {"indicators": 0, "datasets": 0, "publishers": 0}
@@ -55,7 +51,6 @@ def _published_counts() -> dict[str, Any]:
 
 
 def _source_page(catalogue: dict[str, Any]) -> dict[str, Any]:
-    """`catalogue` as `GET /v2/graph/node?kind=source` lists it, one publisher a node."""
     items = [
         {
             "id": entry["source"]["ref"],
@@ -70,7 +65,6 @@ def _source_page(catalogue: dict[str, Any]) -> dict[str, Any]:
 
 
 def _source_detail(documentation: dict[str, Any]) -> dict[str, Any]:
-    """`documentation` as `GET /v2/graph/node/detail` serves it for `CRS`."""
     return {
         "id": CRS,
         "kind": "source",
@@ -86,10 +80,6 @@ def _serving(
     *,
     counts: SyncHandler | None = None,
 ) -> SyncHandler:
-    """Serve `body` on the Graph API's node routes and `counts` (by default
-    `_published_counts()`) on the search catalogue route; `requests` records the Graph
-    API reads."""
-
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == _COUNTS_ROUTE:
             if counts is not None:
@@ -130,7 +120,6 @@ async def test_the_catalogue_is_grouped_by_publisher_with_one_line_per_dataset()
         "(1973-2024; Quarterly; OECD Terms and Conditions) -- The Creditor Reporting System "
         "(CRS) is the OECD's activity-level database of development finance." in text
     )
-    # The second sentence of a description stays out of the catalogue.
     assert "Each record is a project" not in text
 
 
@@ -169,7 +158,6 @@ async def test_the_catalogue_answer_carries_the_counts_and_the_publishers() -> N
 @pytest.mark.parametrize(
     "answer",
     [
-        # No wait stated, so nothing but the reader's own rule stops a second read.
         problem_response("service_unavailable", retry_after=0),
         off_contract(
             httpx2.Response(200, json={"catalogue_version": "v", "counts": {}}),
@@ -181,9 +169,7 @@ async def test_the_catalogue_answer_carries_the_counts_and_the_publishers() -> N
 async def test_a_search_catalogue_that_cannot_be_read_opens_the_digest_with_no_count(
     answer: httpx2.Response,
 ) -> None:
-    """The source catalogue still answers; the counts line says the counts are
-    unavailable, and no count comes from anywhere else. The counts route is read
-    once: a refusal there is not retried."""
+    """The source catalogue still answers."""
     reads: list[httpx2.Request] = []
 
     def counted(request: httpx2.Request) -> httpx2.Response:
@@ -203,7 +189,12 @@ async def test_a_catalogue_of_the_wrong_shape_refuses_upstream_response_unusable
     catalogue = _catalogue()
     catalogue["sources"][0]["datasets"] = [{"nope": True}]
 
-    result = await _call_sources(_serving(_source_page(catalogue)))
+    def malformed(_request: httpx2.Request) -> httpx2.Response:
+        return off_contract(
+            httpx2.Response(200, json=_source_page(catalogue)), reason="a dataset with no fields"
+        )
+
+    result = await _call_sources(malformed)
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -278,9 +269,9 @@ async def test_licence_dates_are_labelled_for_what_they_hold(
     today: date,
     line: str | None,
 ) -> None:
-    """`last_update` is DFO's download; the next release is overdue once it is
-    before today on the tool's clock, by day for a full date and by month for
-    a `YYYY-MM` value."""
+    """`last_update` is DFO's download. The next release is overdue once it is before today, by
+    month for a `YYYY-MM` value.
+    """
     monkeypatch.setattr(sources_tool, "today", lambda: today)
     licence = {
         **_documentation()["licence"],
@@ -349,8 +340,7 @@ async def test_the_documentation_answer_carries_the_facts_and_gaps() -> None:
 
 
 async def test_a_member_the_api_could_not_read_is_not_called_unpublished() -> None:
-    """The API holds a version history it could not parse: that is a read failure,
-    named with the API's reason, not a dataset that publishes no version history."""
+    """A version history that could not be parsed is a read failure."""
     doc = _documentation(
         version_history=[],
         gaps=["version_history", "data_notes"],
@@ -443,7 +433,6 @@ async def test_a_catalogue_description_is_cut_at_its_earliest_sentence_end() -> 
 
 
 def _wide_catalogue(datasets: int) -> dict[str, Any]:
-    """One publisher holding `datasets` datasets, each with a long first sentence."""
     catalogue = _catalogue()
     entry = catalogue["sources"][0]
     entry["datasets"] = [
@@ -467,7 +456,6 @@ def _wide_catalogue(datasets: int) -> dict[str, Any]:
             id="whole-first-sentence",
         ),
         pytest.param(
-            # About 600 characters with no sentence end.
             " ".join(["runon"] * 100),
             " ".join(["runon"] * 40) + " ...",
             id="run-on-cut-at-a-word",
@@ -487,7 +475,6 @@ async def test_a_description_keeps_its_first_sentence_up_to_its_word_cap(
 
 
 async def test_a_catalogue_over_the_result_cap_drops_its_descriptions_first() -> None:
-    # 150 datasets with descriptions run past the cap; without them they fit.
     result = await _call_sources(_serving(_source_page(_wide_catalogue(150))))
 
     text = text_of(result)
@@ -525,8 +512,7 @@ async def test_a_catalogue_under_the_cap_keeps_its_descriptions() -> None:
 async def test_a_sources_call_runs_under_a_deadline_below_the_harness_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With no `ref` the reads are bounded too: a read that overruns the call budget
-    ends the call in a refusal instead of outliving the harness's timeout."""
+    """The refusal has to come before the harness's timeout."""
     clock = FakeClock()
     budgets: list[float] = []
 
@@ -547,13 +533,10 @@ async def test_a_sources_call_runs_under_a_deadline_below_the_harness_timeout(
     assert budgets == [sources_tool.SOURCES_CALL_BUDGET_S]
     assert sources_tool.SOURCES_CALL_BUDGET_S < 60.0
     assert result.is_error is True
-    # The first read spends the budget, so the second never starts and none retries.
     assert requests == [_COUNTS_ROUTE]
 
 
 async def test_a_sources_call_ends_at_the_combined_servers_call_deadline() -> None:
-    """The combined server's call deadline ends before `sources`' own budget, so it
-    bounds the reads: none starts once it has passed."""
     clock = FakeClock()
     requests: list[str] = []
 

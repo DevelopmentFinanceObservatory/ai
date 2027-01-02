@@ -1,19 +1,11 @@
 """The minimal orchestrator tool texts, cut to a fixed rule.
 
-Each tool description is one sentence of at most 30 tokens, counted as
-characters over four, and each parameter description at most 12 tokens, or
-about 20 where it states a rule the answer depends on (`MINIMAL_RULE_PATHS`).
-`MINIMAL_FULL_PATHS` keeps the full text of make_charts' chart type, title and
-select, the select as `harness.tools.texts.HYDROGEN_PARAM_DESCRIPTIONS` words
-it. Names, types, enums, required fields and structure stay as
-`harness.agents.orchestrator.declarations.tool_declaration` builds them.
+Each tool description is one sentence of at most 30 tokens, counted as characters over four, and
+each parameter description at most 12 tokens, or about 20 where it states a rule the answer depends
+on (`MINIMAL_RULE_PATHS`).
 
-`MINIMAL_PARAM_DESCRIPTIONS` keys each tool's parameters by dotted path, where
-a nested field is reached through the list or model its parent holds
-(`parts.entities.role`). Where the schema describes one path twice, as a
-property and as the docstring of the model it holds, the one text replaces
-both. `ask_user` and `get_skill` take theirs from `harness.plan.texts`, which
-states them for every agent that offers those tools.
+Parameters are keyed by dotted path. Where the schema describes one path twice, as a property and as
+the docstring of the model it has, the one text replaces both.
 """
 
 from __future__ import annotations
@@ -46,7 +38,7 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
         "A name it lacks may still be held."
     ),
     "recall": (
-        "Read back in full an earlier turn's plan records or search readings, "
+        "Read back an earlier turn's plan records or search readings, "
         "or the conversation's canvas cards."
     ),
     "remove_cards": (
@@ -54,8 +46,6 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
 }
 
-# The parameter texts that state a rule the answer depends on, allowed about
-# 20 tokens (80 characters) where the rest hold 12.
 MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
     "search": frozenset(
         {
@@ -120,7 +110,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
+        "asks.across_years": "True to add up or average years; false per year, for a peak, or for a change.",
         "left_out": "Each part of the user's question no ask covers, as with no data; else [].",
         "left_out.text": "The part in the user's words, one line.",
         "left_out.why": "Why, as a short clause the user reads.",
@@ -132,9 +122,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     GET_SKILL_NAME: GET_SKILL_PARAM_DESCRIPTIONS,
 }
 
-# The parameter paths whose full text the minimal surface keeps
-# (`harness.agents.orchestrator.declarations`): chart types, the no-period
-# title rule and the select's binding rules and series caps.
+# The parameter paths whose full text is kept.
 MINIMAL_FULL_PATHS: dict[str, frozenset[str]] = {
     "make_charts": frozenset({"charts.type", "charts.title", "charts.select_json"}),
 }

@@ -1,6 +1,3 @@
-"""Tests for the node lookup client: fixture round-trips, batching, dedup, errors, and the
-planner line."""
-
 from __future__ import annotations
 
 import ast
@@ -71,9 +68,6 @@ def test_definition_line_is_none_when_the_definition_names_no_part() -> None:
     )
 
     assert definition_line(definition) is None
-
-
-# 10. The module imports nothing from `data_mcp.refusals.refusal`.
 
 
 def test_module_imports_nothing_from_tool_errors() -> None:

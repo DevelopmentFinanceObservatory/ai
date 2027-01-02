@@ -70,10 +70,8 @@ async def test_a_frame_whose_timing_goes_unread_is_not_described(
     retry_mode: str,
     message: str,
 ) -> None:
-    """Whether the frame follows the latest data is not known, so its description is
-    refused, to be asked for again only where a later read may pass. The refusal speaks of
-    the description, since no card was asked for."""
-    # `describe_frame` answers each time; the executor repeats a refusal that may pass.
+    """The refusal speaks of the description, since no card was asked for."""
+    # The executor repeats a refusal that may pass.
     scripted_presentation_client([_tool_result({"columns": []}) for _ in range(5)])
     settings = DataMcpSettings()
 

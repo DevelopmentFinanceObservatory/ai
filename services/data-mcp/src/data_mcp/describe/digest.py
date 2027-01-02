@@ -1,17 +1,4 @@
-"""Renders `describe`'s node outcomes into the model-facing digest.
-
-On a call with no unheld dcid, this digest is the entire model-facing
-surface. The harness reads `structuredContent` in code, so a model only
-ever sees this digest. On a call with at least one unheld
-dcid, the tool renders this same digest as a preamble ahead of the refusal
-message, so what resolved still reaches the model even though the call as a
-whole is an error.
-
-Every node renders its heading (`label (ref)`), its description when it has one,
-and the lines of its kind's block. A node other than a StatVar also names its kind
-and the gaps the node door names; a StatVar's heading and description say what it
-measures. `render_describe_digest` is the public entry point.
-"""
+"""Renders `describe`'s node outcomes into the digest, which is all a model sees of the nodes."""
 
 from __future__ import annotations
 
@@ -43,24 +30,13 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.nodes import HeldNode, NodeOutcome, definition_line, node_name
 
-# A list (containment, sources) of at most this many references is named in full; a
-# longer one is counted. The node door bounds none of them.
+# The node route bounds no list, so a longer one is counted.
 _LIST_CAP = 8
 
 
 def render_describe_digest(*, dcids: Sequence[str], outcomes: Mapping[str, NodeOutcome]) -> str:
-    """Render `outcomes` into the model-facing digest, one block per dcid in `dcids`' order.
-
-    Args:
-        dcids: The dcids this call was asked to describe, in request order --
-            duplicates included, so a dcid asked for twice renders its block
-            twice, matching what the caller asked for.
-        outcomes: dcid -> `NodeOutcome`, as `data_mcp.upstream.nodes.describe_nodes` returns it.
-
-    Returns:
-        One block per dcid, shaped by its node kind, followed by a single
-        trailing note naming every dcid this deployment's graph does not
-        hold, if any.
+    """One block per dcid in the order of `dcids`, a repeated one twice, and a last note naming
+    every dcid the graph does not have.
     """
     blocks: list[str] = []
     not_held: list[str] = []
@@ -87,8 +63,7 @@ def _render_node(node: HeldNode) -> str:
 
 
 def _known(label: str, value: object) -> list[str]:
-    """The line `label: value`, or none when the graph records no `value`: a field it
-    does not record is left out."""
+    """A field the graph does not record is left out."""
     return [] if value is None or value == "" else [f"{label}: {value}"]
 
 
@@ -153,8 +128,6 @@ def _stat_var_lines(node: StatVarNode) -> list[str]:
 
 
 def _role_noun(role: str) -> str:
-    """The noun a role's members are called by, or the role itself where no noun is
-    known."""
     noun, _ = role_nouns(role)
     return role if noun == MEMBER_NOUNS[0] else noun
 
@@ -205,10 +178,8 @@ def _membership_lines(membership: MembershipBlock) -> list[str]:
 def _other_lines(node: OtherNode) -> list[str]:
     lines = _known("types", ", ".join(node.types))
     if node.types and all(t.endswith("Enum") for t in node.types):
-        # A node whose every type is a classification enum, e.g.
-        # `GeographicalIndicatorEnum`, labels a category a variable can bind
-        # to. A caller who read it out of another digest more likely meant a
-        # place.
+        # A classification enum, e.g. `GeographicalIndicatorEnum`, labels a category a variable can
+        # bind to. A caller who read it in another digest more likely meant a place.
         lines.append(
             "This is a classification value, not necessarily the entity you meant. "
             "A place resolves through search."
@@ -217,7 +188,6 @@ def _other_lines(node: OtherNode) -> list[str]:
 
 
 def _joined_or_counted(items: Sequence[str], *, noun: str) -> str:
-    """`items` comma-joined when there are at most `_LIST_CAP`, else counted as `noun`."""
     if len(items) <= _LIST_CAP:
         return ", ".join(items)
     return f"{len(items):,} {noun}"

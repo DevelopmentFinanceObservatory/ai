@@ -1,6 +1,3 @@
-"""Tests for `harness.cards.units.switch` and `harness.cards.units.series`: a part read in
-another unit, and over other places, through a route 5 edit Search describes."""
-
 from __future__ import annotations
 
 import copy
@@ -30,7 +27,6 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
 )
 
-# A recorded route 4 answer (`answer-definite-fetch`): one definite CRS part.
 _ANSWER = json.loads(
     (
         Path(__file__).parents[2]
@@ -44,9 +40,6 @@ _DATASET = _PART["dataset"]["id"]
 _STORED = "spec_" + "a" * 32
 _CONSTANT = {"currency": "USD", "prices": "constant", "base_year": 2023}
 _EUROS = {"currency": "EUR", "prices": "current"}
-# The unit alternative dfo-apis lists for a constant reading beside the part
-# (`dfo_apis.v2.answer.projection._alternatives`): its label and the ready edit
-# between the two definitions.
 _CONSTANT_EDIT = {
     "base": _DATASET,
     "set": {"unit": _CONSTANT},
@@ -66,7 +59,6 @@ _UNIT_ALTERNATIVES = [
 
 
 def _offering(*alternatives: Mapping[str, Any]) -> dict[str, Any]:
-    """The recorded part, listing `alternatives` beside its own."""
     part = copy.deepcopy(_PART)
     part["alternatives"] = [*part["alternatives"], *alternatives]
     return part
@@ -77,15 +69,11 @@ def _block(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _route_5_body(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The route 5 body data-mcp posts for `resolve_definition` `arguments`."""
     members = {"spec_id": "base", "scope_options": "options"}
     return {members.get(key, key): value for key, value in arguments.items()}
 
 
 class _Search:
-    """data-mcp's `resolve_definition`: each call is recorded, and it answers the
-    recorded part describing `_STORED`, or refuses."""
-
     def __init__(self, *, refusal: dict[str, object] | None = None) -> None:
         self.refusal = refusal
         self.posted: list[dict[str, Any]] = []
@@ -243,8 +231,6 @@ _NO_RATE = (
 
 
 class _NoRateAnswer(_Search):
-    """`_Search` answering the edit with a part dfo-apis refuses for a missing rate."""
-
     async def call_tool(
         self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
@@ -255,8 +241,6 @@ class _NoRateAnswer(_Search):
 
 
 def _refusing(code: str) -> _Search:
-    """`_Search` refusing the edit under dfo-apis' `code`, its reason fenced as data-mcp
-    relays one."""
     return _Search(
         refusal={
             "code": "upstream_error",
@@ -270,8 +254,6 @@ def _refusing(code: str) -> _Search:
     "code", ["recipe_not_declared", "facet_not_available", "facet_binding_unsupported"]
 )
 async def test_a_unit_refused_for_another_engine_reason_names_no_id_or_code(code: str) -> None:
-    """dfo-apis' own words for these codes name provenances and facets by id. The reader is
-    told the harness's sentence for the code, on a card and in a fetch."""
     detail = "no conversionRecipe declared on provenance 'dc/base/OECD' or its dataset"
     search = _Search(
         refusal={"code": "upstream_error", "upstream_code": code, "fix": {"detail": detail}}
@@ -313,8 +295,6 @@ async def test_a_unit_refused_for_another_engine_reason_names_no_id_or_code(code
 async def test_a_unit_the_engine_refuses_is_refused_in_its_words(
     search: _Search, told: bool
 ) -> None:
-    """The reader who asked for a unit without a rate is told what is missing and the base
-    year that works, on a card and in a fetch. Any other refusal keeps the harness's words."""
     unit = UnitChoice.model_validate(_CONSTANT)
 
     card = await resubmit_unit(
@@ -344,9 +324,9 @@ async def test_a_unit_the_engine_refuses_is_refused_in_its_words(
 
 
 async def test_a_dataset_route_7_refuses_still_moves_to_another_unit() -> None:
-    """Route 7 answers 422 for a dataset whose own unit has no rate. Its currencies are left
-    out, and a base year asked for is posted as an edit, which can serve where the dataset
-    itself cannot."""
+    """Route 7 answers 422 for a dataset whose unit has no rate, but an edit for a base year can
+    still serve.
+    """
     search = _Search()
     unit = {"currency": "EUR", "prices": "constant", "base_year": 2016}
     apis = SearchStub(
@@ -394,9 +374,8 @@ def test_a_unit_alternative_naming_its_unit_by_ref_is_the_offered_edit() -> None
     assert unit_edit(current, {"currency": "USD", "prices": "current"}, currencies={}) == edit
 
 
-# Route 7's `axis=currency` item for euros of `_DATASET`, as the conversation holds it: each
-# price basis with the ready edit stating it, constant prices completing an unnamed base
-# year to 2021 and an edit route 5 builds, clearing a facet the unit set leaves stale.
+# Route 7's item for euros: constant prices complete an unnamed base year to 2021, and the edit
+# clears a facet the unit set leaves stale.
 _HELD_EUROS_CONSTANT = {
     "base": _DATASET,
     "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2021}},
@@ -438,11 +417,9 @@ _HELD_EUROS = {
 async def test_a_held_currency_posts_the_edit_route_7_states_for_the_unit(
     unit: dict[str, Any], posted: dict[str, Any], listed: list[tuple[str, str]]
 ) -> None:
-    """A pick in a currency the conversation holds for the part's dataset posts route 7's
-    ready edit verbatim:
-    the held one at current prices and at the base year an unnamed one completes to, and
-    at any other base year the one route 7 lists among that currency's base years, read
-    then, with the card's facets set beside it."""
+    """For a base year other than the one an unnamed one completes to, the edit is read from route 7
+    then.
+    """
     search = _Search()
     apis = SearchStub(
         (
@@ -498,8 +475,7 @@ async def test_the_years_search_refuses_are_none() -> None:
 
 
 async def test_a_base_year_in_a_gap_of_the_held_currency_posts_no_edit() -> None:
-    """Euros convert at 2015 to 2019 and at 2021, so 2020 is refused with both neighbours,
-    and neither route 5 nor route 7 is asked."""
+    """Euros convert at 2015 to 2019 and at 2021, so 2020 is refused with both neighbours."""
     search = _Search()
     constant = {
         **_HELD_EUROS["constant"],

@@ -1,7 +1,4 @@
-"""Tests for `harness.agents.models.gemini_model`, the agents' Gemini model.
-
-Bounds are fractions of a second, so a cut fires at once.
-"""
+"""Bounds are fractions of a second, so a cut fires at once."""
 
 from __future__ import annotations
 
@@ -162,8 +159,9 @@ async def test_a_call_with_no_first_chunk_goes_to_the_fallback_and_the_request_s
 
 
 async def test_a_response_is_named_after_the_model_sent_and_replays_its_signature_to_it() -> None:
-    """Gemini may report a dated version of the model it was sent. The response
-    is named after the model sent, so that model reads its signature back."""
+    """Gemini may report a dated version of the model, and that name would stop the model reading
+    its signature back.
+    """
     scripted = VersionedGenai(
         [reply(call_part("lookup", {"key": "gh"}, signature=b"sig")), reply(text_part("Accra"))],
         version=f"{_HELIUM}-preview-12-2026",
@@ -203,9 +201,7 @@ async def test_a_response_is_named_after_the_model_sent_and_replays_its_signatur
 async def test_a_stored_response_replays_its_signature_only_to_the_model_that_made_it(
     stored_name: str | None, signature: bytes
 ) -> None:
-    """A stored response named after a dated version of the model replays its
-    signature to that model. One named after another model, or after none, is
-    sent with the dummy signature."""
+    """A response named after another model, or after none, is sent with the dummy signature."""
     scripted = ScriptedGenai(
         [reply(call_part("lookup", {"key": "gh"}, signature=b"sig")), reply(text_part("Accra"))]
     )
@@ -234,10 +230,7 @@ async def test_a_stored_response_replays_its_signature_only_to_the_model_that_ma
 async def test_a_switched_call_s_span_carries_the_fallback_s_usage_and_names_the_abandoned(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """A call Gemini ended on a malformed function call is sent again. When
-    that second attempt misses its first chunk, the span the fallback serves
-    carries the fallback's usage alone, and the discarded attempt's usage as
-    `dfo.model.abandoned_usage`."""
+    """The discarded usage goes to `dfo.model.abandoned_usage`."""
     scripted = ScriptedGenai(
         [
             malformed_call_reply(usage=usage_metadata(prompt=10, candidates=2)),
@@ -284,7 +277,6 @@ async def test_a_switched_call_s_span_carries_the_fallback_s_usage_and_names_the
 async def test_each_bound_closes_the_call_with_its_code(
     budget: dict[str, Any], code: StopCode, sent: int
 ) -> None:
-    # Each stream stalls past every bound. The first stall spends the resend.
     script = [Reply(chunks=[[text_part("x")]], stall_s=5.0)] * 2
     pai_scripted = ScriptedGenai(script)
     pai_budget = budget_with(**budget)
@@ -298,9 +290,6 @@ async def test_each_bound_closes_the_call_with_its_code(
     assert _pai_text(response) == refusal_sentence({"code": code})
 
 
-# How each call ended, on the call's span, for both agents' models: Gemini's
-# finish reason, `none` when the stream carried none, and the exception's class
-# when the call raised. A row's replies are the call's attempts.
 _ENDINGS = [
     pytest.param([reply(text_part("Accra"))], "STOP", None, id="stop-without-usage"),
     pytest.param(
@@ -397,9 +386,8 @@ _ACCRA = {
 async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The fault goes in under google-genai's retry loop, so the attempts counted
-    # are the ones the SDK makes. A client built without retry options makes
-    # one attempt, so the retries are the ones each request carries.
+    # The fault goes in under google-genai's retry loop, and a client built without retry options
+    # makes one attempt.
     sent: list[dict[str, Any]] = []
 
     async def answer(
@@ -469,8 +457,7 @@ async def test_a_call_sent_without_an_id_is_stored_under_a_client_id_and_replaye
     assert [
         part.function_response.id for part in replayed[2].parts or [] if part.function_response
     ] == [None, "sent"]
-    # Only the contents that held a client id were copied to strip it; the
-    # user's message goes on as `GoogleModel` built it.
+    # Only the contents that had a client id were copied to strip it.
     assert [type(content) for content in scripted.requests[1].contents] == [
         dict,
         types.Content,
@@ -527,10 +514,7 @@ async def test_a_response_reaches_the_agent_with_the_thoughts_the_rule_keeps(
     text: str,
     calls: list[str],
 ) -> None:
-    """Consecutive thought chunks merge into one part, signed when any chunk of
-    them is. The rule then drops each merged unsigned one unless nothing else is
-    left. The planner keeps `thoughts` (each part's text and whether it is
-    signed), `text` and `calls`."""
+    """Consecutive thought chunks merge into one part, signed when any of them is."""
     scripted = ScriptedGenai([Reply(chunks=chunks)])
 
     response = without_unsigned_thoughts(
@@ -546,9 +530,6 @@ async def test_a_response_reaches_the_agent_with_the_thoughts_the_rule_keeps(
     assert [part.tool_name for part in response.parts if isinstance(part, ToolCallPart)] == calls
 
 
-# --- The request in its canonical form ------------------------------------------------
-
-
 def _declared(schema: dict[str, Any] | None) -> types.Tool:
     return types.Tool(
         function_declarations=[
@@ -558,7 +539,6 @@ def _declared(schema: dict[str, Any] | None) -> types.Tool:
 
 
 def _expected_config(**overrides: Any) -> types.GenerateContentConfig:
-    """The config Pydantic AI builds on `GEMINI_PROFILE`, less `overrides`."""
     fields: dict[str, Any] = {
         "system_instruction": types.Content(role="user", parts=[types.Part(text="Plan.")]),
         "tools": [_declared({"type": "object", "properties": {}})],
@@ -594,8 +574,7 @@ def _instruction(*texts: str) -> types.Content:
     return types.Content(role="user", parts=[types.Part(text=text) for text in texts])
 
 
-# The notes Pydantic AI adds when the history holds text that looks like one of
-# its frames. `harness.agents.models.gemini_agent.GeminiModel` sends them in the contents.
+# Pydantic AI adds these notes when the history has text that looks like one of its frames.
 _ANNOUNCEMENT = lookalike_note_announcement(system_role=True)
 _USER_NOTE = lookalike_frame_note("user", preceding=True, tags=["system"], system_role=True)
 
@@ -653,9 +632,7 @@ _USER_NOTE = lookalike_frame_note("user", preceding=True, tags=["system"], syste
     ],
 )
 def test_the_canonical_form_refuses_any_value_it_does_not_expect(field: str, value: Any) -> None:
-    """Each rewrite takes only the exact value Pydantic AI sends today; anything
-    else is refused, since a form Gemini would read differently must not be sent
-    unseen."""
+    """A form Gemini would read differently must not be sent unseen."""
     config = _expected_config(**{field: value})
 
     with pytest.raises(UnexpectedRequestFormError):

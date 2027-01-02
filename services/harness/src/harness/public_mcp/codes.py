@@ -1,10 +1,8 @@
 """The codes a refusal on `/mcp` can state.
 
-`PublicCode` lists every code the code registry (`dfo_spec_kit.registry`) maps to
-`mcp.tools`, and every builder of a public refusal takes one, so the type check refuses a
-code the list does not hold. A code read from a reply, whose value no type check sees, goes
-through `public_code`. `test_every_public_code_is_the_registrys` holds the list to the
-registry of the pinned `dfo_spec_kit`.
+`PublicCode` lists every code the registry (`dfo_spec_kit.registry`) maps to `mcp.tools`, and a test
+checks it against the pinned registry. A code read from a reply goes through `public_code`, since no
+type check sees it.
 """
 
 from __future__ import annotations
@@ -170,5 +168,5 @@ PUBLIC_CODES = frozenset(_PUBLIC)
 
 
 def public_code(code: str) -> PublicCode | None:
-    """`code` as a code a public refusal can state, `None` when it is not one."""
+    """`code` as one a public refusal can state, else `None`."""
     return _PUBLIC.get(code)

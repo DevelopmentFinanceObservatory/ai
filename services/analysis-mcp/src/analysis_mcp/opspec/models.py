@@ -1,43 +1,12 @@
 """The op-spec schema: the closed verb set every toolkit tool call expands into.
 
-Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
-`rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
-its own pydantic model carrying `frame_ref` plus that verb's keyword-only
-parameters. There is no single "parameters" bag, because every model sets
-`extra="forbid"` and pydantic's `BaseModel.__init__` refuses positional
-arguments. `OpSpec` unions the nine, discriminated on `verb`, so a verb outside
-the closed set, a positional call or an unknown key refuses at parse time,
-before an engine runs.
+A rolling period keeps the literal period, which is all an engine reads, and a `rolling` overlay
+that says how it follows the latest period. The overlay is hashed with the literals, so a rolling
+call and a fixed call over the same periods have different `ops_` ids. Whoever builds the call
+resolves the latest period.
 
-Per-verb parameter content is minimal here: each verb's correctness policy
-(aggregate's null-skip rule, share_of's coverage-match rule, and so on)
-belongs to that verb's implementation. This schema fixes the outer shape: the
-verb field, the keyword-only, no-positional, no-unknown-key discipline, and
-the one piece of parameter vocabulary shared across verbs, `filter`'s
-row-value predicates, closed to `OrderedThresholdPredicate`,
-`CategoryMatchPredicate` and `PlaceLevelPredicate`.
-
-`frame_ref` is `common.materialisation.frame_ref.FrameRef`: one pair type,
-`{spec_id, content_version}`, naming either a Datasets snapshot or a prior
-toolkit result (see that model for the two families it accepts). A tool
-declares each frame argument as `FrameRefArgument`, whose `content_version` is
-optional.
-
-A period can be stated as rolling. The op-spec keeps the literal period
-(`window_start`, `window_end`, a threshold's `value`), which is all an engine
-reads, and a `rolling` overlay beside it says how that literal follows the
-latest period of the data: `RollingRef` on a window bound of `growth` or
-`rank` (`WindowRolling`) and on a `time_period` threshold of `filter`. The
-overlay is hashed with the literals, so a rolling call and a fixed call over
-the same periods compute the same rows under different `ops_` ids. Nothing in
-this module reads a frame. Whoever builds the call resolves the latest period
-and writes the literals.
-
-A window bound or a `time_period` threshold may instead be a `RelativeYear`,
-`{anchor: "latest", offset: n}`, in place of the year. Such a call states no
-overlay: dfo-apis' runner takes the populations from the call's recipe tree,
-fills the year from its one latest year and stores the overlay with the
-recipe. Only the runner computes it.
+A `RelativeYear` in place of a year states no overlay: dfo-apis' runner fills the year from the
+data.
 """
 
 from __future__ import annotations
@@ -82,9 +51,8 @@ from analysis_mcp.opspec.types import (
 )
 from analysis_mcp.opspec.units import unit_json
 
-# A composed pin as a tool's input schema advertises it. A caller copies one
-# from a `unit_heterogeneous` refusal and never writes one, so the schema
-# states where the object comes from and `_parse_pinned_unit` holds its shape.
+# A caller copies a composed pin from a `unit_heterogeneous` refusal and never writes one, so the
+# schema states where the object comes from and `_parse_pinned_unit` checks its shape.
 _ComposedUnitPin = Annotated[
     dict[str, object],
     WithJsonSchema(
@@ -97,12 +65,9 @@ _ComposedUnitPin = Annotated[
 
 
 def _parse_pinned_unit(value: object) -> UnitCell:
-    """A unit pin as the engines compare it against a frame's `unit` cells:
-    a unit ref stays a string, a converted-unit object becomes the
-    `UnitRequest` a converted cell holds, and a composed-unit object the
-    `ComposedUnit` a composed cell holds. `unit_cell_from_json` decides
-    which objects are units, the same check a frame's own cells pass, so a
-    pin and a cell can never disagree on the shape."""
+    """Checked by `unit_cell_from_json`, as a frame's cells are, so a pin and a cell cannot disagree
+    on the shape.
+    """
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
     if isinstance(value, str):
@@ -125,9 +90,7 @@ def _parse_pinned_unit(value: object) -> UnitCell:
     )
 
 
-# A verb's unit pin: a unit ref, a converted unit, or a composed unit. Each
-# form is exactly what a `unit_heterogeneous` refusal's `fix["units"]` lists,
-# and the op-spec dumps a converted or composed unit as that same object.
+# Each form is exactly what a `unit_heterogeneous` refusal's `fix["units"]` lists.
 PinnedUnit = Annotated[
     UnitCell,
     PlainValidator(
@@ -241,7 +204,6 @@ class AggregateOpSpec(_OpSpecBase):
 
     @model_validator(mode="after")
     def _leaves_out_of_a_sum(self) -> Self:
-        """Refuse `leave_out` under another reduction."""
         if self.leave_out and self.aggregation != "sum":
             raise ValueError("leave_out takes aggregation sum only")
         return self
@@ -251,14 +213,11 @@ _Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
 
 
 class PairingInvalidError(ValueError):
-    """An `on` that pairs no columns member by member: a list naming a column
-    twice or holding something other than a column name, or a mapping pairing
-    two columns with one or holding something other than column names."""
+    """An `on` that does not pair each column with one other column by name."""
 
 
 def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
-    """A list `on` as a mapping: it names each column on both sides, so it is the
-    mapping of each column to itself, and both spellings hash alike."""
+    """A list names each column on both sides, so both spellings hash alike."""
     if not all(isinstance(column, str) for column in columns):
         raise PairingInvalidError(f"on lists something other than a column name: {list(columns)}")
     if len(set(columns)) != len(columns):
@@ -267,18 +226,13 @@ def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
 
 
 def _listed_pairing(value: object) -> object:
-    """`on` as a mapping where it has one reading: `None` (an `on` left null, as
-    one left out) is no pairing, and a list is read as a mapping (`_listed_columns`).
-    Anything else is returned as given, for the field's type and
-    `_one_other_column_each` to check."""
+    """Anything that is no list or `None` is returned as given, for the field's type to check."""
     if value is None:
         return {}
     return _listed_columns(value) if isinstance(value, list | tuple) else value
 
 
 def _one_partner_each(on: Mapping[Any, Any]) -> dict[str, str]:
-    """`on` as a dict, refused when a key or value is not a column name or two
-    of its columns pair with one column."""
     if not all(isinstance(column, str) for pair in on.items() for column in pair):
         raise PairingInvalidError(f"on maps something other than column names: {dict(on)}")
     partners = list(on.values())
@@ -337,8 +291,7 @@ class _SlicePairOpSpec(_OpSpecBase):
     @field_validator("on")
     @classmethod
     def _one_other_column_each(cls, on: dict[str, str]) -> dict[str, str]:
-        """Refuse two columns of `data` paired with one column of `other`, naming
-        each by its side: `data` is a `compare`'s right side and a `sum_of`'s left."""
+        """Names each column by its side: `data` is a `compare`'s right side and a `sum_of`'s left."""
         paired = list(on.values())
         if len(set(paired)) != len(paired):
             data, other = ("right", "left") if issubclass(cls, CompareOpSpec) else ("left", "right")
@@ -524,10 +477,7 @@ class _TwoSidedOpSpec(_OpSpecBase):
 
     @model_validator(mode="after")
     def _denominator_by_keys_are_known(self) -> Self:
-        """Every `denominator_by` key must be a column `numerator_by` itself
-        names -- a key outside `numerator_by` names nothing this call could
-        ever key its output by.
-        """
+        """A key outside `numerator_by` names nothing this call could key its output by."""
         unknown = sorted(set(self.denominator_by) - set(self.numerator_by))
         if unknown:
             raise ValueError(
@@ -721,11 +671,9 @@ class _AnchorKeyUse(BaseModel):
 def with_anchor_key[T: GrowthOpSpec | RankOpSpec | FilterOpSpec](
     op_spec: T, anchor_key: str | None
 ) -> T:
-    """`op_spec`, once `anchor_key` is checked against it.
-
-    An anchor key names the stored record of the latest period a rolling
-    call's literals were written from. It is a handle beside the op-spec, so
-    two calls that differ only in their key share one `ops_` id.
+    """`op_spec`, once `anchor_key` is checked against it. The key names the stored record of the
+    latest period. It stays beside the op-spec, so two calls that differ only in their key share
+    one `ops_` id.
 
     Raises:
         pydantic.ValidationError: the key is malformed, is missing from a
@@ -750,26 +698,19 @@ OpSpec = Annotated[
 
 
 def turn_on(on: Mapping[str, str]) -> dict[str, str]:
-    """`on` with each column paired to its partner the other way round.
-
-    `CompareOpSpec.on` holds each right-side (`data`) column against its left-side
-    partner; the `compare` tool's `on` runs left side first. The turn is its own
-    inverse, so one function reads both directions.
+    """`CompareOpSpec.on` pairs right-side columns with left-side ones, and the `compare` tool's
+    `on` runs left side first. Turning twice gives `on` back.
 
     Raises:
-        PairingInvalidError: `on` pairs two columns with one column, which a turned
-            mapping cannot hold.
+        PairingInvalidError: `on` pairs two columns with one column.
     """
     return {right: left for left, right in _one_partner_each(on).items()}
 
 
 def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec:
-    """The op-spec a `compare` tool call's `arguments` state: `compare`'s, or
-    `sum_of`'s under `operation="sum"`.
-
-    The tool's `on` runs from the left side to the right under either operation,
-    as `sum_of`'s does, so the sum is validated first and a bad `on` refuses as the
-    tool's sides name it. A difference takes that `on` turned (`turn_on`).
+    """The tool's `on` runs from left to right under either operation, as `sum_of`'s does, so the
+    sum is validated first and a bad `on` refuses as the tool's sides name it. A difference takes
+    that `on` turned.
 
     Raises:
         pydantic.ValidationError: `arguments` state no valid op-spec.
@@ -782,12 +723,9 @@ def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec
 
 
 def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
-    """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
-    `compare`'s `on` turned back to the tool's direction (`turn_on`), an
-    `aggregate`'s `leave_out` without the coverage dfo-apis filled in
-    (`LeaveOut.covered`), so a group goes by its members when it is sent, and every
-    other parameter as stored. A stored `sum_of` came from either tool's sum and
-    replays through the `sum_of` tool, whose `on` is its op-spec's."""
+    """`leave_out` goes without the coverage dfo-apis filled in, so a group goes by its members when
+    it is sent. A stored `sum_of` replays through the `sum_of` tool, whose `on` is its op-spec's.
+    """
     if verb == Verb.COMPARE and (on := parameters.get("on")):
         return {**parameters, "on": turn_on(on)}
     if left_out := parameters.get("leave_out"):

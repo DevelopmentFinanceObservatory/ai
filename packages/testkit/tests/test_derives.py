@@ -1,5 +1,4 @@
-"""The calculations to record are ones dfo-apis' contract admits, and the recorded derived
-datasets hold nothing of the service or the person that recorded them."""
+"""The recorded derived datasets must name nothing of the service or the person that recorded them."""
 
 import re
 from collections.abc import Mapping
@@ -12,7 +11,6 @@ from testkit.derives.record import CALCULATIONS, CALLS, FORM_CALLS
 
 _PRIVATE = {
     "an address": r"https?://(?!data\.example/|files\.example/|docs\.developmentfinance\.org/"
-    # The pages the publishers' citations link.
     r"|data-explorer\.oecd\.org/|datacatalog\.worldbank\.org/)",
     "an identity token": r"eyJ[\w-]+\.|Bearer |authorization",
     "a signed link": r"X-Goog-|Signature=",

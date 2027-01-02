@@ -1,7 +1,3 @@
-"""`common.materialisation.records.record_lookup`: a frame the store holds no mint record for
-resolves through dfo-apis' rendering name route, read by `frame_mint_record` and
-`frame_verdict`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -42,14 +38,14 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset_created, problem_response, version_facts
+from testkit.v2_contract import dataset, dataset_created, problem_response, version_facts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
 _DIGEST = "sha256:" + "1" * 64
 _CALLER = "conversation:" + "c" * 32
-# What proves whom a call to dfo-apis is counted against.
 _PROOFS = (SERVICE_TOKEN_HEADER, CALLER_PRINCIPAL_HEADER, CALLER_HEADER)
 _WHOLE = {
     "axis": "donor",
@@ -59,8 +55,6 @@ _WHOLE = {
 _STAMP = "5" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _COLUMNS = ["party_kind", "party_class", "party_whole"]
-# The rendering members a mint's name row holds, and the whole rendering the file the
-# frame was read from is linked under.
 _RENDERING: dict[str, Any] = {"columns": _COLUMNS, "groupby": _GROUPBY}
 _FILE_RENDERING: dict[str, Any] = {
     "bundle": False,
@@ -76,8 +70,8 @@ _FRAME = frame_ref_for(
     enrichment_stamp=_STAMP,
     artifact_digest=_DIGEST,
 )
-# dfo-apis' answer for a current name, shaped as its versions door test
-# (`test_a_rendering_name_answers_the_linked_file_s_whole_rendering_for_any_caller`).
+# Shaped as dfo-apis' versions door test,
+# `test_a_rendering_name_answers_the_linked_file_s_whole_rendering_for_any_caller`.
 _NAME = {
     "spec_id": _SPEC,
     "frame_version": _FRAME.content_version,
@@ -89,8 +83,6 @@ _NAME = {
     "current": True,
     "created_at": "2026-12-01T10:00:00Z",
 }
-# Its answer for a version's own pair
-# (`test_a_version_s_own_pair_answers_the_version_with_no_file`).
 _LOGGER = logging.getLogger("caller")
 _APIS_UNREAD = RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")
 _AS_GIVEN = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
@@ -105,11 +97,6 @@ def _named(**members: Any) -> httpx2.Response:
 
 
 class _Apis:
-    """dfo-apis' rendering name route, answering `name`, and its `/v2` version route,
-    which `holder.frame_mint_record` asks first of a pair the store lacks
-    (`record_lookup.served_version`), answering 404 `version_unknown` since no pair here is a
-    `/v2` version. `paths` keeps the rendering name reads, `version_paths` the version reads."""
-
     def __init__(self, *, name: httpx2.Response | Exception | None = None) -> None:
         self.name = _named() if name is None else name
         self.paths: list[str] = []
@@ -233,6 +220,38 @@ async def test_a_call_with_too_little_time_left_asks_nothing(
     assert apis.paths == []
 
 
+async def test_the_lookup_presents_the_live_refresh_principal_for_an_import_alone(
+    monkeypatch: pytest.MonkeyPatch, store: InMemoryMaterialisationStore
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if request.url.path == "/v2/datasets":
+            return dataset_created(_SPEC, whole=_WHOLE)
+        return httpx2.Response(200, json=dataset(_SPEC, definition=made()))
+
+    transport = StubTransport(answer, apis="http://apis.test")
+    monkeypatch.setattr(
+        record_lookup, "LiveApisClient", functools.partial(LiveApisClient, transport=transport)
+    )
+    install_record_lookup(
+        base_url="http://apis.test",
+        names_frames=True,
+        caller_principal="vouching",
+        live_refresh_principal="live",
+    )
+    client = record_lookup_client()
+    assert client is not None
+
+    with supplied_caller(_CALLER):
+        await client.import_dataset(definition={"version": 1})
+        await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+
+    assert [request.headers.get("x-dfo-principal") for request in requests] == ["live", None]
+    assert [request.headers.get(CALLER_HEADER) for request in requests] == [_CALLER, _CALLER]
+
+
 async def test_the_lookup_closes_when_the_last_service_releases_it(
     store: InMemoryMaterialisationStore, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -328,8 +347,7 @@ async def test_a_later_install_for_another_origin_shares_the_first_and_warns(
 async def test_a_stored_record_that_does_not_decode_asks_dfo_apis_nothing(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The record reads the same on every retry, so it is no store failure a retry mends,
-    and the frame's rendering stays unknown."""
+    """The record reads the same on every retry, so this is no store failure a retry mends."""
 
     async def undecodable(ref: FrameRef) -> MintRecord | None:
         raise FrameIntegrityError(ref, reason="sha256_mismatch")
@@ -362,7 +380,6 @@ async def test_a_reset_closes_the_client_whoever_holds_it() -> None:
 
 
 async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> None:
-    """The closed state answers `NameUnread`, so the suite's reset must clear it too."""
     install_record_lookup(base_url="http://apis.test", names_frames=True)
     await aclose_record_lookup()
 
@@ -372,8 +389,6 @@ async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> N
 
 
 async def test_concurrent_swaps_each_answer_their_own_task() -> None:
-    """Two tasks each swap a client in; each reads through its own while both blocks are
-    open, and the installed client stands after them."""
     install_record_lookup(base_url="http://apis.test", names_frames=True)
     installed = record_lookup_client()
     both_in = asyncio.Barrier(2)
@@ -391,7 +406,7 @@ async def test_concurrent_swaps_each_answer_their_own_task() -> None:
 
 
 async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
-    """A reader that stopped waiting leaves its read running; the call's end cancels it."""
+    """A reader that stopped waiting leaves its read running."""
     started = asyncio.Event()
 
     async def slow(request: httpx2.Request) -> httpx2.Response:
@@ -424,9 +439,7 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
 async def test_the_shutdown_waits_for_a_read_the_call_cancelled_as_it_ended(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A read no reader waits on any longer is cancelled as the call ends. The process
-    lifecycle keeps it, so its shutdown waits for the read to unwind before the clients
-    it reads through close."""
+    """The read has to unwind before the clients it reads through close."""
     started = asyncio.Event()
     unwound: list[str] = []
 

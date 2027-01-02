@@ -1,14 +1,5 @@
-"""One definition binding three recipients, and plans reading it.
-
-`source` is the dataset dev `search` answered for ODA to Afghanistan,
-Somalia and Haiti in 2020 by every donor (`SPEC_THREE`), read from its route 4 part
-(`part`) with the definition dfo-apis stores for it (`DEFINITION`): it binds all three
-recipients and leaves the providers open, 85 of them. `top_donors_plan` is the plan for the
-top six donors to each: one read of that definition per recipient, each naming
-its one recipient, and a population rank of donors over each. `filtered=True`
-adds a filter keeping each read's recipient before its rank.
-`recipient_rank_plan` reads aid to Afghanistan by donor from the same
-definition and ranks it among every recipient.
+"""One definition binding three recipients and leaving its 85 providers open, and plans reading it:
+ODA to Afghanistan, Somalia and Haiti in 2020, as dev Search answered it.
 """
 
 from __future__ import annotations
@@ -47,8 +38,6 @@ REFS = {
     "Haiti": "country/HTI",
 }
 
-# The definition dfo-apis stores for `SPEC_THREE`, as route 5 imported dev Search's
-# reading of the question (`services/data-mcp/tests/fixtures-v2/imports.json`).
 DEFINITION: dict[str, Any] = identity_v2.made(
     facets={"provenance": "provenance/ONEDAC2aBilateral"},
     family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
@@ -71,9 +60,6 @@ DEFINITION: dict[str, Any] = identity_v2.made(
 
 
 def part() -> dict[str, Any]:
-    """Search's route 4 part for the dataset, as dev answered the question: net ODA
-    disbursements to the three recipients in 2020, one StatVar summing its components,
-    over 85 providers."""
     recipients = [
         {"about": "where:", "kind": "recipient", "label": name, "node": ref, "origin": "asked"}
         for name, ref in REFS.items()
@@ -113,8 +99,6 @@ def part() -> dict[str, Any]:
 
 
 def source() -> SelectedSource:
-    """The dataset as discovery reads Search's part with its stored definition
-    (`source_of_answer`)."""
     answered = part()
     return source_of_answer(answered, definition=DEFINITION)
 
@@ -132,8 +116,9 @@ def filter_id(recipient: str) -> str:
 
 
 def top_donors_plan(*, filtered: bool = False) -> Plan:
-    """The plan reading `SPEC_THREE` once per recipient of `RECIPIENTS`, each read
-    answering its own ask through a rank of donors."""
+    """The top donors to each recipient: one read of `SPEC_THREE` per recipient and a population
+    rank over each. `filtered` adds a filter keeping each read's recipient before its rank.
+    """
     requirements: list[EvidenceRequirement] = []
     outputs: list[str] = []
     for recipient in RECIPIENTS:
@@ -185,9 +170,6 @@ def top_donors_plan(*, filtered: bool = False) -> Plan:
 
 
 def recipient_rank_plan() -> Plan:
-    """Aid to Afghanistan by donor read from `SPEC_THREE`, answering as itself through a
-    filter keeping positive values, and a `population` rank of recipients over that
-    filter."""
     read = DatasetRequirement(
         id="aid",
         measure="official development assistance net disbursements",

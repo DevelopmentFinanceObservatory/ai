@@ -1,14 +1,8 @@
 """The pytest plugin that fails a test for each refused reply, whoever caught the refusal.
 
-A test's refusals (`testkit.refusals`) are read as the report of its teardown is made, after
-every fixture has ended, and turn that report into a failure. The report is changed after
-pytest applies an xfail mark, so a refusal fails a test marked xfail too. The report of the
-last test's teardown is made once the session's fixtures have ended, so nothing they leave
-goes unread. A refusal in a task an earlier test left running is told by the test it lands in.
-
-`STUB_TRANSPORT_REPORT` and `STUB_TRANSPORT_AUDIT` (`testkit.stub_transport`) serve the
-replies the check would refuse. A run that sets either says so in its header and its summary,
-and does not start where `CI` is set.
+Refusals are read after every fixture has ended and after pytest applies an xfail mark, so a refusal
+fails a test marked xfail too. A refusal in a task an earlier test left running is told by the test
+it lands in.
 """
 
 from __future__ import annotations
@@ -23,7 +17,6 @@ from testkit.stub_transport import AUDIT_ENV, REPORT_ENV
 
 
 def _listing() -> list[str]:
-    """One line for each variable set that turns the check into a lister."""
     return [
         f"{name} is set: replies outside the dfo-apis contract are served and listed in {file}"
         for name in (REPORT_ENV, AUDIT_ENV)

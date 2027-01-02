@@ -1,6 +1,6 @@
-"""Studio quotes a user's words, a card title or a plan label through
-`common.mcp.echoed_text.quoted_value`, so a quote inside them cannot close the
-quotation a model reads."""
+"""Studio quotes a user's words through `common.mcp.echoed_text.quoted_value`, so a quote inside
+them cannot close the quotation a model reads.
+"""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def _record() -> str:
             id="graph.seeds",
         ),
         pytest.param(
-            lambda: _reading_line(SearchReading(text=_WORDS, status="no_data"), None),
+            lambda: _reading_line(SearchReading(text=_WORDS, status="no_data"), None, ()),
             id="agents.planner.prompt.brief",
         ),
         pytest.param(

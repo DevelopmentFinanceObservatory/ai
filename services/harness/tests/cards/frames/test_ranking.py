@@ -1,5 +1,3 @@
-"""`harness.cards.frames.ranking`: the ranking a frame's plan orders its members by."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -41,9 +39,9 @@ def _input(dataset: str) -> dict[str, str]:
 def _serve(
     monkeypatch: pytest.MonkeyPatch, definitions: dict[str, dict[str, Any]], *, trace: Any = None
 ) -> list[str]:
-    """Serve one dataset for each of `definitions` from dfo-apis, over base datasets, and
-    `trace` from the store. `_PLACES` tells its lines apart by place, and any other dataset
-    by provider. The paths dfo-apis is asked for are listed as they are read."""
+    """`_PLACES` tells its lines apart by place, and any other dataset by provider. Returns the
+    paths dfo-apis is asked for.
+    """
     asked: list[str] = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -151,8 +149,9 @@ async def test_a_frame_follows_the_one_ranking_whose_members_it_still_names(
     steps: list[dict[str, Any]],
     column: str | None,
 ) -> None:
-    """The rank step runs inside the frame's own dataset, so no version holds the values it
-    ranked where a later step changed them, and the ranking gives its direction alone."""
+    """The rank step runs inside the frame's dataset, so where a later step changed the values no
+    version has the ones it ranked.
+    """
     _serve(monkeypatch, {_FRAME: _definition(*steps)})
 
     found = await plan_ranking(_of(_FRAME))
@@ -166,8 +165,6 @@ async def test_a_frame_follows_the_one_ranking_whose_members_it_still_names(
 async def test_a_ranking_of_changed_values_names_the_version_that_holds_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A frame joined twice onto a ranked dataset leads to the version whose values were
-    ranked."""
     joined = _definition({**_JOIN, "input": "in0", "of": "in1"}, in0=_RANKED, in1=_BASE)
     _serve(
         monkeypatch,

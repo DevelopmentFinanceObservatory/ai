@@ -1,12 +1,5 @@
-"""What a Studio turn puts on the wire to Langfuse.
-
-The real Langfuse SDK, tracer provider, span filter and Studio routes run; only
-the Langfuse server is fake (`fake_langfuse`). These tests cover the parts an
-in-memory span exporter cannot see: which spans the export filter keeps, how a
-client that leaves mid-stream ends the segment's telemetry, the parent chain
-of a turn that pauses for approval and resumes, who asked a turn, and that no
-span outlives the request that opened it and every `turn` outcome is a
-`studio.turn` line (`Quiescence.assert_quiescent`), across instances too.
+"""What a Studio turn puts on the wire to Langfuse. Only the Langfuse server is fake, since an
+in-memory exporter cannot show which spans the export filter keeps.
 """
 
 from __future__ import annotations
@@ -61,8 +54,6 @@ CONVERSATION = "conv_trace_export_01"
 AUTH = {"Authorization": "Bearer test"}
 QUESTION = "comprehensive overview of life expectancy in Kenya"
 ANSWER = "Life expectancy in Kenya rose."
-# The name of the stand-in for a model call span in the test that drives a
-# stream's owner with scripted work.
 MODEL_CALL = "generate_content gemini-x"
 
 
@@ -70,7 +61,6 @@ def _attribute(span: Span, key: str) -> object:
     for attribute in span.attributes:
         if attribute.key == key:
             value = getattr(attribute.value, attribute.value.WhichOneof("value"))
-            # The SDK JSON-encodes `langfuse.*.metadata.*` values.
             return json.loads(value) if ".metadata." in key else value
     return None
 
@@ -80,13 +70,11 @@ def _attribute_keys(span: Span) -> set[str]:
 
 
 def _message_parts(span: Span, key: str) -> list[dict[str, Any]]:
-    """The parts of every message in the GenAI messages attribute `key`."""
     messages = json.loads(str(_attribute(span, key)))
     return [part for message in messages for part in message["parts"]]
 
 
 def _closes(spans: list[Span]) -> list[Span]:
-    """The `turn` observations of `spans` that close a turn, not pause it."""
     return [
         span
         for span in spans
@@ -101,7 +89,6 @@ def _spans_with_an_unexported_parent(spans: list[Span]) -> list[Span]:
 
 
 async def _until(condition: Callable[[], bool], *, seconds: float = 15.0) -> None:
-    """Wait for `condition`, failing the test rather than hanging it."""
     deadline = asyncio.get_running_loop().time() + seconds
     while not condition():
         if asyncio.get_running_loop().time() > deadline:
@@ -110,14 +97,9 @@ async def _until(condition: Callable[[], bool], *, seconds: float = 15.0) -> Non
         await asyncio.sleep(0.05)
 
 
-# --- a turn that pauses for approval and resumes ---------------------------------
-
-
 def _planned_app(
     engine: AsyncEngine, surface: ScriptedSurface | None = None, *, open_auth: bool = False
 ) -> Any:
-    """The studio with an agent that hands the question to the scripted
-    planner, then answers once the approved plan is handed back."""
     app, _model = orchestrator_app(
         plan_call(QUESTION),
         types.Part.from_text(text=ANSWER),
@@ -156,10 +138,6 @@ async def _approve_a_planned_turn(
     after_each: Callable[[], None] = lambda: None,
     turn_members: dict[str, Any] | None = None,
 ) -> list[dict]:
-    """Ask the planned studio `QUESTION` with `headers` beside the bearer
-    token and `turn_members` in the request body, approve the plan it
-    proposes with `interrupt_headers`, and return the frames of the
-    approval's stream. `after_each` runs once each response has ended."""
     app = _planned_app(engine, surface, open_auth=open_auth)
     base = {"schema_version": 1, "conversation_id": CONVERSATION}
     async with httpx2.AsyncClient(
@@ -197,15 +175,10 @@ async def _approve_a_planned_turn(
 
 ACCOUNT = "a" * 64
 VISITOR = "ip:" + "b" * 32
-# The principal the studio derives from the bearer token `test`.
 PRINCIPAL = "u_" + hashlib.sha256(b"test").hexdigest()[:16]
 
 
 class _ProbedSurface(ScriptedSurface):
-    """`ScriptedSurface` that notes the caller the harness's MCP clients
-    would name on each call (`current_conversation_caller`) and the spec of
-    each `get_data` call, and records each result as `ParentSurface` does."""
-
     def __init__(self) -> None:
         super().__init__()
         self.callers: list[str | None] = []
@@ -223,7 +196,6 @@ class _ProbedSurface(ScriptedSurface):
 
 
 def _turn_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
-    """The JSON fields of every `studio.turn` line a close logged."""
     return [
         fields
         for record in caplog.records
@@ -259,13 +231,9 @@ async def test_a_studio_turn_names_who_asked_it_on_its_trace_and_its_log_line(
     user_id: str,
     account: str | None,
 ) -> None:
-    """The account the website names, else the visitor, is the Langfuse user
-    of the turn, kept through the approval's `/interrupt`, which sends no
-    identity headers. Both of the turn's segments, the `/turn` one and the
-    `/interrupt` one, name that user and the tags in the conversation's
-    session. The turn's one `studio.turn` line carries the same
-    account and visitor, the caller the turn's MCP calls name, the wire trace
-    id, and the spec each `get_data` of the plan fetched."""
+    """The Langfuse user is the account the website names, otherwise the visitor. The approval's
+    `/interrupt` sends no identity headers, so the turn must keep them.
+    """
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
@@ -312,11 +280,9 @@ async def test_a_studio_turn_names_where_its_question_came_from(
     members: dict[str, Any],
     prompt_source: str | None,
 ) -> None:
-    """The `/turn` request's `prompt_source`, when it is one the harness
-    knows, is the turn's `studio.turn` line's `prompt_source` and its
-    Langfuse trace metadata's, on both segments and the close, kept through
-    the approval's `/interrupt`, which sends none. Any other value is dropped
-    and the turn still runs."""
+    """An unknown `prompt_source` is dropped and the turn still runs. The approval's `/interrupt`
+    sends none.
+    """
     init_telemetry(service_name="harness")
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(pg_engine, headers={}, turn_members=members)
@@ -334,8 +300,7 @@ async def test_a_studio_turn_names_where_its_question_came_from(
 async def test_an_open_studio_names_nobody_whatever_the_headers_say(
     fake_langfuse: Any, caplog: pytest.LogCaptureFixture, pg_engine: AsyncEngine
 ) -> None:
-    """With `STUDIO_API_TOKEN` unset no proxy vouches for the identity
-    headers, so the turn has no account, no visitor and no Langfuse user."""
+    """With `STUDIO_API_TOKEN` unset no proxy vouches for the identity headers."""
     init_telemetry(service_name="harness")
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(
@@ -354,10 +319,7 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
     monkeypatch: pytest.MonkeyPatch,
     pg_engine: AsyncEngine,
 ) -> None:
-    """A paused turn whose stored usage names no one, as one paused before
-    `TurnUsage` was stored, takes the `/interrupt` request's account and visitor,
-    the caller its MCP calls name, and the surface, and still hears the spec
-    each `get_data` of the resumed plan fetched."""
+    """A turn paused before `TurnUsage` was stored names no one in its stored usage."""
     monkeypatch.setattr(turn_module, "TurnUsage", lambda **_: TurnUsage())
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
@@ -382,17 +344,10 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
 async def test_a_paused_and_resumed_turn_exports_a_complete_parent_chain(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """Both segments of a turn run the orchestrator's agent, each inside a
-    `turn.segment` span of its own request, and no span is open once either
-    response has ended, the pause included. Each segment's `invoke_agent`
-    span is a child of its own `turn.segment`, and every span on the wire has
-    its parent on the wire too, except the two segments, the pause's
-    `turn.pause` and the close's `turn`, each a root under the synthetic
-    parent the SDK creates for a seeded trace id. The pause exports no `turn`,
-    so only a close is a `turn` to a reader that sees names alone. Every
-    exported span is the SDK's own or carries `gen_ai.*` attributes. The
-    close's `turn` carries the question and the answer as its input and
-    output, and the segments carry neither."""
+    """Each segment is a root under the synthetic parent the SDK creates for a seeded trace id, as
+    are the pause's `turn.pause` and the close's `turn`. The pause exports no `turn`, so a reader
+    that sees names alone counts only closes.
+    """
     outcomes_after_each: list[list[str]] = []
 
     def after_each() -> None:
@@ -439,11 +394,6 @@ async def test_a_paused_and_resumed_turn_exports_a_complete_parent_chain(
 async def test_a_model_call_exports_its_prompt_and_response(
     fake_langfuse: Any, pg_engine: AsyncEngine
 ) -> None:
-    """With no content setting in the environment, the `chat` span
-    of the orchestrator's first call carries the user's question in its input
-    messages and the `plan` call it made in its output messages, and the span
-    of its last call carries the answer, so Langfuse shows each generation's
-    prompt and response."""
     init_telemetry(service_name="harness")
     await _approve_a_planned_turn(pg_engine)
 
@@ -461,15 +411,13 @@ async def test_a_model_call_exports_its_prompt_and_response(
     )
 
 
-# --- a client that leaves once the turn paused -------------------------------------
-
-
 async def _post_and_leave_at_the_pause(app: Any, body: dict[str, Any], *, how: str) -> str:
-    """POST a turn straight to the ASGI app and drop the response once
-    `plan.proposed` has been sent; returns that frame's interrupt id.
-    `how="cancel"` cancels the response task (ASGI spec 2.4 and later, where
-    Starlette does nothing else), `how="disconnect"` delivers
-    `http.disconnect` (earlier spec versions)."""
+    """POST a turn straight to the ASGI app and drop the response once `plan.proposed` has been
+    sent. Returns that frame's interrupt id.
+
+    `how="cancel"` cancels the response task, as from ASGI spec 2.4, and `how="disconnect"` delivers
+    `http.disconnect`, as in earlier versions.
+    """
     raw = json.dumps(body).encode()
     sent = False
     disconnect = asyncio.Event()
@@ -532,12 +480,9 @@ async def _post_and_leave_at_the_pause(app: Any, body: dict[str, Any], *, how: s
 async def test_a_client_that_leaves_at_the_approval_pause_keeps_the_turn_on_one_trace(
     quiescence: Quiescence, how: str, pg_engine: AsyncEngine
 ) -> None:
-    """The client goes away right after `plan.proposed`, the stream's last
-    frame. The turn stays open and unrecorded, so the `/interrupt` that
-    approves the plan resumes it on the same trace: the paused segment's
-    `turn.segment` span and the resumed one's, each ended, one `turn.pause`
-    and one closing `turn` outcome, the execution spans on that trace, and no
-    cancellation on the turn's record."""
+    """The client goes away right after `plan.proposed`, the stream's last frame, and the turn must
+    resume on the same trace with no cancellation recorded.
+    """
     app = _planned_app(pg_engine)
     studio: StudioRunner = app.state.studio
     body = {
@@ -578,8 +523,6 @@ async def test_a_client_that_leaves_at_the_approval_pause_keeps_the_turn_on_one_
     assert [span.name for span in spans].count("turn.pause") == 1
     trace_id = Langfuse.create_trace_id(seed=resumed[-1]["trace_id"])
     assert {span.trace_id.hex() for span in spans} == {trace_id}
-    # The orchestrator's run of each segment, the resumed one after the plan
-    # executed among them.
     assert len([span for span in spans if span.name.startswith("invoke_agent")]) == 2
     (record,) = conversation.turns
     assert "error" not in record
@@ -589,9 +532,6 @@ async def test_a_client_that_leaves_at_the_approval_pause_keeps_the_turn_on_one_
 
 
 class _SlowWork:
-    """Work that makes a model call, sends one frame, then waits on a slow
-    tool call."""
-
     def __init__(self, conversation: ConversationState) -> None:
         self._conversation = conversation
         self.running = asyncio.Event()
@@ -626,8 +566,6 @@ class _SlowWork:
 
 
 class _SavingStore:
-    """The owner's writes, each landing."""
-
     async def close_segment(
         self, principal: str, conversation_id: str, segment_id: str
     ) -> SegmentClose:
@@ -640,11 +578,9 @@ class _SavingStore:
 async def test_a_client_that_leaves_while_the_turn_runs_ends_its_segment_as_left(
     quiescence: Quiescence,
 ) -> None:
-    """A turn that has not paused stays open past the client's leaving, for
-    the next request to carry on, and the segment's `turn.segment` span ends
-    once, at level `WARNING` as `left`, with the model call under it and
-    `dfo.client_gone` set. Nothing is recorded, so no `turn` outcome and no
-    `studio.turn` line is written."""
+    """A turn that has not paused stays open for the next request to carry on, so nothing is
+    recorded and no outcome is written.
+    """
     conversation = ConversationState(conversation_id=CONVERSATION)
     conversation.begin_turn()
     conversation.turn.user_message = "q"
@@ -687,9 +623,6 @@ async def test_a_client_that_leaves_while_the_turn_runs_ends_its_segment_as_left
 
 
 class _HangingResolver:
-    """A `search` that never answers, so the turn that calls it runs until
-    something stops it."""
-
     def __init__(self) -> None:
         self.entered = asyncio.Event()
 
@@ -702,10 +635,6 @@ class _HangingResolver:
 async def test_a_stop_of_a_running_turn_writes_one_cancelled_outcome_and_no_abandoned_one(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """`/cancel` stops a turn that is running. Its segment closes the turn
-    `cancelled` in its closing write, which writes the one `turn` outcome, at
-    `WARNING`, and the one `studio.turn` line. The next turn finds the turn
-    recorded, so its claim save writes no `abandoned` close for it."""
     resolver = _HangingResolver()
     app, _model = orchestrator_app(
         search_call("aid to Kenya"),
@@ -745,9 +674,6 @@ async def test_a_stop_of_a_running_turn_writes_one_cancelled_outcome_and_no_aban
     )
 
 
-# --- no span outlives its request -------------------------------------------------
-
-
 def _turn_body(message: str) -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -774,8 +700,6 @@ def _client(app: Any) -> httpx2.AsyncClient:
 
 
 def _instance(engine: AsyncEngine, *script: types.Part) -> Any:
-    """One harness instance on the shared database `engine`, with a store of
-    its own on it, its agent answering from `script`."""
     app, _model = orchestrator_app(
         *script,
         executor=ScriptedExecutor(),
@@ -790,12 +714,6 @@ def _instance(engine: AsyncEngine, *script: types.Part) -> Any:
 async def test_a_turn_whose_claim_fails_writes_no_outcome_and_holds_no_span(
     quiescence: Quiescence, pg_engine: AsyncEngine, failure: str
 ) -> None:
-    """A `/turn` on a paused conversation whose claim fails leaves nothing
-    behind: no open span, no `turn` outcome for the paused turn it would have
-    abandoned, and no line. Its lease meets another instance's write
-    (`StudioStore.claim_turn_lease`), which answers 409, or its claim save,
-    which would have committed that `abandoned` close, raises before it
-    commits."""
     app = _planned_app(pg_engine)
     studio: StudioRunner = app.state.studio
     async with _client(app) as client:
@@ -832,12 +750,6 @@ async def test_a_turn_whose_claim_fails_writes_no_outcome_and_holds_no_span(
 async def test_a_turn_resumed_on_another_instance_is_one_trace_with_one_outcome(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """Two instances share one database. A takes a turn to the approval pause,
-    B answers the `/interrupt` through `done`, and A takes the next turn. Each
-    response leaves no span open on the process, and each instance's spans
-    end in its own request. The first turn's trace holds one `turn` outcome
-    carrying the question and the answer and one `turn.segment` per instance,
-    and every exported span has its parent on the wire or is a root."""
     app_a = _instance(pg_engine, plan_call(QUESTION), types.Part.from_text(text=ANSWER))
     app_b = _instance(pg_engine)
 
@@ -876,10 +788,6 @@ async def test_a_turn_resumed_on_another_instance_is_one_trace_with_one_outcome(
 async def test_a_close_the_store_never_saw_writes_one_outcome_as_abandoned(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """A turn closes, but the close never reaches the store, so it writes no
-    line and no outcome. Reloaded from the store, the next turn's
-    `begin_turn` closes it as `abandoned`, and its save writes the one `turn`
-    outcome, at `WARNING`, and the one line the stored record agrees with."""
     store = StudioStore(pg_engine)
     conversation = await store.create("principal", CONVERSATION)
     conversation.begin_turn()
@@ -911,11 +819,9 @@ async def test_a_close_the_store_never_saw_writes_one_outcome_as_abandoned(
 async def test_a_streams_last_flush_already_holds_its_segment(
     quiescence: Quiescence, monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
 ) -> None:
-    """The segment span ends in the segment's owner
-    (`harness.studio.stream.stream.own_segment`), before the stream's final
-    `flush_telemetry`, so that flush exports it with its children. Left
-    for a later flush, a throttled instance would hold it and orphan every
-    span under it."""
+    """Left for a later flush, a throttled instance would keep the segment span and orphan every
+    span under it.
+    """
     real_flush = studio_stream_module.flush_telemetry
     seen_at_flush: list[list[str]] = []
 
@@ -938,9 +844,6 @@ async def test_a_streams_last_flush_already_holds_its_segment(
 async def test_a_cancel_on_an_instance_that_never_ran_the_paused_turn_writes_its_outcome(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """`/cancel` reaches a paused turn on an instance that loads it fresh from
-    the store. That instance never held anything for the turn, and still
-    writes its one `turn` outcome at `WARNING` naming the cancellation."""
     app_a = _instance(pg_engine, plan_call(QUESTION))
     app_b = _instance(pg_engine)
 
@@ -969,9 +872,6 @@ async def test_a_cancel_on_an_instance_that_never_ran_the_paused_turn_writes_its
 async def test_a_rejected_plan_streams_inside_a_segment_of_its_own(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """The `/interrupt` that rejects a plan runs no agent, and still streams
-    inside a `turn.segment`: one segment per stream, beside the one `turn`
-    outcome the rejection writes."""
     app = _planned_app(pg_engine)
     async with _client(app) as client:
         paused = await _stream(client, "/api/studio/turn", _turn_body(QUESTION))
@@ -997,10 +897,9 @@ async def test_a_rejected_plan_streams_inside_a_segment_of_its_own(
 async def test_a_turn_that_ends_with_no_stream_flushes_the_abandoned_close_it_wrote(
     quiescence: Quiescence, pg_engine: AsyncEngine
 ) -> None:
-    """A `/turn` on a paused conversation writes the paused turn's `abandoned`
-    close as its claim save commits, then ends with no stream, since the
-    claim save raised after it committed. The close's outcome reaches the
-    wire with no stream's flush to carry it."""
+    """The claim save commits the paused turn's `abandoned` close and then raises, so no stream's
+    flush can export the outcome.
+    """
     app = _planned_app(pg_engine)
     studio: StudioRunner = app.state.studio
     async with _client(app) as client:
@@ -1020,15 +919,12 @@ async def test_a_turn_that_ends_with_no_stream_flushes_the_abandoned_close_it_wr
         with pytest.raises(RuntimeError):
             await client.post("/api/studio/turn", json=_turn_body("aid to kenya"), headers=AUTH)
 
-    # No flush here, since the request's own flush must have exported the outcome.
+    # No flush here, since the request's flush must have exported the outcome.
     assert quiescence.outcomes() == [(paused_trace_id, "abandoned")]
     quiescence.assert_quiescent()
 
 
 class _SlowDataClient:
-    """A data-mcp stand-in whose `call_tool` answers a background mint as
-    `queued` once `release` is set."""
-
     def __init__(self) -> None:
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
@@ -1043,9 +939,9 @@ class _SlowDataClient:
 
 
 def _answer_data_calls(monkeypatch: pytest.MonkeyPatch, data: _SlowDataClient) -> None:
-    """Answer the executor's data-mcp calls from `data` at the executor's own call
-    seam, past the child server, so a mint still in flight holds no child span
-    open."""
+    """Answer the executor's data-mcp calls past the child server, so a mint in flight leaves no
+    child span open.
+    """
 
     async def call(self: object, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         return await data.call_tool(tool, arguments)
@@ -1059,10 +955,9 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
     caplog: pytest.LogCaptureFixture,
     pg_engine: AsyncEngine,
 ) -> None:
-    """An early mint that answers while the response waits for it ends inside
-    that wait though exporting its root is slow. It starts the flush and
-    does not wait for it, so it logs its own outcome and not
-    `unsent_at_stream_end`."""
+    """Exporting the mint's root is slow, and the mint must not wait for that flush, or it would log
+    `unsent_at_stream_end`.
+    """
     real_flush_backend = telemetry_module._flush_backend
 
     def slow_flush_backend() -> None:
@@ -1105,10 +1000,9 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
 async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the_turns_trace(
     quiescence: Quiescence, monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
 ) -> None:
-    """The card's early `get_data` is still running when the stream that
-    offered it pauses and ends its segment. When it ends, its `dfo.tool_result`
-    goes into a `turn.early_mint` root on the turn's trace, flushed at once, so
-    it reaches the wire with no request left to flush it."""
+    """The mint outlives the stream that offered it, so its root is flushed at once: no request is
+    left to flush it.
+    """
     data = _SlowDataClient()
     _answer_data_calls(monkeypatch, data)
     executor = McpExecutor(settings=Settings())
@@ -1144,8 +1038,7 @@ async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the
     assert result.parent_span_id == root.span_id
     assert _attribute(result, "langfuse.observation.metadata.mint") == "background"
     assert root.trace_id.hex() == Langfuse.create_trace_id(seed=trace_id)
-    # A root by the markers the turn's own roots carry, Langfuse's root flags,
-    # under a synthetic parent that is never exported.
+    # A root by Langfuse's root flags, under a synthetic parent that is never exported.
     exported = {span.span_id for span in spans}
     (segment,) = [span for span in spans if span.name == "turn.segment"]
     for span in (root, segment):

@@ -1,6 +1,4 @@
-"""The `run_steps` macros (`harness.public_mcp.tools.steps.macros`): the calls each sends over a
-frame of a `/v2` dataset version, the `share_of_total` whole rule, the refusal of a frame
-that holds no version, the path a refusal keeps, and how `frame_state` tells frames apart."""
+"""The `run_steps` macros: the calls each sends over a frame, and what each refuses."""
 
 from __future__ import annotations
 
@@ -73,10 +71,6 @@ async def _run(
 ) -> OpResult:
     handler = macro_handlers(state_of=state_source(state))[op]
     return await handler(args, executor)
-
-
-# ----------------------------------------------------------------------------
-# Refusals
 
 
 _VERSION_VIEW = {
@@ -158,8 +152,6 @@ _ONE_DONOR_VIEW = {
 async def test_a_macros_own_refusal_says_in_words_why(
     op: str, args: dict[str, Any], code: str, fix: dict[str, Any], said: str
 ) -> None:
-    """A macro that sends no call says why in plain words, with no internal service name or
-    bare refusal code."""
     executor = RecordingExecutor({"describe_frame": _ONE_DONOR_VIEW})
     result = await _run(op, {"frame_ref": ETH, **args}, VersionFrame(), executor)
 
@@ -212,15 +204,13 @@ async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_d
         "fix": {"window_start": "2016"},
     }
     written = public_envelope(narrowed("growth", stated, upstream_code=None), name="change_over")
-    # The message names the verb `fix` adds.
     assert envelope["message"] == f"{written['message']} change_over calls growth."
     assert "2016" in envelope["message"]
     assert "2015 holds no value." not in result.text
 
 
 async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_arguments() -> None:
-    """The refused `rank` takes arguments `top_n` does not: the refusal names the verb
-    to call directly and passes none of the rank's problems or arguments."""
+    """`rank` takes arguments `top_n` does not, so none of its problems or arguments pass."""
     refusal = op_result(
         "rank",
         refusal_result(
@@ -251,7 +241,7 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
 
 
 async def test_a_refusal_no_corrected_call_mends_names_no_verb_to_call() -> None:
-    """The verb refuses as DFO's own fault, so calling it directly mends nothing."""
+    """The verb refuses as DFO's fault."""
     refusal = op_result(
         "rank",
         refusal_result(
@@ -274,8 +264,7 @@ async def test_a_refusal_no_corrected_call_mends_names_no_verb_to_call() -> None
 
 
 async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() -> None:
-    """The read of the frame's dimensions is no op `/mcp` lists, so its refusal names
-    the macro alone, in its message and envelope."""
+    """The read of the frame's dimensions is no op `/mcp` lists."""
     refusal = op_result(
         "describe_frame",
         refusal_result(
@@ -335,9 +324,7 @@ async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_
     retry_after_s: float | None,
     next_step: str | None,
 ) -> None:
-    """A transient record read refuses retryably and a frame no longer held as such,
-    pointing at get_data on the public envelope, never as a frame with no version,
-    and the macro sends nothing."""
+    """A failed or missing record must never read as a frame with no version."""
     executor = RecordingExecutor()
     result = await _run(op, args, read, executor)
 
@@ -349,22 +336,16 @@ async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_
         envelope["fix"].get("next_step"),
     ) == (code, retry_mode.value, retry_after_s, next_step)
     if retry_after_s is not None:
-        # The message states the service the read failed at and the wait in words.
         assert envelope["fix"]["service"] == "dfo-apis"
         assert "from the data service just now" in envelope["message"]
         assert f"Wait {retry_after_s:g} seconds, then repeat the call." in envelope["message"]
     assert executor.calls == []
 
 
-# ----------------------------------------------------------------------------
-# share_of_total
-
-
 async def _hold(
     records: InMemoryMaterialisationStore, members: Mapping[str, tuple[str, str]]
 ) -> dict[str, Any]:
-    """Store `ETH`'s rows, one for each donor of `members` with its kind and whole mark, and
-    return the view `describe_frame` gives of them."""
+    """`ETH`'s rows, one per donor of `members`, and `describe_frame`'s view of them."""
     trace = MaterialisationTrace(
         upstream_trace={},
         options={},
@@ -390,8 +371,7 @@ async def _hold(
 def test_a_result_names_the_frame_its_verbs_structured_content_names(
     tool: str, frame: dict[str, str] | None
 ) -> None:
-    """An analysis verb's frame is the pair its `structuredContent` names, with no moves
-    `_meta`; a read such as `describe_frame` names the frame it read and produces none."""
+    """The result has no moves `_meta`. A read names the frame it read and produces none."""
     result = op_result(tool, ToolResult(content="digest", structured_content=ETH, meta=None))
 
     assert result.frame_ref == frame
@@ -400,8 +380,7 @@ def test_a_result_names_the_frame_its_verbs_structured_content_names(
 async def test_share_of_total_divides_by_a_filtered_whole_whose_moves_meta_is_none(
     records: InMemoryMaterialisationStore,
 ) -> None:
-    """The filter's frame comes from its `structuredContent`; its moves `_meta`, which
-    a fault leaves `None`, only feeds the `Next:` line."""
+    """The moves `_meta` only feeds the `Next:` line, and a fault leaves it `None`."""
     filtered = ops_frame(7)
     view = await _hold(records, {**_PARTIES, "DAC": ("total", "true")})
     kept = ToolResult(content="filter digest", structured_content=filtered, meta=None)
@@ -442,7 +421,6 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame(
 async def test_share_of_total_refuses_a_whole_frame_that_holds_no_version(
     records: InMemoryMaterialisationStore, explicit: bool, state: FrameState | None, code: str
 ) -> None:
-    """The frame that divides is read as the part's is, the part's first."""
     read: list[Mapping[str, str]] = []
 
     async def state_of(frame: Mapping[str, str]) -> FrameState | None:
@@ -457,10 +435,6 @@ async def test_share_of_total_refuses_a_whole_frame_that_holds_no_version(
     assert result.code == code
     assert read == [ETH, WHOLE if explicit else ops_frame(2)]
     assert executor.sent("share_of") == []
-
-
-# ----------------------------------------------------------------------------
-# Inside run_steps
 
 
 @pytest.fixture
@@ -535,8 +509,7 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
             },
         )
     ]
-    # A plan with a step that did not end `ok` is an error, which names the steps that
-    # did, so a retry resends only the others.
+    # The error names the steps that ended `ok`, so a retry resends only the others.
     assert result.is_error is True
     assert result.structured_content == envelope
     assert envelope["code"] == "growth_gap_year"
@@ -545,17 +518,11 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "growth_gap_year"
 
 
-# ----------------------------------------------------------------------------
-# What a frame holds
-
-
 @pytest.mark.parametrize("held", [False, True], ids=["fetched", "of-an-earlier-step"])
 async def test_a_frame_of_a_v2_version_is_told_apart_and_reads_no_snapshot(
     apis: Any, records: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    """A frame the store holds with no mint record under a trace naming a `/v2` version was
-    read from that version, whether `get_data` fetched it or an earlier step computed it. No
-    snapshot is read."""
+    """It has no mint record, and its trace names a `/v2` version."""
     requested = apis({})
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
@@ -595,7 +562,7 @@ async def test_a_stored_calculation_is_read_as_a_version_with_no_request(
 async def test_a_macro_over_an_earlier_steps_frame_that_holds_no_version_refuses(
     catalogue: Catalogue, apis: Any, records: InMemoryMaterialisationStore
 ) -> None:
-    """The step answered a frame the store holds no version of, so no version is read for it."""
+    """The store has no version of the step's frame."""
     apis({})
     made = RENDERING
     filtered = OpResult(
@@ -760,8 +727,7 @@ async def test_a_saved_frame_macro_uses_v2_children_with_the_original_pair(
 
 
 async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
-    """The frame states no first year to count from, and a ranking of the end alone would read
-    as one of a span."""
+    """A ranking of the end alone would read as one of a span."""
     executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
     args = {"frame_ref": ETH, "by": "donor", "window_end": 2019}
 
@@ -775,7 +741,6 @@ async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
 
 @pytest.mark.parametrize("by", [None, "sector"])
 async def test_change_over_a_v2_frame_sums_several_measures_first(by: str | None) -> None:
-    """Without `by` the measures are added up, and with a column that tells them apart kept."""
     measures = {"values": ["dcid:Health", "dcid:Water"], "total_count": 2}
     view = {
         **_VERSION_VIEW,
@@ -817,7 +782,7 @@ async def test_a_macro_over_a_v2_frame_refuses_a_side_the_frame_lacks(op: str, b
 
 
 def _aid_from(members: Mapping[str, tuple[str, str]]) -> Frame:
-    """One donor row for each of `members`, with the kind and whole mark `get_data` gives it."""
+    """One donor row per member, with the kind and whole mark `get_data` gives it."""
     kind_column, whole_column = f"{PROVIDER}_party_kind", f"{PROVIDER}_party_whole"
     return Frame.build(
         role_keys=[PROVIDER, kind_column, whole_column],
@@ -855,9 +820,7 @@ _PART_OF_WHOLE = {"DACEUMembers": ("total", "false")}
 async def test_share_of_total_over_a_v2_frame_divides_by_the_total_version_1_divided_by(
     records: InMemoryMaterialisationStore, wholes: list[str], says: str
 ) -> None:
-    """A published whole total divides where the frame marks one, kept by its member, since a
-    derived dataset filters by members; the parties' sum divides where it marks none, and the
-    answer says which. A total of some of the parties is no whole."""
+    """The answer says whether a published total or the parties' sum divides."""
     marked = {**_PARTIES, **_PART_OF_WHOLE, **dict.fromkeys(wholes, ("total", "true"))}
     view = await _hold(records, marked)
     executor = RecordingExecutor({"describe_frame": view})
@@ -991,8 +954,6 @@ async def test_rank_refuses_a_role_word_the_frame_has_no_column_for() -> None:
 
 
 class _OverRecordedVersions:
-    """analysis-mcp in process, with the view a macro reads first taken from `view`."""
-
     def __init__(self, view: Mapping[str, Any]) -> None:
         self._child = ChildExecutor(servers=(analysis_mcp,))
         self._reading = RecordingExecutor({"describe_frame": view})
@@ -1030,8 +991,7 @@ class _OverRecordedVersions:
 async def test_a_macro_over_a_v2_frame_answers_the_derived_dataset(
     op: str, frame: dict[str, str], args: dict[str, Any], name: str, said: str
 ) -> None:
-    """The macro, analysis-mcp's verb and dfo-apis' recorded build, one after the other: the
-    result is a `/v2` dataset version, which the next step reads by the same pair."""
+    """The build is recorded from dfo-apis. The next step reads the result by the same pair."""
     view = {
         **_VERSION_VIEW,
         "dimensions": [

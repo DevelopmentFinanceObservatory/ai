@@ -14,19 +14,7 @@ type Reads = Literal["content", "content_and_structured", "structured_replaces_t
 
 @dataclass(frozen=True, kw_only=True)
 class HostRule:
-    """How one host hands a tool result to its model.
-
-    Attributes:
-        host: The host's name.
-        reads: `content`: every content block in order. `content_and_structured`:
-            the content blocks, then `structuredContent` in full.
-            `structured_replaces_text`: with `structuredContent`, each image block
-            and a note of the path the host saved it to, then `structuredContent` as
-            one compact JSON text; without it, every text block and one line per
-            resource link (`claude_code_view`).
-        basis: What the rule rests on.
-        verified: Whether the rule was measured on the host.
-    """
+    """How one host hands a tool result to its model. `verified` says it was measured on the host."""
 
     host: str
     reads: Reads
@@ -67,8 +55,7 @@ HOST_RULES = (
 
 
 def block_text(block: dict[str, Any]) -> str:
-    """One content block as a model reads it: a text block verbatim, every other
-    kind as a bracketed line naming its fields, then its text when it has one."""
+    """Any kind but text reads as a bracketed line naming its fields, then its text if it has one."""
     kind = block.get("type")
     if kind == "text":
         return str(block.get("text", ""))
@@ -88,8 +75,6 @@ def block_text(block: dict[str, Any]) -> str:
 
 
 def model_view(call: Call, rule: HostRule, *, placeholders: Placeholders | None = None) -> str:
-    """What `rule`'s host hands its model for `call`, normalised by `placeholders`
-    when given. A call that did not run, or raised a protocol error, reads as that."""
     if call.status == "not_run":
         return f"[not run: {call.error}]"
     if call.status == "protocol_error":
@@ -109,11 +94,9 @@ def model_view(call: Call, rule: HostRule, *, placeholders: Placeholders | None 
 
 
 def claude_code_view(content: list[dict[str, Any]], structured: Any) -> list[str]:
-    """The blocks Claude Code hands its model. With `structured`, the text blocks are
-    dropped: each image block stays, followed by the note Claude Code adds naming the
-    file it saved the image to, and `structured` follows as one compact JSON text.
-    Without it, text blocks pass verbatim and each resource link becomes a
-    `[Resource link: <name>] <uri> (<description>)` line."""
+    """With `structured`, Claude Code drops the text blocks and adds a note after each image naming
+    the file it saved the image to.
+    """
     if structured is not None:
         parts: list[str] = []
         for block in content:
@@ -133,7 +116,6 @@ def claude_code_view(content: list[dict[str, Any]], structured: Any) -> list[str
 
 
 def content_text(call: Call) -> str:
-    """The call's text blocks joined: where an id the model must copy has to appear."""
     return "\n".join(str(b.get("text", "")) for b in call.content if b.get("type") == "text")
 
 

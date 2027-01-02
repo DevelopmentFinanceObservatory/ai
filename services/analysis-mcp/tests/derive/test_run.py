@@ -1,5 +1,4 @@
-"""Verb calls over `/v2` frames, answered by dfo-apis' recorded derived datasets
-(`testkit.derives`)."""
+"""Verb calls over `/v2` frames, answered by dfo-apis' recorded derived datasets."""
 
 from __future__ import annotations
 
@@ -75,7 +74,6 @@ _READ = recording("sources").read
 _AID, _TOTALS = _READ
 _AID_FRAME = {"spec_id": _AID, "content_version": _READ[_AID]}
 _TOTALS_FRAME = {"spec_id": _TOTALS, "content_version": _READ[_TOTALS]}
-# A dataset with the lines of another one.
 _TWIN = {"spec_id": "spec_" + "8" * 32, "content_version": "cv_" + "8" * 32}
 _PROVIDER, _RECIPIENT = "financingProvider", "financingRecipient"
 _GHANA, _KENYA = "country/GHA", "country/KEN"
@@ -117,7 +115,6 @@ _SHARE = {
     "denominator_entity": {_RECIPIENT: _GHANA},
     "numerator_by": [_PROVIDER],
 }
-# With no frame of the total, the share is of the total of its own rows.
 _SHARE_OF_OWN = {**_SHARE, "denominator_frame_ref": None}
 _COMPARE = {
     "frame_ref": _AID_FRAME,
@@ -140,8 +137,6 @@ _GROWTH = {
 
 @pytest.fixture
 def apis() -> Iterator[RecordedDerives]:
-    """dfo-apis for the derives and, for the reads the runner's client makes, the
-    datasets and the labels of places."""
     recorded = RecordedDerives()
     definitions = {
         exchange["path"]: exchange["reply"]
@@ -214,7 +209,6 @@ def apis() -> Iterator[RecordedDerives]:
 
 @pytest.fixture
 async def store() -> InMemoryMaterialisationStore:
-    """A store holding both frames as `get_data` puts a `/v2` version's."""
     held = InMemoryMaterialisationStore()
     set_store(held)
     for ref in (_AID_FRAME, _TOTALS_FRAME):
@@ -237,7 +231,6 @@ async def _put(
 
 
 def _frame(name: str) -> Frame:
-    """The frame of the one version the recording `name` holds the file of."""
     [data] = recording(name).files.values()
     return frame_from_verified_parquet_bytes(data)
 
@@ -246,7 +239,6 @@ type _Figures = dict[tuple[str, ...], float]
 
 
 def _figures(frame: Frame) -> _Figures:
-    """Each value of `frame` by its members and its period."""
     columns = [name for name in (_PROVIDER, _RECIPIENT) if name in frame.columns]
     return {
         (*(row[column] for column in columns), row["time_period"]): row["value"]
@@ -255,7 +247,6 @@ def _figures(frame: Frame) -> _Figures:
 
 
 def _donors_of(recipient: str) -> _Figures:
-    """The aid to `recipient` by donor and year, from the rows the calls start from."""
     aid = _figures(_frame("sources"))
     return {(donor, year): aid[donor, to, year] for donor, to, year in aid if to == recipient}
 
@@ -313,7 +304,6 @@ def _large_to_kenya() -> _Figures:
 
 
 def _facts(name: str, path: str) -> dict[str, Any]:
-    """The version facts the recording `name` holds as the answer at `path`."""
     [facts] = [
         exchange["reply"]["body"]
         for exchange in recording(name).exchanges
@@ -323,7 +313,6 @@ def _facts(name: str, path: str) -> dict[str, Any]:
 
 
 def _stating(dataset: Mapping[str, Any], *, roles: Mapping[str, Any]) -> dict[str, Any]:
-    """`dataset` with `roles` alone stated in its definition."""
     definition = {**dataset["definition"], "roles": roles}
     return {**dataset, "definition": definition, "as_input": base_as_input(definition)}
 
@@ -368,8 +357,7 @@ async def test_a_call_over_v2_frames_gives_the_figures_of_its_input_rows(
     arguments: dict[str, Any],
     computed: Callable[[], _Figures],
 ) -> None:
-    """The recorded build of the definition the call compiles to holds what the input rows
-    give, worked out here."""
+    """The expected figures are worked out here from the input rows."""
     result = await verb(**arguments)
 
     answer = _answered(result)
@@ -385,7 +373,6 @@ async def test_a_call_over_v2_frames_gives_the_figures_of_its_input_rows(
 
 
 def _built() -> list[dict[str, Any]]:
-    """The facts of every version the recordings hold as the answer of a build."""
     return [
         exchange["reply"]["body"]
         for name in (*CALLS, *FORM_CALLS)
@@ -434,8 +421,6 @@ async def test_relative_years_state_the_years_used(
 
 
 async def test_a_result_is_read_by_its_dataset_in_a_later_call(apis: RecordedDerives) -> None:
-    """The later call finds the result in the store, and reads no definition, version or
-    file of it again."""
     store = InMemoryMaterialisationStore()
     set_store(store)
     await _put(store, _AID_FRAME)
@@ -462,8 +447,6 @@ async def _deep_filter(
     ref: Mapping[str, str] = _DEEP,
     recipient: str = _GHANA,
 ) -> None:
-    """Hold `ref`, a frame at the greatest depth: the rows of `_AID` to `recipient`, built from
-    its version `read`."""
     await _put(store, ref)
     apis = derived_apis_holder.get()
     deadline = CallDeadline.after(5.0)
@@ -486,8 +469,7 @@ async def _deep_filter(
 async def test_a_frame_too_deep_to_be_an_input_is_calculated_from_what_it_read(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, read: str
 ) -> None:
-    """The recorded build of the share over the frame's own steps answers the call, and says
-    when it read later data than the frame was built from."""
+    """The answer says when it read later data than the frame was built from."""
     await _deep_filter(store, read=read)
     before = len(apis.calls)
     if read != _READ[_AID]:
@@ -503,14 +485,12 @@ async def test_a_frame_too_deep_to_be_an_input_is_calculated_from_what_it_read(
     assert _figures(held[0]) == pytest.approx(_shares_of_ghana())
     moved = [each["code"] for each in answer["warnings"] if each["code"] == DATASET_MOVED]
     assert moved == ([] if read == _READ[_AID] else [DATASET_MOVED])
-    # Nothing is read of the deep frame: its steps are held with it.
     assert not [call for call in apis.calls[before:] if _DEEP["spec_id"] in call.url.path]
 
 
 async def test_two_deep_frames_built_from_two_versions_say_that_the_data_changed(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
-    """One of them was built from the version the calculation reads, and the other was not."""
     kenya = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
     await _deep_filter(store, read="cv_" + "f" * 32)
     await _deep_filter(store, read=_READ[_AID], ref=kenya, recipient=_KENYA)
@@ -522,7 +502,6 @@ async def test_two_deep_frames_built_from_two_versions_say_that_the_data_changed
     assert held is not None
     assert _figures(held[0]) == pytest.approx(_kenya_less_ghana())
     assert DATASET_MOVED in [each["code"] for each in answer["warnings"]]
-    # The next step over the result finds what it read, at the versions of its build.
     source = derived_apis_holder.get().held(*_pair(answer).values())
     assert source is not None
     assert source.frame.definition is not None
@@ -533,7 +512,6 @@ async def test_two_deep_frames_built_from_two_versions_say_that_the_data_changed
 async def test_a_deep_frame_of_another_process_costs_the_reads_of_its_inputs_alone(
     apis: RecordedDerives,
 ) -> None:
-    """Those are written out in the calculation, and what is under them is not read."""
     replies = {
         exchange["path"]: exchange["reply"]["body"]
         for exchange in recording("sources").exchanges
@@ -589,6 +567,18 @@ async def test_a_calculation_past_the_bounds_is_refused_as_too_long(
     assert refused["fix"]["reason"] == "too_many_steps"
 
 
+async def test_series_the_group_leaves_together_are_named_by_the_column_that_differs(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    refused = _refused(
+        await verbs.growth(**{**_GROWTH, "frame_ref": _AID_FRAME, "entity_by": [_RECIPIENT]})
+    )
+
+    assert refused["fix"]["reason"] == "several_series"
+    assert refused["fix"]["differing_columns"] == [_PROVIDER]
+    assert _PROVIDER in refused["message"]
+
+
 async def test_a_dataset_no_calculation_can_read_is_refused(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
@@ -604,7 +594,6 @@ async def test_a_dataset_no_calculation_can_read_is_refused(
 
     assert refused["code"] == "op_spec_invalid"
     assert _AID in refused["message"]
-    # Named by its bare id, it is refused before any version of it is built.
     with pytest.raises(NotAnInputError):
         await read_latest(derived_apis_holder.get(), unread, deadline=CallDeadline.after(5.0))
     assert not [call for call in apis.calls if call.method == "POST"]
@@ -653,9 +642,7 @@ async def test_a_stored_calculation_answers_a_pin_of_the_unit_its_version_states
 _CLOSED = {"spec_id": "spec_" + "9" * 32, "content_version": _READ[_AID]}
 
 
-async def _leaving_recipient_out(apis: RecordedDerives) -> dict[str, Any]:
-    """Serve once and store `_CLOSED`, a dataset with the rows of `_AID` whose definition says
-    nothing of the recipient."""
+async def _leaving_recipient_out(apis: RecordedDerives, *, public: bool = True) -> dict[str, Any]:
     replies = {
         exchange["path"]: exchange["reply"]["body"]
         for exchange in recording("sources").exchanges
@@ -666,6 +653,8 @@ async def _leaving_recipient_out(apis: RecordedDerives) -> dict[str, Any]:
     closed = dataset(_CLOSED["spec_id"], definition={**stated, "roles": roles})
     facts = replies[f"/v2/datasets/{_AID}/versions/{_READ[_AID]}"]
     named = {"id": closed["id"], "href": f"/v2/datasets/{closed['id']}"}
+    if not public:
+        closed = _undefined(closed)
     apis.answer_next("GET", _DATASET, httpx2.Response(200, json=closed))
     apis.answer_next("GET", _VERSION, httpx2.Response(200, json={**facts, "dataset": named}))
     held = InMemoryMaterialisationStore()
@@ -692,9 +681,37 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
     assert answer["spec_id"] == recording("call_aggregate").dataset_id
     posted = [json.loads(call.content) for call in apis.calls if call.method == "POST"]
     assert posted[0] == {"base": _CLOSED["spec_id"], "set": {"open_roles": ["recipient"]}}
-    # The edited dataset is an input of the calculation, and has no build of its own.
     built = [call.url.path for call in apis.calls if call.url.path.endswith("/versions")]
     assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
+
+
+def _undefined(stated: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in stated.items() if name != "definition"}
+
+
+async def test_a_dataset_with_no_public_definition_is_calculated_from(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    stated = _undefined(_facts("sources", f"/v2/datasets/{_AID}"))
+    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=stated))
+
+    answer = _answered(await verbs.aggregate(**_AGGREGATE))
+
+    assert answer["spec_id"] == recording("call_aggregate").dataset_id
+
+
+async def test_a_role_unstated_where_no_definition_is_public_is_searched_for(
+    apis: RecordedDerives,
+) -> None:
+    closed = await _leaving_recipient_out(apis, public=False)
+    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=closed))
+
+    refused = _refused(await verbs.aggregate(**{**_AGGREGATE, "frame_ref": _CLOSED}))
+
+    assert refused["fix"]["reason"] == "role_not_open"
+    assert refused["fix"]["open_roles"] == ["recipient"]
+    assert "Search for the data again with open_roles naming recipient" in refused["message"]
+    assert not [call for call in apis.calls if call.method == "POST"]
 
 
 async def test_a_certified_source_does_not_open_a_role_on_a_new_dataset(
@@ -723,7 +740,6 @@ async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) ->
     assert refused["fix"]["reason"] == "role_not_open"
     assert refused["fix"]["columns"] == [_RECIPIENT]
     assert reason in refused["message"]
-    # The search that opens the role makes the edit that dfo-apis refused.
     assert "open_roles" not in json.dumps(refused)
 
 
@@ -751,8 +767,7 @@ async def test_a_side_the_dataset_leaves_unstated_is_said_to_be_covered_whole(
 async def test_a_side_an_earlier_calculation_added_up_is_read_from_the_dataset_that_names_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, named: bool, held: bool
 ) -> None:
-    """A search with the side open would give every provider in place of the ones the
-    dataset names, so only a side it leaves unstated is searched for."""
+    """A search with the side open would give every provider in place of the ones the dataset names."""
     base = _facts("sources", f"/v2/datasets/{_AID}")
     if not named:
         roles = {"recipient": base["definition"]["roles"]["recipient"]}
@@ -844,7 +859,6 @@ async def test_a_bare_dataset_id_is_read_at_its_latest_version(
     assert _text(result).startswith(
         f"{_AID} was read at its newest version, {_AID_FRAME['content_version']}."
     )
-    # The read that found the id to be a dataset gave its definition.
     assert "GET /v2/datasets/{id}" not in apis.routes()
 
 
@@ -870,7 +884,6 @@ async def test_the_definition_and_the_facts_of_every_input_are_read_at_once(
 async def test_a_result_is_stored_beside_the_rest_of_its_answer(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The write waits for the rest of the answer to start, and the answer for the write."""
     monkeypatch.setattr(run, "STORE_WRITE_TIMEOUT_S", 2.0)
     put, started = store.put, asyncio.Event()
 
@@ -959,7 +972,6 @@ async def test_an_input_that_moved_is_stated(
     await _put(store, older)
     facts = _facts("sources", _VERSIONS.replace("{id}", _AID))
     held = facts | {"id": older["content_version"]}
-    # Read for the call, and again for the id dfo-apis has for the version now.
     apis.answer_next("GET", _VERSION, _facts_reply(held), _facts_reply(held))
 
     result = await verbs.aggregate(**{**_AGGREGATE, "frame_ref": older})
@@ -969,7 +981,6 @@ async def test_an_input_that_moved_is_stated(
     assert result.meta is not None
     assert result.meta[RESULT_CAVEATS_META_KEY] == [moved["message"]]
     assert moved["message"] in _text(result)
-    # A later call that reads the newer version from the start is told of no change.
     kept = await store.get_trace(
         FrameRef(spec_id=answered["spec_id"], content_version=answered["content_version"])
     )
@@ -982,7 +993,6 @@ async def test_an_input_that_moved_is_stated(
 async def test_unmatched_members_are_counted_on_the_side_the_call_names(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
-    """The derive subtracts the call's left side, `frame_ref`, from its right one."""
     held = recording("call_compare")
     last = held.derive["steps"][-1]
     pair = [{"id": _GHANA, "label": "Ghana"}, {"id": _KENYA, "label": "Kenya"}]
@@ -1029,7 +1039,6 @@ async def test_a_kind_the_contract_does_not_state_counts_as_no_unmatched_member(
 
 
 def _stated(**changes: Any) -> httpx2.Response:
-    """The answer of the compare's build with `changes` to its facts."""
     held = recording("call_compare")
     facts = _facts("call_compare", f"/v2/datasets/{held.dataset_id}/versions")
     return _facts_reply(facts | changes)
@@ -1038,8 +1047,7 @@ def _stated(**changes: Any) -> httpx2.Response:
 async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
     apis: RecordedDerives,
 ) -> None:
-    """The digest, the caveats of a public step and the trace that a card reads say the same
-    sentence, whose words are not read as names of the call's steps, inputs or columns."""
+    """The sentence's words are not read as names of the call's steps, inputs or columns."""
     said = 'In the figures of "Aid by provider": Somalia has no figures for the period.'
     warning = {
         "code": "members_left_out",
@@ -1054,7 +1062,6 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
         },
         "inputs": ["in1"],
     }
-    # The result is in no store yet, so its frame is stored with this answer's trace.
     store = InMemoryMaterialisationStore()
     set_store(store)
     for ref in (_AID_FRAME, _TOTALS_FRAME):
@@ -1073,7 +1080,6 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
     trace = await store.get_trace(FrameRef(**_pair(answer)))
     assert isinstance(trace, MaterialisationTrace)
     assert [each["detail"] for each in (trace.derivation or {})["warnings"]] == [said]
-    # A member an input's own calculation left out is no unmatched member of this one.
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
 
 
@@ -1117,7 +1123,20 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     }
     held = recording("call_growth")
     facts = _facts("call_growth", f"/v2/datasets/{held.dataset_id}/versions")
-    stated = facts | {"warnings": [warning], "one_year_members": [members]}
+    same = {
+        "code": "one_year_members",
+        "severity": "warn",
+        "detail": "Some members report in one of the two years alone.",
+        "params": {
+            "step": "in0",
+            "from": "2019",
+            "to": "2022",
+            "changes": 1,
+            "members": [{"id": "country/DEU", "label": "Germany", "lacks": "2022"}],
+        },
+    }
+    of_input = {**same, "detail": "In the data used here, Japan reports once.", "inputs": ["in0"]}
+    stated = facts | {"warnings": [same, warning, of_input], "one_year_members": [members]}
     apis.answer_next("POST", _VERSIONS, _facts_reply(stated))
     apis.answer_next(
         "POST", _VERSIONS, _facts_reply(facts | {"warnings": [], "one_year_members": None})
@@ -1126,12 +1145,13 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     result = await verbs.growth(**_GROWTH)
     unknown = _answered(await verbs.growth(**_GROWTH))
 
-    own, left_out = _answered(result)["warnings"]
+    own, left_out, passed_on = _answered(result)["warnings"]
     assert (own["code"], left_out["code"]) == ("one_year_members", "leave_out_notes")
     [change] = own["changes"]
     assert (change["frame"], change["unpublished"]) == (_TOTALS_FRAME, True)
     assert result.meta is not None
-    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note]
+    assert passed_on["message"] == of_input["detail"]
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note, of_input["detail"]]
     assert unknown["warnings"] == []
 
 
@@ -1157,7 +1177,6 @@ async def test_a_total_over_several_reporters_warns_only_as_its_version_states(
 async def test_a_caution_is_printed_whole_as_dfo_apis_wrote_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
-    """Its `recipient` and `year` are a reader's nouns, and no names of the frame's columns."""
     measure = "Aid to any place in need, " + "as its donors report it " * 10
     detail = (
         "Only 4 of 12 combinations of donor, recipient, and year have a figure in "
@@ -1180,7 +1199,6 @@ async def test_a_slow_store_does_not_cost_the_answer(
         await asyncio.sleep(30)
 
     monkeypatch.setattr(store, "put", slow)
-    # All but a tenth of a second is kept for the answer.
     monkeypatch.setattr(run, "ANSWER_RESERVE_S", 3.9)
     derived_apis_holder.get().timeout_s = 4.0
 
@@ -1211,7 +1229,6 @@ async def test_a_source_of_any_size_is_read_by_its_facts(
     apis.answer_next("GET", _VERSION, _facts_reply(large))
 
     assert _answered(await verbs.aggregate(**_AGGREGATE))["rows"] == 10
-    # The one file read is the result's.
     assert apis.routes().count(f"GET {_DATA}") == 1
 
 
@@ -1293,7 +1310,6 @@ async def test_the_first_failed_read_ends_the_others_and_is_raised_as_itself() -
 async def test_an_unread_frame_beside_a_v2_frame_is_retried(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A frame whose record the store failed to read is not said to be of another kind."""
     unread = {"spec_id": _TOTALS, "content_version": "cv_" + "1" * 32}
     get_trace = store.get_trace
 
@@ -1368,7 +1384,6 @@ async def test_a_refused_step_names_the_calls_own_argument(
     assert (refusal["code"], refusal["retry_mode"]) == ("role_ambiguous", "correct_and_retry")
     assert refusal["fix"]["parameter"] == argument
     assert f"recipient is the column {_RECIPIENT}" in refusal["fix"]["detail"]
-    # What dfo-apis says stands as it is, with what its names are in the call.
     assert f"«{_NO_COLUMN}»" in refusal["message"]
     assert re.search(r"in0 is ((denominator_)?frame_ref|data behind)\b", refusal["message"])
 
@@ -1389,7 +1404,6 @@ def _step_refused(cause: str, *, pointer: str) -> httpx2.Response:
     ("verb", "arguments", "edit"),
     [
         (verbs.aggregate, _AGGREGATE, "Set place_level"),
-        # `growth` takes no level, so its frame is filtered first.
         (verbs.growth, _GROWTH, "Filter the frame with a place_level predicate"),
     ],
 )
@@ -1412,7 +1426,6 @@ async def test_a_calculation_over_rank_positions_is_refused_as_version_1_does(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
     """Whether the compiler finds it or dfo-apis does, code and edit are the same."""
-    # A process holds the lines of each dataset it built, which say the values are positions.
     lines = Lines(keys=frozenset({"recipient"}), values=Values.POSITIONS)
     derived_apis_holder.get().keep(
         Source(
@@ -1519,7 +1532,6 @@ async def test_each_cause_of_a_refused_step_is_answered_under_its_own_code(
 
 
 _DEBT = {"id": "Amount_FinancialPosition_AmountOutstanding_Nominal", "label": "Debt stocks"}
-# Each fault as dfo-apis answers it.
 _COUNTED_TWICE = {
     "cause": "series_counted_twice",
     "detail": '"Debt" includes "Long-term debt", so adding the two counts the same amounts twice. '
@@ -1611,7 +1623,6 @@ async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
     untold: list[str],
     named: bool,
 ) -> None:
-    """The amounts are those the problem states, and no reading of its text."""
     amounts = fault["params"]["amounts"]
     kept = {key: value for key, value in fault["params"].items() if named or key != "amounts"}
     apis.answer_next(
@@ -1625,6 +1636,26 @@ async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
     assert all(each in refusal["message"] for each in told), refusal["message"]
     assert not any(each in refusal["message"] for each in untold), refusal["message"]
     assert f"«{fault['detail']}»" in refusal["message"]
+
+
+async def test_a_share_of_itself_names_the_argument_to_leave_out(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        problem_response(
+            "derive_step_invalid",
+            cause="share_of_itself",
+            detail="in2 has the amounts of in1, so each is divided by itself.",
+            pointer="/derive/steps/2/of",
+        ),
+    )
+
+    refusal = _refused(await verbs.share_of(**_SHARE))
+
+    assert refusal["code"] == "share_of_itself"
+    assert "Leave out denominator_by" in refusal["message"]
 
 
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(

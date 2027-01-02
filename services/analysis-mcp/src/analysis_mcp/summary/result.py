@@ -1,25 +1,12 @@
-"""What every verb tool returns as `structuredContent`: `VerbResult`, its
-declared JSON Schema, and each verb's declared implementation version.
+"""What every verb tool returns as `structuredContent`, its JSON Schema, and each verb's
+implementation version.
 
-`server._register` passes `output_schema=VERB_OUTPUT_SCHEMA` and
-`version=IMPLEMENTATION_VERSIONS[wire_name]` to `mcp.tool(...)` at each
-verb's registration site. `-> ToolResult` stays the return annotation --
-`fastmcp` suppresses schema derivation for it on purpose -- so the schema
-is declared here, explicitly, from `VerbResult` itself, and
-`analysis_mcp.runner.pipeline` builds the returned `structured_content` from a real
-`VerbResult` (`analysis_mcp.derive.answer`) via `model_dump(mode="json")`. A refusal builds its own payload (`data_mcp.refusals.refusal.to_tool_result`)
-and never goes through `VerbResult` -- the MCP client validates
-`structuredContent` against `outputSchema` on success only, so an output
-schema is declared safely for refusals too.
+An MCP client validates `structuredContent` against the schema on success only, so a refusal can
+have another shape.
 
-The analysis runner states every field, `role_keys` and `stat_var_count`
-included, and `dropped_key_count` and `right_dropped_key_count`, the keys a
-verb left out of its frame, which the frame cannot state.
-
-Every verb declares version "1" until the toolkit's first release. Until
-then a deploy ships the harness's capability pins and the servers together,
-so no plan compiled against an earlier version outlives the deploy that
-changes a verb.
+Every verb declares version "1" until the toolkit's first release. Until then a deploy ships the
+harness's capability pins and the servers together, so no plan compiled against an earlier version
+outlives the deploy that changes a verb.
 """
 
 from __future__ import annotations

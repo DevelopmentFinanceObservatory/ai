@@ -1,7 +1,6 @@
-"""`common.moves.rules` and `common.moves.jev`: which moves a frame admits, how the `Next:` line renders them,
-and how Jev's order replaces the tier-one order or falls back to it. Jev is reached
-through `httpx2.MockTransport`, or a local server where a test needs real
-connections."""
+"""Jev is reached through `httpx2.MockTransport`, or a local server where a test needs real
+connections.
+"""
 
 from __future__ import annotations
 
@@ -135,8 +134,6 @@ def test_normalise_goal(goal: str | None, expected: str | None) -> None:
 
 
 class Jev:
-    """A Jev stand-in answering through `MockTransport`, recording each request."""
-
     def __init__(self, answer: Callable[[dict[str, Any]], httpx2.Response]) -> None:
         self.requests: list[dict[str, Any]] = []
         self.headers: list[httpx2.Headers] = []
@@ -224,8 +221,6 @@ def _missing_score(request: httpx2.Request) -> httpx2.Response:
 
 
 def _scoring(value: object) -> StubTransport:
-    """A Jev that gives `value` as every noul's score."""
-
     def answer(request: httpx2.Request) -> httpx2.Response:
         questions = json.loads(request.content)["questions"]
         return httpx2.Response(200, json={"answers": {v: {"noul": value} for v in questions}})
@@ -282,7 +277,6 @@ async def test_jev_failure_gives_tier_one(
 
 
 def _leaving(seconds: float) -> CallDeadline:
-    """A deadline that leaves `seconds` whenever it is read."""
     return CallDeadline(expires_at=seconds, clock=lambda: 0.0)
 
 
@@ -339,8 +333,6 @@ async def test_tier_one_without_calling_jev(
 async def test_jev_waits_at_most_what_the_deadline_leaves(
     monkeypatch: pytest.MonkeyPatch, deadline: CallDeadline | None, wait_s: float
 ) -> None:
-    # The line waits for the answer as long as the deadline leaves. The exchange runs
-    # on to `JEV_EXCHANGE_LIMIT_S`, so a connection it opens stays pooled.
     timeouts: list[dict[str, float]] = []
     waits: list[float] = []
     answer_within = jev_.wait_within
@@ -370,8 +362,8 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
 
 
 def test_join_is_offered_nowhere() -> None:
-    # Only the planner knows a conversation's other frames, so no service can fill
-    # `join`'s second frame, and Jev is never asked about it.
+    # Only the planner knows a conversation's other frames, so no service can fill `join`'s second
+    # frame.
     assert "join" not in jev_._DESCRIPTIONS
     offered = valid_moves(FrameFacts(frame_ref=SPEC, rows=240))
     assert "join" not in {move.verb for move in offered}
@@ -463,8 +455,6 @@ async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
 async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A first answer slower than the wait gives tier one, its exchange runs on, and the
-    next call reuses the connection it opened."""
     connections = 0
     answers = 0
     first_given_up = asyncio.Event()
@@ -577,7 +567,6 @@ async def test_titles_and_the_rest_each_have_an_allowance_the_other_cannot_use(
     others = started(JEV_MAX_IN_FLIGHT + 1, for_title=False)
     assert (len(titles), len(others)) == (JEV_TITLES_IN_FLIGHT, JEV_MAX_IN_FLIGHT)
 
-    # An exchange that has settled gives its place back.
     titles[0].cancel()
     await asyncio.gather(titles[0], return_exceptions=True)
     titles += started(2, for_title=True)
@@ -662,8 +651,7 @@ async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
 
 
 def test_a_closed_loop_lets_its_client_go() -> None:
-    """A client whose pool holds a connection, which holds its loop, is closed when
-    the loop shuts down, so neither outlives it."""
+    """A pooled connection keeps its loop alive."""
     held: list[weakref.ref[object]] = []
 
     def in_its_own_loop() -> None:
@@ -698,8 +686,9 @@ def test_a_closed_loop_lets_its_client_go() -> None:
 
 
 def test_a_loop_closed_without_shutting_down_its_generators_lets_its_entry_go() -> None:
-    """A loop closed with `loop.close()` runs no `shutdown_asyncgens`, so the entry for
-    its client goes only because `_clients` holds the loop weakly."""
+    """`loop.close()` runs no `shutdown_asyncgens`, so the entry goes only because `_clients`
+    references the loop weakly.
+    """
     loop = asyncio.new_event_loop()
     loop.run_until_complete(_started_client(loop))
     assert len(jev_._clients) == 1

@@ -1,7 +1,5 @@
-"""The years each answer of a draft holds where its steps bring reads of different years together.
-
-The drafts are generated: two or three reads, each counting its latest years, running over its
-reading's own years, or fixed since no reading serves it, under each step over two results.
+"""The years each answer has where a draft's steps bring reads of different years together. The
+drafts are generated.
 """
 
 from __future__ import annotations
@@ -29,7 +27,7 @@ from harness.agents.planner.draft.model import (
 from harness.agents.planner.submit.chain import Proposal
 
 _NEWEST = 2024
-# What a read holds: a count of latest years, the first year of its reading, or fixed years.
+# A count of latest years, the first year of its reading, or fixed years.
 _COUNTS = {"latest-3": 3, "latest-5": 5}
 _STARTS = {"since-2000": 2000, "since-2022": 2022, "newest-alone": None}
 _FIXED = "fixed"
@@ -44,10 +42,6 @@ _SECOND = {"share_of": "per", "compare": "with", "join": "with"}
 
 @dataclass(frozen=True)
 class _Shape:
-    """One generated draft: each read's kind, whether an ask is answered from it and the
-    newest year of its source, the steps' op, which sides are summed, and, over three reads,
-    whether the step over the first two answers an ask."""
-
     kinds: tuple[str, ...]
     alone: tuple[bool, ...]
     newest: tuple[int, ...]
@@ -125,8 +119,6 @@ def _shapes(reads: int) -> Iterator[_Shape]:
 
 
 def _years_of(proposal: Proposal, ask: int) -> set[tuple[str, int, int]]:
-    """The measure, first and last year of each read the answer to `ask` rests on, as the
-    filters after it keep them."""
     by_id = {r["id"]: r for r in proposal.evidence_requirements}
     [answer] = [answer for answer in proposal.answered if answer["ask"] == ask]
     found = set()
@@ -151,9 +143,9 @@ def _years_of(proposal: Proposal, ask: int) -> set[tuple[str, int, int]]:
 
 
 def _expected(shape: _Shape, reads: Sequence[int]) -> set[tuple[str, int, int]]:
-    """The years an answer over `reads` holds of each, by what the draft states and the
-    problems say: its own; the count of the read beside it, to the newest year they share;
-    or, beside a fixed read, as many fixed years to the last year they share."""
+    """A read has its stated years, or the count of the read beside it to the newest year they
+    share, or, beside a fixed read, as many fixed years to the last year they share.
+    """
     shared = min(shape.newest[index] for index in reads)
     counts = {
         index: _COUNTS[shape.kinds[index]] for index in reads if shape.kinds[index] in _COUNTS
@@ -164,7 +156,6 @@ def _expected(shape: _Shape, reads: Sequence[int]) -> set[tuple[str, int, int]]:
         kind, name = shape.kinds[index], f"series {index}"
         last = counts.get(index)
         if last is None and counts and not fixed:
-            # The first pairing step with a count under it gives its largest.
             under = [i for i in counts if i <= max(index, 1)] or list(counts)
             last = max(counts[i] for i in under)
         if last is not None:
@@ -178,7 +169,6 @@ def _expected(shape: _Shape, reads: Sequence[int]) -> set[tuple[str, int, int]]:
 
 
 def _taken(draft: Draft, problems: Sequence[Problem]) -> Draft:
-    """`draft` with every fix of `problems` taken in order, each step after those it reads."""
     steps = {step.id: step for step in draft.steps}
     for problem in problems:
         steps |= {str(fix["id"]): Step.model_validate(fix) for fix in problem.fix}
@@ -195,7 +185,6 @@ def _taken(draft: Draft, problems: Sequence[Problem]) -> Draft:
 
 
 def _fault(shape: _Shape) -> str | None:
-    """What is wrong with how the draft of `shape` is lowered, `None` where nothing is."""
     draft, readings = shape.draft(), shape.readings()
     found, settled, left = lower_settling(draft, readings)
     if settled or left != draft:
@@ -229,12 +218,11 @@ def _fault(shape: _Shape) -> str | None:
 def test_one_round_of_fixes_gives_each_answer_the_years_it_states(
     reads: int, stride: int, covered: int
 ) -> None:
-    """Taking every fix a draft is offered lowers it, and each ask then holds the years its own
-    reads state, counted from the newest year those reads share. The server changes nothing in
-    the program.
+    """The server changes nothing in the program.
 
-    Over three reads every fifth draft is taken, for time: five divides no number of values, so
-    each value meets every other."""
+    Over three reads every fifth draft is taken, for time: five divides no number of values, so each
+    value meets every other.
+    """
     shapes = list(itertools.islice(_shapes(reads), 0, None, stride))
     faults = [(shape, fault) for shape in shapes if (fault := _fault(shape)) is not None]
 

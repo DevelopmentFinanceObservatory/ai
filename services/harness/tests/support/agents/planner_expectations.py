@@ -45,15 +45,11 @@ _SHARED = PLANNER_RUNS / "shared"
 _WRITING = os.environ.get("PLANNER_EXPECTATIONS") == "write"
 
 
-# Each shared value this session produced, by name.
 _PRODUCED: dict[str, Any] = {}
-# The shared files a write run changed since the last `expect`.
 _CHANGED: list[Path] = []
 
 
 def expectation_name(request: pytest.FixtureRequest) -> str:
-    """`<module>/<test>` for an unparametrised test, `<module>/<test>/<ids>` for a
-    parametrised one."""
     node = request.node
     name = f"{request.module.__name__.rsplit('.', 1)[-1]}/{node.originalname}"
     callspec = getattr(node, "callspec", None)
@@ -63,7 +59,6 @@ def expectation_name(request: pytest.FixtureRequest) -> str:
 
 
 def as_json(value: Any) -> Any:
-    """`value` as a JSON file holds it: tuples as lists, any mapping as an object."""
     return json.loads(json.dumps(value, default=_mapping, allow_nan=False))
 
 
@@ -74,17 +69,14 @@ def _mapping(value: object) -> dict[str, Any]:
 
 
 def _dumped(value: Any) -> str:
-    """The file's text for `value`, in the form the `pretty-format-json` hook keeps."""
     return json.dumps(value, indent=2, ensure_ascii=True) + "\n"
 
 
 def shared(value: Any, name: str) -> dict[str, str]:
     """A reference to `value`, stored once as `shared/<name>.json`.
 
-    Each value is checked against that file as it is given its name, so a test
-    that gives several values one name passes only when every one of them
-    equals the stored value. A write run fails when one session gives two
-    different values one name.
+    Each value is checked against that file as it is named, so a test may give several equal values
+    one name. A write run fails when one session gives two different values one name.
     """
     produced = as_json(value)
     path = _SHARED / f"{name}.json"
@@ -103,20 +95,14 @@ def shared(value: Any, name: str) -> dict[str, str]:
     return {"shared": name}
 
 
-# What `_stored_value` answers for a file that does not exist, which no JSON value equals.
 _ABSENT = object()
 
 
 def _stored_value(path: Path) -> Any:
-    """The JSON value `path` holds, or `_ABSENT` when there is no such file.
-
-    A write run compares values, so a file holding the produced value
-    under another key order or layout is left as it is."""
     return json.loads(path.read_text()) if path.exists() else _ABSENT
 
 
 def _stored_shared(name: str) -> Any:
-    """The value `shared/<name>.json` holds."""
     path = _SHARED / f"{name}.json"
     if not path.exists():
         pytest.fail(f"no shared value {path.relative_to(PLANNER_RUNS)}", pytrace=False)
@@ -124,7 +110,6 @@ def _stored_shared(name: str) -> Any:
 
 
 def _difference(stored: Any, produced: Any, *, name: str) -> str:
-    """The unified diff of `stored` and `produced` as their files' text."""
     return "\n".join(
         difflib.unified_diff(
             _dumped(stored).splitlines(),
@@ -137,8 +122,9 @@ def _difference(stored: Any, produced: Any, *, name: str) -> str:
 
 
 def resolved(value: Any, *, produced: bool = False) -> Any:
-    """`value` with each `shared` reference put back as the value it stands for:
-    the stored one, or with `produced` the one this session last produced."""
+    """`value` with each `shared` reference put back as the stored value, or with `produced` as the
+    one this session last produced.
+    """
     if isinstance(value, dict):
         if value.keys() == {"shared"} and isinstance(value["shared"], str):
             name = value["shared"]
@@ -152,7 +138,6 @@ def resolved(value: Any, *, produced: bool = False) -> Any:
 
 
 def expected(name: str) -> Any:
-    """The stored expectation `name`, its `shared` references put back."""
     path = PLANNER_RUNS / f"{name}.json"
     if not path.exists():
         pytest.fail(
@@ -164,8 +149,6 @@ def expected(name: str) -> Any:
 
 
 def assert_json_equal(produced: Any, stored: Any, *, name: str) -> None:
-    """Fail with the difference of the two when `produced` as JSON differs from
-    `stored`, either side's `shared` references named alike and put back."""
     produced = as_json(produced)
     whole = resolved(produced, produced=True)
     if produced == stored and whole == resolved(stored):
@@ -177,11 +160,9 @@ def assert_json_equal(produced: Any, stored: Any, *, name: str) -> None:
 def expect(name: str, value: Any, *, unread: Collection[str] = ()) -> None:
     """Assert that `value` equals the stored expectation `name`.
 
-    `unread` names keys of the stored expectation, an object, that `value`
-    leaves out: they stay in the file as stored and are not compared.
-
-    With `PLANNER_EXPECTATIONS=write`, write `value` to the file, and fail when
-    that, or a `shared` value written for it, changed a file.
+    `unread` names keys of the stored object that `value` leaves out. They stay in the file and are
+    not compared. `PLANNER_EXPECTATIONS=write` writes the file, and the test fails when that changed
+    one.
     """
     produced = as_json(value)
     path = PLANNER_RUNS / f"{name}.json"

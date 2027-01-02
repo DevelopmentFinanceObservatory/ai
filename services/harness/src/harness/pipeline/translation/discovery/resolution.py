@@ -1,5 +1,3 @@
-"""Resolving a definition once per answer, with the retry rule for refusals."""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +29,6 @@ RESOLVE_DEFINITION = "resolve_definition"
 
 
 def _answered_part(answer: ToolCallResult) -> Mapping[str, Any] | None:
-    """The first part of the route 4 answer `answer` carries, or `None` when it carries none."""
     carried = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
     parts = carried.get("parts") if isinstance(carried, Mapping) else None
     if not isinstance(parts, list) or not parts or not isinstance(parts[0], Mapping):
@@ -39,19 +36,15 @@ def _answered_part(answer: ToolCallResult) -> Mapping[str, Any] | None:
     return cast(Mapping[str, Any], parts[0])
 
 
-# A call of one invocation, as the tool called and its arguments as RFC 8785 JSON.
 type _CallKey = tuple[str, bytes]
 
 
 class _Invocation:
-    """The answers of one invocation (`resolving_once`), by op and arguments.
+    """The answers of one invocation, by op and arguments. Concurrent callers with the same call
+    wait on the first.
 
-    `answers` holds every answer the invocation had, a refusal included,
-    unless it is one the same call can escape later (`refusal_retryable`),
-    which only a `resolve_definition` call in a block opened to keep them
-    holds (`_Resolving.retryable`). A call that did not complete is not
-    kept. Concurrent callers with the same tool and arguments wait on the
-    first.
+    A refusal is kept unless the same call can escape it later, and a call that did not complete is
+    not kept.
     """
 
     def __init__(self) -> None:
@@ -60,9 +53,9 @@ class _Invocation:
 
 
 class _Resolving(NamedTuple):
-    """The invocation a call runs in, the session state its parts are read from and
-    written to, and the retryable `resolve_definition` refusals its own block met,
-    `None` for a block that keeps none."""
+    """The invocation a call runs in, the state its parts are stored in, and the retryable refusals
+    its block met, `None` for a block that keeps none.
+    """
 
     invocation: _Invocation
     state: SessionState | None
@@ -77,25 +70,12 @@ def resolving_once(
     state: SessionState | None = None, *, keep_retryable: bool = False
 ) -> Generator[None]:
     """Ask Search each `resolve_definition` and `search` call once an invocation, inside the block.
+    A block inside another shares its answers.
 
-    Search answers and refusals are kept for the invocation alone; only a
-    `definite` `resolve_definition` part is kept in session state, for the turn.
-
-    The outermost block opens the invocation's answers (`_Invocation`), and
-    a block inside it shares them, so concurrent identical calls anywhere in
-    the invocation wait on the first (`answered_once_at`). A `resolve_definition`
-    call whose part the turn's session state holds (`RESOLVED_STATE_PREFIX`)
-    is served that part and not made; data-mcp stored its definition when it
-    first answered, so the run's `get_data` finds it. Each `definite` part
-    Search answers it with is stored in `state`, or, with none given, in the
-    state the enclosing block uses. A refusal is kept for the invocation
-    alone, so the next invocation asks again. One the same call can escape
-    later (`refusal_retryable`) is kept only by a block opened with
-    `keep_retryable`, for that block alone, and only for `resolve_definition`.
-    A translation opens one, so its group rewrite and discovery share a
-    Search outage. The planner entry and a plan card switch keep none, so a
-    proposal answered "propose it again" asks Search again when proposed
-    again.
+    Only a `definite` `resolve_definition` part is kept in session state, for the turn. A refusal is
+    kept for the invocation alone, and one the same call can escape later only by a block opened
+    with `keep_retryable`. A translation opens one, so its steps share a Search outage. A planner
+    entry keeps none, so a proposal answered "propose it again" asks Search again.
     """
     outer = _current_resolving.get()
     invocation = outer.invocation if outer is not None else _Invocation()
@@ -109,12 +89,10 @@ def resolving_once(
 
 
 def _resolved_key(arguments: Mapping[str, object]) -> str:
-    """The session state key the part a `resolve_definition` call with `arguments` answered is stored under."""
     return RESOLVED_STATE_PREFIX + canonical_digest(dict(arguments))
 
 
 def _resolved_at_key(stored_key: str) -> str:
-    """The session state key the time of the call answering the part under `stored_key` is kept under."""
     return RESOLVED_AT_STATE_PREFIX + stored_key.removeprefix(RESOLVED_STATE_PREFIX)
 
 
@@ -128,11 +106,8 @@ class Answered(NamedTuple):
 async def answered_once_at(
     op: str, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
 ) -> Answered:
-    """The one answer the invocation holds for `op` with `arguments`, from `call` when none
-    is held, with the time the call answering it was made.
-
-    An answer the turn holds keeps the time its call was made, and a part
-    stored with no time answers with none.
+    """The one answer the invocation has for the call, made with `call` when there is none. An
+    answer the turn has keeps the time its call was made.
     """
     resolving = _current_resolving.get()
     if resolving is None:
@@ -175,11 +150,8 @@ async def answered_once_at(
 
 
 def refusal_retryable(answer: ToolCallResult) -> bool:
-    """Whether `answer`, a data-mcp refusal, can succeed if the same call is made later.
-
-    data-mcp marks such a refusal `retry_after_delay`: Search
-    could not be reached or could not take the call. Any
-    other refusal is Search's answer to the call as made.
+    """Whether `answer`, a data-mcp refusal, can succeed if the same call is made later. Any refusal
+    not marked `retry_after_delay` is Search's answer to the call as made.
     """
     return (answer.structured_content or {}).get("retry_mode") == "retry_after_delay"
 
@@ -192,7 +164,6 @@ async def resolve_definition(
     set: Mapping[str, Any] | None = None,
     clear: Sequence[str] = (),
 ) -> Mapping[str, Any]:
-    """The part the Search API describes `spec_id`, edited as asked, with now (`resolve_definition_at`)."""
     part, _ = await resolve_definition_at(
         surface, spec_id=spec_id, scope_options=scope_options, set=set, clear=clear
     )
@@ -207,23 +178,15 @@ async def resolve_definition_at(
     set: Mapping[str, Any] | None = None,
     clear: Sequence[str] = (),
 ) -> tuple[Mapping[str, Any], datetime | None]:
-    """The route 4 part describing the dataset `spec_id` under the edit asked, through
-    data-mcp's `resolve_definition`, and the time that call was made.
+    """The part describing the dataset `spec_id` under the edit asked, and the time the call was
+    made.
 
-    With `scope_options` (scope option ids such as `provider:inclusive`), `set` (definition
-    members to replace, such as `{"window": ...}`) or `clear` (paths to return to
-    unstated), data-mcp posts that edit to dfo-apis' route 5, with `spec_id` as its base,
-    and describes the dataset the edit stores; with none, it describes `spec_id` as it
-    stands. Either way no model call is made, and dfo-apis stores the definition of
-    every dataset the answer names, which the plan's `get_data` reads. The part
-    returned is the answer's own (`harness.plan.search.answer`), naming the described
-    dataset under `dataset.id`.
-
-    Inside `resolving_once` a call the turn already made is served its answer.
+    With `scope_options`, `set` or `clear` the part describes the dataset the edit stores. dfo-apis
+    stores the definition of every dataset it names, which the plan's `get_data` reads.
 
     Raises:
-        DefinitionNotResolvedError: If the call did not complete, data-mcp
-            refused it, or the answer holds no part.
+        DefinitionNotResolvedError: If the call did not complete, data-mcp refused it, or the
+            answer has no part.
     """
     arguments: dict[str, object] = {"spec_id": spec_id}
     if scope_options:
@@ -275,8 +238,6 @@ async def resolve_definition_at(
 
 
 def _offered(raw: object) -> tuple[tuple[str, str], ...]:
-    """The `(ref, label)` of each item of `raw`, a refusal's `fix.alternatives` as
-    data-mcp relays Search's, that states both as strings; the others are left out."""
     pairs: list[tuple[str, str]] = []
     for item in raw if isinstance(raw, list) else ():
         fields = dict(item) if isinstance(item, Mapping) else {}

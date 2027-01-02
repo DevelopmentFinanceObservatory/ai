@@ -1,6 +1,3 @@
-"""`common.apis.edit.DatasetEdit`: route 5's edit, closed to keys the `/v2` contract does
-not name."""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +9,6 @@ from common.apis.edit import DatasetEdit, EditFacets, EditSet
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-# dfo-apis' packaged `/v2` contract, as data-mcp's tests keep it.
 _CONTRACT = json.loads(
     (Path(__file__).parents[4] / "services/data-mcp/tests/contract-v2/openapi.json").read_text()
 )

@@ -1,28 +1,11 @@
-"""Two identity families minted for the toolkit, both built on dfo-spec-kit's
-JCS (RFC 8785) + SHA-256 discipline via `dfo_spec_kit.identity.canonicalize`.
+"""The two identity families of the toolkit, built on dfo-spec-kit's JCS and SHA-256.
 
-`op_spec_hash` (domain separator `ops1`, prefix `ops_`) is minted over the
-fully expanded op-spec: verb, frame_ref, and that verb's parameters.
-`frame_ref` is always the `{spec_id, content_version}` pair
-(`common.materialisation.frame_ref.FrameRef`), content-addressed: two callers
-naming the identical pair mint the identical hash, whether the pair names a
-Datasets snapshot or a prior toolkit result. Replaying the identical op-spec
-against the identical `frame_ref` reproduces the identical hash with no
-indirection to restore, which is what makes `recompute_op_spec_hash` an
-integrity check. The family is distinct from dfo-spec-kit's `spec1` (dataset
-definitions) and `cv2` (frame-grammar content versions): an op-spec is neither
-a dataset-spec nor a component-spec, so it has its own separator.
+`op_spec_hash` (`ops_`) is over the fully expanded op-spec. A result's `content_version` (`ocv_`) is
+over that hash, the input content versions and the execution identity, so it names a computation's
+lineage, where a frame's `cv_` hashes the frame's bytes alone.
 
-Toolkit result `content_version` (domain separator `opcv1`, prefix `ocv_`) is
-minted over `{op_spec_hash, input content_versions, execution identity}`. It
-differs from frame-grammar's `cv2` family, a frame's content_version, which
-hashes the frame's canonical bytes alone: a toolkit result's content_version
-names a computation's lineage back to the op-spec and engine that produced it.
-The `ocv_` prefix tells the two families apart, as `spec_`/`cv_` do.
-
-Both preimages are a closed, explicit keyword allowlist, as frame-grammar's
-`cv2` preimage is. JCS orders object members; every array member gets an
-explicit sort order, and a duplicate that sort exposes is refused.
+Both preimages are a closed allowlist. JCS orders object members only, so every array member gets an
+explicit sort order here, and a duplicate is refused.
 """
 
 from __future__ import annotations
@@ -70,21 +53,15 @@ TOOLKIT_CONTENT_VERSION_IDENTITY_VERSION = "opcv1"
 TOOLKIT_CONTENT_VERSION_PREFIX = "ocv_"
 TOOLKIT_CONTENT_VERSION_PATTERN = re.compile(rf"^{TOOLKIT_CONTENT_VERSION_PREFIX}[0-9a-f]{{32}}$")
 
-# The format an input content_version must carry, whether it came from a
-# Datasets snapshot's `frame_ref` or from resolving a chained verb result's
-# `frame_ref` to its stored frame: both name a `dfo_frame_grammar` frame, so
-# both mint under frame-grammar's `cv2` family.
+# Every input is a `dfo_frame_grammar` frame, a chained verb result's too, so its version is of the
+# `cv_` family.
 _INPUT_CONTENT_VERSION_PATTERN = re.compile(r"^cv_[0-9a-f]{32}$")
 
 _DIGEST_HEX_LENGTH = 32
 
 
 class OpSpecIdentityError(ValueError):
-    """A refusal while building or minting an op-spec/toolkit identity.
-
-    `category` mirrors `dfo_spec_kit.identity.core.IdentityError`: a short,
-    stable string a caller branches on, so no caller parses the message.
-    """
+    """`category` is a stable string a caller branches on, so no caller parses the message."""
 
     def __init__(self, category: str, message: str) -> None:
         self.category = category
@@ -92,12 +69,7 @@ class OpSpecIdentityError(ValueError):
 
 
 def _sorted_unique_strings(items: Iterable[str], *, description: str) -> list[str]:
-    """NFC-normalise, sort by Unicode code point, and refuse a duplicate.
-
-    A duplicate is refused, not collapsed: a repeated entry is contradictory
-    input, as two `source_revisions` entries sharing a `source` are in
-    frame-grammar's preimage builder.
-    """
+    """A duplicate is refused, not collapsed: a repeated entry is contradictory input."""
     normalised = [unicodedata.normalize("NFC", item) for item in items]
     ordered = sorted(normalised)
     for previous, current in pairwise(ordered):
@@ -109,14 +81,7 @@ def _sorted_unique_strings(items: Iterable[str], *, description: str) -> list[st
 
 
 def _sorted_unique_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Normalise each predicate's arrays, then sort and dedup the predicate list.
-
-    Order and duplicates go by each predicate's canonical JCS bytes: two
-    predicates that hash identically are one predicate stated twice and are
-    refused like any duplicate array member. Different predicates over the
-    same column (two thresholds bracketing a range) have different bytes and
-    sort as distinct entries.
-    """
+    """By canonical JCS bytes, so two thresholds on one column sort as distinct entries."""
     normalised: list[dict[str, Any]] = []
     for predicate in predicates:
         entry = dict(predicate)
@@ -147,20 +112,9 @@ def _normalise_frame_ref(frame_ref: object) -> object:
 
 
 def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
-    """Sort and dedup the array-shaped parameter fields.
-
-    `AggregateOpSpec.group_by`, `FilterOpSpec.predicates`,
-    `GrowthOpSpec.entity_by`, `RankOpSpec.rank_by` and `partition_by`,
-    `JoinOpSpec.join_keys`, and `ShareOfOpSpec`'s and `QuotientOfOpSpec`'s
-    `numerator_by` are the only array members any verb's parameters carry. Each
-    is named explicitly, as `dfo_frame_grammar`'s preimage builder names
-    `source_revisions` and `facets`. `numerator_by` names a set of grouping
-    columns, like `group_by` and `rank_by`; its pairing with `denominator_by`
-    goes by column name, not position, so sorting it changes no pairing (see
-    `ShareOfOpSpec`). `CompareOpSpec`'s and `SumOfOpSpec`'s
-    `left_entity`/`right_entity` and `ShareOfOpSpec`'s and `QuotientOfOpSpec`'s
-    `numerator_entity`/`denominator_entity`/`denominator_by` are JSON objects,
-    and JCS sorts object members.
+    """Sort and refuse duplicates in every array a verb's parameters have. An array parameter a verb
+    gains must be named here, or its order changes the hash. `numerator_by` pairs with
+    `denominator_by` by column name, so sorting it changes no pairing.
     """
     normalised = dict(parameters)
     if "group_by" in normalised:
@@ -191,15 +145,8 @@ def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def build_op_spec_preimage(op_spec: OpSpecVariant) -> dict[str, Any]:
-    """The closed `ops1` preimage document for `op_spec`.
-
-    Built from `revision_content(op_spec)`: the model's JSON dump without the
-    `HASHED_WHEN_SET` fields still at their default, so a parameter a verb
-    gains leaves the hash of every call that does not set it unchanged. The
-    dump can be taken wholesale, unlike a trace or lineage object, because
-    `op_spec`'s pydantic schema is closed (`extra="forbid"`, a closed verb
-    `Literal`, a closed predicate vocabulary): every key reaching the preimage
-    is one the schema allows.
+    """Without the `HASHED_WHEN_SET` fields still at their default, so a parameter a verb gains
+    leaves the hash of every call that does not set it unchanged.
     """
     data = revision_content(op_spec)
     verb = data.pop("verb")
@@ -214,35 +161,23 @@ def build_op_spec_preimage(op_spec: OpSpecVariant) -> dict[str, Any]:
 
 
 def canonicalize_op_spec(op_spec: OpSpecVariant) -> bytes:
-    """The canonical JCS bytes of `op_spec`'s `ops1` preimage.
-
-    This is the byte string `analysis_mcp.frames.trace.ExecutionRecord.content`
-    carries, so a replayer holding only the trace can recompute `op_spec_hash`
-    via `recompute_op_spec_hash` without reconstructing an `OpSpec`.
+    """These bytes are stored in a result's trace, so a replayer can recompute the hash from it
+    alone.
     """
     return canonicalize(build_op_spec_preimage(op_spec))
 
 
 def mint_op_spec_hash(canonical_bytes: bytes) -> str:
-    """`ops_` plus the first 32 lowercase hex characters of SHA-256 of `canonical_bytes`."""
     digest = hashlib.sha256(canonical_bytes).hexdigest()
     return f"{OP_SPEC_HASH_PREFIX}{digest[:_DIGEST_HEX_LENGTH]}"
 
 
 def op_spec_hash_for(op_spec: OpSpecVariant) -> str:
-    """Run the full pipeline from an `OpSpec` to its minted `op_spec_hash`."""
     return mint_op_spec_hash(canonicalize_op_spec(op_spec))
 
 
 def recompute_op_spec_hash(canonical_bytes: bytes) -> str:
-    """Recompute `op_spec_hash` from already-canonicalised bytes, as an integrity check.
-
-    Hashes `canonical_bytes` exactly as given, with no re-parse or
-    reconstruction of an `OpSpec`, so a trace's stored
-    `execution_record.content` is what a replayer checks against. This is the
-    discipline `dfo_frame_grammar.content_version.recompute_content_version`
-    applies to a stored frame's canonical bytes.
-    """
+    """Hashes the stored bytes exactly as given, with no re-parse, as an integrity check."""
     return mint_op_spec_hash(canonical_bytes)
 
 
@@ -252,14 +187,8 @@ def mint_toolkit_content_version(
     input_content_versions: Iterable[str],
     execution_identity: ExecutionIdentity,
 ) -> str:
-    """Mint a toolkit result's `content_version`: `ocv_` plus 32 hex chars of
-    SHA-256 over the canonical `opcv1` preimage built from exactly these
-    three named arguments.
-
-    `input_content_versions` names every input frame's `cv_` content version
-    (one for a single-frame verb, more for `join`/`compare`). It is sorted and
-    deduplicated as `group_by` and `predicates` are: JCS does not sort arrays,
-    and inputs listed in a different order must mint the same token.
+    """`input_content_versions` has every input frame's `cv_` version. Inputs listed in a different
+    order mint the same token.
     """
     if not OP_SPEC_HASH_PATTERN.fullmatch(op_spec_hash):
         raise OpSpecIdentityError(

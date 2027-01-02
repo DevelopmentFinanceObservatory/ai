@@ -1,23 +1,6 @@
-"""Tests for `harness.agents.planner.translate.tool`: proposing, referring, and the translation
-`propose_plan` runs.
+"""Proposing, referring, and the translation `propose_plan` runs.
 
-`propose_operations` and `return_to_planner` are exercised directly, through
-`harness.agents.planner.translate.core.build_translator_core`, against a fake tool context: they
-are not model-facing tools in their own right, but the same functions
-translation (`harness.pipeline.translation.mechanical.run_translate`) drives, and this is what
-belongs to this package -- the logic each one runs, independent of who
-calls it. Translation's own loop has its own suite,
-`tests/pipeline/translation/test_mechanical.py`; the compiler's own checks have
-theirs.
-
-Every assertion reads `result["outcome"]`, `result["code"]` or
-`result["action"]` -- the typed shape `harness.pipeline.results` defines -- never
-a message substring, since the message is prose for a model to read, not a
-contract a test pins.
-
-There is no confirmation gate to test here. The translator discovers and
-compiles; it retrieves and computes nothing, so the gate stays in the harness
-graph, outside this package.
+Assertions read `outcome`, `code` and `action`, and never a message.
 """
 
 from __future__ import annotations
@@ -164,10 +147,8 @@ RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 SourceFactory = Callable[..., SelectedSource]
 
-# Fixtures from this suite's conftest, annotated structurally.
 ContextHolding = Callable[[Plan], Any]
 
-# The translation tests' fixtures these tests take, found by name.
 context_holding = translation_fixtures.context_holding
 draft = translation_fixtures.draft
 empty_context = translation_fixtures.empty_context
@@ -186,14 +167,6 @@ class _UnreadableSurface(FixtureSurface):
 
 
 def _grouped(block: dict[str, Any]) -> dict[str, Any]:
-    """`block`, a spec block, keeping the `/v2` part route 4 describes its dataset with
-    (`described`, stating the axes its family varies along) under
-    `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
-    leaves open (`block_open_axes`), and naming each set `block` reads as dfo-apis does:
-    the set's node (its `ref`, else its registry id), asked for on its column under the
-    node's name (`_NODE_NAMES`, else the set's label), the name of the set's published
-    total stating `total_of` that node, and each other name on the set's column
-    `member_of` it."""
     part = described(block)
     resolved = block.get("resolved") or {}
     part["entity_axes"] = part["entity_axes"] or [
@@ -230,46 +203,33 @@ def _grouped(block: dict[str, Any]) -> dict[str, Any]:
     return {**block, ANSWER_ENTRY_KEY: part}
 
 
-# The label dev dfo-apis gives the node of each set the recorded parts read
-# (`services/data-mcp/tests/fixtures-v2`, the `series-france-oda-africa` and
-# `rank-dac-humanitarian-2023` searches): the graph's name of the node, where a spec
-# block labels a set by its published total ("Africa (DAC)") or its registry entry.
+# dev dfo-apis labels a set's node by the graph's name, where a spec block uses its published total
+# ("Africa (DAC)") or registry entry.
 _NODE_NAMES = {
     "africa": "Africa",
     "groups/OECD.DAC": "the 32 OECD Development Assistance Committee members",
 }
 
-# The kind of a `/v2` name on each role column of a spec block.
 _SET_KINDS = {"origin": "provider", "destination": "recipient"}
 
-# The public role of each role column of a spec block a `/v2` part's entity axis states.
 _PUBLIC_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 
 
 def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) -> ToolCallResult:
-    """data-mcp's `resolve_definition` answer to `{spec_id}` for the dataset of `block`, a
-    spec block: the route 4 part describing it with its sets named (`_grouped`,
-    `compiled_answer`), with the definition route 6 serves for it held in `definitions`,
-    which `route5_wholes` serves from a surface holding them."""
     return compiled_answer(_grouped(block), definitions)
 
 
 def _held(block: dict[str, Any]) -> PinSource:
-    """The pin source of `block`'s dataset held as the `/v2` part describing it with its
-    sets named (`_grouped`, `held_part`)."""
     return held_part(_grouped(block))
 
 
 class _CountingSurface(FixtureSurface):
-    """A `FixtureSurface` that counts each tool it was asked to call, and each list."""
-
     def __init__(
         self, *, definitions: dict[str, dict[str, Any]] | None = None, **kwargs: Any
     ) -> None:
         super().__init__(**kwargs)
         self.calls: dict[str, int] = {}
         self.listed = 0
-        # The definition route 6 serves for each dataset (`route5_wholes`).
         self.definitions = definitions if definitions is not None else {}
 
     async def list_tools(self) -> list[ToolSchema]:
@@ -300,10 +260,6 @@ def _discovered(
     variable_sent: str | None = None,
     reason: str | None = None,
 ) -> None:
-    """Seed the log as a discovery answer of `status` naming `sources` would have.
-
-    Each source is stamped `searched_as=variable_sent`, as `discover_source` does.
-    """
     plan = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
     requirement = plan.requirement(requirement_id)
     assert isinstance(requirement, DatasetRequirement)
@@ -326,10 +282,6 @@ def _stored(context: Any) -> Plan:
 
 
 def _spec(spec_id: str, sentence: str, **resolved: Any) -> dict[str, Any]:
-    """A spec block in the resolve envelope's shape for the dataset `spec_id`, read as
-    `sentence` over Kenya in US dollars, 2010 to 2024, unless `resolved` states
-    otherwise. The `/v2` part route 4 describes it with, and the definition route 6
-    stores for it, derive from it (`_held`, `_described`)."""
     fields: dict[str, Any] = {
         "rendered_sentence": sentence,
         "confidence": "high",
@@ -409,7 +361,7 @@ async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approva
     assert len(result["revision"]) == 64
     (only_source,) = result["sources"]
     assert only_source["spec_id"] == SPEC_KENYA
-    # Always shown, own words or not: the workflow is the record of what was approved.
+    # The workflow is the record of what was approved, so the words searched are always shown.
     assert only_source["searched_as"] == "external debt service paid"
     assert [s["tool"] for s in result["steps"]] == ["data-mcp.get_data", "analysis-mcp.aggregate"]
 
@@ -535,8 +487,9 @@ async def test_a_filter_keeps_a_name_only_where_it_is_a_body_on_its_side(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """The name lookup settles it before approval: a filter that matched no row would run and
-    answer with none."""
+    """A filter that matched no row would run and answer with none, so the name is looked up before
+    approval.
+    """
 
     async def resolve(scope: Any) -> Any:
         return {"names": {name: found}}
@@ -599,7 +552,6 @@ async def test_propose_operations_refuses_while_a_referral_is_pending(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # No translator tool settles a referral, so no action is offered.
     context = context_holding(draft())
     _discovered(context, source(), status=DiscoveryStatus.DEFINITE)
     save_referral(
@@ -642,8 +594,7 @@ async def test_a_source_discovery_never_confirmed_does_not_compile(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Candidates were recorded, so the source is known to the log; it is still
-    # not selectable, because no definite answer named it.
+    # The log knows the candidates, but no definite answer named one, so none is selectable.
     context = context_holding(draft())
     _discovered(context, source(), source(spec_id=SPEC_OTHER), status=DiscoveryStatus.CANDIDATES)
 
@@ -756,10 +707,8 @@ async def test_an_unmeetable_requirement_comes_back_pointing_at_the_referral(
     code: str,
     offered: list[str],
 ) -> None:
-    # Only a stated source that the source found does not name offers the
-    # sources discovery found, for the user to take one in its place; a
-    # source found for the same search misses a period or a price basis
-    # just the same, so those offer nothing.
+    # Only a source that misses what was stated offers the sources found in its place. One found for
+    # the same search misses a period or a price basis just the same.
     unmeetable = requirement(**requirement_overrides)
     context = context_holding(draft(evidence_requirements=[unmeetable, derived_requirement()]))
     _discovered(context, source(**source_overrides), status=DiscoveryStatus.DEFINITE)
@@ -794,11 +743,7 @@ async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_t
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The requirement states constant 2015 US dollars and discovery found a
-    # source in current US dollars. Pricing moves the read to the series
-    # requesting the stated unit, as it moves any read whose source is known
-    # to be in another unit, and no series serves it here; the referral
-    # names the requirement and offers nothing.
+    # No series serves the stated unit, so there is nothing to offer.
     unmeetable = requirement(unit=Unit(currency="USD", prices="constant", base_year=2015))
     context = context_holding(draft(evidence_requirements=[unmeetable, derived_requirement()]))
     _discovered(context, source(unit_ref="SDG_CU_USD"), status=DiscoveryStatus.DEFINITE)
@@ -958,11 +903,8 @@ def test_return_to_planner_attaches_the_candidates_for_a_kind_sent_as_a_string(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A tool receives the raw JSON value, so a model naming this kind sends
-    # the string, not the member. The sibling test above passes the member and
-    # so never exercised the path a real call takes: the candidates were left
-    # off and `Referral` then refused the referral for carrying none, which no
-    # amount of retrying by the model could fix.
+    # A model sends the kind as a string, not the member. The string once left the candidates off,
+    # and `Referral` refused every retry for having none.
     context = context_holding(draft())
     _discovered(
         context,
@@ -1008,8 +950,7 @@ def test_return_to_planner_attaches_no_datas_nearest_sources_and_reason(
     referral = result["referral"]
     assert referral["kind"] == "no_data"
     assert referral["no_data_reason"] == "no_observations"
-    # Described, so the planner can read it for context; not named, so it
-    # cannot be pinned without a fresh search of its own.
+    # Described for context and not named, so it cannot be pinned without a fresh search.
     (candidate,) = referral["candidates"]
     assert "spec_id" not in candidate
     assert load_referral(context.state).no_data_reason == "no_observations"
@@ -1020,8 +961,7 @@ def test_return_to_planner_carries_no_candidates_when_no_data_found_no_nearest_s
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The nearest-series relaxation can come back empty: a `no_data` referral
-    # is telling the truth then, not failing to look.
+    # The nearest-series relaxation can come back empty, and `no_data` is then true.
     context = context_holding(draft())
     _discovered(context, status=DiscoveryStatus.NO_DATA, reason="entity_not_resolved")
 
@@ -1135,7 +1075,6 @@ def test_return_to_planner_refuses_a_plan_that_is_no_longer_a_draft(
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A plan a successful compile moved on cannot have a referral written over it.
     context = context_holding(draft(status=PlanStatus.PENDING_APPROVAL))
 
     result = _core(real_schemas).return_to_planner(
@@ -1202,9 +1141,9 @@ def test_an_uncovered_operation_refers_its_requirement_as_unsupported_before_a_r
 def test_a_compile_code_resolves_one_way(
     code: CompileIssueCode, resolution: IssueResolution
 ) -> None:
-    """An answer listing no countries, a share's unit pair, a quotient's key and a
-    pair of price bases are repaired; a unit-less side no operation pairs stays unsupported; a pinned
-    side that no unit pairs with the other goes to the user."""
+    """A side with no unit that no operation pairs stays unsupported, and a pinned side that no unit
+    pairs goes to the user.
+    """
     assert issue_resolution(code) is resolution
 
 
@@ -1236,9 +1175,9 @@ def test_a_quotients_key_repair_names_both_of_its_axes(code: CompileIssueCode) -
 def test_a_side_pooling_members_is_repaired_as_its_reader_takes_them(
     code: CompileIssueCode, one_figure: bool
 ) -> None:
-    """An un-keyed share pools each side per year or into one figure. A whole
-    side of any other calculation pools per year: the repair cannot see the
-    calculation, so it leaves one figure to the issue's reason."""
+    """The repair cannot see the calculation, so for any other than a share it leaves one figure to
+    the issue's reason.
+    """
     repair = permitted_repair(code)
 
     assert repair.endswith(pooling_remedy(one_figure=one_figure, each_side=True))
@@ -1248,9 +1187,6 @@ def test_a_side_pooling_members_is_repaired_as_its_reader_takes_them(
 def test_every_compile_issue_code_closes_on_one_well_formed_outcome(
     code: CompileIssueCode,
 ) -> None:
-    """Each code resolves, alone, to a discovery retry or to a referral that
-    validates with one of the closed outcomes; a repair carries its permitted
-    change."""
     issue = CompileIssue(code=code, reason="r", operation_id="op", requirement_id="req")
 
     action = _compile_failure_action([issue], requirement_of={})
@@ -1294,11 +1230,9 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     about: str,
     recorded: set[UnsupportedOperation],
 ) -> None:
-    """An irreconcilable pair closes before another unmeetable issue listed
-    first, asks the user about the pinned side's requirement, and records the
-    `no_operation_covers` a later decline of the pair rests on as optional, for
-    the rest of the planner entry, which no later plan owes. The referral's
-    reason names that decline, which the planner reads to decline the ask."""
+    """The pair closes before an unmeetable issue listed first. The `no_operation_covers` a later
+    decline rests on is optional for the rest of the entry, and no later plan owes it.
+    """
     issues = (
         CompileIssue(
             code=CompileIssueCode.SOURCE_UNUSABLE, reason="r", requirement_id="multilateral"
@@ -1325,7 +1259,6 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     assert {
         operation for operation in UnsupportedOperation if operation.value in reason
     } == recorded
-    # The pair is named by the requirement its operation carries out.
     assert result["action"]["arguments"].get("unreconciled") == (
         "annual_totals" if recorded else None
     )
@@ -1355,8 +1288,7 @@ def test_a_structural_issue_closes_as_an_internal_failure_before_a_repair() -> N
     assert action.arguments == {"kind": "internal_failure", "reason": "cycle: loop"}
 
 
-# The France to Africa turn: the pin is France's aid to Africa, its recipients
-# closed to the group, and the requirement asks for every recipient.
+# The pin is France's aid to Africa, and the requirement asks for every recipient.
 SPEC_AFRICA = "spec_fb3cc27e" + "0" * 24
 _AFRICA_BLOCK = _spec(
     SPEC_AFRICA,
@@ -1397,13 +1329,9 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     group_by: tuple[GroupBy, ...],
     named: bool,
 ) -> None:
-    """A pin closed to Africa under `across: recipient` compiles with Africa named, no search.
-
-    The rest stay a referral, searched for again with every recipient asked
-    for. A pin closed to named members alone: widening it to every recipient
-    changes the scope, which the planner decides. A total per donor: France
-    summed over its open recipients is one series, and Africa named would
-    keep one per African recipient.
+    """Widening a pin of named members to every recipient changes the scope, which the planner
+    decides. France summed over its recipients is one series, and naming Africa would keep one
+    per recipient.
     """
     france = [Entity(name="France", role="donor")]
     decision_ids = ["measure"]
@@ -1464,8 +1392,6 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     assert [source.spec_id for source in stored.workflow.sources] == [SPEC_AFRICA]
 
 
-# DAC1 grant equivalents over 2015-2024 with all 50 providers left open on `origin`
-# and no entity resolved.
 SPEC_OPEN_DONORS = "spec_944230c2" + "0" * 24
 _OPEN_DONORS_BLOCK = _spec(
     SPEC_OPEN_DONORS,
@@ -1477,8 +1403,6 @@ _OPEN_DONORS_BLOCK = _spec(
 
 
 class _SearchRecordingSurface(_CountingSurface):
-    """A `_CountingSurface` that keeps the parts of every `search` it was asked to make."""
-
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.searched: list[object] = []
@@ -1514,9 +1438,9 @@ async def test_a_pin_leaving_open_the_side_its_names_sit_on_is_searched_with_the
     across: tuple[str, ...],
     searched: bool,
 ) -> None:
-    """Ten donors named on a pin holding every donor open would fail at run time, one
-    `entity_missing` each. The pin is searched again with the donors as donors, so the
-    source approved binds them. A pin read across every donor is honoured as it is."""
+    """The ten donors named would fail at run time, one `entity_missing` each. A pin read across
+    every donor is used as it is.
+    """
     context = context_holding(
         draft(
             decisions=[pinning_decision(SPEC_OPEN_DONORS)],
@@ -1559,9 +1483,6 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     entity_groups: dict[str, Any],
     named: bool,
 ) -> None:
-    """The group rewrite and discovery both read the pin's identity on record, off one resolve,
-    and so does the next translation of the plan, as a switch or an amendment translates it
-    again. Each translation lists the surface once."""
     pinned = requirement(
         measure="official development assistance",
         entities=[Entity(name="France", role="donor")],
@@ -1594,8 +1515,7 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     answer = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert surface.calls["resolve_definition"] == 1
-    # Only a translation that reaches a compile lists the surface. The set-aside one
-    # goes back before it.
+    # Only a translation that reaches a compile lists the surface.
     assert surface.listed == int(named), answer
     assert ("named_in_place_of_across" in answer) is named
 
@@ -1612,17 +1532,12 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
-# Dev Search's parts for named sets: each task's search part (`searches`) and
-# its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
     (Path(__file__).parents[3] / "fixtures" / "agents" / "search_named_sets.json").read_text()
 )
 
 
 def _searched(task: str) -> DiscoveryOutcome:
-    """What discovery reads of dev Search's answer to `task`'s search: the `/v2` part
-    describing the dataset it found (`_described`), read as discovery reads it
-    (`outcome_from_answer`) with the part the search sent."""
     answer = _described(_NAMED_SETS["searches"][task]["spec"], {})
     return outcome_from_answer(
         (answer.meta or {})[SEARCH_ANSWER_META_KEY], request=RECORDED_SEARCH_PARTS[task]
@@ -1630,9 +1545,7 @@ def _searched(task: str) -> DiscoveryOutcome:
 
 
 def _recorded_task(words: Sequence[str]) -> str | None:
-    """The recorded eval task whose search sent the entity `words`, each matched,
-    case-folded, to the text or name of one of its entity rows in turn; `None` when no
-    recorded search sent them."""
+    """The recorded task whose search sent the entity `words`, or `None`."""
     asked = [word.casefold() for word in words]
     for task, part in RECORDED_SEARCH_PARTS.items():
         rows = part.get("entities", [])
@@ -1646,10 +1559,9 @@ def _recorded_task(words: Sequence[str]) -> str | None:
 
 
 class _WordsSearchSurface(_SearchRecordingSurface):
-    """A `_SearchRecordingSurface` whose `search` answers as dev Search answered the
-    words it sends: the `/v2` part recorded for a search that sent the same entity words
-    (`_recorded_task`), else a `no_data` part refusing `entity_not_resolved`, Search's
-    answer to words it reads as no node."""
+    """Answers as dev Search answered the words a search sends, else as it answers words it reads as
+    no node.
+    """
 
     async def call_tool(
         self,
@@ -1862,28 +1774,13 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     named: dict[str, tuple[str | None, str | None, str | None] | None] | None,
     searched_again: bool,
 ) -> None:
-    """A pin is read from Search's answer for its identity on record, which has no
-    words and so binds no rows, and labels each set by Search's one rule ("OECD
-    Development Assistance Committee", "Africa (DAC)"). The source keeps the rows
-    the search that found the dataset bound, which name the sets the requirement
-    asks for. A name that is no row's identity or text names none (`named`
-    `None`), even a label Search mapped to a row's words: "DAC countries" and
-    "Africa (DAC)" label each set's published total, a reading these rows did not
-    bind. A windowed copy takes them from the record of the
-    pin it was copied from: its block, else (`held` "log") this session's discovery
-    log for an earlier draft, as that draft's search bound them whatever a later
-    search for the same requirement bound, and past a later pin whose source holds
-    no rows. A search for the draft being translated is passed over, since its
-    requirements are discovered concurrently, and so is the block it found: a found
-    block is read unless a search for this draft wrote its rows, and rows a scope
-    read wrote stand past a later search. Of the records of other drafts, the rows
-    binding the requirement's own words are read. A pin whose rows bind no row of
-    a set the requirement reads as members is searched again with the
-    requirement's own words (`searched_again`); its answer names the set where it
-    binds them. Search answers those words as it answered them live
-    (`_WordsSearchSurface`): "DAC countries" as the DAC members over another dataset,
-    and "DAC" and "Africa (DAC)" as no node, so the pin is not found again and the
-    planner is asked to choose (`pinned_source_not_found`, `named` `None`)."""
+    """A search of an identity has no words and binds no rows, so a set is named by the rows of the
+    search that found the dataset. A label of the published total, which those rows did not bind,
+    names none.
+
+    Records of a search for the draft being translated are passed over, since its requirements are
+    discovered concurrently.
+    """
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1928,14 +1825,11 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
             spec_ids=(found,),
         )
         if held != "found-by-this-draft":
-            # A scope read answers with no words and writes no discovery record;
-            # its block carries the rows of the block it read the scope of.
+            # A scope read answers with no words, so its block has the rows of the block it read.
             save_read_sources(context.state, {found: searched.blocks[0]})
         if held != "found-by-a-wordless-read":
-            # A sibling requirement's search for this draft finds the dataset.
             save_log(context.state, load_log(context.state).with_record(sibling, searched.sources))
         if held in {"found-then-searched-by-this-draft", "found-by-this-draft"}:
-            # Its answer is one a referral offers, so its block is held too.
             save_searched_sources(
                 context.state, {found: searched.blocks[0]}, revision=plan_revision(plan)
             )
@@ -1966,8 +1860,6 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
             else searched.sources,
         )
         if held == "log-rebound-by-this-draft":
-            # The same requirement finds the same dataset again for this draft, in
-            # words that bind no rows.
             log = log.with_record(
                 DiscoveryRecord(
                     **earlier.model_dump(exclude={"id", "revision"}), revision=plan_revision(plan)
@@ -1975,10 +1867,8 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
                 rowless,
             )
         if held == "log-under-a-rowless-resolve":
-            # The earlier draft's search bound no row and its resolve found no ref.
-            # A search for this draft then finds the dataset again for the same
-            # requirement, binding the set: the resolve record holds no wording, so
-            # that search's rows, which `sources` now holds, are not read through it.
+            # The resolve record has no wording, so the later search's rows, which `sources` now
+            # has, are not read through it.
             log = log.with_record(
                 DiscoveryRecord(
                     revision="an-earlier-draft",
@@ -2053,11 +1943,9 @@ async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_sam
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """A found block a scope read answered with no words carries the rows of the
-    search it read. Translating the draft records the pin honoured from it, a `pin`
-    record of this draft, and a second translation of the same draft reads the
-    block's rows again: the block carries no stamp of a search for this draft
-    (`FOUND_BY_BLOCK_KEY`), so it is read."""
+    """The block has no stamp of a search for this draft (`FOUND_BY_BLOCK_KEY`), so a second
+    translation reads its rows again.
+    """
     recorded = _NAMED_SETS["replies"]["dac-members"]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -2094,10 +1982,6 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 
 
 def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
-    """`spec`, a searched spec block counting gross flows, as Search answers a resubmit
-    of its identity on net flows with no words: its identity netted, under the spec_id
-    that identity hashes to, the basis choice on `measure_basis:net`, and the parties
-    and named sets as they were."""
     compiled = json.loads(json.dumps(spec))
     identity = compiled["definition"]["identity"]
     for slot in identity["slots"]:
@@ -2124,18 +2008,11 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     context_holding: ContextHolding,
     source: str | None,
 ) -> None:
-    """ "The DAC countries that gave the most humanitarian aid in 2023", counted on net
-    flows. Search bound "DAC countries" to its published total and its members, and
-    labels the set "OECD Development Assistance Committee". Admission compiles the pin
-    on net flows (`harness.agents.planner.reads.source_reads.compile_on_basis`), which Search
-    answers for
-    the identity with no words. The compiled block keeps the rows the origin's search
-    bound, so the requirement naming "DAC countries" names the set, and a stated source
-    the origin's search confirmed stays confirmed: the pin is honoured with no second
-    search."""
+    """Search answers the compile for the identity with no words, so the compiled block keeps the
+    rows the origin's search bound.
+    """
     searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
     origin = _held(searched["spec"]).block
-    # The rows the origin's search bound for "DAC countries", as its block holds them.
     origin["_bound_refs"] = _searched("rank-dac-humanitarian-2023").blocks[0]["_bound_refs"]
     net = _net_compile(searched["spec"])
     if source is not None:
@@ -2230,15 +2107,12 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     entity: Entity,
     searched_again: bool,
 ) -> None:
-    """ "The DAC countries that gave the most humanitarian aid in 2023", pinned to a
-    block stored before blocks carried the rows Search bound. The block names its set
-    by Search's label, "OECD Development Assistance Committee", alone, so "DAC
-    countries" names nothing on it, nor on Search's answer for the pin's identity, which
-    has no words. The pin is not honoured: discovery searches with the requirement's
-    own words, which confirm the pin and bind the set. A donor written "US" may be a
-    country the graph resolves, an entity with a `dcid` names its node, and a set
-    asked for on a side where the dataset holds no set ("G7 countries" as donors of
-    France's aid to Africa) is no set of this one, so none of them spends a search."""
+    """The pin's block was stored before blocks had the rows Search bound, so "DAC countries" names
+    nothing on it and discovery searches with those words.
+
+    A country the graph can resolve, a name with a `dcid`, and a set on a side where the dataset has
+    none do not spend a search.
+    """
     name, period = task
     searched = _NAMED_SETS["searches"][name]
     stored = {
@@ -2303,8 +2177,7 @@ async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """Search cannot be reached for the pin's identity on record. The group rewrite
-    and discovery share the one refusal, and the next translation asks again."""
+    """The group rewrite and discovery share the one refusal. The next translation asks again."""
     pinned = requirement(
         measure="official development assistance",
         entities=[Entity(name="France", role="donor")],
@@ -2370,11 +2243,8 @@ async def test_a_group_a_shares_numerator_names_is_not_named_on_its_whole(
     numerator: str | None,
     named: bool,
 ) -> None:
-    """ODA to Kenya across donors, pinned to G7 and totalled each year.
-
-    Read alone, or as the whole of Germany's share, the total is G7's, so G7
-    is named on it. As the whole of G7's own share it would divide G7 by
-    itself, so it stays across every donor.
+    """As the whole of G7's share, a total of G7 would divide G7 by itself, so it stays across every
+    donor.
     """
     kenya = Entity(name="Kenya", role="recipient")
     share = (
@@ -2425,9 +2295,6 @@ async def test_a_group_a_shares_numerator_names_is_not_named_on_its_whole(
     )
 
 
-# G7 aid to Africa, and the whole `propose_plan` compiles from it over every
-# recipient. That is G7 aid to developing countries, a total Search binds
-# `destination` to.
 SPEC_G7_AFRICA = "spec_2a634c06" + "0" * 24
 SPEC_G7_EVERY_RECIPIENT = "spec_66627f58" + "0" * 24
 _G7_COVERAGE = {"kind": "exact", "has_data": True, "window": {"start_year": 1960, "end_year": 2024}}
@@ -2457,11 +2324,9 @@ async def test_a_whole_pinned_to_its_compile_is_never_searched(
     context_holding: ContextHolding,
     stored: bool,
 ) -> None:
-    """G7 aid to Africa as a share of G7 aid to every recipient, the whole pinned to
-    the compile `propose_plan` made of it, which Search binds to the developing
-    countries' total. The whole is settled, and translation compiles it from that pin
-    with no search and no rewrite. A stored plan may hold a whole stating its part's
-    donor and the recipients in `across`, pooled by year, which reads the same way."""
+    """Search binds the compiled whole to the developing countries' total. A stored plan may state
+    the donor and put the recipients in `across`, which reads the same way.
+    """
     g7 = Entity(name="Group of Seven", role="donor")
     period = Period(start=1960, end=2024)
     whole = requirement(
@@ -2521,7 +2386,6 @@ async def test_a_whole_pinned_to_its_compile_is_never_searched(
     }
 
 
-# A dataset the whole's part is not pinned to.
 _SPEC_ELSEWHERE = "spec_" + "9" * 32
 
 
@@ -2543,14 +2407,12 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
     pinned: str,
     answered: str,
 ) -> None:
-    """G7 aid to Africa's whole over every recipient, pinned to a compile of G7 aid.
-    The whole is settled with no search on a compile of the dataset its part is
-    pinned to. A compile of another dataset, no pin at all, and a pin known only
-    from the discovery log, whose identity carries another search's years, each
-    refer the whole back, so the plan is proposed again and the whole compiled
-    from its part. A compile of another dataset is referred
-    back before any reader of its pin runs, so a reader that cannot reach Search
-    has no say."""
+    """Any other pin refers the whole back, so the plan is proposed again and the whole compiled
+    from its part.
+
+    A compile of another dataset is referred back before any reader of its pin runs, so an
+    unreachable Search has no say.
+    """
     g7 = Entity(name="Group of Seven", role="donor")
     period = Period(start=1960, end=2024)
     whole = requirement(
@@ -2629,7 +2491,6 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
                 spec_id=SPEC_G7_EVERY_RECIPIENT,
                 digest={"spec_block": _held(_G7_EVERY_RECIPIENT_BLOCK).block},
                 whole_axis="recipient",
-                # Route 5's statement of the whole it minted.
                 whole=DatasetWhole.of(
                     {
                         "axis": "recipient",
@@ -2660,8 +2521,6 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
         )
 
 
-# DAC1 grant equivalents with the donor side bound to the members of "DAC members",
-# read as members.
 SPEC_DAC_MEMBERS = "spec_2a9984cd" + "0" * 24
 _DAC_MEMBERS_BLOCK = _spec(
     SPEC_DAC_MEMBERS,
@@ -2697,11 +2556,9 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     named: bool,
     axis: str | None,
 ) -> None:
-    """For "largest DAC donors", a rank over every donor pinned to the DAC members, the
-    pin giving way would rank 50 providers, Turkey among the top ten. The group is named
-    for its members in place of `across`, so the rank keeps to them, whether it states
-    its axis or ranks over its input's one role. A group the pin binds as its published
-    total, or a side held to named members alone, is left as it is."""
+    """Giving the pin way would rank 50 providers, Turkey among the top ten, for "largest DAC
+    donors". A group bound as its published total, or a side of named members, is left as it is.
+    """
     context = context_holding(
         draft(
             decisions=[
@@ -2752,8 +2609,6 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     )
 
 
-# ODA to Kenya: the `/v2` definition binds the recipient and names no provider role, so
-# it reads the total over every provider.
 SPEC_KENYA_ALL_PROVIDERS = "spec_3cc20820" + "0" * 24
 _KENYA_ALL_PROVIDERS_BLOCK = _spec(
     SPEC_KENYA_ALL_PROVIDERS,
@@ -2804,10 +2659,9 @@ async def test_a_pin_holding_the_side_across_asks_for_at_its_total_drops_the_wor
     reader: AggregateRequirement | RankRequirement,
     dropped: bool,
 ) -> None:
-    """ODA to Kenya read across every donor and summed per recipient and year is the
-    pin's total over the providers, so `across` drops "donor", the pin stays and is
-    honoured with no search. An average over the donors, or a rank of them, needs each
-    donor's figure, which the total does not hold: the pin is left to be set aside."""
+    """The pin is the total over the providers. An average over the donors or a rank of them needs
+    each donor's figure, so there the pin is left to be set aside.
+    """
     context = context_holding(
         draft(
             decisions=[pinning_decision(SPEC_KENYA_ALL_PROVIDERS)],
@@ -2862,13 +2716,10 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """France's aid to every recipient, pinned to Africa, totalled each year beside a growth of the totals over the last five years.
+    """The growth reads the whole history through copies, and each copy keeps its pin.
 
-    The growth reads the dataset from its first year (2000) through copies
-    of the dataset and the totals. Africa is named on the dataset and on its
-    copy, and the copy keeps its own pin, the dataset over its whole history.
-    The pin is read for the revision of the draft as stored, which discovery's
-    records carry, not that of the plan as the model wrote it.
+    The pin is read for the revision of the draft as stored, which discovery's records have, not for
+    the plan as the model wrote it.
     """
     france = Entity(name="France", role="donor")
     africa = Entity(name="Africa", role="recipient", dcid="africa")
@@ -2951,7 +2802,6 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
 async def test_translate_refers_a_search_never_issued_back_marked_not_issued(
     real_schemas: list[ToolSchema], draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    """A search the planner entry had no time left to make is a referral marked `not_issued`."""
     context = context_holding(draft())
     surface = _CountingSurface(schemas=real_schemas)
     token = current_discovery_time_left.set(lambda: 0.0)
@@ -3023,11 +2873,9 @@ def test_return_to_planner_carries_the_choices_search_offered(
         state=context.state,
     )
     assert result["outcome"] == "referred"
-    # An entity reading reaches the planner with its picks naming the requirement.
     offered = group.picked_under(ask.id) if isinstance(group, AmbiguousEntityReading) else group
     assert result["referral"][field] == [offered.model_dump(mode="json")]
     assert result["referral"]["candidates"] == []
-    # Only the entity referral carries how to settle its choice.
     assert result["referral"].get("repair") == (
         ENTITY_CHOICE_REPAIR if kind is ReferralKind.ENTITY_NAME_AMBIGUOUS else None
     )
@@ -3069,10 +2917,8 @@ async def test_a_referral_on_a_copy_names_its_origin_to_the_model(
     monkeypatch: pytest.MonkeyPatch,
     arguments: dict[str, Any],
 ) -> None:
-    """The model wrote `debt` and the split added the copy `debt_history`, so the referral names `debt` to the model.
-
-    The referral in session state keeps the copy's id, which the discovery
-    log's records key on.
+    """The model wrote `debt` and the split added `debt_history`. The referral in session state
+    keeps the copy's id, which the discovery log's records key on.
     """
 
     async def run_translate(state: Any, *, core: TranslatorCore) -> dict[str, object]:
@@ -3149,7 +2995,7 @@ def _withheld(spec_id: str) -> dict[str, object]:
 def test_a_referral_joins_what_it_offers_a_copy_and_its_origin(
     decision: Callable[..., Any], about: str, stale_ids: list[str]
 ) -> None:
-    """Entries for `debt` and its copy `debt_history` become one entry for `debt`, the origin's own first, losing no source or repair."""
+    """The origin's entry comes first, and no source or repair is lost."""
     entries: dict[str, dict[str, object]] = {
         "debt": {
             "candidates": [_offer(SPEC_KENYA)],

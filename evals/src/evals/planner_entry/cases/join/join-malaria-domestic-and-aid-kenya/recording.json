@@ -5,13 +5,13 @@
     "1b41b09bf1c33bf0",
     "355e197c62c01814",
     "430b981fccf5579b",
+    "4a5ca2c1fec11073",
     "4ed2a55f42a557c9",
     "5cc4c70220be9b52",
     "725441ddbe7f4c9c",
     "72571505e079d1b8",
     "78e0889900e6c2f1",
-    "fd11d8d792c5a251",
-    "feda5c5bc189cd6b"
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
   "recorded_at": "2026-12-26T05:22:00+00:00",
@@ -836,8 +836,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -845,8 +845,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -9564,8 +9564,8 @@
   "task": "join-malaria-domestic-and-aid-kenya",
   "translation": {
     "answers": [
-      "373d04ba5c9c0c78",
-      "bf9bcff6b0fe944b"
+      "d774d994a42e3ef5",
+      "ed19acc7f7e298f2"
     ],
     "resolved": {}
   }

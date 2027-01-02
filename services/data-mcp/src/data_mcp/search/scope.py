@@ -1,17 +1,7 @@
 """Search's scope entries and the words for its scope reason codes.
 
-A scope entry is an option asked for on one axis of a part, in the shape
-Search's `Entry` writes (`search.models.scope` in dfo-apis). The search
-tool carries the entries a conversation settled to Search
-(`data_mcp.search.tool.SearchContext`), and the harness reads them off a
-part's `resolved.scope_choices` and posts them back
-(`harness.plan.search.scope_choices`), so both read and write them through
-`ScopeEntry` and its door limits.
-
-`REASON_COPY` words each reason code Search gives an option's
-availability or a dropped entry, one clause each: the search digest names
-why an entry was dropped with it (`data_mcp.search.digest`), and the harness's
-basis line why an option is limited.
+A scope entry is an option asked for on one axis of a part. It must match the shape of `Entry` in
+dfo-apis' `search.models.scope`.
 """
 
 from __future__ import annotations
@@ -20,18 +10,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# The parsed door's limits on an entry: the user's message an entry's words
-# are read from, and every id or concept an entry names; and the most carried
-# entries one search sends.
+# The parsed door's limits.
 MAX_USER_MESSAGE_CHARS = 4000
 MAX_ENTRY_ID_CHARS = 200
 MAX_CARRIED_ENTRIES = 16
 
-ScopeAxis = Literal["sector", "region", "measure_basis", "provider"]
+ScopeAxis = Literal["sector", "region", "measure_basis", "flow_scope"]
 
-# How a part's scope choice came to hold its active option: the user's
-# words, a choice carried from earlier in the conversation, or Search's
-# default.
+# The user's words, a choice carried from earlier in the conversation, or Search's default.
 ChoiceProvenance = Literal["explicit", "carried", "default"]
 
 ScopeReasonCode = Literal[
@@ -46,12 +32,12 @@ ScopeReasonCode = Literal[
     "contributions_counted",
 ]
 
-# "<axis>:<value>": `sector:120+130`, `region:members_and_residuals`,
-# `measure_basis:gross`, `provider:inclusive`. One option has one id on every part.
+# "<axis>:<value>", such as `sector:120+130` or `measure_basis:gross`. One option has one id on
+# every part.
 OptionId = Annotated[
     str,
     Field(
-        pattern=r"^(sector|region|measure_basis|provider):[A-Za-z0-9_+]+$",
+        pattern=r"^(sector|region|measure_basis|flow_scope):[A-Za-z0-9_+]+$",
         max_length=MAX_ENTRY_ID_CHARS,
     ),
 ]
@@ -94,7 +80,6 @@ class ScopeEntry(BaseModel):
     origin: Annotated[TextOrigin | ChoiceOrigin, Field(discriminator="kind")]
 
 
-# What each scope reason code says to a reader, one clause.
 REASON_COPY: dict[str, str] = {
     "provider_not_offered": "imputed multilateral aid is not offered for this question",
     "imputed_coverage": "imputed multilateral aid covers only some years",

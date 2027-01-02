@@ -1,5 +1,3 @@
-"""`Holder[T]`: lazy default build, explicit set, and rebuild-after-close."""
-
 from __future__ import annotations
 
 from common.service.holder import Holder
@@ -39,8 +37,7 @@ async def test_aclose_closes_the_set_value_and_clears_the_holder() -> None:
     await holder.aclose()
 
     assert fake.closed is True
-    # Cleared, not just closed -- a later `get()` rebuilds rather than
-    # handing back the closed instance.
+    # Cleared as well as closed: a later `get()` rebuilds rather than returning the closed instance.
     rebuilt = holder.get()
     assert rebuilt is not fake
     assert rebuilt.closed is False

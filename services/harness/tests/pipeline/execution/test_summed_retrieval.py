@@ -1,11 +1,7 @@
-"""A retrieval asked to sum its family of StatVars must return one StatVar.
+"""A retrieval asked to sum its family must return one `StatVar`.
 
-apis collapses a summed family into one series under the family's own
-ref, so `get_data` declares `stat_var_count == 1` for it. A count above one
-means the sum did not happen; the executor refuses `SHAPE_MISMATCH` at the
-retrieval rather than letting the aggregate reading it fail as
-`stat_var_unresolved`, with a `family_not_summed` payload that stops the turn.
-No count at all is a fetch that degraded, and runs on.
+More than one is refused `SHAPE_MISMATCH` (`family_not_summed`). No count is a degraded fetch, and
+runs on.
 """
 
 from __future__ import annotations
@@ -70,7 +66,7 @@ ManifestFactory = Callable[..., dict[str, Any]]
 
 @pytest.fixture
 def summed_family(source: Callable[..., SelectedSource]) -> SelectedSource:
-    """A family of three StatVars open only on a summable axis, which the rule reads `sum`."""
+    """Open only on a summable axis, which the rule reads `sum`."""
     return source(
         served_count=3,
         shape_member_count=3,
@@ -108,8 +104,7 @@ async def test_a_summed_retrieval_declaring_one_stat_var_runs(
 
     assert isinstance(outcome, Accepted), outcome
     assert [step.stat_var_count for step in outcome.steps] == [1, 1]
-    # Each record carries the role keys its result declared, which narration
-    # compares to tell a total across recipients (`harness.graph`).
+    # Narration compares the role keys to tell a total across recipients.
     assert [step.role_keys for step in outcome.steps] == [tuple(retrieved["role_keys"]), ()]
 
 
@@ -130,8 +125,7 @@ async def test_a_summed_retrieval_declaring_several_stat_vars_is_refused(
     assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
     assert outcome.step_id == "debt"
     assert "asked to sum its family" in outcome.detail
-    # The same plan draws the same unsummed frame, so the payload classifies
-    # as a stop and words the refusal for the user.
+    # The same plan draws the same unsummed frame, so this is a stop.
     assert outcome.payload is not None
     assert outcome.payload.code == ExecutorCode.FAMILY_NOT_SUMMED
     assert classify_refusal(outcome.payload) is Disposition.STOP
@@ -144,7 +138,7 @@ async def test_a_retrieval_that_does_not_sum_declares_whatever_its_frame_holds(
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    # One StatVar, no reading, so no bound: the count is the frame's own.
+    # One `StatVar` and no reading, so no bound on the count.
     plan = approved_plan()
     assert plan.workflow is not None
     assert "stat_vars" not in plan.workflow.steps[0].args
@@ -154,10 +148,8 @@ async def test_a_retrieval_that_does_not_sum_declares_whatever_its_frame_holds(
     assert isinstance(outcome, Accepted), outcome
 
 
-# The run outcome and run record schemas of the released harness, generated from its
-# `harness.pipeline.execution.outcomes.RunOutcome` and `harness.pipeline.execution.ledger.RunRecord`. It reads a stored run
-# with `stored_run`, which ignores keys it does not know, and the outcome in it with
-# `outcome_from_json`, which rejects them.
+# Schemas generated from the released harness's `RunOutcome` and `RunRecord`. It ignores unknown
+# keys of a stored run, and rejects unknown keys of the outcome in it.
 _RELEASED = json.loads(
     (
         Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "released_run_schemas.json"
@@ -171,12 +163,7 @@ async def test_a_run_keeps_the_roots_an_analysis_call_summed_where_the_released_
     real_schemas: list[ToolSchema],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An `aggregate` over an unsummed retrieval declares one StatVar for its
-    frame and names the root it read summed, as dfo-apis does, by the version it
-    rendered for the sum. The record keeps the read and leaves out, with a log
-    line, an entry it cannot read. The ledger stores the read beside the
-    outcome, so the released harness reads the stored run and its outcome, and
-    the run driven again hands the read back."""
+    """The released harness rejects an unknown key in the outcome, so the read is stored beside it."""
     read = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "5" * 32, "count": 2}
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -286,13 +273,7 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     raised: list[dict[str, Any]] | None,
     codes: list[str],
 ) -> None:
-    """The `aggregate` answer's warnings reach its step, each code and message once, so the
-    note on each sum that leaves members out stays, a code the harness does not name kept and
-    an entry it cannot read left out. The
-    ledger stores them beside the outcome, by step id, so the released harness
-    still reads the stored run and its outcome, and the run driven again hands
-    them back. An answer that raised none leaves the step and the record
-    without any. The terminal frame's link carries them to its card."""
+    """The released harness rejects an unknown key in the outcome, so they are stored beside it."""
     retrieved = manifest(
         warnings=[{"code": "coverage_gap", "severity": "warn", "message": "provisional"}]
     )
@@ -312,7 +293,7 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     stored = run.model_dump(mode="json")
     _finished, again = await execute_approved_plan(plan, surface=surface, ledger=ledger)
 
-    # The retrieval's own warnings stay on its manifest, which the card reads.
+    # The retrieval's warnings stay on its manifest, which the card reads.
     assert [[w.code for w in step.warnings] for step in outcome.steps] == [[], codes]
     assert {
         step: [warning["code"] for warning in warnings]
@@ -341,27 +322,22 @@ def _recorded(name: str) -> dict[str, Any]:
     return json.loads(path.read_text())
 
 
-# Aid as dfo-apis served it: the stored `definition` of a dataset, and the facts and stored
-# steps of a calculation over it, as `get_data`'s `result`. Nepal's three purposes, 2015 to
-# 2022, are added up, with the answers of an aggregate and a growth. Kenya's aid in 2022 is
-# broken down by sector, with the code of each series in `codes`.
+# Recorded from dfo-apis. Nepal's three purposes, 2015 to 2022, are added up, with an aggregate and
+# a growth. Kenya's aid in 2022 is broken down by sector, with the code of each series in `codes`.
 _NEPAL = _recorded("nepal_health_education_sum")
 _KENYA = _recorded("kenya_sectors_breakdown")
 _BY_SECTOR = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
 
 
 def _asked_of(recorded: dict[str, Any]) -> str:
-    """The dataset the `recorded` calculation reads."""
     return recorded["result"]["derived"]["inputs"][0]["dataset_id"]
 
 
 def _recipient_of(recorded: dict[str, Any]) -> str:
-    """The recipient whose aid the `recorded` calculation adds up."""
     return recorded.get("recipient") or recorded["definition"]["roles"]["recipient"][0]
 
 
 def _naming(recorded: dict[str, Any], *roles: str) -> dict[str, Any]:
-    """`recorded` over a dataset whose definition names `roles` alone."""
     named = {"provider": ["country/FRA"], "recipient": [_recipient_of(recorded)]}
     definition = {key: value for key, value in recorded["definition"].items() if key != "roles"}
     if roles:
@@ -375,11 +351,9 @@ def aid_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Callable[..., Plan]:
-    """A factory of the approved plan over the dataset of a recorded calculation: a retrieval
-    that reads it by `reading` or `breakdown`, and over several years the total of each and
-    the growth of that. With `donors` the retrieval reads every donor, that many of them at
-    approval, and `grouped` is what the total keeps apart. `without` is a sector a total by
-    year leaves out."""
+    """`donors` are read at approval, `grouped` is what the total keeps apart, and `without` a
+    sector left out.
+    """
 
     def plan(
         recorded: dict[str, Any],
@@ -496,8 +470,6 @@ def aid_plan(
 def run_over(
     real_schemas: list[ToolSchema], _stats_by_manifest: dict[Any, Any]
 ) -> Callable[..., Awaitable[Any]]:
-    """Runs a plan over a recorded calculation, its `derived` changed by the keywords given."""
-
     async def run(plan: Plan, recorded: dict[str, Any], **derived: Any) -> Any:
         result = copy.deepcopy(recorded["result"])
         result["derived"] |= derived
@@ -546,12 +518,10 @@ _BETWEEN = _naming(_NEPAL, "provider", "recipient")
 
 
 def _by(*columns: Any) -> dict[str, Any]:
-    """A calculation of one step that adds a dataset up by `columns`."""
     return {"steps": [_SUM | {"by": list(columns)}]}
 
 
 def _sectors(**column: Any) -> dict[str, Any]:
-    """The recorded breakdown's step, its code column changed by `column`."""
     return _by(_CRS_SECTOR | column, "recipient")
 
 
@@ -578,9 +548,7 @@ async def test_the_calculation_the_plan_asked_of_the_approved_dataset_runs(
     breakdown: Breakdown | None,
     derived: dict[str, Any],
 ) -> None:
-    """dfo-apis stores a calculation as a dataset of its own, so the version read names
-    another id than the approved one. Its evidence, its pin and the run's sealed inputs all
-    take it."""
+    """dfo-apis stores a calculation as a separate dataset, so the version read names another id."""
     outcome = await run_over(aid_plan(recorded, breakdown=breakdown), recorded, **derived)
 
     assert isinstance(outcome, Accepted), outcome
@@ -641,8 +609,7 @@ async def test_any_other_calculation_is_source_drift(
 async def test_a_breakdown_read_deeper_for_a_sector_left_out_is_the_one_asked_for(
     aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
 ) -> None:
-    """Health (120) is one level below the top sectors the plan names, so the approved step
-    reads that level to leave it out."""
+    """Health (120) is one level below the top sectors the plan names."""
     health = LeftOutNode(name="health", role="sector", ref="CRSPurposeCode120")
     plan = aid_plan(_KENYA, breakdown=_BY_SECTOR, without=health)
     assert plan.workflow is not None
@@ -660,7 +627,7 @@ def _donors_added_up(count: int) -> dict[str, Any]:
 async def test_a_sum_over_every_donor_answers_a_plan_across_donors(
     aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
 ) -> None:
-    """The dataset names Nepal alone, so the sum adds its 51 donors up and no row names one."""
+    """The dataset names Nepal alone, so no row names any of the 51 donors."""
     outcome = await run_over(aid_plan(_NEPAL, donors=51), _NEPAL, **_donors_added_up(51))
 
     assert isinstance(outcome, Accepted), outcome
@@ -681,7 +648,7 @@ async def test_a_sum_over_one_donor_does_not_answer_a_plan_across_donors(
 async def test_a_step_that_reads_each_donor_of_a_sum_over_them_is_refused(
     aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
 ) -> None:
-    """The sum holds the whole population, and no column to tell its donors apart by."""
+    """The sum has no column to tell its donors apart by."""
     plan = aid_plan(_NEPAL, donors=51, grouped=GroupBy.ENTITY)
 
     outcome = await run_over(plan, _NEPAL, **_donors_added_up(51))

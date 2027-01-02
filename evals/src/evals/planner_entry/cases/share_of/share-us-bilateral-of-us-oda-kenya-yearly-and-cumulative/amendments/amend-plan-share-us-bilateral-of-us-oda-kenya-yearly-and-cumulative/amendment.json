@@ -140,23 +140,23 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_099b134ac11331be64bfa960f05ee50d:provider",
-            "axis": "provider",
+            "choice_id": "spec_099b134ac11331be64bfa960f05ee50d:flow_scope",
+            "axis": "flow_scope",
             "options": [
               {
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:contributions",
+                "option_id": "flow_scope:contributions",
                 "status": "unavailable",
                 "years": null,
                 "code": "provider_not_offered"
@@ -199,29 +199,29 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_6022cd4a95c31a9f0ebde4d159718171:provider",
-            "axis": "provider",
+            "choice_id": "spec_6022cd4a95c31a9f0ebde4d159718171:flow_scope",
+            "axis": "flow_scope",
             "options": [
               {
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "status": "unavailable",
                 "years": null,
                 "code": "contributions_counted"
               },
               {
-                "option_id": "provider:contributions",
+                "option_id": "flow_scope:contributions",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:multilateral",
+                "option_id": "flow_scope:multilateral",
                 "status": "available",
                 "years": null,
                 "code": null
@@ -372,7 +372,7 @@
           "stat_vars": null,
           "breakdown": null,
           "scope_options": [
-            "provider:bilateral"
+            "flow_scope:bilateral"
           ]
         },
         {
@@ -413,7 +413,7 @@
           "stat_vars": null,
           "breakdown": null,
           "scope_options": [
-            "provider:contributions"
+            "flow_scope:contributions"
           ]
         },
         {
@@ -566,7 +566,7 @@
           "frequency": "annual",
           "source": "OECD DAC2a",
           "scope_options": [
-            "provider:bilateral"
+            "flow_scope:bilateral"
           ],
           "measure": "bilateral ODA"
         },
@@ -589,7 +589,7 @@
             }
           ],
           "scope_options": [
-            "provider:contributions"
+            "flow_scope:contributions"
           ],
           "source": "OECD DAC1",
           "decision_ids": [

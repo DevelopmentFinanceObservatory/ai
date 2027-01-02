@@ -29,8 +29,10 @@ from harness.public_mcp.tools.steps.labels import (
     resolve_labels,
 )
 from mcp.types import TextContent
+from presentation_mcp.assembler.contract import Refusal
+from presentation_mcp.tools import _refusal_result
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import problem, problem_response
 
 _FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
 _RIGHT = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -38,34 +40,34 @@ _DONORS = ("country/USA", "country/GBR", "country/US2")
 _LABELS = {
     "country/USA": "United States",
     "country/GBR": "United Kingdom",
-    # A second value under the label of another, as a source can name two parties alike.
+    # A source can name two parties alike.
     "country/US2": "United States",
 }
 
 
 @pytest.fixture(autouse=True)
 def _no_cached_labels() -> Iterator[None]:
-    """Each test reads labels the process has not kept from another."""
+    """The process keeps labels across tests."""
     labels_module._LABELS_CACHE.clear()
     yield
     labels_module._LABELS_CACHE.clear()
     assert dict(labels_module._LABEL_READS) == {}
 
 
-# describe_frame's refusal of a dimension the frame does not declare.
-_UNDECLARED = refused_op(
-    "describe_frame",
-    code="binding_invalid",
-    retry_mode=RetryMode.CORRECT_AND_RETRY,
-    message="No such dimension.",
-    fix={},
-)
+def _undeclared() -> OpResult:
+    """As presentation-mcp renders dfo-apis' problem."""
+    stated = problem("request_invalid", parameter="dimension")
+    refusal = Refusal(
+        error=stated["code"],
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=stated["detail"],
+        parameter=stated["parameter"],
+    )
+    return op_result("describe_frame", _refusal_result(refusal, tool="describe_frame"))
 
 
 class _Described:
-    """An executor answering `describe_frame` with `values` per frame, or `refusal`;
-    `view` adds keys to each view. A dimension outside `columns`, when given, is
-    refused as undeclared."""
+    """A dimension outside `columns`, when given, is refused as undeclared."""
 
     def __init__(
         self,
@@ -87,7 +89,7 @@ class _Described:
         if self.refusal is not None:
             return self.refusal
         if self.columns is not None and arguments["dimension"] not in self.columns:
-            return _UNDECLARED
+            return _undeclared()
         view = {
             "dimension": arguments["dimension"],
             "values": list(self.values[spec_id]),
@@ -100,9 +102,6 @@ class _Described:
 
 
 class _Labels:
-    """Graph labels by value, recording each read; a read that `fails` answers `None`,
-    as `_graph_labels` does when a batch fails."""
-
     def __init__(self, *, fails: bool = False) -> None:
         self.reads: list[str] = []
         self.fails = fails
@@ -127,8 +126,6 @@ class _Labels:
 async def test_a_binding_named_by_its_label_becomes_the_frames_value(
     given: str, resolved: str, label_reads: int
 ) -> None:
-    """An exact, case-folded label match replaces the value; a value the frame holds is sent
-    as given with no label read."""
     executor = _Described({_FRAME["spec_id"]: _DONORS})
     labels = _Labels()
 
@@ -144,8 +141,7 @@ async def test_a_binding_named_by_its_label_becomes_the_frames_value(
 
 
 async def test_each_binding_reads_the_frame_it_binds_against_and_each_column_once() -> None:
-    """`right_entity` binds against `right_frame_ref`, and each `category_match`
-    predicate's values against `frame_ref`, whose column was read for `left_entity`."""
+    """`category_match` values bind against `frame_ref`, whose column `left_entity` read."""
     executor = _Described({_FRAME["spec_id"]: _DONORS, _RIGHT["spec_id"]: ("country/FRA",)})
 
     arguments = await resolve_labels(
@@ -197,8 +193,7 @@ async def test_a_label_naming_two_values_refuses_naming_both() -> None:
 
 
 async def test_a_refused_column_read_is_the_steps_refusal() -> None:
-    """A step whose frame cannot be described is refused as the read was, with no label
-    read, as a macro answers a child's refusal."""
+    """No label is read."""
     refusal = refused_op(
         "describe_frame",
         code="frame_not_held",
@@ -252,10 +247,7 @@ async def test_a_value_no_member_matches_refuses_naming_it(
     column: str,
     plural: str,
 ) -> None:
-    """A value neither among the column's values nor any one's label refuses before
-    the op runs: `filter` would keep no row and say nothing, and `compare` and
-    `share_of` would refuse by periods alone. The message names the column's members
-    by their role noun, and the column itself only as describe's argument."""
+    """`filter` would keep no row, and `compare` and `share_of` would refuse by periods alone."""
     labels = _Labels()
 
     refused = await resolve_labels(
@@ -289,8 +281,7 @@ async def test_a_value_no_member_matches_refuses_naming_it(
 async def test_a_column_listed_only_in_part_sends_the_value_as_given(
     view: Mapping[str, Any],
 ) -> None:
-    """A value missing from a list that holds only part of the column may be in the
-    rest, so it is sent as given for the op to answer."""
+    """The value may be in the unlisted rest."""
     labels = _Labels()
 
     arguments = await resolve_labels(
@@ -305,8 +296,7 @@ async def test_a_column_listed_only_in_part_sends_the_value_as_given(
 
 
 async def test_a_failed_label_read_refuses_to_retry_and_names_no_mismatch() -> None:
-    """A label read that fails may have missed a correct label, so the step refuses to
-    be sent again after a wait, stating the column and the value its `fix` holds."""
+    """The failed read may have missed a correct label."""
     refused = await resolve_labels(
         "compare",
         {"frame_ref": _FRAME, "left_entity": {"donor": "United Kingdom"}},
@@ -327,9 +317,7 @@ async def test_a_failed_label_read_refuses_to_retry_and_names_no_mismatch() -> N
 
 
 async def test_a_role_word_key_reads_the_column_it_names() -> None:
-    """`share_of_total`'s `part` names its column by a role word, which the frame
-    declares no dimension for, so the label resolves against the role's column, and
-    the binding keeps the role word for the op to resolve."""
+    """The frame declares no dimension for the role word, and the op resolves it itself."""
     executor = _Described({_FRAME["spec_id"]: _DONORS}, columns=["financingProvider"])
 
     arguments = await resolve_labels(
@@ -354,8 +342,7 @@ async def test_a_role_word_key_reads_the_column_it_names() -> None:
     ("key", "given"), [("sector", "Health"), ("donor", "")], ids=["no-such-column", "empty"]
 )
 async def test_a_value_no_column_read_can_check_is_sent_as_given(key: str, given: str) -> None:
-    """A key that names no column of the frame, even as a role word, and an empty value
-    are sent as given, for the op to answer in its own words."""
+    """The op answers in its words."""
     labels = _Labels()
 
     arguments = await resolve_labels(
@@ -374,7 +361,6 @@ async def _no_token() -> dict[str, str]:
 
 
 def _graph(answer: Callable[[httpx2.Request], httpx2.Response]) -> RunnerClient:
-    """The dfo-apis client `read_graph_nodes` sends through, answering by `answer`."""
     return RunnerClient(
         base_url="http://apis.test",
         timeout_s=1.0,
@@ -437,9 +423,7 @@ _USA = {"ref": "country/USA", "kind": "country", "label": "United States"}
 async def test_the_graph_label_read_tells_a_failed_read_from_an_empty_one(
     answer: Callable[[httpx2.Request], httpx2.Response], read: Mapping[str, str] | None
 ) -> None:
-    """The real `read_graph_nodes` over dfo-apis: a node the graph lacks labels
-    nothing, and a read dfo-apis refuses or does not answer is `None`, so the label
-    refuses `service_unavailable` rather than calling a correct value unmatched."""
+    """A node the graph lacks labels nothing. A failed read must not call a value unmatched."""
     runner_holder.set(_graph(answer))
     try:
         labels = await labels_module.graph_labels([("donor", "country/USA")], "donor")
@@ -450,14 +434,10 @@ async def test_the_graph_label_read_tells_a_failed_read_from_an_empty_one(
 
 
 def _countries(count: int) -> dict[str, str]:
-    """`count` country dcids and their graph labels, past what one label read of a
-    digest covers."""
     return {f"country/C{number:03d}": f"Country {number}" for number in range(count)}
 
 
 def _graph_of(labels: Mapping[str, str], batches: list[list[str]]) -> RunnerClient:
-    """dfo-apis' graph answering each node read from `labels`, recording each batch."""
-
     def answer(request: httpx2.Request) -> httpx2.Response:
         assert (request.method, request.url.path) == ("GET", "/internal/graph/nodes")
         dcids = request.url.params.get_list("id")
@@ -469,9 +449,7 @@ def _graph_of(labels: Mapping[str, str], batches: list[list[str]]) -> RunnerClie
 
 
 async def _printed(cell: tuple[str, str]) -> str:
-    """The text an analysis digest prints for `cell` as a key: its label, read as the
-    runner reads the labels of the cells a digest names
-    (`analysis_mcp.runner.pipeline`), through `key_text`."""
+    """The text an analysis digest prints for `cell` as a key."""
     labels = await label_cells(
         [cell], read_nodes=read_graph_nodes, entity_columns=(cell[0],), expected=(DerivedUnread,)
     )
@@ -483,10 +461,7 @@ async def _printed(cell: tuple[str, str]) -> str:
 
 
 async def test_a_label_a_digest_prints_for_a_frame_of_many_values_resolves_in_a_filter() -> None:
-    """A digest prints a country by its label alone (`key_text`), so the filter step
-    that follows names it by that label. Every value of a column of more than
-    `MAX_LABELLED_CELLS` countries is labelled, in batches of `NODE_BATCH_DCIDS`, so the
-    label resolves to the frame's value."""
+    """The column has more than `MAX_LABELLED_CELLS` values, which are labelled in batches."""
     countries = _countries(MAX_LABELLED_CELLS + 40)
     values = tuple(countries)
     batches: list[list[str]] = []
@@ -514,8 +489,7 @@ async def test_a_label_a_digest_prints_for_a_frame_of_many_values_resolves_in_a_
 
 @pytest.mark.parametrize("fails", [False, True], ids=["read", "failed"])
 async def test_a_frames_column_labels_are_read_once_for_the_process(fails: bool) -> None:
-    """A content version's values keep their labels, so a second step naming a label in
-    the same frame column reads none; a failed read is kept for no later step."""
+    """A content version's values keep their labels. A failed read is not kept."""
     labels = _Labels(fails=fails)
     for _ in range(2):
         await resolve_labels(
@@ -529,8 +503,7 @@ async def test_a_frames_column_labels_are_read_once_for_the_process(fails: bool)
 
 
 class _GatedLabels(_Labels):
-    """`_Labels` whose reads wait for `opened`, so concurrent callers all start before
-    any read ends."""
+    """Reads wait for `opened`, so concurrent callers all start before any read ends."""
 
     def __init__(self, *, fails: bool = False) -> None:
         super().__init__(fails=fails)
@@ -550,9 +523,7 @@ class _GatedLabels(_Labels):
 async def test_concurrent_steps_naming_one_frame_column_share_one_label_read(
     fails: bool,
 ) -> None:
-    """Eight steps naming a label in one frame column at once wait on one graph read,
-    and all get its answer; a failed read is shared too but kept for no later step,
-    which reads again."""
+    """A failed read is shared too, but kept for no later step."""
     labels = _GatedLabels(fails=fails)
 
     async def step() -> dict[str, Any] | OpResult:
@@ -589,8 +560,6 @@ async def test_concurrent_steps_naming_one_frame_column_share_one_label_read(
 
 
 class _RaisingLabels(_GatedLabels):
-    """`_GatedLabels` whose read raises once `opened` is set."""
-
     async def __call__(
         self, cells: Sequence[tuple[str, str]], column: str
     ) -> Mapping[str, str] | None:
@@ -601,8 +570,7 @@ class _RaisingLabels(_GatedLabels):
 async def test_a_label_read_that_raises_after_every_step_left_is_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A step cancelled while it waits leaves the read running; when the read then
-    raises with no step waiting on it, the failure is logged naming the column."""
+    """No step is left waiting on the read, so its failure is only logged."""
     labels = _RaisingLabels()
     step = asyncio.create_task(
         resolve_labels(
@@ -632,8 +600,6 @@ async def test_a_label_read_that_raises_after_every_step_left_is_logged(
 
 
 async def test_a_column_past_the_label_cap_refuses_with_no_read() -> None:
-    """A column of more than `MAX_LABELLED_VALUES` values is too many to match by label,
-    so the step refuses, asking for the value as the frame lists it, and reads none."""
     labels = _Labels()
     values = tuple(_countries(MAX_LABELLED_VALUES + 1))
 
@@ -657,8 +623,6 @@ async def test_a_column_past_the_label_cap_refuses_with_no_read() -> None:
 async def test_the_graph_label_read_keeps_a_few_batches_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A column of many values is read in batches with at most `BATCHES_IN_FLIGHT` in
-    flight, and every value is labelled."""
     countries = _countries(NODE_BATCH_DCIDS * BATCHES_IN_FLIGHT * 3)
     in_flight, most = 0, 0
 
@@ -681,11 +645,7 @@ async def test_the_graph_label_read_keeps_a_few_batches_in_flight(
 async def test_a_batch_the_deadline_ends_while_queued_leaves_the_column_unread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A batch the deadline cancels while it waits for a place in flight labels
-    nothing, so the column's labels are unread: the read answers `None`, the step
-    refuses `service_unavailable` and the process keeps no labels for the column.
-    With no place in flight every batch waits, so no batch reads whatever order the
-    loop runs its callbacks in."""
+    """With no place in flight every batch waits, whatever order the loop runs in."""
     countries = _countries(NODE_BATCH_DCIDS * 2)
     values = tuple(countries)
     read_dcids: list[str] = []
@@ -716,8 +676,6 @@ async def test_a_batch_the_deadline_ends_while_queued_leaves_the_column_unread(
 async def test_a_batch_that_fails_once_is_read_again(
     monkeypatch: pytest.MonkeyPatch, failures: int, read: bool
 ) -> None:
-    """A batch read that fails is read once more; one that fails again makes the
-    column's labels unread (`None`)."""
     calls = 0
 
     async def flaky(dcids: list[str]) -> list[dict[str, str]]:

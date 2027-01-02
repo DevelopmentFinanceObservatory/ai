@@ -1,34 +1,9 @@
 """The studio v1 wire contract: every frame and request that crosses HTTP.
+`docs/studio-contract-v1.md` explains the protocol, and the two ship together.
 
-These models are the enforced half of `docs/studio-contract-v1.md` -- the
-prose doc explains the protocol; this module is what the server actually
-validates and emits, and the two ship together. Deltas the repo doc
-indexes that change a shape are marked on the field they touch.
-
-Five request kinds arrive over POST, discriminated on `kind`
-(`STUDIO_REQUEST_ADAPTER`): `turn.request`, `interrupt.response`,
-`composition.mutate`, `turn.cancel`, `turn.resume`. `GET /api/studio/state`
-answers `ConversationRead`. Fourteen frame types leave over SSE,
-discriminated on `event` (`STUDIO_FRAME_ADAPTER`): message.delta,
-message.complete, plan.proposed, plan.versioned, plan.approved,
-activity.step, component.created, component.revised, composition.updated,
-elicitation.request, suggestions, session.title, error, done.
-
-Every model forbids unknown members, mirroring the schemas'
-`additionalProperties: false`, so a frame the contract doesn't describe
-fails loudly at the boundary. The deliberate openings are objects another
-contract owns, referenced by name so the two cannot drift:
-`ComponentCreated.payload` / `ComponentRevised.payload` is the platform's
-Presentation contract, `FactSummary.unit` is that contract's unit slot, forwarded
-whole when it is an object.
-`TurnRequest.seed_spec` holds its items unparsed. Each is read as a `Seed` or a
-`VersionOneSeed` on its own (`harness.graph.seeds.seeds_slot`),
-so one bad seed fails its own step rather than the request.
-
-The frontend client mints `conversation_id` and sends
-`Authorization: Bearer <token>` alongside it. The bearer
-token itself travels in the header, never in these bodies -- see
-`harness.studio.auth`.
+Every model forbids unknown members, except in objects another contract defines: the Presentation
+contract's `payload` and `FactSummary.unit`. `TurnRequest.seed_spec` keeps its items unparsed, so
+that one bad seed fails its step and not the request.
 """
 
 from __future__ import annotations
@@ -50,10 +25,6 @@ from pydantic import (
 from harness.wire.base import Provenance, ToolError, WireModel
 from harness.wire.cards import ComponentType, CompositionManifest, FactSummary
 from harness.wire.units import CardChanges, UnitChange, UnitOffer
-
-# ---------------------------------------------------------------------------
-# Frames -- discriminated on `event`
-# ---------------------------------------------------------------------------
 
 
 class MessageDelta(WireModel):
@@ -78,12 +49,8 @@ class PlanStep(WireModel):
     id: str
     label: str
     description: str | None = None
-    # The tool arguments backing this step, for a client that wants
-    # to show more than the label. Optional; a step without it renders the
-    # label alone.
     args: dict[str, Any] | None = None
-    # True on the one step whose result answers the user's
-    # question; at most one step of a plan carries it.
+    # True on the one step of a plan whose result answers the user's question.
     gives_answer: bool | None = None
 
 
@@ -105,10 +72,8 @@ class PlanDecisionOption(WireModel):
     years: list[tuple[int, int]] | None = None
 
 
-# What a plan decision settles, where the harness knows it: the unit (a unit
-# question's row, or a decision fixing the unit or its price basis), the years
-# (`window`, the word `apply_change` and `card_change` use), the places, a
-# scope choice's axis, or how pinned sources' flows are counted.
+# What a plan decision settles, where the harness knows it. `window` is the years, the word
+# `apply_change` and `card_change` use.
 type DecisionKind = Literal[
     "unit", "window", "places", "sector", "region", "measure_basis", "provider", "count"
 ]
@@ -167,8 +132,6 @@ class PlanDecision(WireModel):
 
     @model_validator(mode="after")
     def _scope_members_come_together(self) -> PlanDecision:
-        """Refuse a scope choice missing one of its three members, a `unit`
-        on a decision without them, or an active option not among the options."""
         members = (self.choice_id, self.active_option_id, self.options)
         if all(member is None for member in members):
             if self.unit is not None:
@@ -186,9 +149,7 @@ class PlanAction(StrEnum):
     APPROVE = "approve"
     AMEND = "amend"
     REJECT = "reject"
-    # Listed only when some decision has a `choice_id` with an option other
-    # than its active one that is available or partial: a scope choice or a
-    # planner decision.
+    # Listed only when some decision has an option to switch to.
     SWITCH = "switch"
 
 
@@ -267,30 +228,19 @@ class PlanProposed(WireModel):
     steps: list[PlanStep]
     actions: list[PlanAction]
     decisions: list[PlanDecision] | None = None
-    # Additive only: `steps` and `version` keep their
-    # existing shape. `revision` is the plan's approval key, a string
-    # distinct from the integer `version`; `requirements` and `operations`
-    # are the evidence requirements and computed steps behind the plan.
+    # The plan's approval key, distinct from the integer `version`.
     revision: str | None = None
     requirements: list[PlanRequirement] | None = None
     operations: list[PlanOperation] | None = None
-    # The outputs the user asked for, in the order the
-    # brief lists them; absent when the plan was given none.
+    # The outputs the user asked for, in the order the brief lists them.
     asks: list[PlanAsk] | None = None
-    # On the plan a switch offers: each other scope choice the switch moved.
     moved: list[PlanMoved] | None = None
-    # One plain sentence saying what is counted, for whom,
-    # when and from which source; `switch_failed` is set on the plan
-    # re-offered after a switch that did not apply.
     summary: str | None = None
     switch_failed: PlanSwitchFailed | None = None
-    # The parts of the question the plan leaves out, with why, then the plan's
-    # decisions that qualify the answer, one reader sentence each, which
-    # `plan.approved` carries once it is approved.
+    # What the plan leaves out, with why, then the decisions that qualify the answer, one sentence
+    # each.
     caveats: list[str] = []
-    # True on a plan card that starts a new plan after an earlier plan in the
-    # same turn (a second `plan` call). Left out of a dump while unset or false,
-    # and left out of a stored pending card (`harness.turn.conversation.state`).
+    # True on a card that starts a new plan after an earlier one in the same turn.
     new_plan: bool | None = Field(default=None, exclude_if=lambda new_plan: not new_plan)
 
 
@@ -327,7 +277,7 @@ class PlanApprovedStep(WireModel):
     its result answers the user's question. A replan reuses step ids, so a
     step is named by the plan's `plan_version_id` and its `id` together."""
 
-    # A `plan.approved` stored before steps carried ids has none.
+    # A `plan.approved` stored before steps had ids has none.
     id: str | None = None
     label: str
     gives_answer: bool | None = None
@@ -342,14 +292,12 @@ class PlanApprovedChoice(WireModel):
     of the plan steps it applies to (`step_ids`, as `PlanDecision.step_ids`
     states them), and what it settles (`kind`, as `PlanDecision.kind`)."""
 
-    # A `plan.approved` stored before this field existed has no `choice_id`.
     choice_id: str
     question: str
     chosen: str
     changed_from: str | None = None
     # A `plan.approved` stored before choices named their steps has none.
     step_ids: list[str] | None = None
-    # As `PlanDecision.kind`; absent from a `plan.approved` stored before it.
     kind: DecisionKind | None = None
 
 
@@ -433,21 +381,13 @@ class ActivityStep(WireModel):
     duration_ms: int | None = None
     produced: StepProduced | None = None
     progress: StepProgress | None = None
-    # On a `make_charts` line's running frame only: the cards the call may
-    # draw, one per chart it asks for up to the most one call draws
-    # (`harness.cards.charts.binding.MAX_CHARTS_PER_CALL`), in its order
-    # (`ComingCard`). A placeholder ends when a card names it, when this line
-    # closes, or when the stream ends.
+    # On a `make_charts` line's running frame only. A placeholder ends when a card names it, when
+    # this line closes, or when the stream ends.
     coming: list[ComingCard] | None = Field(default=None, min_length=1)
-    # The cards the turn is likely to draw, in order. It comes at most
-    # once each time `orchestrate` runs on the user's message, on a second
-    # running frame of the turn's first status line. It is a guess, so the turn
-    # may draw other cards, or nothing. It outlives its line and ends with the
+    # A guess, so the turn may draw others or nothing. It outlives its line, and ends with the
     # turn's first announced card, landed card or pause, or with the stream.
     expected_cards: list[ExpectedCard] | None = Field(default=None, min_length=1, max_length=3)
-    # The plan this line runs a step of and that step (`PlanStep.id`), both
-    # or neither; absent on a line outside a plan. A replan reuses step ids,
-    # so a step is named by the two together.
+    # Both or neither. A replan reuses step ids, so a step is named by the two together.
     plan_version_id: str | None = None
     plan_step_id: str | None = None
 
@@ -504,28 +444,19 @@ class ComponentCreated(WireModel):
     description: dict[str, Any] | None = None
     provenance: Provenance
     created_from: CreatedFrom | None = None
-    # Set only when the card reads from one convertible spec.
     unit_change: UnitChange | None = None
-    # Set only when the card draws one retrieval's own frame and can change
-    # its years or places.
+    # Set only when the card draws one retrieval's frame.
     card_changes: CardChanges | None = None
-    # The card this one took the canvas slot of (a unit change, or an Edit Card
-    # rebuild): the new card holds that card's block, pin, card meta and layout
-    # hint membership, and the old card leaves the canvas.
+    # The card whose canvas slot this one took. That card leaves the canvas.
     replaces: str | None = None
 
 
-# The key of an assembled `write_component` card (`harness.studio.clients.executor`) under
-# which the platform's period members ride (`period_mode`, `period_start`,
-# `period_end`, `latest_periods`, `period_grain`). `component_created` and `component_revised` move them into
-# the frame's `fact_summary`; no stored entry, digest or model view reads the
-# key, so they reach the website on the live frame alone.
+# The key of an assembled card's period members. No stored entry, digest or model view reads it, so
+# they reach the website on the live frame alone.
 STREAM_PERIOD_KEY = "stream_period"
 
 
 def _frame_fact_summary(component: dict[str, Any]) -> Any:
-    """`component`'s `fact_summary` with the members under `STREAM_PERIOD_KEY`
-    added, or as it is when it holds none or is no mapping."""
     summary = component.get("fact_summary")
     period = component.get(STREAM_PERIOD_KEY)
     if isinstance(summary, dict) and isinstance(period, dict):
@@ -540,15 +471,8 @@ def component_created(
     plan: PlanLink | None = None,
     placeholder_id: str | None = None,
 ) -> ComponentCreated:
-    """The `component.created` frame for `component` (a `write_component`
-    result's own `component` member), with `seq` 0 until the caller stamps it.
-    `step_id` is the step that produced it, `plan` the plan step its frame
-    came from and `placeholder_id` the `ComingCard` it fills, unless the
-    component names its own `created_from`. The members under
-    `STREAM_PERIOD_KEY` move into the frame's `fact_summary`.
-
-    Raises:
-        ValidationError: `component` does not satisfy the contract above.
+    """The `component.created` frame, with `seq` 0 until the caller stamps it. Raises
+    `ValidationError` when `component` does not satisfy the contract.
     """
     return ComponentCreated.model_validate(
         {
@@ -567,16 +491,8 @@ def component_created(
 
 
 def component_fault(component: dict[str, Any]) -> ValidationError | None:
-    """The `ValidationError` that keeps `component` from satisfying the
-    `component.created` wire contract above, the full model, or `None` when it
-    satisfies it. `stored_card_fault` calls this for a create, and
-    `harness.studio.clients.executor` refuses a write whose card it names;
-    `harness.studio.translate.translator` builds the same frame again at
-    drain time (`_record_frames`).
-
-    `event`, `seq` and `created_from` are not the writer's to give, and the
-    real `created_from` (the step that produced the component) is only known
-    at drain time, so a stand-in step fills it here (`component_created`).
+    """What keeps `component` from satisfying the contract. A stand-in step fills `created_from`,
+    since the real one is only known at drain time.
     """
     try:
         component_created(component, step_id="_")
@@ -593,11 +509,9 @@ def log_unreadable_card(
     where: str,
     frame: str | None = None,
 ) -> None:
-    """Log, at ERROR, a stored card that fails the component contract. The
-    platform stored it, so nothing refused the write, and the harness cannot read
-    what was stored. `log` is the caller's logger. The log names the card,
-    `where` it was met and each faulty member, and leaves `input` out so
-    payload values stay out."""
+    """Log a stored card that fails the contract. `input` is left out, so that payload values stay
+    out of the log.
+    """
     log.error(
         "%s: stored card %s revision %s%s fails the component contract: %s",
         where,
@@ -641,8 +555,8 @@ class ComponentRevised(WireModel):
 
     @model_serializer(mode="wrap")
     def _keeps_no_offers(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # The stream drops `None` members, and a set `card_changes` of `None`
-        # says the revised card offers nothing, which absence does not.
+        # The stream drops `None` members, and a set `card_changes` of `None` says the revised card
+        # offers nothing, which absence does not.
         dumped = handler(self)
         if "card_changes" in self.model_fields_set and self.card_changes is None:
             dumped["card_changes"] = None
@@ -652,14 +566,8 @@ class ComponentRevised(WireModel):
 def component_revised(
     component: dict[str, Any], component_id: str, patch: dict[str, Any]
 ) -> ComponentRevised:
-    """The `component.revised` frame for a revise of `component_id` (a
-    `write_component` result's own `component` member) by `patch`, with `seq`
-    0 until the caller stamps it. The card needs only the members this frame
-    carries. The members under `STREAM_PERIOD_KEY` move into the frame's
-    `fact_summary`.
-
-    Raises:
-        ValidationError: the stored card cannot fill them.
+    """The `component.revised` frame, with `seq` 0 until the caller stamps it. Raises
+    `ValidationError` when the stored card cannot fill it.
     """
     return ComponentRevised.model_validate(
         {
@@ -679,23 +587,17 @@ def component_revised(
 def revised_warnings(
     component: Mapping[str, Any], earlier: list[dict[str, Any]] | None
 ) -> list[dict[str, Any]] | None:
-    """The `warnings` of a revised `component` whose card held `earlier`: its own,
-    else an empty list where `earlier` holds any, so the reader drops them, else
-    `None`."""
+    """The card's `warnings`, else an empty list where the card had some, so that the reader drops
+    them.
+    """
     return component.get("warnings") or ([] if earlier else None)
 
 
 def stored_card_fault(
     component: dict[str, Any], *, revised_by: dict[str, Any] | None = None
 ) -> ValidationError | None:
-    """The `ValidationError` that keeps the frame a `write_component` call
-    emits from being built from `component`, or `None` when it can be. A
-    create (`revised_by` is `None`) emits `component.created`
-    (`component_fault`). A revise emits `component.revised`
-    (`component_revised`), whose `changed` names the members of the patch
-    `revised_by`. A revise the platform answered as a no-op returns the
-    revision the card already held, which is `1` for a card never revised, so
-    the revision is not judged here, since a no-op carries no frame.
+    """What keeps the frame of a create, or of a revise by `revised_by`, from being built. The
+    revision is not judged: a no-op revise of a card never revised returns `1`.
     """
     if revised_by is None:
         return component_fault(component)
@@ -725,9 +627,7 @@ class ElicitationOption(WireModel):
     id: str
     label: str
     description: str | None = None
-    # Set on at most one option of a question: the candidate the planner's
-    # ask favours, when it favours one. The question's `rationale` is the
-    # planner's reason.
+    # Set on at most one option of a question: the one the planner's ask favours.
     recommended: bool = False
 
 
@@ -739,17 +639,13 @@ class ElicitationQuestion(WireModel):
     question: str
     input: ElicitationInput
     options: list[ElicitationOption] | None = None
-    # An open-ended answer alongside the options.
     allow_free_text: bool = False
-    # A per-question "you choose". The answer is `{"kind": "skipped"}` and
-    # the pause still resumes as answered.
+    # A per-question "you choose". The pause still resumes as answered.
     skippable: bool = False
-    # Why the `recommended` option (if any) is recommended, as the planner
-    # wrote it for the person settling the choice. `None` when no option is
-    # recommended.
+    # Why the `recommended` option is recommended, as the planner wrote it.
     rationale: str | None = None
-    # The unit question's offer: set when `input` is `unit`, and only then.
-    # Such a question has no `options` and takes no free text.
+    # Set when `input` is `unit`, and only then. Such a question has no `options` and takes no free
+    # text.
     unit: UnitOffer | None = None
 
     @model_validator(mode="after")
@@ -825,7 +721,6 @@ class Suggestions(WireModel):
     items: list[SuggestionItem | ApplyChoiceSuggestion]
 
 
-# The longest title a session carries.
 SESSION_TITLE_MAX_CHARS = 80
 
 
@@ -889,11 +784,6 @@ StudioFrame = Annotated[
 ]
 
 STUDIO_FRAME_ADAPTER: TypeAdapter[StudioFrame] = TypeAdapter(StudioFrame)
-
-
-# ---------------------------------------------------------------------------
-# The conversation-state read -- GET /api/studio/state
-# ---------------------------------------------------------------------------
 
 
 class TurnStatusName(StrEnum):
@@ -1034,12 +924,8 @@ class ConversationRead(WireModel):
     manifest: CompositionManifest | None = None
 
 
-# The most closed turns one state read returns. A client that needs more
-# reads again from the last one it got, up to `ConversationRead.closed_total`.
-# Each closed turn carries its cards, so the cap bounds the body.
+# Each turn has its cards, so the cap bounds the body. A client reads on from the last one it got.
 MAX_CLOSED_SINCE = 3
 
-# The response header on every Studio stream (`/turn`, `/interrupt`,
-# `/resume`) naming the index of the turn the stream carries, the
-# `turn.index` a state read reports for it.
+# Names the index of the turn a Studio stream carries.
 TURN_INDEX_HEADER = "x-dfo-turn-index"

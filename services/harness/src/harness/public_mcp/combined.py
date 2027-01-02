@@ -1,53 +1,11 @@
-"""The public MCP server at `/mcp/`: the endpoint outside MCP clients connect to.
+"""The public MCP server at `/mcp/`, which outside MCP clients connect to.
 
-`build_combined_mcp` builds a public parent (`harness.public_mcp.server.parent`) over
-data-mcp's, analysis-mcp's and presentation-mcp's server objects, and lists only the
-tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_methodology` and `download_data` as
-the children serve them, and `run_steps`, `chart` and `describe`, which the parent
-registers itself (`harness.public_mcp`). `get_methodology` is data-mcp's `get_skill`,
-which the parent's mount renames (`_rename_data_mcp_tools`) and which reads the
-methodology guides alone (`harness.public_mcp.skill.serve.MethodologyCalls`). The analysis verbs and the presentation
-tools are listed nowhere: Studio calls them in process, and an outside client
-reaches their work through `run_steps` and `chart`.
+It serves data-mcp, analysis-mcp and presentation-mcp under one parent and lists only
+`PUBLIC_TOOLS`. Studio calls the children in process, and an outside client reaches the analysis
+verbs and the card tools through `run_steps` and `chart`.
 
-`run_steps` (`harness.public_mcp.tools.steps`), `chart` (`harness.public_mcp.tools.chart`)
-and `describe` (`harness.public_mcp.tools.describe`) run their child calls in process on
-the mounted children through a `harness.public_mcp.ops.executor.ChildExecutor`. The parent's
-`describe` takes the place of data-mcp's, which the parent's mount renames out of the
-listing.
-`run_steps`' listing reads the catalogue (`harness.public_mcp.catalogue`) over the
-children's tools as `public_tool` lists them, once, on first use.
-
-`chart` is registered when the parent starts (`_ChartAtStartup`), as presentation-mcp
-registers its own tools from the release it admits: its schema states the chart limits
-of that release (`harness.public_mcp.catalogue.chart_schema` over
-`harness.cards.charts.limits.limits`). `harness.server.create_app` starts
-presentation-mcp's mount before the parent, so the release is admitted by then, and the
-tool list is complete before the first request is served. The catalogue's `chart` op,
-which `describe("op:chart")` and a `chart` step read, is built on the same schema.
-
-The `Next:` line names the `run_steps` operations a frame allows
-(`harness.public_mcp.tools.steps.next_projection`): after `get_data` through the
-parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
-returned frame.
-
-`search`, `get_data`, `get_methodology` and `download_data` are listed shorter than their
-children declare them (`PassthroughListing`): each description cut to its first
-sentence, at most `PASSTHROUGH_DESCRIPTION_WORDS` words, and each schema description
-to its first sentence, with names, types, `required`, enums and bounds unchanged.
-The child's public shape (`harness.public_mcp.server.middleware.public_tool`) applies
-after the transform, so a shape's paragraphs, such as `get_data`'s type columns, and its
-public field texts, such as `get_data`'s `scope.facets`, are listed whole.
-
-The parent serves the `dfo` skill (`harness.public_mcp.skill`), its plan reference
-generated from the catalogue: through `describe("skill:dfo")`, the `skill://dfo/...`
-resources and the Skills over MCP extension. Every other skill id reads the Skills
-API.
-
-`harness.server.create_app` serves the parent at `COMBINED_MCP_MOUNT_PATH`, the one
-MCP endpoint the harness serves; Studio calls the children in process.
-`PRESENTATION_MCP_MOUNT_PATH` serves the theme stylesheet a view's iframe loads,
-which the parent does not.
+presentation-mcp's mount has to start before the parent, since `chart`'s schema states the limits of
+the release that mount admits.
 """
 
 from __future__ import annotations
@@ -112,8 +70,7 @@ logger = logging.getLogger("harness.combined_mcp")
 
 COMBINED_MCP_NAME = "dfo"
 
-# What a client reads when it connects, before it lists a tool. It names every tool
-# the server lists.
+# It names every tool the server lists.
 COMBINED_MCP_INSTRUCTIONS = (
     "The Development Finance Observatory serves development-finance data: aid, debt and "
     "economic indicators. For a question about one measure, start with `get_data` and "
@@ -129,7 +86,6 @@ COMBINED_MCP_INSTRUCTIONS = (
     "tools. `get_methodology` returns a methodology guide a result names."
 )
 
-# Every tool the server lists, with its admission cost.
 PUBLIC_TOOLS: dict[str, ToolCost] = {
     "search": UNIT_TOOL_COST,
     "get_data": UNIT_TOOL_COST,
@@ -140,28 +96,21 @@ PUBLIC_TOOLS: dict[str, ToolCost] = {
     DESCRIBE: UNIT_TOOL_COST,
 }
 
-# The children whose tools a step runs, in process.
 CHILDREN = (data_mcp, analysis_mcp, presentation_mcp)
 
-# The op each `run_steps` step can name, with the handler that runs it, but for `chart`,
-# whose handler holds the server's card rules and deadline and is built with them
-# (`build_combined_mcp`). A macro reads what each frame holds through `frame_state`,
-# and `rank` takes the role words `top_n` takes (`rank_handler`).
+# The handler of each op but `chart`, whose handler needs the server's card rules and deadline.
 HANDLERS: dict[str, OpHandler] = {
     **{verb: verb_handler(verb) for verb in VERBS},
     "rank": rank_handler(verb_handler("rank")),
     **macro_handlers(state_of=frame_state),
 }
 
-# The most words a passthrough tool's listed description keeps.
 PASSTHROUGH_DESCRIPTION_WORDS = 30
 
-# The name data-mcp's `describe` takes on this parent, where it is never listed.
+# Never listed on this parent.
 _DATA_MCP_DESCRIBE = "data_mcp_describe"
 
-# data-mcp's `get_skill` as this parent lists it: a methodology guide by id, since
-# `describe("skill:dfo")` reads the guide to the tools. Each text is one sentence, so the
-# listing (`PassthroughListing`) keeps it whole.
+# Each text is one sentence, so the shortened listing keeps it whole.
 _METHODOLOGY = ToolTransformConfig(
     name=GET_METHODOLOGY,
     title="Get a methodology guide",
@@ -177,9 +126,7 @@ _METHODOLOGY = ToolTransformConfig(
     },
 )
 
-# Each name no tool carries whose work a listed tool does: `get_methodology` does the
-# work of data-mcp's `get_skill` and reads one file of a guide when `path` is set, and
-# `run_steps`, `chart` and `describe` do the work of the tools `/mcp` once listed.
+# Names no tool has whose work a listed tool does, such as the tools `/mcp` once listed.
 _MERGED_NAMES: dict[str, MergedName] = {
     "get_skill": MergedName(
         call=(
@@ -246,13 +193,8 @@ def build_combined_mcp(
 ) -> FastMCP:
     """Build the `/mcp/` parent.
 
-    `limits` is the in-flight count and token bucket the parent admits calls under;
-    without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
-    Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
-    tool call or resource read runs; tests shorten it. Every `chart` write, and a
-    `run_steps` chart step's, passes the rules for a card whose period
-    follows the latest data, built for `MCP_SURFACE`. Call
-    `common.service.auth.apply_gate` on the result before building its app.
+    Call `common.service.auth.apply_gate` on the result before building its app. `limits` defaults
+    to the sizes `settings` gives.
     """
     executor = ChildExecutor(servers=CHILDREN)
     rolling = RollingCards(surface=MCP_SURFACE)
@@ -305,11 +247,10 @@ def build_combined_mcp(
 
 
 def _rename_data_mcp_tools(parent: FastMCP) -> None:
-    """Rename data-mcp's tools on `parent`'s mount of it: `describe` to a name the
-    allowlist leaves out, so the parent's own `describe` is the only one listed and
-    called, and `get_skill` to `get_methodology` (`_METHODOLOGY`). The parent's
-    `describe` still reaches data-mcp's `describe` for graph ids and its `get_skill` for
-    skills, on the child itself, and Studio calls both under their own names."""
+    """Rename data-mcp's `describe` out of the listing, and its `get_skill` to `get_methodology`.
+
+    The parent's `describe` still calls both on the child itself, under the child's names.
+    """
     rename = ToolTransform(
         {
             DESCRIBE: ToolTransformConfig(name=_DATA_MCP_DESCRIBE),
@@ -324,15 +265,12 @@ def _rename_data_mcp_tools(parent: FastMCP) -> None:
 
 
 class _ChartAtStartup:
-    """The `chart` tool, which the parent's lifespan registers with `chart_schema` over
-    the release presentation-mcp admitted, and removes on shutdown. Shutdown also clears
-    the schema and the catalogue read on it, so the next startup builds both from the
-    release admitted then.
+    """Registers `chart` at startup, over the release presentation-mcp admitted.
 
-    With no release admitted, as when presentation-mcp started without its tools
-    because `PRESENTATION_RELEASE_REQUIRED` is false, the parent starts without
-    `chart` and logs the cause at ERROR, and the catalogue has no `chart` op, so
-    `run_steps`, `describe` and the skill serve the rest."""
+    Shutdown removes it with its schema and catalogue, so the next startup reads the release
+    admitted then. With no release admitted, the parent starts without `chart` and logs the cause at
+    ERROR.
+    """
 
     def __init__(
         self, *, executor: ChildExecutor, rolling: RollingCards, deadline_s: float
@@ -340,9 +278,7 @@ class _ChartAtStartup:
         self._executor = executor
         self._rolling = rolling
         self._deadline_s = deadline_s
-        # The schema `chart` lists, set when the parent starts with a release admitted.
         self.schema: dict[str, Any] | None = None
-        # The parent's catalogue, its `chart` op built on `schema`.
         self.catalogue = _CatalogueOnce(lambda: self.schema)
 
     @asynccontextmanager
@@ -377,10 +313,7 @@ class _ChartAtStartup:
 
 
 class _CatalogueOnce:
-    """The catalogue over the mounted children's tools as `public_tool` lists them, its
-    `chart` op built on the schema `chart` returns, and none when it returns `None`
-    (`read_catalogue`), read on first use, once every child has its tools, and kept
-    until `clear`."""
+    """The catalogue, read on first use, when every child has its tools, and kept until `clear`."""
 
     def __init__(self, chart: Callable[[], dict[str, Any] | None]) -> None:
         self._chart = chart
@@ -392,15 +325,14 @@ class _CatalogueOnce:
         return self._read
 
     def clear(self) -> None:
-        """Drop the kept catalogue, so the next use reads it again."""
         self._read = None
 
 
 class PassthroughListing(Transform):
-    """Lists each tool of `PASSTHROUGH_TOOLS` with its description cut to its first
-    sentence and its schema's descriptions to theirs (`trim_descriptions`). A lookup
-    by name returns the tool as its child declares it, since only the listing is
-    shorter."""
+    """Lists each passthrough tool with shortened descriptions.
+
+    A lookup by name returns the tool as its child declares it.
+    """
 
     @override
     async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:

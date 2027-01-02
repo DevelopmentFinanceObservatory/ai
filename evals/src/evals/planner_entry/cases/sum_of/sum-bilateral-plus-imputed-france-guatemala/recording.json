@@ -1,12 +1,12 @@
 {
   "answers": [
     "05d24e6ddcd48a83",
-    "0e180fca2800b41d",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "3b5aef0b596a5b40",
     "41f4a42766ed094c",
     "43244b826909c4ee",
+    "4c82128a6195c6f3",
     "56ab784a9a453071",
     "62bc3ffcc859583f",
     "66af58cd7a8239d8",
@@ -17,11 +17,11 @@
     "b798a4d08db3f98a",
     "bf07a6bbadc69fac",
     "c12dff8e218a079d",
+    "d69462c1a9aa31da",
     "e059ef771348798c",
     "ebd96baa5c74930d",
     "fd11d8d792c5a251",
-    "fd2853229c2eb1b2",
-    "fdd16e167e46ac49"
+    "fd2853229c2eb1b2"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
   "recorded_at": "2026-12-26T06:59:58+00:00",
@@ -270,8 +270,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "asked"
@@ -279,22 +279,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_f5bfd8f00fd08165690232ac7a9fa59a",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17715,8 +17715,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "carried"
@@ -17724,22 +17724,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_f5bfd8f00fd08165690232ac7a9fa59a",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -18067,10 +18067,10 @@
       "context": {
         "carried_entries": [
           {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "origin": {
-              "choice_id": "spec_f5bfd8f00fd08165690232ac7a9fa59a:provider",
+              "choice_id": "spec_f5bfd8f00fd08165690232ac7a9fa59a:flow_scope",
               "kind": "choice"
             },
             "provenance": "carried"
@@ -18102,8 +18102,8 @@
   "translation": {
     "answers": [
       "093f38c888239048",
-      "3206f49041ff81a7",
-      "5bea7980991b0951",
+      "146ced66d5984e1d",
+      "204bb275a7e6b947",
       "df6c9211a6251020"
     ],
     "resolved": {}

@@ -1,16 +1,8 @@
-"""A choice moved on the plan card, and a Stop, on the turn loop.
+"""A choice moved on the plan card, and a Stop, on the turn loop over Postgres.
 
-The `switch` node revises the plan in code for a scope row the user moved,
-and offers it back to `approve`; a planner decision's row routes to the
-planner, which replans with the pick held. Each runs under the turn's
-`StopScope`, so the first Stop ends only the revision or the replan and
-the card is offered again, while any other Stop cancels the node and closes
-the turn.
-
-The turns run the real nodes over a scripted orchestrator, a fake planner
-and data-mcp over a Search stub (`tests.support.graph.plan_turns.plan_nodes`), on
-Postgres (`testkit.harness.turn_driver.TurnDriver`). A turn opens with the readings
-and blocks an earlier search would have written (`tests.support.graph.graph_turns.given`).
+A scope row is revised in code by the `switch` node, and a planner decision's row routes to the
+planner. The first Stop ends only that revision or replan and the card is offered again. Any other
+Stop closes the turn.
 """
 
 from __future__ import annotations
@@ -200,7 +192,6 @@ _BRIEF = "kenya debt"
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
-    """The real servers' tool schemas, which `_planner_plan`'s steps are hashed against."""
     return await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
@@ -216,10 +207,6 @@ def _driver(
     state: Mapping[str, Any] | None = None,
     handover: types.Part | None = None,
 ) -> TurnDriver:
-    """One instance whose agent hands `_BRIEF`, or the `plan` call `handover`, to `planner`, which drafts the
-    card and revises its switches, posting through data-mcp over `search`.
-    The turn opens with `specs` and `state` when given, as earlier searches
-    would have left them."""
     models = scripted_models(orchestrator=[reply(handover or plan_call(_BRIEF))])
     nodes = plan_nodes(
         scripted_orchestrator(),
@@ -235,7 +222,6 @@ def _driver(
 
 
 def _output_of(run: SegmentRun, node: str) -> Any:
-    """What `node` last handed on in `run`."""
     outputs = [e.output for e in run.events if isinstance(e, NodeDone) and e.node == node]
     return outputs[-1] if outputs else None
 
@@ -244,29 +230,16 @@ def _pauses_on_the_card(run: SegmentRun) -> bool:
     return run.outcome is Outcome.PAUSED and run.pause.kind == "approve"
 
 
-# --- a planner decision's pick ----------------------------------------------------------
-
-
 _PLANNER_ASK = "planner_ask"
 
 
-# What a `PlannerModel` answers for a planner run that ended on a question for
-# the user, which the `planner` node pauses on.
 _ASKED = {"asked": {"call_id": "a1", "args": {"message": "Which years?"}}}
 
 
-# The row of the prices the user chose for `_planner_plan`'s part, which a stored plan
-# with no program states (`harness.pipeline.prices.prices_slot`): a pick of
-# the other prices is one the card offers on such a plan, and it reaches the planner
-# node (`harness.agents.host.switch_outcome`).
 _PRICES_SLOT = f"user_prices_{SPEC_A}"
 
 
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
-    """The pick of a planner decision the card offers to switch
-    (`harness.cards.plan_card.display.switchable_decision`): `_pickable_plan`'s prices row switched
-    to
-    constant prices on `plan`."""
     return DecisionPick.on_card(authored(plan), slot=_PRICES_SLOT, chosen=CONSTANT_PRICES)
 
 
@@ -274,13 +247,10 @@ _PICK_SWITCH = {
     "choice_id": f"decision/{_PRICES_SLOT}",
     "option_id": decision_option_id(CONSTANT_PRICES),
 }
-# A drafting key the replan writes, which a replan that does not land puts back.
 _DRAFTING_KEY = "planner:replan_scratch"
 
 
 def _with_prices_row(plan: PlannerPlan, *, picked: bool = False) -> PlannerPlan:
-    """`plan` with the user's prices for its part on each dataset it reads: current,
-    or constant 2023 prices where the replan `picked` the other option."""
     prices = Decision(
         slot=_PRICES_SLOT,
         description="Which prices the part reads in.",
@@ -311,10 +281,6 @@ def _with_prices_row(plan: PlannerPlan, *, picked: bool = False) -> PlannerPlan:
 def _pickable_plan(
     *, schemas: list[ToolSchema], chosen: str = "2015-2024", version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its window decision fixing the period, and the user's
-    prices for its part, so the card offers the prices row. `chosen` is the window's
-    option, and its other option stands for the plan a replan of the prices pick
-    drafts, in constant prices."""
     plan = _planner_plan(schemas=schemas, version=version)
     (window,) = plan.decisions
     fixed = window.model_copy(
@@ -326,11 +292,9 @@ def _pickable_plan(
 
 
 class _ReplanPlanner(_Planner):
-    """A `PlannerModel` that drafts its first plan outright and, on every
-    later call, writes `_DRAFTING_KEY` and the pick it is handed, as
-    `PlannerAdapter` records it, notes the snapshot the state holds under
-    `PICK_REPLAN_KEY` (`held_snapshot`), waits for `release` when given one,
-    and then answers its next scripted result."""
+    """Drafts its first plan outright. Each later call writes `_DRAFTING_KEY` and the pick, notes
+    the snapshot under `PICK_REPLAN_KEY`, and waits for `release` when given one.
+    """
 
     def __init__(self, plans: list[dict[str, Any]], release: asyncio.Event | None = None) -> None:
         super().__init__(plans)
@@ -352,7 +316,6 @@ class _ReplanPlanner(_Planner):
 
 
 async def _carded(driver: TurnDriver) -> SegmentRun:
-    """The turn's first segment, paused on the plan card."""
     paused = await driver.turn(_BRIEF)
     assert _pauses_on_the_card(paused), paused.outcome
     return paused
@@ -365,9 +328,6 @@ def _answer_switch(switch: Mapping[str, Any]) -> dict[str, Any]:
 async def test_a_planner_decisions_pick_replans_with_the_pick_held(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A switch of a planner decision's row routes to the planner, which is
-    handed the pick, no amendment, and the plan on record, and offers the
-    replanned plan with nothing else moved."""
     plan = _pickable_plan(schemas=real_schemas)
     replanned = _pickable_plan(schemas=real_schemas, chosen="2018-2024", version=2)
     planner = _ReplanPlanner(
@@ -399,9 +359,7 @@ async def test_a_planner_decisions_pick_replans_with_the_pick_held(
 async def test_a_switch_to_the_option_a_planner_decision_has_offers_the_plan_unchanged(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A switch of a planner decision's row to the option it already has
-    does not apply: the planner is not called again, and the card offers the
-    plan on record with `switch_failed`, saying the choice is already on it."""
+    """The planner is not called again."""
     plan = _pickable_plan(schemas=real_schemas)
     planner = _ReplanPlanner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     driver = _driver(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
@@ -418,8 +376,7 @@ async def test_a_switch_to_the_option_a_planner_decision_has_offers_the_plan_unc
     assert PlannerPlan.model_validate_json(run.cursor.state["plan"]) == plan
 
 
-# A pick dump an earlier release wrote: it reads what the card's requirements
-# read as one digest and names the decisions to cite, and states no fixes.
+# A pick dump an earlier release wrote, which states no fixes.
 _OLD_SHAPE_PICK = {
     "slot": "window",
     "chosen": "2018-2024",
@@ -433,10 +390,7 @@ _OLD_SHAPE_PICK = {
 async def test_a_pick_this_release_cannot_read_offers_the_plan_unchanged(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The approve payload carries a pick in an earlier release's shape, as
-    one written before a deploy. No replan runs: the card offers the plan on
-    record with `switch_failed`, asking the user to make the choice again,
-    and no pick is left in state."""
+    """The pick was written before a deploy, in an earlier release's shape."""
     plan = _pickable_plan(schemas=real_schemas)
     planner = _ReplanPlanner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     driver = _driver(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
@@ -463,9 +417,6 @@ async def test_a_pick_this_release_cannot_read_offers_the_plan_unchanged(
 
 
 class _StaleSnapshotPlanner(_ReplanPlanner):
-    """`_ReplanPlanner` whose first draft leaves `PICK_REPLAN_KEY` holding a
-    snapshot, as a pick replan paused on an ask the user never answered does."""
-
     def __init__(self, plans: list[dict[str, Any]], stale: dict[str, Any]) -> None:
         super().__init__(plans)
         self.stale = stale
@@ -479,10 +430,9 @@ class _StaleSnapshotPlanner(_ReplanPlanner):
 async def test_a_pick_this_release_cannot_read_puts_back_no_stale_snapshot(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A snapshot an earlier, unanswered pick replan left under
-    `PICK_REPLAN_KEY` belongs to no resume. A fresh entry whose pick cannot
-    be read leaves the plan and the drafting state as they stand, so the
-    state on record matches the card it offers."""
+    """The snapshot belongs to no resume: an earlier pick replan paused on an ask the user never
+    answered.
+    """
     plan = _pickable_plan(schemas=real_schemas)
     stale = {
         "plan": _pickable_plan(
@@ -525,12 +475,9 @@ async def test_a_refused_pick_replan_offers_the_plan_unchanged_and_puts_its_stat
     reported: str,
     retryable: bool,
 ) -> None:
-    """The planner refuses the replan: the card offers the plan on record
-    again with the switch node's `switch_failed`, carrying the refusal's code,
-    or the planner's `plan_not_ready` for a refusal stating none, and the
-    sentence for the user, and the drafting state is put back. The same pick
-    can succeed again only where a scope switch's revision could, whatever
-    the refusal's `final` says."""
+    """The pick can succeed again only where a scope switch's revision could, whatever the refusal's
+    `final` says.
+    """
     plan = _pickable_plan(schemas=real_schemas)
     refused = {
         "text": "The draft budget is spent.",
@@ -562,9 +509,6 @@ async def test_a_refused_pick_replan_offers_the_plan_unchanged_and_puts_its_stat
 async def test_a_stopped_pick_replan_offers_the_plan_unchanged_and_puts_its_state_back(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """The user stops the replan while the planner drafts: the draft is
-    cancelled, and the card offers the plan on record again under
-    `switch_cancelled`, as a stopped scope switch does."""
     plan = _pickable_plan(schemas=real_schemas)
     planner = _ReplanPlanner(
         [{"plan": plan.model_dump(mode="json"), "summary": {}}], release=asyncio.Event()
@@ -586,9 +530,6 @@ async def test_a_stopped_pick_replan_offers_the_plan_unchanged_and_puts_its_stat
 
 
 class _AskingOnPickPlanner(_ReplanPlanner):
-    """`_ReplanPlanner` that, on its second call, asks the user a question
-    after writing `_DRAFTING_KEY` and the pick, as `PlannerAdapter` records it."""
-
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         if len(self.calls) == 1:
             kwargs["ctx"].state[_DRAFTING_KEY] = "draft"
@@ -601,10 +542,7 @@ class _AskingOnPickPlanner(_ReplanPlanner):
 async def test_a_planner_ask_during_a_pick_replan_keeps_its_state_and_resumes_with_the_pick(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """The planner asks the user a question while replanning for a pick. The
-    replan runs as a task so a Stop can reach it, and the ask still pauses
-    the turn, with the replan's state kept for the resume, which is handed
-    the pick again and offers the replanned plan."""
+    """The replan runs as a task so a Stop can reach it, and its ask still pauses the turn."""
     plan = _pickable_plan(schemas=real_schemas)
     replanned = _pickable_plan(schemas=real_schemas, chosen="2018-2024", version=2)
     planner = _AskingOnPickPlanner(
@@ -632,11 +570,7 @@ async def test_a_planner_ask_during_a_pick_replan_keeps_its_state_and_resumes_wi
 async def test_a_pick_replan_failing_after_an_ask_puts_back_the_state_from_before_the_pick(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], ending: str
 ) -> None:
-    """The planner asks a question while replanning for a pick, and the
-    resumed replan is refused or the user stops it. The card offers the plan
-    unchanged with `switch_failed`, and the state is as it stood before the
-    pick, with no drafting state, no pick for a later revision of the plan
-    to hold, and no record of the replan."""
+    """A pick left in state would reach a later revision of the plan."""
     plan = _pickable_plan(schemas=real_schemas)
     refused = {"text": "No plan.", "final": False, "code": "plan_not_ready", "reason": "No plan."}
     planner = _AskingOnPickPlanner(
@@ -672,15 +606,7 @@ async def test_a_pick_replan_failing_after_an_ask_puts_back_the_state_from_befor
     assert state.get(PICK_REPLAN_KEY) is None
 
 
-# --- a Stop outside a switch ---------------------------------------------------------------
-
-
 class _StallingPlanner:
-    """A `PlannerModel` that blocks mid-draft until released, recording
-    whether its own task was cancelled and what it wrote to the turn's
-    state: a turn stopped mid-draft must leave the draft gone and nothing it
-    wrote after the Stop."""
-
     def __init__(self, *, ready: asyncio.Event, release: asyncio.Event) -> None:
         self._ready = ready
         self._release = release
@@ -700,10 +626,9 @@ class _StallingPlanner:
 async def test_a_turn_closed_mid_draft_cancels_the_planner_and_writes_no_state_after(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A Stop while the planner drafts, outside any switch, cancels the
-    `planner` node and closes the turn `cancelled`. The draft must not
-    survive: it is a live model and tool round trip that would otherwise
-    keep running, and keep writing state, after the turn has closed."""
+    """The draft is a live model and tool round trip, which would keep running and writing state
+    after the turn closed.
+    """
     ready, release = asyncio.Event(), asyncio.Event()
     planner = _StallingPlanner(ready=ready, release=release)
     driver = _driver(pg_engine, planner)
@@ -714,8 +639,8 @@ async def test_a_turn_closed_mid_draft_cancels_the_planner_and_writes_no_state_a
     assert await driver.stop()
     run = await asyncio.wait_for(running, timeout=5)
 
-    # If the draft survived the close it is still blocked on `release`;
-    # release it and let it finish, so a late write shows up if one lands.
+    # If the draft survived the close it is blocked on `release`, so let it finish and show any late
+    # write.
     release.set()
     await asyncio.sleep(0.05)
 
@@ -729,10 +654,6 @@ async def test_a_turn_closed_mid_draft_cancels_the_planner_and_writes_no_state_a
 
 
 class _ReportsThenWaits(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` sends one progress report and then
-    waits for `release` before answering, standing in for data-mcp polling
-    a background apis operation."""
-
     def __init__(self) -> None:
         super().__init__()
         self.release = asyncio.Event()
@@ -761,8 +682,6 @@ class _ReportsThenWaits(ScriptedSurface):
 async def test_stopping_a_turn_mid_step_cancels_the_run_and_leaves_no_task_behind(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A Stop while an approved plan's step waits on its call cancels the
-    `execute` node, and the plan's run, a task of its own, with it."""
     surface = _ReportsThenWaits()
     driver = _driver(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
     card = (await _carded(driver)).pause
@@ -779,12 +698,7 @@ async def test_stopping_a_turn_mid_step_cancels_the_run_and_leaves_no_task_behin
     assert surface.cancelled
 
 
-# --- the switch node: a scope choice moved on the plan card, in code ----------
-
-
 class _RevisingPlanner(_Planner):
-    """A `PlannerModel` drafting `plans` and answering each revision with `revised`."""
-
     def __init__(self, plans: list[dict[str, Any]], revised: dict[str, Any]) -> None:
         super().__init__(plans)
         self._revised = revised
@@ -796,16 +710,13 @@ class _RevisingPlanner(_Planner):
         return self._revised
 
 
-# The dataset `_StoppedPlanner`'s revision searches for an input it pinned none for.
 _SEARCHED_PIN = "spec_" + "7" * 32
 
 
 class _StoppedPlanner(_RevisingPlanner):
-    """A `_RevisingPlanner` whose revision the user stops while it runs: it writes
-    drafting state, searches a dataset for an input it pinned none for and stores
-    its reading (`store_searched_pin_readings`), as a revision of a share does,
-    takes the Stop on the turn's open `StopScope` as the loop does, and waits to
-    be cancelled."""
+    """Writes drafting state and a searched reading, takes the Stop on the turn's open `StopScope`
+    as the loop does, and waits to be cancelled.
+    """
 
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         self.revisions.append(kwargs)
@@ -837,24 +748,16 @@ class _StoppedPlanner(_RevisingPlanner):
         return await self._stopped()
 
     async def _stopped(self) -> dict[str, Any]:
-        """What the revision does once the Stop is taken: waits to be cancelled."""
-        # Cancelled at once; the bound fails the test, not the suite, if not.
         await asyncio.sleep(5)
         raise AssertionError("a stopped revision is cancelled")
 
 
 class _FinishingStoppedPlanner(_StoppedPlanner):
-    """A `_StoppedPlanner` whose revision finishes in the step the Stop comes in,
-    so the switch's wait sees both done."""
-
     async def _stopped(self) -> dict[str, Any]:
         return self._revised
 
 
 class _Switch(NamedTuple):
-    """A switch answered on the card (`_switch`): the instance, the planner, the
-    plan, the scope and the segment the answer ran."""
-
     driver: TurnDriver
     planner: _RevisingPlanner
     plan: PlannerPlan
@@ -877,15 +780,12 @@ async def _switch(
     earlier_whole: AlignedPin | None = None,
     named: Mapping[str, Any] | None = None,
 ) -> _Switch:
-    """A turn paused on a plan pinning the compiled US health aid source, its
-    reading stored (marked as one the planner compiled to align a basis when
-    `aligned`, as one whose sets were not readable when `stored_unreadable`,
-    and as one resolved with `stored_groups` when given) beside its block
-    naming `entity_groups` when given, with the `named` keys besides (its
-    resolved parties and the rows its search bound) when given, held as the whole `earlier_whole` an
-    earlier plan compiled from its part when given, then answered with a
-    switch to `option_id`, by default its sector to CRS 120 and 130, through
-    `search`."""
+    """A turn paused on a plan pinning the compiled US health aid source, then answered with a
+    switch to `option_id`.
+
+    `aligned` marks the stored reading as one the planner compiled to align a basis, and
+    `earlier_whole` keeps the source as a whole an earlier plan compiled.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     plan = scoped_plan(pin, scope, schemas=real_schemas)
@@ -940,11 +840,6 @@ async def _switch(
 async def test_a_switch_compiles_through_search_repins_the_plan_and_says_what_moved(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], basis_row: bool
 ) -> None:
-    """The switch node posts the option's ready edit on route 5, describes the
-    dataset route 5 stores on route 4, re-pins the plan to it with
-    no planner call, stores the new reading, and offers the revised plan
-    with the basis the switch moved, under the id its row has, or would have
-    on a plan showing no basis row."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     revised = scoped_plan(
@@ -1007,10 +902,6 @@ async def test_a_switch_compiles_through_search_repins_the_plan_and_says_what_mo
 async def test_a_switch_on_a_pin_an_earlier_plan_declared_a_whole_is_applied(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """The switched source was compiled for an earlier plan as a whole with its
-    sector left open, and the plan now pins it as a plain requirement with no
-    `whole_of`: it is no whole, so the user's pick of one sector is posted to
-    Search and the revised plan offered."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     revised = scoped_plan(
@@ -1021,7 +912,7 @@ async def test_a_switch_on_a_pin_an_earlier_plan_declared_a_whole_is_applied(
     )
     search = SearchStub(switch_datasets(scope))
     part = "spec_" + "4" * 32
-    whole = AlignedPin(origin=part, option_ids=(), spec_id="", digest={}, whole_axis="provider")
+    whole = AlignedPin(origin=part, option_ids=(), spec_id="", digest={}, whole_axis="flow_scope")
 
     switched = await _switch(
         pg_engine,
@@ -1038,8 +929,7 @@ async def test_a_switch_on_a_pin_an_earlier_plan_declared_a_whole_is_applied(
     assert offered["revision"] == plan_revision(revised)
 
 
-# The DAC's members as the donors of a part Search read from "DAC countries", and the
-# row its search bound: the set's published total and each member.
+# The row the search bound: the set's published total and each member.
 _DAC_DONORS = {
     "entities": [
         {"role": "origin", "label": "Germany", "ref": "country/DEU"},
@@ -1055,14 +945,13 @@ _DAC_ROW = {
     "refs": ["DACCountriesTotal", "country/DEU", "country/FRA"],
 }
 _DAC_COUNTRIES = Entity(name="DAC countries", role="donor", members=True)
-# The group node a `/v2` part reading "DAC countries" as its members names.
 _DAC_GROUP = "DACCountries"
 
 
 def _dac_member_names(part: dict[str, Any]) -> None:
-    """Put the DAC's members in place of `part`'s providers, as a `/v2` part names
-    a group it reads as its members: the words on the group's node, and each member
-    stating the group it stands for (`member_of`)."""
+    """Put the DAC's members in place of `part`'s providers, as a `/v2` part names a group it reads
+    as its members (`member_of`).
+    """
     part["names"] = [
         {
             "kind": "provider",
@@ -1088,12 +977,7 @@ def _dac_member_names(part: dict[str, Any]) -> None:
 async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """The card's part was read from "DAC countries", which Search bound to the
-    set's published total and its members. The switch posts the option's edit,
-    and route 4 describes the stored dataset reading the same members, each naming
-    the group it stands for. The switched block the pin source and the stored
-    reading hold keeps the row, so a requirement naming "DAC countries" on the
-    switched pin names the set."""
+    """Without the row, "DAC countries" would name nothing on the switched pin."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     base, switched_dataset = switch_datasets(scope)
@@ -1133,11 +1017,9 @@ async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
 async def test_a_switch_keeps_the_planners_basis_mark_unless_it_switches_the_basis(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], option_id: str, kept: bool
 ) -> None:
-    """A reading the planner compiled to align a basis keeps that mark, on the
-    new reading, its stored block and its pin's block, through a switch of its
-    sector, since its basis entry is still the planner's, and the revised card
-    states that basis as the planner's; a switch of the basis is the user's,
-    drops the mark, and the card states that basis as the user's."""
+    """The basis stays the planner's through a switch of the sector, and becomes the user's through
+    a switch of the basis.
+    """
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     answered = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
@@ -1158,8 +1040,6 @@ async def test_a_switch_keeps_the_planners_basis_mark_unless_it_switches_the_bas
         version=2,
     )
     base, switched = switch_datasets(scope)
-    # Route 5 stores the basis's edit as the dataset the sector's edit stores, grant
-    # equivalents of health aid.
     basis_edit = {"base": scope["compiled"]["spec_id"], "options": [option_id]}
     search = SearchStub([base, replace(switched, made_by=(*switched.made_by, basis_edit))])
 
@@ -1212,19 +1092,11 @@ async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
     code: str,
     retryable: bool,
 ) -> None:
-    """Search refusing the switch (`requested_option_unavailable`), or the
-    revision failing, offers the same plan again with the failed switch, its
-    code, one sentence saying why and whether asking again can succeed, which
-    a Search that could not answer "just now" can,
-    leaves the readings as they were and the planner's drafting state as it
-    found it. A revision's refusal gives the reason its own
-    (`harness.cards.plan_card.sentence_tables.refusal_reason`); only one Search could not answer
-    in time can succeed later. The part Search answered stays in the turn's
-    resolve store, which holds whatever the switch's outcome."""
+    """Only a switch Search could not answer in time can succeed later. The part Search answered
+    stays in the turn's resolve store.
+    """
     scope = _hashed_scope()
     base, switched = switch_datasets(scope)
-    # Route 5 refuses the sector's edit at once, or answers it as a dfo-apis that could
-    # not answer just now does.
     search = (
         SearchStub(
             [base],
@@ -1273,13 +1145,12 @@ async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
     assert [r["spec_id"] for r in state[ORCHESTRATOR_SEARCHES_KEY]] == [
         switched.scope["compiled"]["spec_id"]
     ]
-    # The fake planner drafted with no pin sources or rounds of its own.
     assert state.get("planner:rounds") is None
     assert state.get("planner:pin_sources") is None
     resolved = [
         value for key, value in state.items() if key.startswith(RESOLVED_STATE_PREFIX) and value
     ]
-    # Route 4's description of the part, read for the option's edit, is kept either way.
+    # Route 4's description of the part is kept either way.
     assert len(resolved) == 1
     assert _pauses_on_the_card(run)
 
@@ -1292,12 +1163,7 @@ async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
 async def test_a_switch_the_user_stops_offers_the_plan_unchanged_to_answer_again(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], planner_type: type[_StoppedPlanner]
 ) -> None:
-    """A Stop while the revision runs cancels it and offers the plan
-    unchanged under `switch_cancelled`, which asking again can get past, on a
-    live pause, with the drafting state, the plan, the readings and the
-    blocks the revision wrote put back, a searched input's reading among
-    them. A revision that finishes in the same step as the Stop ends stopped
-    too."""
+    """A revision that finishes in the same step as the Stop ends stopped too."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     revised = scoped_plan(
@@ -1337,9 +1203,6 @@ async def test_a_switch_the_user_stops_offers_the_plan_unchanged_to_answer_again
 
 
 class _BrokenPlanner(_RevisingPlanner):
-    """A `_RevisingPlanner` whose revision writes drafting state and a searched
-    reading, then raises an error of its own with no Stop."""
-
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         self.revisions.append(kwargs)
         ctx = kwargs["ctx"]
@@ -1354,10 +1217,6 @@ class _BrokenPlanner(_RevisingPlanner):
 async def test_a_switch_whose_revision_raises_puts_the_state_back_and_raises(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A revision ending on an error other than `SwitchFailedError` closes the
-    turn failed at `switch` on that error, and nothing the revision wrote is
-    stored: the drafting state, the plan and the readings are as the card's
-    pause left them for the next turn."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
     revised = scoped_plan(
@@ -1391,9 +1250,6 @@ async def test_a_switch_whose_revision_raises_puts_the_state_back_and_raises(
 def _unwinding_revision(
     unwinding: asyncio.Event, *, error: type[BaseException], linger: float = 0
 ) -> Callable[[], Awaitable[dict[str, Any]]]:
-    """A revision that waits until cancelled, then sets `unwinding`, waits
-    `linger` seconds and raises `error` as its cleanup ends."""
-
     async def revision() -> dict[str, Any]:
         try:
             await asyncio.Event().wait()
@@ -1415,9 +1271,7 @@ _UNWIND_ERRORS = pytest.mark.parametrize(
 async def test_a_stopped_revision_ends_the_switch_as_stopped_however_it_unwinds(
     error: type[BaseException],
 ) -> None:
-    """A Stop cancels the revision, whose cleanup ends cleanly or raises an error of
-    its own: either way the user stopped the switch, so it ends under
-    `switch_cancelled`, which the `switch` node answers by putting the plan back."""
+    """The user stopped the switch, whether the cleanup ends cleanly or raises."""
     ctx = node_ctx()
     unwinding = asyncio.Event()
     revision = _unwinding_revision(unwinding, error=error)
@@ -1434,16 +1288,13 @@ async def test_a_stopped_revision_ends_the_switch_as_stopped_however_it_unwinds(
 async def test_no_stop_is_taken_once_the_revision_has_finished(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The revision finishes first, and a Stop arrives while the switch
-    awaits its cleanup: the scope has closed, so the Stop is not taken (it
-    is the turn's), and the switch applies its revision."""
+    """The scope has closed, so the Stop is the turn's."""
     ctx = node_ctx()
     real_wait = asyncio.wait
     taken: list[bool] = []
 
     async def stop_during_cleanup(*args: Any, **kwargs: Any) -> Any:
         if kwargs.get("return_when") is None:
-            # The cleanup's wait on what the race left unfinished.
             taken.append(ctx.stop.take("stop_1"))
         return await real_wait(*args, **kwargs)
 
@@ -1459,10 +1310,7 @@ async def test_no_stop_is_taken_once_the_revision_has_finished(
 
 
 async def test_a_replan_that_asked_in_the_same_wait_as_the_stop_stays_paused() -> None:
-    """A pick's replan ends on the planner's question to the user as the Stop
-    lands. The question is the user's to answer, so `harness.graph.nodes.switch.unless_stopped`
-    answers
-    it for the planner node to pause on, and no `switch_failed` follows."""
+    """The question is the user's to answer."""
     ctx = node_ctx()
 
     async def replan() -> dict[str, Any]:
@@ -1478,9 +1326,7 @@ async def test_a_replan_that_asked_in_the_same_wait_as_the_stop_stays_paused() -
 async def test_a_switch_cancelled_while_its_stopped_revision_unwinds_stays_cancelled(
     error: type[BaseException],
 ) -> None:
-    """A Stop cancels the revision, and the switch itself is cancelled while the
-    revision's own cleanup still runs, which then ends cleanly or raises: the
-    switch ends cancelled, and offers no plan as if only the Stop had ended it."""
+    """The switch itself is cancelled while the revision's cleanup runs, so it offers no plan."""
     ctx = node_ctx()
     unwinding = asyncio.Event()
     revision = _unwinding_revision(unwinding, error=error, linger=5)
@@ -1496,9 +1342,6 @@ async def test_a_switch_cancelled_while_its_stopped_revision_unwinds_stays_cance
 
 
 class _HeldRevision(_RevisingPlanner):
-    """A `_RevisingPlanner` whose revision signals `revising` and then waits
-    to be cancelled."""
-
     def __init__(self, plans: list[dict[str, Any]], revised: dict[str, Any]) -> None:
         super().__init__(plans, revised)
         self.revising = asyncio.Event()
@@ -1514,11 +1357,9 @@ class _HeldRevision(_RevisingPlanner):
 async def test_the_first_stop_ends_only_the_switch_and_a_stop_while_paused_ends_the_turn(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A Stop posted while the switch's revision runs reaches it through the
-    conversation's Stop request: it ends the revision only, the turn pauses on
-    the plan card again with `switch_cancelled` and the state as it stood,
-    and the segment acts on that request once. A second Stop finds the turn paused and no live
-    segment, and closes it `cancelled`."""
+    """The segment acts on the first Stop request once. The second finds the turn paused with no
+    live segment.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     plan = scoped_plan(pin, scope, schemas=real_schemas)
@@ -1559,9 +1400,6 @@ async def test_the_first_stop_ends_only_the_switch_and_a_stop_while_paused_ends_
     assert await driver.turns.open_cursor(driver.principal, driver.conversation_id) is None
 
 
-# The source the planner wrote on the deployed plan's numerator, in the
-# question's words, and the provenance Search states for the composite of
-# bilateral and imputed multilateral aid the user switched it to.
 _STATED_SOURCE = "OECD Creditor Reporting System (CRS)"
 _INCLUSIVE_PROVENANCE = {
     "ref": "provenance/CRSAndONEImputedMultilateralSectors",
@@ -1570,8 +1408,6 @@ _INCLUSIVE_PROVENANCE = {
 
 
 class _RecordedFixtures(FixtureSurface):
-    """A `FixtureSurface` recording each call's tool and arguments in `calls`."""
-
     def __init__(
         self, *, schemas: list[ToolSchema], responses: Mapping[str, ToolCallResult]
     ) -> None:
@@ -1587,11 +1423,6 @@ class _RecordedFixtures(FixtureSurface):
 
 
 class _TranslatingPlanner(_Planner):
-    """A `PlannerModel` drafting `plans` and revising through the real
-    the served planner's `revise`: the proposal chain, the
-    translation's discovery and the compile, over `schemas`, answering
-    `responses`, with no model."""
-
     def __init__(
         self,
         plans: list[dict[str, Any]],
@@ -1608,10 +1439,6 @@ class _TranslatingPlanner(_Planner):
 
 
 class _SwitchedOff(NamedTuple):
-    """A switch off a stated source (`_switch_off_a_stated_source`): the segment
-    the switch ran, the planner that revised, the pin Search answered and the
-    copy of it over the plan's years."""
-
     run: SegmentRun
     planner: _TranslatingPlanner
     new_pin: str
@@ -1621,10 +1448,6 @@ class _SwitchedOff(NamedTuple):
 def _windowed_copies(
     held: Mapping[str, StubDataset],
 ) -> Callable[[Mapping[str, Any]], StubDataset | None]:
-    """Route 5's answer to an edit setting the window (`{kind, from, to}`) of a dataset
-    `held` names, by id: the dataset's part over that window, stored under an id hashing
-    the body."""
-
     def edit(body: Mapping[str, Any]) -> StubDataset | None:
         window = (body.get("set") or {}).get("window")
         base = held.get(str(body.get("base")))
@@ -1644,13 +1467,11 @@ def _windowed_copies(
 async def _switch_off_a_stated_source(
     engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> _SwitchedOff:
-    """The deployed failure: the planner stated the CRS as the health
-    numerator's source, and the user switched it to bilateral plus imputed
-    multilateral, a dataset Search names otherwise and holds from 1995. The
-    switch posts the option's edit on route 5, which stores the dataset over every
-    year it holds, and the plan pins it. Admission has route 5 copy the pin over the
-    years the plan reads (`_windowed_copies`), and the translation reads the copy
-    from its block."""
+    """The planner stated the CRS as the health numerator's source, and the user switched to a
+    dataset Search names otherwise and has from 1995.
+
+    Admission copies the pin over the years the plan reads.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     new_pin, _ = _switched_answer(scope)
@@ -1717,11 +1538,7 @@ async def _switch_off_a_stated_source(
 async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_plan_runs(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A switch off a stated source (`_switch_off_a_stated_source`) drops the
-    stated source with the pin it left, so the translation takes the new pin
-    with no search, the plan compiles, and its run accepts what the new
-    dataset returns. The translation reads the copy route 5 made over the plan's
-    years from its block, and calls no tool."""
+    """The stated source goes with the pin it named, or the translation would search for it again."""
     run, planner, _, copy_pin = await _switch_off_a_stated_source(pg_engine, real_schemas)
 
     assert copy_pin
@@ -1766,9 +1583,6 @@ _MEMBERS_ONLY, _WITH_RESIDUALS = "region:members_only", "region:members_and_resi
 
 
 class _RegionSwitched(NamedTuple):
-    """France's health aid to Africa, its region switched (`_switch_the_region`): the
-    segment the switch ran and the dataset the option stored."""
-
     run: SegmentRun
     stored: str
 
@@ -1776,10 +1590,6 @@ class _RegionSwitched(NamedTuple):
 async def _switch_the_region(
     engine: AsyncEngine, real_schemas: list[ToolSchema], *, name: str
 ) -> _RegionSwitched:
-    """A card pinning France's health aid to Africa's 54 countries
-    (`region_switch_france_health_africa.json`), its recipient named `name`, switched to
-    Africa with the amounts no country is named for. The revision runs the served
-    planner's chain, discovery and compile."""
     asked, switched = (
         StubDataset(
             part=one["part"], definition=one["definition"], made_by=tuple(one.get("made_by", ()))
@@ -1839,9 +1649,9 @@ async def _switch_the_region(
 async def test_a_region_switch_reads_the_named_region_as_what_the_option_counts(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], name: str
 ) -> None:
-    """A plan naming Africa by the card's label for its 54 countries, or by the user's
-    word, switches to Africa with its unallocated amounts. dfo-apis describes the stored
-    dataset by its 61 recipients alone, and the revised requirement's Africa is those."""
+    """dfo-apis describes the stored dataset by its 61 recipients alone, where the card's label was
+    for 54 countries.
+    """
     switched = await _switch_the_region(pg_engine, real_schemas, name=name)
 
     offered = _output_of(switched.run, "switch")
@@ -1851,7 +1661,6 @@ async def test_a_region_switch_reads_the_named_region_as_what_the_option_counts(
     assert dataset.source_spec_id == switched.stored
     assert revised.workflow is not None
     (source,) = revised.workflow.sources
-    # Neither the plan nor its source counts the 54 countries the option added to.
     assert [one.name for one in dataset.entities] == ["France", "Africa"]
     assert [group.label for group in source.groups] == ["Africa"]
     stored = _REGION_SWITCH["datasets"][1]["definition"]["roles"]["recipient"]
@@ -1861,8 +1670,6 @@ async def test_a_region_switch_reads_the_named_region_as_what_the_option_counts(
 
 
 def test_a_switch_moving_no_recipient_renames_neither_of_two_sets_on_that_side() -> None:
-    """A recorded flow to Africa and to developing countries, switched on another axis,
-    keeps each requirement on the set it names."""
     recorded = (
         Path(__file__).parents[4]
         / "data-mcp/tests/fixtures-v2"
@@ -1876,11 +1683,9 @@ def test_a_switch_moving_no_recipient_renames_neither_of_two_sets_on_that_side()
 async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_year_it_holds(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """After a switch off a stated source (`_switch_off_a_stated_source`), the
-    stored reading is of the switched dataset, the planner's block for it
-    states the years Search holds it for, from 1995, and the plan's copy over
-    its own years is held as a copy of that dataset. A later amendment of the period
-    reads the dataset whole and copies it over the new years."""
+    """The stored reading is of the switched dataset from 1995, and the plan's copy covers its years
+    alone.
+    """
     run, _, new_pin, copy_pin = await _switch_off_a_stated_source(pg_engine, real_schemas)
 
     state = run.cursor.state
@@ -1891,14 +1696,7 @@ async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_ye
     assert WINDOWED_PINS_SLOT.read(cast(SessionState, state))[copy_pin].windowed_from == new_pin
 
 
-# --- a switch onto a family the mint adds by a declared composite ----------------
-
-
 def _recipient_open(block: dict[str, Any], identity: dict[str, Any]) -> dict[str, Any]:
-    """`identity` with its recipient left open, and `block` reading it under the
-    spec_id it hashes to: Kenya cut from the entities the block resolves, and the
-    recipient side counted at 140 parties (`role_axis_facts`), a count this test
-    sets, not a recorded one."""
     identity = copy.deepcopy(identity)
     del identity["entities"]["destination"]
     identity["open_roles"] = ["destination"]
@@ -1915,15 +1713,11 @@ def _recipient_open(block: dict[str, Any], identity: dict[str, Any]) -> dict[str
 
 
 def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
-    """US net ODA to every recipient in 2019 on DAC2a, as the bilateral block the
-    card shows and the inclusive block Search answers its provider switch with.
+    """US net ODA on DAC2a in 2019, as the bilateral block the card shows and the inclusive block
+    Search answers its provider switch with.
 
-    Both are read from the block dfo-apis serves for the inclusive answer
-    (`tests/fixtures/agents/dac2a_inclusive_spec_block.json`), its recipient left open
-    (`_recipient_open`). The bilateral block is its bilateral component: the
-    composite's first component identity, one StatVar served, no composite flag,
-    the provider row on bilateral flows as the user's words chose. The inclusive
-    block is the composite compiled from that base."""
+    The bilateral block is the inclusive composite's first component.
+    """
     recorded = json.loads(
         (
             Path(__file__).parents[2] / "fixtures" / "agents" / "dac2a_inclusive_spec_block.json"
@@ -1952,8 +1746,8 @@ def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
     }
     for choice in shown_scope["choices"]:
         choice["id"] = f"{base['spec_id']}:{choice['axis']}"
-        if choice["axis"] == "provider":
-            choice["active"] = "provider:bilateral"
+        if choice["axis"] == "flow_scope":
+            choice["active"] = "flow_scope:bilateral"
     switched_scope = inclusive["resolved"]["scope_choices"]
     switched_scope |= {
         "id": base["spec_id"],
@@ -1970,21 +1764,13 @@ def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 class _ProviderSwitched(NamedTuple):
-    """A US net ODA ranking on DAC2a's bilateral flows switched on the card to
-    bilateral plus imputed multilateral (`_provider_switched`): the node context
-    the switch ran in, and the inclusive block Search answered with."""
-
     ctx: NodeCtx[Any]
     inclusive: dict[str, Any]
 
 
 async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitched:
-    """A card ranking the recipients of US net ODA in 2019 on DAC2a's bilateral
-    flows, its reading stored, switched to bilateral plus imputed multilateral
-    (`_dac2a_provider_blocks`) through the real revision."""
     bilateral, inclusive = _dac2a_provider_blocks()
     pin = bilateral["spec_id"]
-    # The card's pin is the `/v2` part route 4 describes the bilateral dataset with.
     shown = described(bilateral)
     source = PinSource(block=entry_block(shown), answer=shown, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
@@ -2044,11 +1830,8 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
         }
     )
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
-    # dfo-apis holds the bilateral dataset, whose part lists the inclusive provider with
-    # its ready edit, and the inclusive dataset that edit stores.
     held = StubDataset(part=shown, definition=definition_of(bilateral))
-    edit = {"base": pin, "options": ["provider:inclusive"]}
-    # The mint adds the lines of the two StatVars it serves (`sums_components`).
+    edit = {"base": pin, "options": ["flow_scope:inclusive"]}
     inclusive_part = {
         **described(inclusive),
         "warnings": [{"code": "sums_components", "severity": "info"}],
@@ -2070,14 +1853,14 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
             )
         },
     )
-    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "provider"]
+    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
 
     async with serving_apis(search):
         await switch_module._switched_plan(
             ctx,
             plan,
             choice_id=choice_id(plan, row),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=planner.surface,
         )
@@ -2087,12 +1870,9 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
 async def test_a_ranking_switched_to_dac2a_s_inclusive_scope_compiles_its_sum(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The deployed failure: a card ranking the recipients of US net ODA in 2019 on
-    DAC2a's bilateral flows, switched to bilateral plus imputed multilateral. The
-    inclusive answer binds every slot and serves two StatVars, the lines the mint
-    adds (`sums_components`), and the plan states no reading. The revision
-    re-pins the ranking's dataset and compiles: the rule reads the family summed,
-    so the rank reads one measure."""
+    """The inclusive answer serves two `StatVar` nodes and the plan states no reading, so the rule
+    reads the family summed.
+    """
     ctx, inclusive = await _provider_switched(real_schemas)
 
     revised = PlannerPlan.model_validate_json(ctx.state["plan"])
@@ -2110,13 +1890,9 @@ async def test_a_ranking_switched_to_dac2a_s_inclusive_scope_compiles_its_sum(
 async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_search(
     monkeypatch: pytest.MonkeyPatch, real_schemas: list[ToolSchema]
 ) -> None:
-    """A parsed search the orchestrator makes after a card switched to bilateral
-    plus imputed multilateral posts that provider to Search as a carried entry,
-    through data-mcp's own `search` with its settings left as deployed, so the
-    search keeps the user's pick and does not fall back to bilateral flows."""
+    """Otherwise the search would fall back to bilateral flows."""
     monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
     ctx, inclusive = await _provider_switched(real_schemas)
-    # Route 4 answers the search with the inclusive dataset the switch stored.
     answered = search_answer({**described(inclusive), "index": 0})
     posted: list[dict[str, Any]] = []
 
@@ -2131,7 +1907,7 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         )
     )
     try:
-        # A session held open runs data-mcp's lifespan; the resolver calls it in process.
+        # A session held open runs data-mcp's lifespan, and the resolver calls it in process.
         async with Client(data_mcp):
             resolver = McpResolver(settings=Settings())
             tools = {
@@ -2148,39 +1924,30 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         client_holder.set_client(None)
 
     (body,) = posted
-    provider = [e for e in body["context"]["carried_entries"] if e["axis"] == "provider"]
+    provider = [e for e in body["context"]["carried_entries"] if e["axis"] == "flow_scope"]
     # A `/v2` part's choice ids name the dataset it describes: the one the switch stored.
     base = inclusive["spec_id"]
     assert provider == [
         {
-            "axis": "provider",
-            "option_id": "provider:inclusive",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:inclusive",
             "provenance": "carried",
-            "origin": {"kind": "choice", "choice_id": f"{base}:provider"},
+            "origin": {"kind": "choice", "choice_id": f"{base}:flow_scope"},
         }
     ]
 
 
-# --- a switch after a planner entry that asked the user -----------------------------------
-
-# An ISO time a turn records as it runs (a reading's `observed_at`, a resolve's time).
 _RECORDED_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)")
 
 
-# The date the orchestrator's opening states, which is the day the test runs.
 _TODAY = re.compile(r"Today's date \(UTC\): \d{4}-\d\d-\d\d")
 
-# The wire id the loop mints for a pause.
 _INTERRUPT_ID = re.compile(r"int_[0-9a-f]+")
-# The id Pydantic AI gives each run of the orchestrator, in its stored history.
 _RUN_ID = re.compile(r'"run_id": "[0-9a-f-]{36}"')
 
 
 def _stable(value: Any) -> Any:
-    """`value` as JSON, each time recorded in it put as `<time>`, the
-    opening's date as `<today>`, each orchestrator run id as `<run>` and
-    each pause's wire id as `<interrupt N>`, numbered in the order it first
-    appears."""
+    """`value` as JSON with times, today's date, run ids and pause ids replaced by placeholders."""
     text = _RUN_ID.sub('"run_id": "<run>"', json.dumps(value, default=str))
     text = _RECORDED_TIME.sub("<time>", text)
     text = _TODAY.sub("Today's date (UTC): <today>", text)
@@ -2193,8 +1960,6 @@ def _stable(value: Any) -> Any:
 
 
 async def _hold_state(engine: AsyncEngine, cursor: Cursor, state: Mapping[str, Any]) -> None:
-    """Store `state` as the paused turn's state, at the cursor's version, as
-    an earlier search of the turn would have left it."""
     async with engine.begin() as conn:
         await conn.execute(
             text("UPDATE turn_cursors SET state = CAST(:state AS json) WHERE id = :id"),
@@ -2202,22 +1967,11 @@ async def _hold_state(engine: AsyncEngine, cursor: Cursor, state: Mapping[str, A
         )
 
 
-# --- an entry, then a switch of its sector row, in one turn -----------------------------
-
 _SHARE_TASK = "share-kenya-health-of-oda-2024"
-# The reading the share's health part searched, whose block offers the sector row.
 _HEALTH_SPEC = "spec_17281b51ed6e48cf7a393689c4f0b24e"
 
 
 class _SectorSwitchedSearch(SearchStub):
-    """dfo-apis' `/v2` routes for a switch of the sector of the dataset `block` reads, or
-    of a copy route 5 made of it over a window (`copies`, a `Route5Wholes`).
-
-    Route 4 describes either as the `/v2` part its block keeps (`described`), each
-    available scope option not active with its ready route 5 edit. Route 5 stores the
-    edit picking `option` on either as a dataset of its own: the part with its sector
-    on `option`, asked, under a spec_id of its own."""
-
     def __init__(self, block: Mapping[str, Any], option: str) -> None:
         super().__init__(edits=self._sector_edit)
         self._blocks: dict[str, Mapping[str, Any]] = {block["spec_id"]: block}
@@ -2243,8 +1997,6 @@ class _SectorSwitchedSearch(SearchStub):
     def _dataset(
         block: Mapping[str, Any], *, made_by: tuple[dict[str, Any], ...] = ()
     ) -> StubDataset:
-        """`block` as route 4 describes it, each available scope option it does not hold
-        active with the route 5 edit picking it on the block's dataset."""
         part = described(block)
         for alternative in part["alternatives"]:
             if alternative["available"] and not alternative["active"] and "id" in alternative:
@@ -2274,9 +2026,6 @@ class _SectorSwitchedSearch(SearchStub):
 
 @asynccontextmanager
 async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
-    """dfo-apis as the process's client while the block runs: route 5's window copies
-    and their describes (`search.copies`), and `search` for every other call, the
-    switch's options edits (`{base, options}`) among them."""
     assert search.copies is not None
     copies = search.copies
 
@@ -2303,13 +2052,7 @@ async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
 
 
 async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) -> None:
-    """A turn on the recorded share of Kenya's ODA that goes to health: the planner
-    asks which reading the user means, is answered, and drafts the plan from the
-    reading they picked; the card then takes a switch of the health part's sector row
-    to CRS 120 alone through the real `switch` node, which posts the switch to Search
-    and re-pins the part to what Search answers, with no model call. The revised
-    plan holds the switched option on the new pin, and the turn's transcript still
-    holds the ask and the answer."""
+    """The turn's transcript keeps the ask and the answer, and no model is called."""
     entry.quiet_logs()
     task = next(task for task in recordings.load_every_task() if task.id == _SHARE_TASK)
     recording = recordings.load_recording(task.recording_id)
@@ -2328,9 +2071,6 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     drafted: list[PlannerPlan] = []
 
     async def translate(call: PlannerCall) -> dict[str, object]:
-        """The recording's translation of the first draft; the revision keeps that
-        draft's translation and workflow, for the recording holds no answer to the
-        revised pin."""
         if not drafted:
             answer = await translate_recorded(call)
             first = load_plan(call.state)
@@ -2365,9 +2105,8 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     )
     adapter = served_planner(scripted, surface=surface.tools, translate=translate)
     search = _SectorSwitchedSearch(block, "sector:120")
-    # Route 5 copies a pinned dataset over the plan's window from the blocks and the
-    # definitions the turn holds, and the search double answers the switch of the copy's
-    # sector.
+    # Route 5 copies a pinned dataset over the plan's window from the blocks and definitions the
+    # turn has.
     shown = cast(SessionState, {})
     PIN_SOURCES_SLOT.write(
         shown,
@@ -2419,13 +2158,9 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     assert answer.body == {"result": one_answer({"spec_id": _HEALTH_SPEC})}
 
 
-# --- a switch of the row stating how a pin is counted ---------------------------------
-
-
-# The one `/v2` planner-entry recording whose reference plan holds a count row,
-# sum-oda-oof-ethiopia, holds it on a side of a sum: a count switch re-pins that side to
-# other datasets, which admission refuses until the user agrees to add them again
-# (`combination_unasked`), so no revision reaches translation.
+# The one recording with a count row, sum-oda-oof-ethiopia, has it on a side of a sum. Admission
+# refuses a re-pinned side until the user agrees to add the two again (`combination_unasked`), so no
+# revision reaches translation.
 _COUNT_ROW_ON_A_SUM = pytest.mark.xfail(
     strict=True, reason="the only /v2 count row sits on a summed side: combination_unasked"
 )
@@ -2438,11 +2173,6 @@ class _Admitted(Exception):  # noqa: N818 -- a stop signal, not a fault
 async def _counted_entry(
     task_id: str = "sum-oda-oof-ethiopia",
 ) -> tuple[PlannerPlan, dict[str, Any], dict[str, Any]]:
-    """The plan admission records for task `task_id` (`evals/src/evals/planner_entry`), its
-    reference plan proposed over the task's recording, with the turn's state and the
-    recording. For ODA and OOF to Ethiopia, the default, admission wrote the row stating
-    how its OOF pin is counted, gross disbursements, beside the net disbursements its
-    `/v2` part offers as another measure."""
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     (payload,) = [p for p in validate.task_payloads(task) if p.label == "reference"]
     recording = recordings.load_recording(task.id)
@@ -2453,10 +2183,6 @@ async def _counted_entry(
 
 
 def _other_count(block: Mapping[str, Any], label: str) -> StubDataset:
-    """The dataset of the `label` measure the `/v2` part `block` keeps offers as another
-    count of its flow (`measure_alternatives`), as route 4 describes it: the part with
-    that dataset's id, `label` as its measure, and the part's own measure offered back
-    as the other count."""
     part = copy.deepcopy(dict(block[ANSWER_ENTRY_KEY]))
     (other,) = [a for a in measure_alternatives(part) if a.label == label]
     own = next(name for name in part["names"] if name["kind"] == "measure")
@@ -2477,12 +2203,7 @@ def _other_count(block: Mapping[str, Any], label: str) -> StubDataset:
 
 @_COUNT_ROW_ON_A_SUM
 async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_search() -> None:
-    """The card's count row switched from gross to net disbursements re-pins
-    the requirement to the net count the pin's `/v2` part offers beside it, posts
-    no edit to dfo-apis and only describes that count on route 4, and admission,
-    run for real, writes the row on the new pin as the user's choice, under the
-    same row id. The same option again, the one the row holds, is refused
-    unchanged."""
+    """The net count is the one the pin's `/v2` part offers, so no edit is posted."""
     plan, state, recording = await _counted_entry()
     (counted,) = [d for d in plan.decisions if d.slot.startswith("source_")]
     row = count_choice_id(plan, counted)
@@ -2547,11 +2268,9 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
 
 @_COUNT_ROW_ON_A_SUM
 async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_it_back() -> None:
-    """A count switch's revision, admitted for real, records how many
-    transcript records it read as the point the plan on record landed
-    (`harness.agents.planner.call.PLAN_READ_STATE_KEY`), so a user's answer before the
-    switch reads as older than the plan it revised. A switch that then
-    fails puts the point back where it stood, with the plan."""
+    """The point where the plan landed (`PLAN_READ_STATE_KEY`) makes a user's earlier answer read as
+    older than the revised plan.
+    """
     plan, state, recording = await _counted_entry()
     (counted,) = [d for d in plan.decisions if d.slot.startswith("source_")]
     row = count_choice_id(plan, counted)
@@ -2599,12 +2318,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     strict=True, reason="no /v2 planner-entry recording pins two sources under one count row"
 )
 async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
-    """Germany's share of ODA to Ethiopia pins two sources, each counted as
-    gross disbursements beside net, and the card lists their counts as one
-    row under one id. Switching that row to net re-pins both requirements to
-    the net count Search named beside each pin, so the share's numerator and
-    denominator stay counted alike, and admission writes net on both as the
-    user's choice, still one row under the same id."""
+    """The share's numerator and denominator have to stay counted alike."""
     plan, state, recording = await _counted_entry("share-germany-of-oda-ethiopia")
     counted = [d for d in plan.decisions if d.slot.startswith("source_")]
     assert len(counted) == 2
@@ -2664,33 +2378,20 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
     assert {count_choice_id(revised, decision) for decision in moved} == {row}
 
 
-# --- a switch of the row stating a unit question's whole unit -------------------------
-
-
 _UNIT_SLOT = f"user_unit_{FK_GROSS}"
 _UNIT_ROW = f"decision/{_UNIT_SLOT}"
 _USD_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
 _USD = {"currency": "USD", "prices": "current"}
-# The constant unit a row in current US dollars offers: route 7's latest base year.
 _USD_2025 = {**_USD_2023, "base_year": 2025}
-# The datasets Search read the unit question's two parts as when the user answered it
-# with constant 2023 US dollars (`in_unit`). Both parts are served in current US
-# dollars, so an answer in those reads neither again.
 _READ_RECENT, _ = in_unit(FK_DEFINITION, _USD_2023)
 _READ_EARLY, _ = in_unit(OTHER_DEFINITION, _USD_2023)
-# The net count of the recent part read in constant 2023 US dollars.
 _READ_RECENT_NET, _ = in_unit(FK_NET_DEFINITION, _USD_2023)
-# The gross count over 2000 to 2004, and its read in constant 2023 US dollars.
 _THIRD, _THIRD_DEFINITION = over_window(FK_DEFINITION, (2000, 2004))
 _READ_THIRD, _ = in_unit(_THIRD_DEFINITION, _USD_2023)
-# A window of the question's measure, 2010-2024, the planner pinned itself from a search
-# of its own in constant 2023 US dollars.
 _PLANNER_WINDOW, _ = in_unit(over_window(FK_DEFINITION, (2010, 2024))[1], _USD_2023)
 
 
 def _offering_count(dataset: StubDataset, count: str) -> StubDataset:
-    """`dataset`, whose part names gross disbursements its measure, offering the net
-    count `count` as another measure."""
     part = copy.deepcopy(dict(dataset.part))
     part["names"].append(
         {"kind": "measure", "label": "gross disbursements", "node": "amount", "origin": "assumed"}
@@ -2706,10 +2407,6 @@ def _offering_count(dataset: StubDataset, count: str) -> StubDataset:
     return replace(dataset, part=part)
 
 
-# Each dataset of aid from France to Kenya a unit row's turn may hold, by id: the
-# question's two parts, served in current US dollars, the recent one offering its net
-# count, the gross count over 2000 to 2004, and the reads of each in constant 2023 US
-# dollars (`fk_dataset`), as `UnitSearch`'s routes describe them.
 _UNIT_DATASETS: dict[str, StubDataset] = {
     one.id: one
     for one in (
@@ -2726,9 +2423,6 @@ _UNIT_DATASETS: dict[str, StubDataset] = {
 
 
 def _held(*datasets: str) -> dict[str, Any]:
-    """What a turn holds of `datasets`, of `_UNIT_DATASETS`, once a search answered a
-    part for each (`UnitSearch.searched`): each part's block, and the definition and
-    route 7 currencies dfo-apis stores for its dataset."""
     held = [_UNIT_DATASETS[one] for one in datasets]
     return {
         ORCHESTRATOR_SPECS_KEY: {one.id: entry_block(one.part) for one in held},
@@ -2749,12 +2443,9 @@ def _unit_state(
     parts: tuple[str, ...] = (FK_GROSS, OTHER),
     recent: str = _READ_RECENT,
 ) -> dict[str, Any]:
-    """The state of a turn paused on `plan` after the user answered a unit
-    question covering `parts` (aid from France to Kenya since 2018, and the
-    same measure over 2010 to 2014) with `unit`: Search read each part in
-    constant 2023 US dollars, the recent one as `recent`, its block on record
-    as the `ask` node stores it, and served each as it stands in current US
-    dollars. The `ask` node recorded each part under the question's lead part."""
+    """The state of a turn paused on `plan` after the user answered a unit question covering `parts`
+    with `unit`. Search read the recent part in constant prices as `recent`.
+    """
     reread = unit != _USD
     reads = dict(zip((FK_GROSS, OTHER), (recent, _READ_EARLY), strict=True))
     fetched = {part: reads[part] if reread else part for part in parts}
@@ -2782,10 +2473,6 @@ def _unit_state(
 def _unit_plan(
     *, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023, recent: str = _READ_RECENT
 ) -> PlannerPlan:
-    """A plan reading aid from France to Kenya over two windows, each pinned
-    to the series its part is fetched as in `unit` (`_unit_state`), the recent
-    one as `recent` where read again, which the decision under `slot`, cited
-    by both, states."""
     reread = unit != _USD
     words = "constant 2023 prices in USD" if reread else "current prices in USD"
     decision = Decision(
@@ -2826,11 +2513,9 @@ def _unit_plan(
 def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
     prefix: str, held: Mapping[str, Any] | None, real_schemas: list[ToolSchema]
 ) -> None:
-    """A plan whose prices or unit row holds the user's choice is recorded:
-    the part the row names and the series the requirement citing it moved
-    to are the user's decision, in the unit the requirement states, which
-    replaces an earlier pick of another unit. A series no such row moved
-    stays undecided."""
+    """The choice replaces an earlier pick of another unit, and a series no such row moved stays
+    undecided.
+    """
     slot = f"{prefix}{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     cited = next(r for r in base.evidence_requirements if isinstance(r, DatasetRequirement))
@@ -2881,13 +2566,9 @@ def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
 def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
     fixed: bool, block: bool, decided: list[Any], real_schemas: list[ToolSchema]
 ) -> None:
-    """A plan's prices row holds the user's choice, and no requirement
-    citing it states a unit. A row fixing constant 2023 US dollars that only
-    the total over the dataset cites, which states no unit, decides its part
-    in them. A row fixing no unit, cited
-    by a requirement pinned to the series in constant 2023 US dollars,
-    decides the part and the series in the unit the series' block is served
-    in; with that block not on record, nothing is decided."""
+    """A row fixing no unit decides its part in the unit the pinned series' block is served in, and
+    decides nothing with that block not on record.
+    """
     slot = f"user_prices_{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     cited = next(
@@ -2920,11 +2601,6 @@ def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
 
 
 class _UnitRevisingPlanner(_Planner):
-    """A `PlannerModel` drafting `plans` and answering each revision with the
-    prior plan, each requirement it is handed in place of the one by its id,
-    and each user decision on prices those requirements cite fixing the
-    prices they state, as admission writes it again."""
-
     def __init__(self, plans: list[dict[str, Any]] | None = None) -> None:
         super().__init__(plans or [])
         self.revisions: list[dict[str, Any]] = []
@@ -2952,9 +2628,6 @@ class _UnitRevisingPlanner(_Planner):
 
 
 def _refusing_early_window(*, for_now: bool = False) -> UnitSearch:
-    """`UnitSearch` refusing, as Search refuses an option it does not serve, the part
-    read over 2010 to 2014 alone, or, `for_now`, as a Search that could not answer just
-    now refuses it."""
     refusal: dict[str, object] = (
         {"code": "upstream_unavailable", "retry_mode": "retry_after_delay"}
         if for_now
@@ -2968,8 +2641,6 @@ def _refusing_early_window(*, for_now: bool = False) -> UnitSearch:
 async def _switch_unit(
     state: dict[str, Any], switch: Mapping[str, Any], search: UnitSearch
 ) -> tuple[dict[str, Any], _UnitRevisingPlanner]:
-    """What the `switch` node offers for `switch` on a turn holding `state`,
-    re-reading through `search`, and the planner that revised."""
     planner = _UnitRevisingPlanner()
     _hold_blocks(search, state)
     node = switch_module.switch_node(planner=cast(Any, planner), definition_surface=search)
@@ -2979,25 +2650,20 @@ async def _switch_unit(
 
 
 def _hold_blocks(search: UnitSearch, state: Mapping[str, Any]) -> None:
-    """Hold, on `search`'s `/v2` routes, the dataset of each block on record in `state`
-    that they do not hold yet, as `_UNIT_DATASETS` states it."""
     for spec_id in state.get(ORCHESTRATOR_SPECS_KEY) or {}:
         if spec_id not in search.search.datasets and spec_id in _UNIT_DATASETS:
             search.hold(_UNIT_DATASETS[spec_id])
 
 
 def _requested_units(search: UnitSearch) -> list[dict[str, Any]]:
-    """The unit each route 5 edit `search` was posted sets."""
     return [posted["set"]["unit"] for posted in search.edits]
 
 
 def _is_early(posted: Mapping[str, Any]) -> bool:
-    """Whether the route 5 edit `posted` stores the part read over 2010 to 2014."""
     return posted["base"] in (OTHER, _READ_EARLY)
 
 
 def _stores_early(definition: Mapping[str, Any]) -> bool:
-    """Whether `definition`, one route 5 would store, keeps 2010 to 2014."""
     return definition.get("window") == OTHER_DEFINITION["window"]
 
 
@@ -3017,15 +2683,7 @@ def _stores_early(definition: Mapping[str, Any]) -> bool:
 async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     start: dict[str, Any], switch: dict[str, Any], unit: dict[str, Any]
 ) -> None:
-    """The unit row of a question covering two windows of one measure is
-    switched: from constant 2023 to constant 2015 US dollars; by a client
-    naming one of the row's whole units by its option id alone, from current
-    to constant 2025 US dollars; and back to current US dollars. Search is
-    asked once for each series the plan pins, from that series' own block,
-    in the unit, and each requirement citing the row is re-pinned to its own
-    series' read and states the unit, in one revision inheriting from the
-    series each left and holding the row to the unit. The answer's records
-    of what each part was fetched as stand."""
+    """Each series is asked for from its block. A client may name a unit by its option id alone."""
     plan = _unit_plan(unit=start)
     state = _unit_state(plan, unit=start)
     served = copy.deepcopy(state[ORCHESTRATOR_UNIT_SERVED_KEY])
@@ -3046,7 +2704,6 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     assert revision["units"] == {_UNIT_SLOT: stated}
     assert state[ORCHESTRATOR_UNIT_SERVED_KEY] == served
     assert offered["revision"] != plan_revision(plan)
-    # The unit picked is the user's decision on each series the row pins or read.
     assert all(
         (spec_price_decision(state, pin) or {}).get("source") == "user"
         for pin in [*pins.values(), *new.values()]
@@ -3055,17 +2712,12 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
 
 
 def _dac_donors(spec_id: str) -> dict[str, Any]:
-    """The block of the part `_UNIT_DATASETS` holds for `spec_id`, naming the DAC's
-    members as its providers in place of France (`_dac_member_names`)."""
     part = copy.deepcopy(dict(_UNIT_DATASETS[spec_id].part))
     _dac_member_names(part)
     return entry_block(part)
 
 
 class _DacUnitSearch(UnitSearch):
-    """`UnitSearch` storing each unit edit as a dataset that reads the DAC's members as
-    its providers (`_dac_member_names`)."""
-
     @override
     def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
         stored = super().__call__(body)
@@ -3075,12 +2727,9 @@ class _DacUnitSearch(UnitSearch):
 
 
 async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound() -> None:
-    """Each part the unit row covers was read from "DAC countries", which Search bound
-    to the set's published total and its members. The switch reads each in constant
-    2025 US dollars with no words, and Search answers the same parties. The block of
-    each series read, as the reading stores it and as the pin source holds it, keeps
-    the row, so a requirement naming "DAC countries" on the re-pinned series names
-    the set."""
+    """Search answers the unit edit with no words, so the row has to be kept for "DAC countries" to
+    name the set.
+    """
     plan = _unit_plan(unit=_USD)
     state = _unit_state(plan, unit=_USD)
     specs = state[ORCHESTRATOR_SPECS_KEY]
@@ -3108,11 +2757,6 @@ async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound
 async def test_a_unit_row_switch_one_part_cannot_be_read_in_leaves_every_part_as_it_was(
     unit_sent: bool,
 ) -> None:
-    """The row is in current US dollars, and Search reads the recent window
-    in constant 2025 US dollars but refuses the early one. The switch fails
-    whole: the plan is offered unchanged with the refusal, which asking again
-    cannot escape, nothing is revised, and the readings, blocks and settled
-    series on record are those of the unit it was in."""
     plan = _unit_plan(unit=_USD)
     state = _unit_state(plan, unit=_USD)
     before = copy.deepcopy(state)
@@ -3129,8 +2773,7 @@ async def test_a_unit_row_switch_one_part_cannot_be_read_in_leaves_every_part_as
     assert offered["switch_failed"]["retryable"] is False
     assert offered["revision"] == plan_revision(plan)
     assert planner.revisions == []
-    # The definitions and currencies held by dataset id keep each one held before,
-    # beside those of the datasets route 5 stored.
+    # Those of the datasets route 5 stored are added beside them.
     held = (ORCHESTRATOR_DEFINITIONS_KEY, ORCHESTRATOR_CURRENCIES_KEY)
     assert {key: state.get(key) for key in before if key not in held} == {
         key: value for key, value in before.items() if key not in held
@@ -3140,9 +2783,6 @@ async def test_a_unit_row_switch_one_part_cannot_be_read_in_leaves_every_part_as
 
 
 class _StoppedUnitRevisingPlanner(_UnitRevisingPlanner):
-    """A `_UnitRevisingPlanner` whose revision finishes in the step the user's
-    Stop comes in, which it takes on the turn's open `StopScope`."""
-
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         assert kwargs["ctx"].stop.take("stop_1"), "the revision runs under the open stop scope"
         return await super().revise(**kwargs)
@@ -3156,17 +2796,10 @@ class _StoppedUnitRevisingPlanner(_UnitRevisingPlanner):
 async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
     early: str,
 ) -> None:
-    """The unit question covered two windows, and the plan reads the recent
-    one alone, its row having absorbed only that window. A switch of the
-    row to constant 2015 US dollars asks Search for the early window's
-    series in that unit beside the recent pin, and records the early
-    window's read once the revision lands, so a later plan adding the
-    window is pinned to it. The row offers what its pins convert into, so
-    when Search refuses the early window, or no block on record states its
-    series, the switch lands all the same and records nothing for it. A
-    Search that could not answer for the early window just now fails the
-    switch, which asking again can escape, so no passing fault leaves the
-    window off the row. A switch the user stops records nothing."""
+    """The early window is read too, so a later plan adding it is pinned to that read. Where Search
+    refuses it the switch lands without it. Where Search could not answer just now the switch
+    fails, so no passing fault leaves the window off the row.
+    """
     plan = _unit_plan()
     plan = plan.model_copy(
         update={
@@ -3251,9 +2884,6 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
 async def test_a_unit_row_switch_to_a_unit_the_row_does_not_offer_asks_search_nothing(
     switch: dict[str, Any], code: str
 ) -> None:
-    """A base year outside the offer, a unit `option_id` does not name, an
-    option the row does not list, and the unit the row holds are refused
-    with nothing asked of Search and the plan offered unchanged."""
     plan = _unit_plan()
     search = UnitSearch()
 
@@ -3271,8 +2901,6 @@ async def test_a_unit_row_switch_to_a_unit_the_row_does_not_offer_asks_search_no
 
 
 def _units_apart(plan: PlannerPlan) -> PlannerPlan:
-    """`plan` with its early window stating constant 2015 US dollars, so the
-    requirements citing its unit row state no one unit."""
     recent, early = plan.evidence_requirements
     return plan.model_copy(
         update={
@@ -3292,9 +2920,7 @@ def _units_apart(plan: PlannerPlan) -> PlannerPlan:
 async def test_a_unit_row_the_plan_does_not_hold_to_one_series_unit_is_not_switched(
     plan_of: Callable[[PlannerPlan], PlannerPlan], dropped: str | None
 ) -> None:
-    """The requirements citing the row state different units, or one pins a
-    series no block on record states, so the row offers no unit: its switch
-    is refused for good with nothing asked of Search."""
+    """The row then offers no unit."""
     plan = plan_of(_unit_plan())
     state = _unit_state(plan)
     if dropped is not None:
@@ -3312,15 +2938,9 @@ async def test_a_unit_row_the_plan_does_not_hold_to_one_series_unit_is_not_switc
 
 
 async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None:
-    """A unit question led by the recent window covers three windows of one
-    measure. The user chose constant 2023 US dollars; Search refused the
-    lead window, which the agent fetches in current US dollars under a
-    prices row of its own, and read the 2010 to 2014 and 2000 to 2004
-    windows in the unit chosen, which the unit row states. The row starts
-    on the unit chosen and offers what those two windows convert into. A
-    switch to constant 2015 US dollars re-reads those two windows alone and
-    re-pins the two requirements citing the row; the lead window is neither
-    asked of Search nor re-pinned."""
+    """Search refused the lead window in the unit chosen, so it is fetched in current US dollars
+    under a prices row of its own.
+    """
     usd_2015 = {**_USD_2023, "base_year": 2015}
     own = f"user_prices_{FK_GROSS}"
     row = _unit_plan().decisions[0]
@@ -3392,9 +3012,7 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
 
 
 def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
-    """The row's one requirement pins the series Search read in constant
-    2023 US dollars, which route 7 converts into constant US dollars up to
-    base year 2020 alone. The row offers that range, not the part's."""
+    """Route 7 converts the series only up to base year 2020, which the part goes past."""
     base = _unit_plan()
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
     state = _unit_state(plan, parts=(FK_GROSS,))
@@ -3415,12 +3033,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
 
 
 async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_to() -> None:
-    """The user chose constant 2023 US dollars, and Search re-read the part
-    in them, offering its net count beside it. The card's count row switches
-    the requirement to that net count, with no search. A switch of the unit
-    row to current US dollars then reads the net count's definition in them
-    and keeps the requirement on the net count: route 5 stores the net count's own
-    dataset in them."""
+    """The net count has a dataset of its own, which the unit edit has to start from."""
     base = _unit_plan()
     pin = search_pin_slot(_READ_RECENT)
     counted = Decision(
@@ -3442,7 +3055,6 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
         }
     )
     state = _unit_state(plan, parts=(FK_GROSS,))
-    # The net count the read names beside it is served in the read's unit.
     read = _offering_count(_UNIT_DATASETS[_READ_RECENT], _READ_RECENT_NET)
     state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = entry_block(read.part)
     search = UnitSearch()
@@ -3486,7 +3098,6 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
 
 
 def _unit_scoped_plan(pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema]) -> PlannerPlan:
-    """`scoped_plan` with a unit row in current US dollars, which its dataset cites."""
     scoped = scoped_plan(pin, scope, schemas=schemas)
     row = Decision(
         slot=f"user_unit_{pin}",
@@ -3513,9 +3124,6 @@ def _unit_scoped_plan(pin: str, scope: dict[str, Any], *, schemas: list[ToolSche
 
 
 def _unit_scoped_state(plan: PlannerPlan, scope: dict[str, Any], pin: str) -> dict[str, Any]:
-    """The state of a turn paused on `plan`, whose one dataset pins `pin`,
-    US health aid to Africa read with `scope` in current US dollars, which
-    the user's unit answer chose."""
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, "scope": scope}
     )
@@ -3540,8 +3148,6 @@ def _unit_scoped_state(plan: PlannerPlan, scope: dict[str, Any], pin: str) -> di
 
 
 def _in_usd(part: Mapping[str, Any], constant_years: tuple[int, int]) -> dict[str, Any]:
-    """`part` served in current US dollars, listing constant US dollars at the first
-    and last of `constant_years` on its unit axis, each with its ready route 5 edit."""
     dataset = part["dataset"]["id"]
     served = copy.deepcopy(dict(part))
     served["names"] = [
@@ -3575,12 +3181,9 @@ def _in_usd(part: Mapping[str, Any], constant_years: tuple[int, int]) -> dict[st
 
 
 class _ScopeUnitSearch(Route5Edits):
-    """data-mcp's `resolve_definition` run in process (`DataMcpDefinitions`) over
-    dfo-apis' `/v2` routes (`SearchStub`), whose route 5 answers each edit as
-    `Route5Edits` does.
-
-    `edits` holds each route 5 body posted, in order, and `stored_as` gives the id
-    route 5 stored one under."""
+    """`resolve_definition` run in process over dfo-apis' `/v2` routes, whose route 5 answers each
+    edit as `Route5Edits` does.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -3589,11 +3192,9 @@ class _ScopeUnitSearch(Route5Edits):
 
     @property
     def edits(self) -> list[dict[str, Any]]:
-        """Each route 5 body posted, in order."""
         return self.search.edited()
 
     def stored_as(self, body: Mapping[str, Any]) -> str:
-        """The id route 5 stored the edit `body` under."""
         return self._stored[json.dumps(body, sort_keys=True)]
 
     @override
@@ -3615,10 +3216,6 @@ class _ScopeUnitSearch(Route5Edits):
 def _scope_unit_search(
     scope: dict[str, Any], *, constant_years: tuple[int, int] = (2000, 2023), net: str = ""
 ) -> _ScopeUnitSearch:
-    """`_ScopeUnitSearch` holding the datasets of `scope` and its sector switch
-    (`switch_datasets`): the switched dataset in US dollars (`_in_usd`), and, with
-    `net`, the net count beside its own as a dataset of its own, also in US dollars, each
-    converting to US dollars over `constant_years` on route 7 (`usd_currency`)."""
     search = _ScopeUnitSearch()
     base, switched = switch_datasets(scope)
     part = _in_usd(switched.part, constant_years)
@@ -3652,12 +3249,7 @@ def _scope_unit_search(
 async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_to(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The user's unit answer holds US health aid to Africa in current US
-    dollars. The card's sector row switches it to CRS 120 and 130 through
-    route 5. A switch of the unit row to constant 2023 US dollars then posts
-    the ready edit the switched dataset lists for that unit, so the scope switched
-    to stands, re-pins the requirement to the dataset route 5 stores, and holds that
-    dataset's part as the pin's source, which the revision's discovery reads."""
+    """The unit edit is the one the switched dataset lists, or the switch of scope would be lost."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     plan = _unit_scoped_plan(pin, scope, schemas=real_schemas)
@@ -3695,8 +3287,7 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
     revised = PlannerPlan.model_validate_json(state["plan"])
     (dataset,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
     assert (dataset.source_spec_id, dataset.unit) == (read_spec, Unit(**_USD_2023))
-    # The revision's discovery reads the re-pinned dataset from the block
-    # held for it, as it reads the sector switch's.
+    # The revision's discovery reads the re-pinned dataset from this block.
     held = _resolve_pin_block(_PinRecords(cast(Any, state)), plan=revised, requirement=dataset)
     assert held is not None and held[0]["spec_id"] == read_spec
 
@@ -3704,13 +3295,9 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
 async def test_a_unit_row_switch_after_a_scope_and_a_count_switch_keeps_both(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The user's unit answer holds US health aid to Africa in current US
-    dollars. The card's sector row switches it to CRS 120 and 130 through
-    route 5, and its count row then to the net count the switched dataset lists
-    beside its own, a dataset of its own holding the sector switched to. A switch
-    of the unit row to constant 2023 US dollars stores the net count in that unit
-    through route 5, so both switches stand, and re-pins the requirement to the
-    dataset route 5 stores."""
+    """The net count is the one the switched dataset lists, so the unit edit from it keeps both
+    switches.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     plan = _unit_scoped_plan(pin, scope, schemas=real_schemas)
@@ -3731,7 +3318,6 @@ async def test_a_unit_row_switch_after_a_scope_and_a_count_switch_keeps_both(
         assert "switch_failed" not in by_scope.output, by_scope.output.get("switch_failed")
         switched = SearchReading.model_validate(state[ORCHESTRATOR_SEARCHES_KEY][-1])
         assert switched.spec_id == new_pin
-        # The count row admission writes for the switched pin.
         scoped = PlannerPlan.model_validate_json(state["plan"])
         count_slot = search_pin_slot(new_pin)
         counted = Decision(
@@ -3794,8 +3380,7 @@ async def test_a_unit_row_switch_after_a_scope_and_a_count_switch_keeps_both(
     assert (moved.source_spec_id, moved.unit) == (search.stored_as(in_unit), Unit(**_USD_2023))
 
 
-# The keys beside the plan in an `approve` pause's payload that a release
-# reading no unit rows takes out before reading the rest as a plan.
+# A release reading no unit rows takes these out before reading the rest as a plan.
 _OLDER_CARD_KEYS = (
     "summary",
     "revision",
@@ -3810,12 +3395,9 @@ _OLDER_CARD_KEYS = (
 async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_into(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The user's unit answer holds US health aid to Africa in current US
-    dollars, and the card's sector row switches it to CRS 120 and 130, whose
-    dataset lists constant US dollars up to base year 2020 alone on its unit axis.
-    The card offered with the switched plan offers that range on the unit row,
-    starting on the unit the plan states, beside a pause that holds the
-    plan card alone."""
+    """The switched dataset lists constant US dollars up to base year 2020 alone. The pause keeps
+    the plan card alone.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     plan = _unit_scoped_plan(pin, scope, schemas=real_schemas)
@@ -3840,8 +3422,6 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
     (currency,) = unit["currencies"]
     assert (currency["code"], currency["base_years"][-1]["to"]) == ("USD", 2020)
     assert unit["start"] == {**_USD, "base_year": None}
-    # The stored pause is the plan card alone, which a release reading no
-    # unit rows still reads back as a plan.
     PlannerPlan.model_validate(
         {key: value for key, value in card.payload.items() if key not in _OLDER_CARD_KEYS}
     )
@@ -3850,10 +3430,7 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
 def test_a_card_whose_unit_offers_cannot_be_built_pauses_with_no_unit_picker(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The plan card's unit row offers a switch. When building that offer
-    raises, the card still pauses for approval, unchanged, with no offer
-    recorded beside it, so its unit row shows no picker, and the error is
-    logged with the card's revision."""
+    """The card still pauses for approval, and the error is logged with the card's revision."""
     plan = _unit_plan()
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
     shown = node_ctx(state=_unit_state(plan))
@@ -3874,10 +3451,6 @@ def test_a_card_whose_unit_offers_cannot_be_built_pauses_with_no_unit_picker(
 
 
 async def test_a_unit_row_switch_reads_the_count_picked_beside_the_unit_again() -> None:
-    """The user picked the net count beside the unit answer, so Search read
-    the net count in the part's place, and the plan pins that read. A switch
-    of the unit stores the net count's read in the new unit through route 5, not
-    the gross part."""
     base = _unit_plan(recent=_READ_RECENT_NET)
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
     state = _unit_state(plan, parts=(FK_GROSS,), recent=_READ_RECENT_NET)
@@ -3894,10 +3467,9 @@ async def test_a_unit_row_switch_reads_the_count_picked_beside_the_unit_again() 
 async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_approves(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
-    """A plan card stored before unit questions had a row of their own
-    states a part's whole unit under the part's prices slot. A switch of
-    that row is refused for good with nothing asked of Search, the plan is
-    offered unchanged, and approving it goes on."""
+    """The card was stored before unit questions had a row, and states a part's whole unit under its
+    prices slot.
+    """
     slot = f"user_prices_{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     unit_row = _unit_plan(slot=slot).decisions[0]
@@ -3962,13 +3534,9 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
 async def test_a_unit_row_switch_reads_a_window_the_planner_pinned_itself(
     on_record: bool,
 ) -> None:
-    """Besides the question's two windows, the plan reads the measure over
-    2010-2024 from a series the planner pinned itself, in constant 2023 US
-    dollars, which the user's answer holds too. A switch to current US
-    dollars reads that window from its own block as it reads the question's
-    windows, and re-pins each requirement to its own series' read. A window
-    whose series is not on record refuses the switch for good before Search
-    is asked."""
+    """The user's answer covers that window too. A window with no series on record refuses the
+    switch for good.
+    """
     base = _unit_plan()
     (recent, early) = base.evidence_requirements
     assert isinstance(recent, DatasetRequirement)

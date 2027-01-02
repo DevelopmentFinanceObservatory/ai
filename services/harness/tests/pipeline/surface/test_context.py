@@ -1,6 +1,3 @@
-"""`harness.pipeline.surface.context.shared_work_context`: work several requests join
-holds nothing of the request that started it."""
-
 from __future__ import annotations
 
 import contextvars
@@ -18,8 +15,7 @@ _ABSENT = object()
 
 
 def _module_context_vars() -> dict[str, contextvars.ContextVar[Any]]:
-    """Every module-level ContextVar of the workspace's source packages, by its
-    defining module and name, with fastmcp's request context beside them."""
+    """The workspace's module-level ContextVars, and fastmcp's request context."""
     found: dict[int, tuple[str, contextvars.ContextVar[Any]]] = {}
     for root in ("common", "harness", "data_mcp", "analysis_mcp"):
         package = importlib.import_module(root)
@@ -33,7 +29,6 @@ def _module_context_vars() -> dict[str, contextvars.ContextVar[Any]]:
 
 
 def _read(context: contextvars.Context, variable: contextvars.ContextVar[Any]) -> Any:
-    """What `variable` reads in `context`: its value, else its own default, else `_ABSENT`."""
     try:
         return context.run(variable.get)
     except LookupError:
@@ -41,9 +36,7 @@ def _read(context: contextvars.Context, variable: contextvars.ContextVar[Any]) -
 
 
 def test_shared_work_holds_nothing_of_its_starter() -> None:
-    """With every ContextVar set by the starter, each one reads inside shared work what
-    it reads in a fresh context, except the shared-work mark and the surface, which
-    the context sets itself. No span of the starter is current there."""
+    """The exceptions are the shared-work mark and the surface, which the context sets itself."""
     variables = _module_context_vars()
     # A floor, so a walk that found nothing cannot pass.
     assert len(variables) >= 40, len(variables)

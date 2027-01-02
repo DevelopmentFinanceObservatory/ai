@@ -35,15 +35,12 @@ if TYPE_CHECKING:
 
 class KeyChecks(BuildBase):
     def _open_axes_unkept(self: Build, op_id: str, read: ResolvedShape) -> list[OpenEntityAxis]:
-        """The open axes of the retrieval `op_id` reads through filters that `read` keeps no column of.
+        """The open axes of the retrieval `op_id` reads through filters alone that `read` keeps no
+        column of.
 
-        A retrieval returns a row for each member of every axis its source
-        leaves open, while its shape keeps only the columns its requirement
-        names or covers with `across` (`harness.pipeline.compilation.shapes`). An open axis
-        outside those, holding several members or an uncounted number,
-        repeats each kept entity once per member of it. Empty when `op_id`
-        reads no retrieval through filters alone, since an aggregate, a growth
-        or a two-sided step leaves one row per key.
+        A retrieval returns a row for each member of every open axis, so one outside the kept
+        columns, with several members or an uncounted number, repeats each kept entity once per
+        member.
         """
         retrieve_id = self._through_filters(op_id)
         source = self.sources.get(retrieve_id)
@@ -57,30 +54,24 @@ class KeyChecks(BuildBase):
         ]
 
     def _check_key_axes(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
-        """Report a side whose key cannot resolve to a literal column.
+        """Report a side whose key cannot resolve to a literal column, or hand an un-keyed or doubly
+        keyed division to its check.
 
-        `SHARE_KEY_UNKNOWN` for a share, `QUOTIENT_KEY_UNKNOWN` for a quotient.
-
-        Each side is looked up under the phrase `keyed_axes` keys it by.
-        `harness.plan.shapes.rules.rejects` refuses the same fact at the shape level
-        (`INPUT_SHAPE_UNSUPPORTED`, by plan-vocabulary role phrase); this
-        states it at the column-resolution level `_key_arguments` depends
-        on.
-
-        With no `axis` at all, `_check_needs_axis` takes over: an un-keyed
-        division still has to make sense on its own terms. With both sides
-        keyed, `_check_keys_overlap` reads the members the two keys hold.
+        `harness.plan.shapes.rules.rejects` refuses the same fact by role phrase. This states it at
+        the column level `_key_arguments` depends on.
         """
         if operation.axis is None:
             self._check_needs_axis(operation)
             return
         self._check_keys_overlap(operation)
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
-        for (name, side), axis in zip(sides, keyed_axes(operation), strict=True):
+        for (name, side), axis in (
+            (side, axis)
+            for side, axes in zip(sides, keyed_axes(operation), strict=True)
+            for axis in axes
+        ):
             resolved = self.shapes.get(side.input)
-            if axis is None or resolved is None:
-                continue
-            if role_named(resolved.columns, axis) is not None:
+            if resolved is None or role_named(resolved.columns, axis) is not None:
                 continue
             roles = axis_phrases(resolved.columns)
             self._issue(
@@ -93,51 +84,37 @@ class KeyChecks(BuildBase):
             )
 
     def _check_keys_overlap(self: Build, operation: ShareOfOperation | QuotientOfOperation) -> None:
-        """Report `KEYS_DISJOINT` when two keyed sides hold no entity in common.
+        """Report `KEYS_DISJOINT` when two keyed sides have no entity in common, so the division
+        would pair nothing.
 
-        A division keyed on both sides pairs each numerator key with the
-        denominator's entry for the same entity, so two key columns sharing
-        none pair nothing (`quotient_of_no_key_matched`). Each side's members
-        are the refs its source resolves under its key column that still
-        reach the side (`_key_members`). A side whose key column is open, or
-        whose members cannot be read, is left to analysis-mcp.
+        A side whose key column is open, or whose members cannot be read, is left to analysis-mcp.
         """
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        if numerator_axis is None or denominator_axis is None:
-            return
-        numerator = self._key_members(operation.numerator, numerator_axis)
-        denominator = self._key_members(operation.denominator, denominator_axis)
-        if not numerator or not denominator or numerator.keys() & denominator.keys():
-            return
-        self._issue(
-            CompileIssueCode.KEYS_DISJOINT,
-            f"operation {operation.id!r} divides key by key, and its numerator holds "
-            f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
-            f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
-            "on both sides, so nothing would be divided",
-            operation_id=operation.id,
-        )
+        for numerator_axis, denominator_axis in zip(*keyed_axes(operation), strict=False):
+            numerator = self._key_members(operation.numerator, numerator_axis)
+            denominator = self._key_members(operation.denominator, denominator_axis)
+            if not numerator or not denominator or numerator.keys() & denominator.keys():
+                continue
+            self._issue(
+                CompileIssueCode.KEYS_DISJOINT,
+                f"operation {operation.id!r} divides key by key, and its numerator holds "
+                f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
+                f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
+                "on both sides, so nothing would be divided",
+                operation_id=operation.id,
+            )
 
     def _key_members(self: Build, side: Side, axis: str) -> dict[str, str]:
-        """The label of each entity `side` holds under the column `axis` keys it by, by ref.
-
-        Empty when the key resolves to no column, the column is open, or its
-        source is missing. The members are those the column's source
-        resolves, narrowed by any upstream filter (`_retained_labels`) and by
-        the entity the side itself names.
-        """
         role = self._key_column(side, axis)
         return {} if role is None else self._column_members(side.input, role, side=side)
 
     def _column_members(
         self, op_id: str, role: ResolvedRole, *, side: Side | None = None
     ) -> dict[str, str]:
-        """The label of each entity the frame at `op_id` holds under `role`'s column, by ref.
+        """The label of each entity the frame at `op_id` has under `role`'s column, by ref, after
+        upstream filters and the entity `side` names.
 
-        Empty when the column is open or its source is missing. The members
-        are those the column's source resolves, narrowed by any upstream
-        filter (`_retained_labels`) and by the entity `side`, when given,
-        names. Of an open column they are those a filter keeps (`_kept_members`).
+        Empty when its source is missing. An open column gives only those a filter keeps, and is
+        empty without one.
         """
         source = self._role_source(role)
         if source is not None and (kept := self._kept_members(op_id, role)) is not None:
@@ -155,14 +132,10 @@ class KeyChecks(BuildBase):
         }
 
     def _check_join_keys_overlap(self, operation: JoinOperation) -> None:
-        """Report `KEYS_DISJOINT` when a join key's two columns hold no entity in common.
+        """Report `KEYS_DISJOINT` when a join key's two columns have no entity in common.
 
-        analysis-mcp matches a key pair by value (`harness.plan.shapes.rules.join_key_pairs`),
-        so WHO's Kenya on `observationAbout` against CRS's Uganda on
-        `destination` matches no row. Each side's members are the refs its
-        source resolves under the key column that still reach the join
-        (`_column_members`). An open column, or one whose members cannot be
-        read, is left to analysis-mcp.
+        analysis-mcp matches a key pair by value, so Kenya on one side matches no row of Uganda on
+        the other. An open column, or one whose members cannot be read, is left to it.
         """
         left = self.shapes.get(operation.left)
         right = self.shapes.get(operation.right)
@@ -186,15 +159,11 @@ class KeyChecks(BuildBase):
             return
 
     def _check_join_keys_unique(self, operation: JoinOperation) -> None:
-        """Report `INPUT_SHAPE_UNSUPPORTED` when a side holds several entities on a column outside its keys.
+        """Report `INPUT_SHAPE_UNSUPPORTED` when a side has several entities on a column outside its
+        keys, since analysis-mcp refuses a key that repeats (`role_ambiguous`).
 
-        analysis-mcp joins one row per key on each side, and refuses a key
-        that repeats (`role_ambiguous`). `harness.plan.shapes.rules.rejects` refuses a
-        breakdown or an open party outside the keys. It cannot refuse a named
-        role, since the plan does not count the entities it names. Here the
-        resolved members do (`_column_members`): Germany and France as
-        donors beside Kenya as recipient, joined on the recipient alone,
-        repeat each key twice.
+        `harness.plan.shapes.rules.rejects` cannot refuse this for a named role, since the plan does
+        not count the entities it names.
         """
         left = self.shapes.get(operation.left)
         right = self.shapes.get(operation.right)
@@ -227,23 +196,12 @@ class KeyChecks(BuildBase):
                 return
 
     def _check_needs_axis(self, operation: ShareOfOperation | QuotientOfOperation) -> None:
-        """Report an un-keyed numerator that still carries several members.
+        """Report an un-keyed numerator that still has several members, which the division would sum
+        into one figure for nobody in particular.
 
-        `SHARE_AXIS_REQUIRED` for a share, `QUOTIENT_AXIS_REQUIRED` for a
-        quotient.
-
-        `numerator.entity` narrows a whole side to one series by itself, so
-        this reads only a numerator left unnarrowed that way. It counts the
-        members the numerator's own chain still carries under each role
-        (`_retained_member_count`), after any upstream filter, and not the
-        role dimensions: a numerator can carry one column, `observationAbout`
-        say, and still hold several members under it. A numerator filtered
-        down to one entity needs no axis.
-
-        Left with more than one, an un-keyed division sums every member into
-        one figure for nobody in particular. Over an equally un-keyed
-        denominator of the same members a share is 1 at every period. Naming
-        an axis lets the numerator answer for each member.
+        It counts the members that reach the numerator after any filter, and not the role columns,
+        since one column can have several members. A numerator that names an entity is one series
+        already.
         """
         if operation.numerator.entity is not None:
             return
@@ -271,25 +229,12 @@ class KeyChecks(BuildBase):
         )
 
     def _retained_member_count(self, op_id: str, role: ResolvedRole) -> int:
-        """How many distinct members of `role` still reach `op_id`, after any upstream filter.
+        """How many distinct members of `role` still reach `op_id`.
 
-        Starts from every label `role`'s own source resolves under its
-        column, then walks the chain back to its retrieval, through each
-        single-input operation and from a `share_of` or `quotient_of` to its
-        numerator, whose key column the result carries. It narrows
-        that set by who a sum on the way leaves out, by the entity a dividing
-        verb's numerator names and by the tightest `EntityIn` predicate any
-        `FilterOperation` along the way names for it -- by the predicate's
-        own `role` phrase, or, unqualified, by resolving each of its names
-        against `role`'s source the way
-        `harness.pipeline.compilation.shapes._resolved_narrowed_roles` does. A predicate that still
-        leaves several labels standing pools exactly as meaninglessly as no filter
-        at all, so this counts what remains rather than trusting a filter's
-        mere presence.
-
-        An open entity axis counts the members its source states, which
-        `harness.pipeline.evidence.entities.open_axes_for` admits only when counted, or
-        those a filter keeps of it (`_kept_members`).
+        The count is narrowed by who a sum on the way leaves out, by the entity a dividing verb's
+        numerator names and by the tightest filter. A filter that leaves several labels pools as
+        meaninglessly as no filter, so this counts what remains and does not trust a filter's
+        presence.
         """
         if (kept := self._kept_members(op_id, role)) is not None:
             return len(kept)
@@ -299,7 +244,6 @@ class KeyChecks(BuildBase):
         return len(self._retained_labels(op_id, role))
 
     def _retained_labels(self, op_id: str, role: ResolvedRole) -> set[str]:
-        """The case-folded labels of `role` that still reach `op_id`; see `_retained_member_count`."""
         source = self._role_source(role)
         if source is None:
             return set()
@@ -317,7 +261,6 @@ class KeyChecks(BuildBase):
                 gone = {ref for node in nodes for ref in node.parties}
                 retained -= {e.label.casefold() for e in source.entities if e.ref in gone}
             if isinstance(operation, ShareOfOperation | QuotientOfOperation):
-                # A dividing verb's result carries its numerator's key column.
                 retained = _narrowed_by_side(operation.numerator, role, source, retained)
                 op_id = operation.numerator.input
                 continue
@@ -327,8 +270,9 @@ class KeyChecks(BuildBase):
         return retained
 
     def _kept_members(self, op_id: str, role: ResolvedRole) -> tuple[LeftOut, ...] | None:
-        """The members the filters on the way to `op_id` keep of `role`, a side its source
-        leaves open (`harness.plan.terms.records.MemberIn`); `None` where none narrows it."""
+        """The members the filters on the way to `op_id` keep of `role`, a side its source leaves
+        open, or `None` where none narrows it.
+        """
         kept: tuple[LeftOut, ...] | None = None
         seen: set[str] = set()
         while (operation := self.operations.get(op_id)) is not None and op_id not in seen:
@@ -347,12 +291,10 @@ class KeyChecks(BuildBase):
         return kept
 
     def _role_source(self, role: ResolvedRole) -> SelectedSource | None:
-        """The source the retrieval of `role`'s own requirement selected."""
         retrieve_id = self._retrieve_by_requirement.get(role.requirement_id)
         return self.sources.get(retrieve_id) if retrieve_id is not None else None
 
     def _open_axis_of(self, role: ResolvedRole) -> OpenEntityAxis | None:
-        """The open entity axis of `role`'s source on `role`'s column, or `None` when it is not open."""
         source = self._role_source(role)
         if source is None:
             return None
@@ -363,14 +305,11 @@ class KeyChecks(BuildBase):
 def _narrowed_by_filter(
     operation: FilterOperation, role: ResolvedRole, source: SelectedSource, retained: set[str]
 ) -> set[str]:
-    """`retained`, narrowed by `operation`'s own `EntityIn` predicates that name `role`.
+    """`retained`, narrowed by `operation`'s `EntityIn` predicates that name `role`.
 
-    A predicate stating its own `role` narrows `retained` only when that
-    phrase names `role` (`harness.plan.shapes.rules.roles_named`); an unqualified one narrows it
-    only for the names that resolve onto `role.column` -- a column-for-column mirror of
-    `harness.pipeline.compilation.shapes._resolved_narrowed_roles`, which only proves *that* a
-    predicate narrows a column, not *by how much*. A predicate naming
-    nothing that resolves here leaves `retained` untouched.
+    A predicate with a `role` narrows only when that phrase names this one, and an unqualified one
+    only for the names that resolve onto `role.column`. It must match columns as
+    `harness.pipeline.compilation.shapes._resolved_narrowed_roles` does.
     """
     for predicate in operation.predicates:
         if not isinstance(predicate, EntityIn):
@@ -392,8 +331,6 @@ def _narrowed_by_filter(
 def _member_labels(
     names: Sequence[str], phrase: str | None, role: ResolvedRole, source: SelectedSource
 ) -> set[str]:
-    """The case-folded labels of the parties `names` name on `role`'s column, a set's
-    published total or own members (`own_parties`)."""
     return {
         member.label.casefold()
         for name in names
@@ -405,7 +342,6 @@ def _member_labels(
 def _narrowed_by_side(
     side: Side, role: ResolvedRole, source: SelectedSource, retained: set[str]
 ) -> set[str]:
-    """`retained`, narrowed to the entity `side` names when `source` resolves it onto `role`'s column."""
     if side.entity is None:
         return retained
     named = _member_labels((side.entity,), None, role, source)

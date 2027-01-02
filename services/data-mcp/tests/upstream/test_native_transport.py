@@ -30,8 +30,8 @@ async def test_native_wire_rejects_legacy_destination_before_sending(redirect: b
         )
 
     async with _client(reply, settings=_settings(live_refresh_principal="read")) as client:
-        # The production client hands redirects back to callers. The guard must also
-        # run at each send if the underlying transport is told to follow them.
+        # The guard must also run at each send if the underlying transport is told to follow
+        # redirects.
         client._client.follow_redirects = redirect
         with pytest.raises(UpstreamError) as refused:
             await client.request("GET", _V2 if redirect else destination, route=_V2)

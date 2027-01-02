@@ -1,5 +1,3 @@
-"""The trace schema: opaque upstream mapping plus the toolkit's own fields."""
-
 from __future__ import annotations
 
 import pytest
@@ -49,10 +47,6 @@ def test_a_malformed_identity_field_is_refused(field: str, value: object) -> Non
 
 
 def test_trace_round_trips_through_the_common_trace_codec() -> None:
-    """`Trace` registers with `common.materialisation`'s codec registry at
-    import time (`analysis_mcp.frames.trace`'s own registration call), so a
-    durable store built on that registry can persist and recover a `Trace`
-    without either module depending on the other's concrete type."""
     trace = _minimal_trace()
 
     record = encode_trace(trace)
@@ -64,8 +58,6 @@ def test_trace_round_trips_through_the_common_trace_codec() -> None:
 
 
 def test_decode_trace_defaults_a_record_written_before_exclusions_and_time_existed() -> None:
-    """A record an earlier deploy wrote, before `Trace` grew `exclusions` and
-    `time`, still decodes -- `decode_trace` fills both from their own defaults."""
     record = encode_trace(_minimal_trace())
     del record["trace"]["exclusions"]
     del record["trace"]["time"]
@@ -78,8 +70,6 @@ def test_decode_trace_defaults_a_record_written_before_exclusions_and_time_exist
 
 
 def test_decode_trace_ignores_a_member_no_field_names() -> None:
-    """A record carrying a member no field on `Trace` names decodes too --
-    the lenient decode shape drops it rather than refusing the whole record."""
     trace = _minimal_trace()
     record = encode_trace(trace)
     record["trace"]["a_future_deploy_added_this"] = "unrecognised"
@@ -91,8 +81,6 @@ def test_decode_trace_ignores_a_member_no_field_names() -> None:
 
 
 def test_decode_trace_reads_a_record_stored_with_composed_stat_vars() -> None:
-    """A record stored while `Trace` carried `composed_stat_vars` decodes, without
-    the member."""
     trace = _minimal_trace()
     record = encode_trace(trace)
     record["trace"]["composed_stat_vars"] = [
@@ -160,8 +148,6 @@ def test_decode_trace_reads_a_record_stored_without_steps_as_none() -> None:
     [("financingProvider", True), ("financing_provider", False), ("FinancingProvider", False)],
 )
 def test_a_pooled_count_names_a_lower_camel_case_role(role: str, accepted: bool) -> None:
-    """The role pattern is the kit's, so a role apis' door would refuse is refused
-    here first."""
     entry = {"reason": "party_total", "count": 3, "of": "pooled_entities", "role": role}
     if accepted:
         assert LeftOut.model_validate(entry).role == role

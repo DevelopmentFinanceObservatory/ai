@@ -1,58 +1,11 @@
 """Whether a card's unit, years or places can change, and the pieces that change it.
 
-A card can change when it draws the frame of one `get_data` retrieval: its
-frame is that retrieval's own, not a frame an analysis step derived from it.
-The card's `provenance.inputs[0]` names the spec the retrieval served. A
-retrieval that read the dataset route 5 stores for an edit of the spec Search
-answered draws that copy (`UnitCard.dataset_id`), and the card reads the Search
-block of the spec it copies, with the places the copy binds
-(`UnitCard.places`), read back from the copy's definition (`unit_card`).
+A card can change when it draws one `get_data` retrieval's frame, or one sum of it by year. Each
+change edits the dataset the card draws, which can be route 5's copy of the spec Search answered, so
+a change of one axis keeps what an earlier one set on another.
 
-The unit can change when the part the spec's block keeps lists other units
-(`harness.cards.units.offer.unit_offer`). The years can change when the card
-draws more than one and the spec holds data over more than one
-(`card_changes`). The places of a role can change when the role binds places;
-the places it can change to are read from Search only when asked
-(`harness.cards.units.place_options`).
-
-A unit change resubmits the spec in the new unit
-(`harness.cards.units.switch.resubmit_unit`). A change of years or places is a route
-5 edit of the dataset the card draws (`harness.cards.units.moves.ChangeMove.edit`).
-Either fetches with the arguments that shaped the card's frame and redraws the card
-on the new frame in its slot (`harness.studio.edit.change.change_events`).
-Those arguments are read off the retrieval's version result (`retrieval_arguments`):
-a plain read, with the places' types when its frame carries them. A stored lineage
-holds version results only (`harness.turn.conversation.store.convert`), and one that
-does not is a defect the read raises on.
-
-A card on a derived frame can change its years and places when the frame is
-one sum of one retrieval by year: its lineage is that one retrieval, and the
-recipe dfo-apis' analysis runner stored with the frame is one `aggregate` node
-with `aggregation` `sum` over that retrieval's frame, no rolling anchor, the
-period among its `group_by` columns, and no parameter outside those the
-verb takes (`summed_frame`, read when the card is drawn by
-`read_summed_frame`). Recognition reads only that lineage and recipe. A change
-fetches the retrieval over the new scope, calls `aggregate` again with the
-parameters the recipe recorded and the new frame, and redraws the card on the
-sum (`harness.studio.edit.change.change_events`). Its unit cannot change. A role whose
-frame column the sum keeps (`group_by`) changes as a plain card's does. A
-role whose column the sum adds up changes only while the card shows one place
-for it, one place at a time, so the sum still runs over that one place; with
-several places shown it offers no change, since other places would give
-another sum under the same title. A role the sum leaves a member out of offers
-none either, since the place picked could be the one left out. Every other derived frame offers no change.
-
-`UnitCard` is what the conversation keeps with such a card, under
-`CARD_UNIT_KEY` on its stored entry: the spec_id whose Search block it reads, those
-arguments and the dataset it draws. Each change edits the dataset the card draws,
-so a change of one axis keeps what an earlier change set on another. No model reads
-it. A card on a sum is stored with its `get_data` arguments under `summed`, beside
-the sum it replays, so a release that reads no sum finds no arguments and offers the
-card no change. Any other card drawing a copy is stored with its arguments under
-`scoped` for the same reason: a release that reads no copy would fetch a unit change
-of the spec as stored. `UnitCard.from_json` also reads a record whose arguments sit
-at the top level. A version 1 record's `scope` is rewritten by the conversion
-(`harness.turn.conversation.store.convert`), and no reader here reads one.
+A card on a sum cannot change its unit. A role the sum adds up changes only while the card shows one
+place for it, since other places would give another sum under the same title.
 """
 
 from __future__ import annotations
@@ -89,39 +42,31 @@ from harness.plan.search.dataset_definition import DEFINITION_ROLES, definition_
 from harness.plan.search.part_reads import served_places
 from harness.plan.state.plan_slots import definition_unit_request
 
-# The key of a stored component entry holding its `UnitCard` as JSON. No
-# digest, listing or recall states it.
+# No digest, listing or recall states it.
 CARD_UNIT_KEY = "unit_card"
 
 logger = logging.getLogger(__name__)
 
 
-# The parameters `aggregate` takes besides its frame
-# (`analysis_mcp.opspec.models.AggregateOpSpec`). A recorded step naming another is
-# one this module cannot call again as recorded.
+# The parameters `aggregate` takes besides its frame (`analysis_mcp.opspec.models.AggregateOpSpec`).
+# A recorded step naming another cannot be called again.
 _AGGREGATE_PARAMETERS = frozenset(
     {"aggregation", "group_by", "unit", "allow_sparse_breakdowns", "leave_out"}
 )
 
-# The members of a root's recorded mint scope a change's `get_data` scope
-# states again (`data_mcp.get_data.models.GetDataScope`).
+# The members of a recorded mint scope that a change's `get_data` scope states again.
 _ROOT_SCOPE_MEMBERS = frozenset({"entities", "window", "facets"})
 
 
 @dataclass(frozen=True)
 class SummedFrame:
-    """The one `aggregate` call a card's derived frame was computed by, as
-    dfo-apis' analysis runner recorded it in the frame's recipe: the frame it
-    gave (`frame`), the retrieval frame it read, as the runner recorded it
-    (`root`), and the pair the data API serves that retrieval under
-    (`served`), each as `(spec_id, content_version)`, and the parameters it
-    was called with besides the frame, as recorded (`summed_frame`). For a
-    frame minted with extra columns, `root`, the served pair and the frame
-    key the card's lineage holds the retrieval under all differ. Only the
-    served pair names the retrieval on both sides, and only it can be
-    described (`ProvenanceInput.served_ref`). `parameters` are the arguments the
-    tool takes (`analysis_mcp.opspec.models.tool_arguments`), without what
-    dfo-apis filled in on the recorded ones."""
+    """The one `aggregate` call a card's derived frame was computed by.
+
+    `root` is the retrieval frame as the runner recorded it, and `served` the pair the data API
+    serves it under. They can differ from each other and from the lineage's key, and only `served`
+    names the retrieval on both sides and can be described. `parameters` leave out what dfo-apis
+    filled in.
+    """
 
     frame: tuple[str, str]
     root: tuple[str, str]
@@ -130,12 +75,10 @@ class SummedFrame:
 
     @property
     def group_by(self) -> tuple[str, ...]:
-        """The frame columns the sum keeps apart."""
         return tuple(self.parameters.get("group_by") or ())
 
     @property
     def left_out_columns(self) -> frozenset[str]:
-        """The frame columns the sum leaves a member out of."""
         return frozenset(one["column"] for one in self.parameters.get("leave_out") or ())
 
     def as_json(self) -> dict[str, Any]:
@@ -148,7 +91,6 @@ class SummedFrame:
 
     @classmethod
     def from_json(cls, stored: Any) -> SummedFrame | None:
-        """The `SummedFrame` `as_json` wrote, or `None` for anything else."""
         if not isinstance(stored, Mapping):
             return None
         frame, root = _pair(stored.get("frame")), _pair(stored.get("root"))
@@ -159,8 +101,6 @@ class SummedFrame:
 
 
 def _pair(value: Any) -> tuple[str, str] | None:
-    """`value` as a `(spec_id, content_version)` pair: a two-item list or a
-    `{spec_id, content_version}` mapping of non-empty strings."""
     if isinstance(value, Mapping):
         value = [value.get("spec_id"), value.get("content_version")]
     if isinstance(value, list | tuple) and len(value) == 2:
@@ -173,15 +113,9 @@ def _pair(value: Any) -> tuple[str, str] | None:
 def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum by year
     recipe: Mapping[str, Any], frame: tuple[str, str]
 ) -> SummedFrame | None:
-    """The sum `recipe`, the recipe dfo-apis' analysis runner stored for the
-    derived frame `frame` (`harness.cards.frames.legacy.derived.derived_recipe`), records:
-    `None` unless its tree is one `aggregate` node with `aggregation` `sum`
-    whose one input is the root node of its one root (`{"frame", "root"}` in
-    `common.apis.recipe`), its `group_by` keeps the period, it names no parameter
-    `aggregate` does not take, it pins no unit but by ref (a change binds the
-    pinned unit on its refetch, `root_facets`), it has no rolling anchor, and
-    its root was minted with no scope member a `get_data` scope does not
-    state, under a stored pair (`frame`) and a served one (`dataset`)."""
+    """The sum `recipe` records, or `None` when it is not one sum by year of one retrieval that can
+    be called again as recorded.
+    """
     tree, roots = recipe.get("tree"), recipe.get("roots")
     if recipe.get("anchor") is not None or not isinstance(tree, Mapping):
         return None
@@ -220,14 +154,10 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
 
 
 async def read_summed_frame(lineage: CardLineage | None) -> SummedFrame | None:
-    """The sum a card drawn from `lineage` shows (`summed_frame`), read from
-    the recipe dfo-apis' analysis runner stored with its frame: one read, made
-    only for a derived (`ops_`) frame resting on one retrieval, which must be
-    the sum's root. The two are matched by the pair the data API serves the
-    retrieval under (`SummedFrame.served`), since the runner records the
-    frame it read under a pair of its own, which differs from the lineage's
-    frame key and from the store's pair. `None` for any other card, and when the
-    recipe cannot be read, so such a card offers no change."""
+    """The sum a card drawn from `lineage` shows, read from the stored recipe. `None` also when the
+    recipe cannot be read, so such a card offers no change. The recipe's root and the lineage
+    match only by the `served` pair, since each has the frame under another key.
+    """
     if lineage is None or len(lineage.lineage) != 1:
         return None
     frame = _pair(list(lineage.frame))
@@ -270,8 +200,7 @@ async def _sum_recipe_pair(
 
 
 def role_column(role: str) -> str:
-    """The frame column the places of an identity's `role` are served in: a
-    flow axis's party column, the place column, or the role's own name."""
+    """The frame column the places of `role` are served in."""
     axis = IDENTITY_KEY_AXES.get(role)
     if axis == "place":
         return PLACE_ROLE
@@ -280,60 +209,17 @@ def role_column(role: str) -> str:
 
 @dataclass(frozen=True)
 class UnitCard:
-    """A card that can change: the spec_id its Search block answers, the
-    `get_data` arguments, `spec_id` aside, that shaped its frame, the dataset it
-    draws where that is route 5's copy of the spec and not the spec itself
-    (`dataset_id`, `None` for the spec), the places that copy binds by the card's
-    role keys, refs bare, where they are not the block's (`places`), and the label
-    of each place a change of places set (`labels`, by ref), which the spec's Search
-    block does not name.
+    """A card that can change, with its encoding, fixed when it is drawn.
 
-    `spec_id` stays beside `dataset_id` because it names the base Search block a
-    change is admitted against (`apply_change` matches it), while `dataset_id` names
-    the dataset the card draws.
+    `spec_id` names the Search block a change is admitted against, and `dataset_id` the dataset
+    drawn where that is route 5's copy, with `places` and `years` for what the copy binds and the
+    block does not state. `facets` are bound on a change, so the data API elects none again; with
+    `facets_unread` a plain card offers no years or places, since nothing would keep them.
 
-    `single`, `drawn_year`, `roles`, `shown`, `facets` and `cut` are the
-    card's encoding, fixed when the card is drawn (`encoded`): whether it
-    shows one value per series, so its years change one at a time, and the
-    one year such a card draws, as the platform's drawn payload states it;
-    the roles whose places it can change, each with whether it takes
-    several, and the most places each can draw (`most`, the chart's own
-    limit, `harness.cards.charts.binding.chart_draws`); the places each role
-    draws, by ref, which can be fewer than its frame holds (`drawn_places`); the
-    facet each of `FACET_AXES` the drawn series share, by axis, which a change of
-    years or places binds so the data API elects none again (`drawn_facets`); and
-    whether its members are the largest ones `make_charts` ranked at one period, so
-    neither its years nor its places can change, since another year or place has
-    other largest members. A card whose record lacks them has `roles`, `shown` and
-    `facets` `None` and `cut` false, and offers no years or places
-    (`card_changes`), since whether it was cut cannot be read.
-
-    `years` are the first and last year, and the years between with no
-    figures, that the card's spec holds over the places its copy binds,
-    read from Search after a change of places (`ScopeYears`). The Search
-    block states the years of its own places only, so a card whose copy
-    binds other places offers years only from `years`, and only while they
-    describe its spec and places.
-
-    `nouns` is what the card's served data calls each role's places, by
-    role: `singular`, `plural` or both, as its retrieval's version dimensions
-    state them (`role_nouns`); `None` where it states none.
-
-    `total` is the sum the card's frame is, for a card on a sum of its one
-    retrieval (`SummedFrame`), `None` for a card on the retrieval's own
-    frame.
-
-    `left_out` is who the sum leaves out, as the card's title says it
-    (`harness.tools.charts.left_out_cards`), which a title built again states.
-    A card on a sum that leaves someone out and holds no such words offers no
-    change (`card_changes`).
-
-    `facets_unread` marks a card whose fact summary listed only some of its
-    series when it was drawn, so the facets it was counted in are not known
-    (`drawn_facets`). A card on the retrieval's own frame then offers no
-    change of years or places, since nothing would keep a change on those
-    facets. A card on a sum reads them from its retrieval's frame when it
-    changes (`harness.studio.edit.change`)."""
+    `roles`, `shown` and `facets` are `None` on a record that lacks them, which offers no years or
+    places. Nor does a card `cut` to its largest members, since another year or place has others, or
+    a sum that leaves someone out with no `left_out` words.
+    """
 
     spec_id: str
     args: dict[str, Any]
@@ -391,7 +277,6 @@ class UnitCard:
 
     @classmethod
     def from_json(cls, stored: Any) -> UnitCard | None:
-        """The `UnitCard` `as_json` wrote, or `None` for anything else."""
         if not isinstance(stored, Mapping):
             return None
         spec_id, args = stored.get("spec_id"), stored.get("args")
@@ -442,18 +327,16 @@ class UnitCard:
 
     @property
     def drawn(self) -> str:
-        """The dataset the card draws: its copy (`dataset_id`), else its spec."""
         return self.dataset_id or self.spec_id
 
     def fetch_args(self, spec_id: str, *, edit: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        """The `get_data` arguments that fetch `spec_id` as this card's frame
-        was fetched, under `edit`, route 5's `set` and `clear` of it (`EDIT_ARG`),
-        when given."""
+        """The `get_data` arguments that fetch `spec_id` as this card's frame was, under a route 5
+        `edit`.
+        """
         return {"spec_id": spec_id, **self.args, **({EDIT_ARG: dict(edit)} if edit else {})}
 
 
 def _read_places(stored: Any) -> dict[str, list[str]] | None:
-    """The `UnitCard.places` `as_json` wrote, `None` for anything else."""
     if not isinstance(stored, Mapping) or not stored:
         return None
     return {
@@ -465,10 +348,7 @@ def _read_places(stored: Any) -> dict[str, list[str]] | None:
 
 @dataclass(frozen=True)
 class ScopeYears:
-    """The years a spec holds over the places a card's copy binds, as Search
-    stated them (`harness.cards.units.switch.scope_years`): the first and last year
-    with data, the years between with none, and the spec and places they
-    describe (`entities`, by role, refs without the `dcid:` mark)."""
+    """`entities` are refs without the `dcid:` mark."""
 
     spec_id: str
     entities: dict[str, list[str]]
@@ -487,7 +367,6 @@ class ScopeYears:
 
     @classmethod
     def from_json(cls, stored: Any) -> ScopeYears | None:
-        """The `ScopeYears` `as_json` wrote, or `None` for anything else."""
         if not isinstance(stored, Mapping):
             return None
         spec_id, entities = stored.get("spec_id"), stored.get("entities")
@@ -512,12 +391,10 @@ class ScopeYears:
         )
 
 
-# The facet axes a frame carries a column for and a `get_data` scope binds
-# (`data_mcp.get_data.models.GetDataScope.facets`).
+# The facet axes a frame has a column for and a `get_data` scope binds.
 FACET_AXES = ("provenance", "measurementMethod", "unit")
 
-# The contract's facet key (`common.apis.edit.EditFacets`) of each frame column of
-# `FACET_AXES`.
+# The contract's facet key (`common.apis.edit.EditFacets`) of each frame column.
 FACET_KEYS: Final = {
     "provenance": "provenance",
     "measurementMethod": "measurement_method",
@@ -525,20 +402,15 @@ FACET_KEYS: Final = {
 }
 
 
-# A converted unit's coordinate text, `currency/prices[/base_year][/deflation_basis]`, as
-# dfo-apis' assembler writes a frame's converted `unit` cell
-# (`analysis_mcp.opspec.units.coordinate_text`). It names a conversion route 5 states
-# as `set.unit`, and no graph node a facet can bind.
+# Must match `analysis_mcp.opspec.units.coordinate_text`. It names a conversion route 5 states as
+# `set.unit`, and no graph node a facet can bind.
 _CONVERTED_UNIT = re.compile(
     r"(?P<currency>[A-Z]{3})/(?:current|constant/(?P<base_year>\d{4}))(?:/[a-z_]+)?"
 )
 
 
 def converted_unit(ref: object) -> dict[str, Any] | None:
-    """The route 5 unit (`common.apis.edit.EditUnit`) the unit coordinate `ref` names
-    when it is a converted unit's text (`_CONVERTED_UNIT`), `{"currency": "USD",
-    "prices": "constant", "base_year": 2024}`; `None` for a unit node or anything
-    else."""
+    """The route 5 unit a converted unit's text names, `None` for a unit node."""
     if not isinstance(ref, str):
         return None
     match = _CONVERTED_UNIT.fullmatch(ref.removeprefix("dcid:"))
@@ -554,26 +426,16 @@ def converted_unit(ref: object) -> dict[str, Any] | None:
 
 
 def drawn_unit(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The converted unit `card` was drawn in (`converted_unit` of its unit facet), which
-    route 5 states as `set.unit`, where `definition`, the `/v2` definition on record for
-    the dataset it draws, requests no unit of its own; `None` otherwise."""
+    """The converted unit `card` was drawn in, where the dataset's `definition` requests no unit."""
     if definition_unit_request(definition) is not None:
         return None
     return converted_unit((card.facets or {}).get("unit"))
 
 
 def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, str] | None:
-    """The facets a change of `card` binds on the dataset it draws, by the contract's
-    facet keys (`FACET_KEYS`), each to one node, so the data API serves the facets the
-    card was drawn with (`UnitCard.facets`) and elects none again: each axis
-    `definition`, the `/v2` definition on record for that dataset, binds, by the node it
-    binds, and each other drawn facet by its ref. A dataset whose definition requests a
-    unit, as one in constant prices does, binds none here, and its redraw is checked
-    instead (`strayed_facets`). A converted unit is no node, so it binds no facet: route 5
-    states it as `set.unit` (`drawn_unit`). `None` when nothing is bound.
-
-    This is the one place a frame's facet columns (`FACET_AXES`) meet a definition's
-    facet keys."""
+    """A dataset whose definition requests a unit binds none here, and its redraw is checked instead
+    (`strayed_facets`). A converted unit is no node, so it binds no facet.
+    """
     if definition_unit_request(definition) is not None:
         return None
     own = _ref_facets((definition or {}).get("facets"))
@@ -588,13 +450,10 @@ def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[s
 
 
 def drawn_facets(fact_summary: Mapping[str, Any] | None) -> dict[str, str]:
-    """The facet each of `FACET_AXES` every series `fact_summary` lists shares,
-    as the series' coordinates name it, by axis: the facets the data API
-    elected for the card. An axis the series name more than one value of, as
-    a series continuing across methods does, and one they name none of, is
-    left out, since binding it would drop part of what the card draws. A
-    summary that lists only some series (`series_truncated`) gives none,
-    since a series it leaves out may name another facet."""
+    """The facet of each axis every listed series shares. An axis with several values is left out,
+    since binding it would drop part of what the card draws. A truncated summary gives none,
+    since a series it leaves out may name another facet.
+    """
     if (fact_summary or {}).get("series_truncated"):
         return {}
     series = [s for s in (fact_summary or {}).get("series") or () if isinstance(s, Mapping)]
@@ -607,9 +466,7 @@ def drawn_facets(fact_summary: Mapping[str, Any] | None) -> dict[str, str]:
 
 
 def facet_values(view: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The values a frame view (`describe_frame`) lists on each axis of
-    `FACET_AXES` it states, by axis, refs without the `dcid:` mark, with an
-    empty value for each one its `total_count` counts beyond those listed."""
+    """Each value counted beyond those listed has an empty one."""
     held: dict[str, list[str]] = {}
     for dimension in view.get("dimensions") or ():
         if isinstance(dimension, Mapping) and dimension.get("name") in FACET_AXES:
@@ -622,21 +479,16 @@ def facet_values(view: Mapping[str, Any]) -> dict[str, list[str]]:
 
 
 def _pinned_unit(card: UnitCard) -> str | None:
-    """The unit ref the sum under `card` pins, without the `dcid:` mark;
-    `None` for no pin, and for a converted or composed unit, which binds by
-    no ref."""
+    """The unit ref the sum pins, `None` for a converted or composed unit, which binds by no ref."""
     pinned = card.total.parameters.get("unit") if card.total is not None else None
     return pinned.removeprefix("dcid:") if isinstance(pinned, str) else None
 
 
 def root_facets(card: UnitCard, view: Mapping[str, Any]) -> dict[str, str] | None:
-    """The facets `card`, a card on a sum, binds on a change: the one value
-    each facet axis of its retrieval's frame view (`view`) holds, the unit
-    the sum pins (`aggregate` sums that unit's rows alone, so its retrieval
-    may hold others), and the facets the card drew. It returns `None` when
-    two of these name different values on an axis. `aggregate` refuses a
-    retrieval holding several values of any other axis, so a recorded sum's
-    retrieval holds one on each."""
+    """The facets a card on a sum binds on a change, `None` when two sources name different values
+    on an axis. The pinned unit counts, since `aggregate` sums that unit's rows alone and its
+    retrieval may have others.
+    """
     found = {
         axis: values[0]
         for axis, values in facet_values(view).items()
@@ -653,14 +505,10 @@ def root_facets(card: UnitCard, view: Mapping[str, Any]) -> dict[str, str] | Non
 
 
 def unlike_series(card: UnitCard, view: Mapping[str, Any]) -> str | None:
-    """Why the retrieval whose frame view is `view` cannot be summed as the
-    card on a sum `card` was: `"mixed"` when an axis of `FACET_AXES` holds
-    more than one value, so the sum would add unlike figures; `"other"` when
-    it holds one value other than the one `card` was drawn with on that axis
-    (`UnitCard.facets`), or than the unit the recorded sum pins, so the sum
-    would carry another label. `None` when every axis holds at most one value
-    and each is the card's. An axis the view lists no value of passes, and
-    `aggregate` still refuses several units it was given no pin for."""
+    """Why a retrieval cannot be summed as `card` was: `"mixed"` when an axis has several values, so
+    the sum would add unlike figures, or `"other"` when its one value is not the card's. An axis
+    with no listed value passes.
+    """
     held = facet_values(view)
     if any(len(set(values)) > 1 for values in held.values()):
         return "mixed"
@@ -674,9 +522,7 @@ def unlike_series(card: UnitCard, view: Mapping[str, Any]) -> str | None:
 
 
 def strayed_facets(card: UnitCard, fact_summary: Mapping[str, Any] | None) -> list[str]:
-    """The axes of `card`'s bound facets on which a series `fact_summary`
-    lists names another facet: what a redraw fetched with the facets bound
-    must never show."""
+    """The axes on which a redraw shows another facet than the card's, which it must never do."""
     series = [s for s in (fact_summary or {}).get("series") or () if isinstance(s, Mapping)]
     return [
         axis
@@ -689,13 +535,7 @@ def strayed_facets(card: UnitCard, fact_summary: Mapping[str, Any] | None) -> li
 
 
 def one_value(intent: Mapping[str, Any] | None, component: Mapping[str, Any] | None = None) -> bool:
-    """Whether a card drawn from `intent` as `component`, the written card, shows
-    one value per series, so it draws one period: a stat card, or a bar chart drawn
-    one bar per member (`_bar_mode`), whether its select lists the members or leaves
-    their dimension unbound. A bar chart of one series draws a bar per period, and a
-    line chart and a table draw every period of any number of series. A bar chart
-    whose payload states no mode is read from its select, which draws a bar per
-    member where it lists a dimension."""
+    """A stat card, or a bar chart of one bar per member. With no mode, the select is read."""
     if (mode := _bar_mode(component)) is not None:
         return mode == "entity"
     if not isinstance(intent, Mapping):
@@ -722,10 +562,7 @@ def _naming(select: Mapping[str, Any], refs: Sequence[str]) -> set[str]:
 
 
 def select_entry(select: Mapping[str, Any], role: str) -> str | None:
-    """The key of `select`, a chart's select, that names `role`'s places. A
-    select is keyed by the frame's dimensions, so the key is the frame column
-    the role is served in (`role_column`), else the role's own name. It
-    returns `None` when the select names neither."""
+    """The key of `select` that names `role`'s places: its frame column, else its name."""
     for key in dict.fromkeys((role_column(role), role)):
         if key in select:
             return key
@@ -733,9 +570,7 @@ def select_entry(select: Mapping[str, Any], role: str) -> str | None:
 
 
 def _role_entries(select: Mapping[str, Any], role: str | None, refs: Sequence[str]) -> set[str]:
-    """The `select` entries naming a role's places: the role's own entry
-    (`select_entry`), none where the select leaves its column unbound, and,
-    for a role not named, every entry naming any of `refs`."""
+    """The `select` entries naming a role's places, or any of `refs` for a role not named."""
     if role is None:
         return _naming(select, refs)
     key = select_entry(select, role)
@@ -750,20 +585,13 @@ def takes_several(
     role: str | None = None,
     other_roles: Sequence[str] = (),
 ) -> bool:
-    """Whether a role showing places `refs` on the card drawn from `intent`
-    can show several, each drawn as its own series, as dfo-apis' assembler
-    draws a select (dfo-data-tools' `assembler/resolve.py` and
-    `pipeline/candidate.py`). A select entry naming a role's places as a list
-    draws one series per place, and so does a place column the select leaves
-    unbound. A stat card draws one value, and a table draws any select. A line
-    chart takes several unless its select lists another dimension (beside a
-    role it leaves unbound, a list of two or more values), since the
-    platform refuses a line or bar chart listing two, or another place role
-    (`others`, the places each shows) already draws several series, being
-    unbound or listed over several places. A bar chart takes several only
-    where its listed dimension is the role's, one bar per place. A bar chart
-    of one series draws its periods, and a second place would turn it into
-    one bar per place at one period."""
+    """Whether a role showing places `refs` can show several, each as its series. It must follow how
+    dfo-apis draws a select (`assembler/resolve.py` and `pipeline/candidate.py` in
+    dfo-data-tools).
+
+    A line or bar chart listing two dimensions is refused. A bar chart of one series draws its
+    periods, and a second place would turn it into one bar per place at one period.
+    """
     if not isinstance(intent, Mapping):
         return True
     kind = intent.get("type")
@@ -774,11 +602,8 @@ def takes_several(
     select = intent.get("select")
     select = select if isinstance(select, Mapping) else {}
     naming = _role_entries(select, role, refs)
-    # The platform binds a list of one value as a listed dimension
-    # (`harness.cards.charts.binding.select_binding_ok`), which refuses a second
-    # list beside a role's own entry, written as a list once it names several
-    # places. A role the select leaves unbound is written no entry
-    # (`harness.studio.edit.gate.redrawn_intent`), so beside it a list of one
+    # The platform binds a list of one value as a listed dimension, which refuses a second list
+    # beside it. A role the select leaves unbound is written no entry, so beside it a list of one
     # value draws one series per place.
     listed = {
         name
@@ -797,15 +622,12 @@ def takes_several(
 
 
 def _drawn_component(component: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    """The platform's drawn payload of the written card `component`, empty for none."""
     drawn = ((component or {}).get("payload") or {}).get("component")
     return drawn if isinstance(drawn, Mapping) else {}
 
 
 def _bar_mode(component: Mapping[str, Any] | None) -> str | None:
-    """What each bar of the written bar chart `component` stands for
-    (`category_axis.mode`): `entity`, a member at one period, or `period`. `None` for
-    any other card."""
+    """What each bar stands for: `entity`, a member at one period, or `period`."""
     drawn = _drawn_component(component)
     axis = drawn.get("category_axis")
     if drawn.get("type") != "bar_chart" or not isinstance(axis, Mapping):
@@ -815,11 +637,7 @@ def _bar_mode(component: Mapping[str, Any] | None) -> str | None:
 
 
 def drawn_year(component: Mapping[str, Any] | None) -> int | None:
-    """The one year a card showing one value per series draws, as the
-    platform's drawn payload states it: a stat card's `period`, and the
-    `period` of a bar chart drawn one bar per member (`category_axis.mode`
-    `entity`). `None` for any other card, or a period that is no year. The
-    card's fact summary states no window for such a card."""
+    """Read from the drawn payload, since the card's fact summary states no window."""
     drawn = _drawn_component(component)
     if drawn.get("type") == "stat_card":
         return year(drawn.get("period"))
@@ -834,17 +652,10 @@ def encoded(
     cut: bool | None = None,
     component: Mapping[str, Any] | None = None,
 ) -> UnitCard:
-    """`card` with its encoding as the card drawn from `intent` fixes it:
-    `single` when it shows one value per series (`one_value`), and as `roles`
-    each role whose places it shows, the ones `card` already kept, else
-    those `block` and its copy bind, each marked with whether it can show
-    several places (`takes_several`). `cut` says whether `make_charts` cut
-    the card to its largest members; `None` keeps the card's own. A card
-    showing one value per series reads the year it draws off `component`,
-    the written card (`drawn_year`), else keeps its own. The places each role
-    draws are the ones `intent`'s `select` names of its frame's places, else
-    all of them (`drawn_places`), and the facets are the ones `component`'s
-    fact summary shows (`drawn_facets`), else the card's own."""
+    """`card` with its encoding as the card drawn from `intent` fixes it. `cut` says whether
+    `make_charts` cut it to its largest members. `cut` of `None`, and anything `component` does
+    not state, keep the card's.
+    """
     held = chosen_places(card, block) if block is not None else {}
     if block is None:
         shown = dict(card.shown or {})
@@ -856,7 +667,7 @@ def encoded(
         bound: list[str] = list(card.roles)
     else:
         bound = [role for role, refs in shown.items() if refs]
-    # A role the card's sum adds up draws no series of its own.
+    # A role the card's sum adds up draws no series.
     drawing = {
         other: refs
         for other, refs in shown.items()
@@ -884,11 +695,8 @@ def encoded(
     if intent is not None:
         type_ = str(intent.get("type") or "")
         view = _drawn_view(component)
-        # A table draws rows at each period, so one whose periods cannot be
-        # counted states no limit for a role that takes several places. The
-        # card's frame is not read, so a day table's periods are the most its
-        # window can draw, any day the calendar lacks held, as `decide` sizes
-        # a cap before a read (`window_period_bound`).
+        # A table whose periods cannot be counted states no limit for a role. Its frame is not read,
+        # so a day table counts the most periods its window can draw.
         draws = (
             None
             if view is None and type_ == "table"
@@ -916,17 +724,14 @@ def encoded(
     )
 
 
-# A period `harness.cards.charts.binding.window_period_bound` counts: a year, a month or a day.
+# A period `window_period_bound` counts: a year, a month or a day.
 _COUNTED_PERIOD = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
 
 
 def _drawn_view(component: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The part of a frame view `window_period_bound` reads, for the card `component`
-    draws: the first and last period its fact summary states, whole, which a
-    table draws rows at, months and days counted as such. It is empty when
-    the summary states none, and `None` when it states periods
-    `window_period_bound` cannot count, such as quarters, or two of different
-    grains."""
+    """The part of a frame view `window_period_bound` reads. Empty when the summary states no
+    periods, and `None` when it states ones that cannot be counted, such as quarters.
+    """
     window = ((component or {}).get("fact_summary") or {}).get("window") or {}
     start, end = window.get("start"), window.get("end")
     if not isinstance(start, str) or not isinstance(end, str):
@@ -943,9 +748,7 @@ def _drawn_view(component: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def _selected_places(
     held: Mapping[str, list[str]], intent: Mapping[str, Any] | None
 ) -> dict[str, list[str]]:
-    """The places each role of `held`, the card's frame places by role, draws
-    on the card drawn from `intent`: the ones its `select` entry for the role
-    names, in the entry's order, else every place the frame holds."""
+    """The places each role draws: those its `select` entry names, in order, else all its frame has."""
     select = (intent or {}).get("select")
     select = select if isinstance(select, Mapping) else {}
     shown: dict[str, list[str]] = {}
@@ -969,29 +772,13 @@ def unit_card(
     *,
     total: SummedFrame | None = None,
 ) -> UnitCard | None:
-    """The `UnitCard` of `component`, a written card, drawn from `lineage`;
-    `None` when the card does not draw one retrieval's own frame, or the sum
-    `total` of it (`read_summed_frame`), or its arguments cannot be read. A
-    card on the sum reads the retrieval under it as a card on the
-    retrieval's own frame does, and keeps the sum (`UnitCard.total`).
+    """The `UnitCard` of a written card, `None` when it does not draw one retrieval's frame or the
+    sum `total` of it.
 
-    The card reads the served spec when `blocks`, the Search blocks the
-    conversation keeps by spec_id (`ConversationBlocks`), hold one for it.
-    Otherwise it reads the spec the retrieval asked for
-    (`ProvenanceInput.requested_spec_id`) when the definition the retrieval
-    was served under differs from the `/v2` definition on record for that
-    spec's dataset (`ConversationBlocks.definition`) only in what an edit of its
-    places, years and the card's facets sets: the card draws the served dataset
-    (`UnitCard.dataset_id`), with the places the served definition binds
-    (`_places_over`) under the block's own roles, labelled by the names the
-    retrieval resolved them by (`get_data`'s `entity_labels`). A served
-    definition equal to the requested spec's draws the spec itself, as a
-    converted card's stored version 1 version does: its dataset has no block,
-    and its definition is the `/v2` one it was imported to. A retrieval
-    recorded without the requested spec reads the one block that
-    matches so; with several, or none, it reads its own spec and offers no
-    change. A served definition that differs in anything else offers no
-    change, facets the card was not drawn with among them."""
+    A served spec with no Search block is read as the requested spec when their definitions differ
+    only in what an edit of places, years and the card's facets sets. A retrieval recorded without
+    the requested spec reads the one block that matches so. Any other difference offers no change.
+    """
     if lineage is None or len(lineage.lineage) != 1:
         return None
     (member,) = lineage.lineage
@@ -1023,15 +810,7 @@ def _retrieval_card(
     *,
     fact_summary: Mapping[str, Any] | None,
 ) -> UnitCard | None:
-    """The `UnitCard` of a card reading retrieval `member`, served under
-    `spec_id`, as `unit_card` reads it. `fact_summary` is the written card's,
-    whose drawn facets (`drawn_facets`) every later fetch of the card binds
-    (`bound_facets`). The served definition is the `/v2` definition on record for the
-    version's dataset (`ConversationBlocks.definition`).
-
-    Raises:
-        RetrievedError: If `member`'s manifest is not a version result.
-    """
+    """Raises `RetrievedError` if the member's manifest is not a version result."""
     retrieved = parse_retrieved(member.manifest)
     args = retrieval_arguments(retrieved)
     nouns = role_nouns(retrieved)
@@ -1081,17 +860,12 @@ def _retrieval_card(
 
 
 def retrieval_arguments(retrieved: Retrieved) -> dict[str, Any]:
-    """The `get_data` arguments, `spec_id` aside, that read `retrieved`:
-    `place_types` when its frame carries the places' types, else none."""
+    """`place_types` when the frame has the places' types, else none."""
     return {"place_types": True} if retrieved.place_types else {}
 
 
 def role_nouns(retrieved: Retrieved) -> dict[str, dict[str, str]] | None:
-    """What a retrieval's served data calls each role's places, by role, from
-    its version's `dimensions`: each entry's `noun`, keyed by the flow axis it
-    sits on (`axis`, `origin` or `destination`, the role a block names) and by
-    its own column `name`, keeping the forms it states as non-empty strings.
-    `None` where no entry states one."""
+    """What the served data calls each role's places, keyed by flow axis and by column."""
     nouns: dict[str, dict[str, str]] = {}
     for dimension in retrieved.version.dimensions:
         forms = _read_forms(dimension.noun)
@@ -1104,8 +878,6 @@ def role_nouns(retrieved: Retrieved) -> dict[str, dict[str, str]] | None:
 
 
 def _read_forms(noun: Any) -> dict[str, str] | None:
-    """The `singular` and `plural` of `noun` that are non-empty strings, `None`
-    for neither."""
     if not isinstance(noun, Mapping):
         return None
     forms = {
@@ -1117,7 +889,6 @@ def _read_forms(noun: Any) -> dict[str, str] | None:
 
 
 def _read_nouns(stored: Any) -> dict[str, dict[str, str]] | None:
-    """The `UnitCard.nouns` `as_json` wrote, `None` for anything else."""
     if not isinstance(stored, Mapping):
         return None
     nouns = {str(role): forms for role, noun in stored.items() if (forms := _read_forms(noun))}
@@ -1125,8 +896,7 @@ def _read_nouns(stored: Any) -> dict[str, dict[str, str]] | None:
 
 
 def _ref_facets(facets: Any) -> dict[str, str] | None:
-    """The ref each axis of a `/v2` definition's `facets` binds, by axis, `{}`
-    for none; `None` when one binds no ref."""
+    """The ref each axis of `facets` binds, `None` when one binds no ref."""
     if facets is None:
         return {}
     if not isinstance(facets, Mapping):
@@ -1139,41 +909,32 @@ def _ref_facets(facets: Any) -> dict[str, str] | None:
     return refs
 
 
-# The members of a `/v2` definition a change of a card's places or years sets: the
-# places on each role (`roles`), the years (`window`), and the roles left open, which
-# places on a role close (`open_roles`).
+# What a change of places or years sets. Places on a role close it, so `open_roles` changes too.
 _SCOPE_MEMBERS = frozenset({"roles", "window", "open_roles"})
 
 
-# The role a block keys the places of each `/v2` definition role noun under where the
-# block binds no place on that role, the inverse of `definition_role`.
+# For a role noun the block binds no place on.
 _NOUN_ROLES = {noun: role for role, noun in DEFINITION_ROLES.items()}
 
 
 def roles_left_open(open_roles: Iterable[str], places: Mapping[str, Any]) -> list[str]:
-    """`open_roles`, the roles a `/v2` definition leaves open, less each one `places`,
-    its places by role noun, binds, a role named by its noun or by a role key on
-    its axis (`definition_role`), as the data API closes them."""
+    """`open_roles` less each one `places` binds, as the data API closes them."""
     return [
         role for role in open_roles if role not in places and definition_role(role) not in places
     ]
 
 
 def _block_roles(block: Mapping[str, Any]) -> dict[str, str]:
-    """The role `block` keys the places of each `/v2` definition role noun under
-    (`definition_role`), by noun."""
     return {definition_role(role): role for role in block_places(block)}
 
 
 def _places_over(
     base: Any, served: Any, *, bound: Mapping[str, str], roles: Mapping[str, str]
 ) -> dict[str, list[str]] | None:
-    """The places the `/v2` definition `served`, route 5's copy of the `/v2` definition
-    `base`, binds where they differ from `base`'s, keyed by the role a card names them
-    under, `roles`'s for each noun and the axis's own name for any other
-    (`_NOUN_ROLES`), refs bare; `{}` where they do not differ; `None` where the two
-    differ in anything an edit of places, years and the card's facets does not set
-    (`_differ_by_scope`)."""
+    """The places `served` binds where they differ from `base`'s, by the role a card names them
+    under. `None` where the two differ in anything an edit of places, years and the card's facets
+    does not set.
+    """
     if not _differ_by_scope(base, served, bound=bound):
         return None
     places = served.get("roles")
@@ -1186,21 +947,12 @@ def _places_over(
 
 
 def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> bool:
-    """Whether `served` and `base`, two `/v2` definitions, differ only as a route 5 edit
-    of `base`'s places, years and facets makes them differ: in their places (`roles`, a
-    mapping), their years (`window`, one `identity_window` reads, so no window reads as
-    every year), and the roles they leave open, which places on a role close, so
-    `served` leaves open the roles `base` does less each one its places bind
-    (`roles_left_open`).
+    """Whether two definitions differ only as a route 5 edit of places, years and facets makes them.
 
-    Facets may differ only as a fetch binding the card's drawn facets does
-    (`bound_facets`), so each facet `base` binds, `served` binds alike, and each
-    other one `served` binds, `bound` binds to the same ref, where `bound` is the
-    drawn facets a later fetch of the card binds, by frame column (`FACET_KEYS` maps
-    each to its definition key). Every later fetch of the card binds its drawn facets
-    again, and a unit change binds a unit of its own. A facet the drawn facets leave
-    out would go unbound on that fetch, and the data API could elect another source,
-    so such a served definition matches no block."""
+    An extra facet has to be one of `bound`, the drawn facets every later fetch binds. Any other
+    would go unbound on that fetch, and the data API could elect another source. An unreadable
+    window is no match, so that none reads as every year.
+    """
     if not (isinstance(base, Mapping) and isinstance(served, Mapping)):
         return False
     if not is_version_2(base) or not is_version_2(served):
@@ -1231,13 +983,7 @@ def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> boo
 
 
 class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
-    """Every Search block the conversation keeps, by spec_id, with `extra`
-    over them: the open turn's (`turn_specs`), else the newest an earlier
-    turn's record kept, as `stored_block` reads one. A lookup reads the one
-    block asked for; only iterating reads them all. `definitions` looks up the
-    `/v2` definition on record for a dataset
-    (`harness.turn.conversation.state.ConversationState.held_definition`), which
-    no block holds (`definition`)."""
+    """A lookup reads the one block asked for; only iterating reads them all."""
 
     def __init__(
         self,
@@ -1251,8 +997,7 @@ class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
         self._definitions = definitions
 
     def definition(self, spec_id: str) -> Mapping[str, Any] | None:
-        """The `/v2` definition on record for the dataset `spec_id`; `None` where
-        none is, or the blocks were read with no lookup of definitions."""
+        """The `/v2` definition on record for the dataset `spec_id`, which no block has."""
         return self._definitions(spec_id) if self._definitions is not None else None
 
     def __getitem__(self, spec_id: str) -> Mapping[str, Any]:
@@ -1281,15 +1026,12 @@ class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
 
 
 def year(value: Any) -> int | None:
-    """The calendar year `value`, a fact summary's period, names: its first
-    four digits when it opens on them, else `None`."""
+    """The first four digits of a period that opens on them, else `None`."""
     return period_year(str(value)) if isinstance(value, int | str) else None
 
 
 def drawn_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The places each role of `card` draws, by ref: the ones kept when it was
-    drawn (`UnitCard.shown`), else every place its frame holds
-    (`chosen_places`)."""
+    """The places each role of `card` draws: those kept when it was drawn, else all its frame has."""
     held = chosen_places(card, block)
     if card.shown is None:
         return held
@@ -1297,16 +1039,13 @@ def drawn_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str
 
 
 def chosen_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The places each role of `card`'s frame holds, by ref: the ones the copy it
-    draws binds (`UnitCard.places`), else its block's (`block_places`)."""
+    """The places each role of the frame has: those the copy it draws binds, else its block's."""
     if card.places is not None:
         return {role: list(refs) for role, refs in card.places.items()}
     return block_places(block)
 
 
 def block_places(block: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The places `block` binds by role: the places the names of the part it keeps say
-    the part serves (`served_places`), by the column each sits on."""
     places: dict[str, list[str]] = {}
     for entity in served_places(block):
         places.setdefault(entity.role, []).append(entity.ref)
@@ -1316,8 +1055,7 @@ def block_places(block: Mapping[str, Any]) -> dict[str, list[str]]:
 def stored_block(
     turn_specs: Mapping[str, Any], turns: list[dict[str, Any]], spec_id: str
 ) -> dict[str, Any] | None:
-    """The Search block of `spec_id`: the open turn's (`turn_specs`), else the
-    newest one an earlier turn's record kept; `None` when none did."""
+    """The open turn's Search block of `spec_id`, else the newest an earlier turn kept."""
     block = turn_specs.get(spec_id)
     if isinstance(block, dict):
         return block

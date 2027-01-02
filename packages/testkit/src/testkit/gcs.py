@@ -1,9 +1,7 @@
-"""An in-memory stand-in for a Google Cloud Storage bucket holding frames.
+"""An in-memory stand-in for a Google Cloud Storage bucket of frames.
 
-`FakeBlob` and `FakeBucket` share two dicts, `objects` (name to bytes) and
-`metadata_store` (name to the metadata a blob carried when it was written), so a
-test can hand the same pair to a second fake client and stand in for a second
-process reading the same bucket.
+A test can hand the same `objects` and `metadata_store` dicts to a second fake client to stand in
+for a second process reading the same bucket.
 """
 
 from __future__ import annotations

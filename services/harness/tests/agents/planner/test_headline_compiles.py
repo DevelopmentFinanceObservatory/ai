@@ -1,5 +1,6 @@
-"""Calculations over Search's recorded answers, each proposed, discovered with no
-fresh search and compiled against data-mcp's and analysis-mcp's schemas."""
+"""Calculations over Search's recorded answers, compiled against data-mcp's and analysis-mcp's
+schemas.
+"""
 
 from __future__ import annotations
 
@@ -39,8 +40,6 @@ from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
 
 async def _compiled(ctx: _FakeToolContext) -> Workflow:
-    """The plan `ctx` holds, each input discovered from its pin with no call to Search,
-    translated and compiled against data-mcp's and analysis-mcp's schemas."""
     plan = load_plan(ctx.state)
     assert plan is not None
     refused = _SearchRefused()
@@ -72,7 +71,6 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
 
 
 def _retrievals(workflow: Workflow) -> dict[str, str]:
-    """The spec_id each requirement's retrieval reads, by requirement id."""
     steps = {step.id: step for step in workflow.steps}
     read = {}
     for binding in workflow.evidence_bindings:
@@ -90,12 +88,9 @@ def _tool_names(workflow: Workflow) -> list[str]:
 async def test_the_share_of_us_oda_going_to_multilaterals_compiles_on_each_rows_own_scope(
     decision: DecisionFactory,
 ) -> None:
-    """ "What share of US ODA goes to multilaterals": DAC1 multilateral ODA, read in
-    the searched words, over the DAC1 total Search counts by default, both on one
-    part, as dfo-apis's offline engine answered them. Counting the total on the
-    multilateral row would divide one series by itself, so each side keeps its own
-    provider row with nothing compiled, and the plan compiles to two retrievals,
-    each on its own pin, and a share of one over the other."""
+    """Counting the total on the multilateral row would divide one series by itself, so each side
+    keeps its provider row.
+    """
     blocks = {"first": _US_MULTILATERAL, "second": _US_TOTAL}
     ctx = _FakeToolContext()
     show_parts(ctx, *blocks.values())

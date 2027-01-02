@@ -1,6 +1,3 @@
-"""Tests for `harness.pipeline.surface.arguments`: does a set of arguments fit a tool's own
-schema?"""
-
 from __future__ import annotations
 
 import json
@@ -25,8 +22,7 @@ def test_a_usable_schema_has_no_reason_to_refuse(schemas: Schemas) -> None:
 
 
 def test_an_unusable_schema_is_reported_rather_than_raised() -> None:
-    # A tool schema is untrusted input from another service; one jsonschema
-    # itself rejects would otherwise raise part way through a check.
+    # jsonschema raises on a schema it rejects, which would end the check part way through.
     reason = unusable_schema_reason({"type": "object", "properties": "nonsense"})
 
     assert reason is not None
@@ -56,9 +52,8 @@ def test_complete_literal_arguments_pass(schemas: Schemas) -> None:
 
 
 def test_a_bound_argument_is_not_reported_as_a_missing_required_one(schemas: Schemas) -> None:
-    # `frame_ref` is required by the schema and supplied by a binding at run
-    # time. Validating it as a literal would fail every real plan, so it has
-    # to be held out of `required` as well as out of the payload.
+    # A binding supplies `frame_ref` at run time. Validated as a literal it would fail every real
+    # plan, so it is left out of `required` as well.
     errors = literal_argument_errors(
         arguments={"aggregation": "sum"},
         schema=schemas["aggregate"].parameters,
@@ -85,8 +80,7 @@ def test_a_wrongly_typed_argument_is_reported_at_its_location(schemas: Schemas) 
 
 
 def test_an_invented_argument_is_reported(schemas: Schemas) -> None:
-    # The real schemas carry `additionalProperties: false`, which is what
-    # turns a plausible-sounding but undeclared argument into a failure.
+    # The real schemas' `additionalProperties: false` turns an undeclared argument into a failure.
     errors = literal_argument_errors(
         arguments={"spec_id": "spec-abc", "per_capita": True}, schema=schemas["get_data"].parameters
     )
@@ -95,9 +89,7 @@ def test_an_invented_argument_is_reported(schemas: Schemas) -> None:
 
 
 def test_several_errors_report_in_a_stable_order(schemas: Schemas) -> None:
-    # jsonschema's own error order is unspecified, and these messages are
-    # what a retry gets handed. Sorted by location so a second run reports
-    # the same sequence.
+    # jsonschema's error order is unspecified, and a retry is handed these messages.
     errors = literal_argument_errors(
         arguments={"frame_ref": {"spec_id": "s"}, "aggregation": 123, "per_capita": True},
         schema=schemas["aggregate"].parameters,
@@ -125,8 +117,7 @@ _FRAME = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "b" * 32}
 async def test_an_on_pairing_two_columns_with_one_is_refused_as_the_tool_refuses_it(
     tool: str, arguments: dict[str, str]
 ) -> None:
-    """Both tools take `on` from the left side to the right, so the compiler's issue
-    names the tool's sides, as the tool's own refusal does."""
+    """Both tools take `on` from the left side to the right."""
     on = {"financingRecipient": "observationAbout", "financingProvider": "observationAbout"}
     written = {"frame_ref": _FRAME, "on": on, **arguments}
 
@@ -223,10 +214,7 @@ _REFUSALS = (
 
 
 def test_each_argument_set_on_record_is_refused_in_the_words_on_record() -> None:
-    """The messages reach the planner as repair text. The record holds the argument
-    sets this file's and `test_rolling.py`'s compiles check, and a set refused at each
-    depth of an op-spec: a field, a nested field, a tagged union member, a model rule
-    and the identity step."""
+    """The messages reach the planner as repair text."""
     recorded = json.loads(_REFUSALS.read_text())
 
     assert [

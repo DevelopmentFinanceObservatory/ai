@@ -1,5 +1,3 @@
-"""Boot the composed MCP stack, calculate a version, and write a native chart."""
-
 from __future__ import annotations
 
 import json
@@ -96,7 +94,6 @@ def _reference(frame: dict[str, str]) -> str:
 
 
 def _guard_wire(monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
-    """Guard actual HTTP sends, including redirect hops and raw clients."""
     seen: list[httpx2.Request] = []
     send = httpx2.AsyncClient._send_single_request
 

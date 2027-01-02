@@ -1,10 +1,4 @@
-"""The passes `make_charts` runs over a stored frame read it column by column
-(`harness.cards.charts.binding.FrameColumns`). Each must decide as its row form
-(`row_binding`) decides: the covering select, the kinds read, the drawn
-period, the cut and the coordinates, over seeded frames holding every cell
-form a stored frame holds, and over the recorded bar chart of 24 donors.
-`test_orchestrator_tools` checks every pass its `make_charts` tests run the
-same way (`row_binding.checked_pass`)."""
+"""Each columnar pass over a stored frame must decide as its row form (`row_binding`) does."""
 
 from __future__ import annotations
 
@@ -31,8 +25,6 @@ FIXTURES = Path(__file__).parents[2] / "fixtures"
 _PROVIDER, _RECIPIENT = "financingProvider", "financingRecipient"
 _KIND, _TYPE = "financingProvider_party_kind", "financingRecipient_type"
 _ROLES = [_PROVIDER, _RECIPIENT, _KIND, _TYPE]
-# Every form a stored `unit` cell takes: a ref, two converted units, a composed
-# unit and none.
 _UNITS = [
     {"ref": "dcid:USDollar", "request": None, "composed": None},
     {"ref": "dcid:EUR", "request": None, "composed": None},
@@ -56,11 +48,9 @@ _SCHEMA = Frame.build(
 
 
 def _frame(rng: random.Random) -> Frame:
-    """A frame of up to 90 rows whose cells repeat, collide and go missing as a
-    stored frame's can: null roles, kind and type cells, values and units,
-    two rows of one series at one period, tied values, signed zeros and NaN.
-    Some frames vary only by provider, period and method, so a cut ranks them."""
-    # A ranked frame holds one row a provider and period, so a cut can rank it.
+    """Cells repeat, collide and go missing as a stored frame's can, with tied values, signed zeros
+    and NaN.
+    """
     ranked = rng.random() < 0.4
     count = rng.randrange(0, 90)
     providers = [f"donor/{index}" for index in range(rng.randrange(1, 30 if ranked else 9))]
@@ -108,7 +98,6 @@ def _held(frame: Frame, *, rank_positions: bool = False) -> Any:
 
 
 def _texts(frame: Frame, name: str) -> list[Any]:
-    """The distinct cells of `name` as a select spells them."""
     index = frame.columns.index(name)
     return list(
         dict.fromkeys(coordinate_text(cast("UnitCell | None", row[index])) for row in frame.rows)
@@ -116,9 +105,6 @@ def _texts(frame: Frame, name: str) -> list[Any]:
 
 
 def _select(rng: random.Random, frame: Frame) -> dict[str, Any]:
-    """A select binding up to three names, the frame's own or one it lacks, to
-    one value or a list, of cells the frame holds, cells it does not hold, or
-    none."""
     names = [*frame.columns[:5], "unit", "measurementMethod", "time_period", "donor"]
     select: dict[str, Any] = {}
     for name in rng.sample(names, rng.randrange(0, 4)):
@@ -132,9 +118,6 @@ def _select(rng: random.Random, frame: Frame) -> dict[str, Any]:
 
 
 def _view(rng: random.Random) -> dict[str, Any]:
-    """A view listing the frame's dimensions as dfo-apis serves them: the
-    StatVar and both roles, each enrichment column at random, and each facet
-    at random, marked plural or not."""
     dimensions = [
         {"name": name, "plural": True}
         for name in ("stat_var", _PROVIDER, _KIND, _RECIPIENT, _TYPE)
@@ -150,9 +133,6 @@ def _view(rng: random.Random) -> dict[str, Any]:
 
 
 def _drawn(rng: random.Random, frame: Frame) -> list[DrawnSeries]:
-    """Drawn series a card may hold for `frame`: each a provider's points at
-    the frame's values, some moved off them, some written as integers, some
-    with no period, some already placed, and two that draw one series."""
     rows = [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
     series = []
     for provider in dict.fromkeys(row[_PROVIDER] for row in rows):
@@ -198,7 +178,7 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
     assert frame_rows.covering_selects(held, selects=selects) == (
         row_binding.covering_selects(held, selects=selects)
     )
-    # The kinds read keeps its members in the order the rows first name them.
+    # Member order matters: the order the rows first name them.
     assert json.dumps(frame_rows.role_cells(held)) == (json.dumps(row_binding.role_cells(held)))
     for select in selects:
         view = _view(rng)
@@ -237,11 +217,9 @@ def test_the_columnar_passes_decide_as_the_row_passes(seed: int) -> None:
 def test_a_drawn_series_is_placed_across_cells_that_key_no_series(
     column: str, cells: tuple[str, str]
 ) -> None:
-    """Three recipients' series, each reported in 2023 under one cell of
-    `column` and in 2024 under another: a column the view lists no dimension
-    for, or a facet the card leaves unbound, which dfo-apis folds into one
-    series. Each drawn series is placed on its recipient, without that
-    column."""
+    """dfo-apis folds a column the view lists no dimension for, or an unbound facet, into one
+    series.
+    """
     rows = [
         {
             "stat_var": "dcid:ODA",
@@ -267,9 +245,7 @@ def test_a_drawn_series_is_placed_across_cells_that_key_no_series(
 
 
 def test_the_row_kept_points_count_a_span_frame_as_the_columnar_do() -> None:
-    """On a frame keeping a selection in each period whose rows all hold the
-    span 2018/2022, each series keeps the one period dfo-apis lists for the
-    span, by the row form as by the columnar one."""
+    """dfo-apis lists one period for the span."""
     rows = [
         {
             "stat_var": "dcid:X",
@@ -297,10 +273,9 @@ def test_the_row_kept_points_count_a_span_frame_as_the_columnar_do() -> None:
 
 
 def test_the_columnar_coordinates_place_the_recorded_bar_of_24_donors() -> None:
-    """The recorded bar chart of the 24 largest donors to Malawi, whose
-    summary places twelve, drawn from a frame of its points beside a second
-    recipient's at the same values. Each drawn series is placed as the row
-    form places it."""
+    """The chart's summary places twelve of the 24 donors, and a second recipient has the same
+    values.
+    """
     drawn = json.loads((FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     component = {key: drawn[key] for key in ("type", "title", "series")}
     series = drawn_series(component, {"series": drawn["summary_series"][:12]})
@@ -334,10 +309,7 @@ def test_the_columnar_coordinates_place_the_recorded_bar_of_24_donors() -> None:
 
 
 def _described(frame: Frame) -> dict[str, Any]:
-    """`frame`'s view as dfo-apis describes it (`frame_view` in dfo-data-tools): each
-    dimension column, enrichment columns included, with `total_count` its distinct
-    cells other than null and `plural` whether its series hold more than one cell,
-    a null included, and `series_count` the frame's distinct series keys."""
+    """dfo-apis describes a dimension with nulls left out of `total_count` but counted in `plural`."""
     rows = [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
     names = [
         name
@@ -361,10 +333,7 @@ def _described(frame: Frame) -> dict[str, Any]:
 
 @pytest.mark.parametrize("seed", range(300))
 def test_the_read_skip_bound_is_never_below_the_count(seed: int) -> None:
-    """Over seeded frames whose cells repeat and go missing, the bound a select's
-    series are read past (`series_bound`) is never below the series its rows
-    count (`count_series`), so no chart the bound lets through unread is over a
-    limit."""
+    """A bound below the count would let a chart over a limit through unread."""
     rng = random.Random(seed)
     frame = _frame(rng)
     view = _described(frame)

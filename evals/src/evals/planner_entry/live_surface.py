@@ -1,39 +1,12 @@
 """A read-only surface over deployed dev, for translating and running a plan live.
 
-`open_live_surface` serves data-mcp and analysis-mcp in process
-(`data_mcp.server.mcp`, `analysis_mcp.server.mcp`) through the harness's own
-`harness.pipeline.surface.parent.ParentSurface`, with the call deadlines the served
-harness uses (`harness.agents.host.surface.studio_deadlines`). Both services reach dfo-apis at
-`DFO_APIS_URL`, which has to be a loopback address: dev's Cloud Run service answers
-a laptop only through `just apis-proxy` (`gcloud run services proxy dfo-dev-apis`).
-The process listening there has to be that proxy to a `dfo-dev-` host, so a run
-never reads prod; a local dfo-apis, whose upstreams this module cannot see, is let
-through only with `trust_listener=True`.
+The process listening at `DFO_APIS_URL` has to be a `cloud-run-proxy` to a `dfo-dev-` host, so a run
+never reads prod. `trust_listener=True` lets a local dfo-apis through, whose upstreams this module
+cannot see.
 
-The proxy can stop forwarding mid-run with no error of its own, after which every
-call answers a polite refusal and a scored run looks like a planner fault.
-`ApisWatchdog` reads the Kenya node through v2 Graph every `WATCH_INTERVAL_S` seconds. A
-failed read is read again up to `READS_BEFORE_DOWN` times, `READ_AGAIN_S` seconds
-apart, and once every read fails `LiveSurface` raises `DevApisUnavailableError`
-before and after every call, so a run stops loudly instead of recording void results.
-One slow Graph read under load leaves the run going.
-
-Each in-process server runs its lifespan once for every session open on it, and
-ends it when the last one closes, closing the upstream client
-and the frame store every call shares. `ParentSurface` calls the servers' tools
-directly and opens no session, so `open_live_surface` holds a session on each
-server for its whole block, which keeps their lifespans and stores up.
-`LiveSurface.data_client` is that data-mcp session, for calls that send request
-`_meta`, such as a search with its context.
-
-`LiveSurface` answers as `entry.TranslationCalls` does (`list_tools`, `call_tool`,
-`resolve_entities`, `describe_nodes`, `misses`), so production's translation runs on
-it, and as the executor's `ToolSurface`. `read_frame` reads a run's result frame: a
-derived (`ops_`) frame through the archived pair's certified v2 version, and any
-other from the process's materialisation store, where `get_data` put it.
-
-Nothing here writes to dev beyond what a served plan's run writes: searches, mints
-of the definitions a plan names, and analysis frames.
+The proxy can stop forwarding mid-run with no error, after which every call answers a polite refusal
+and a scored run looks like a planner fault. `ApisWatchdog` stops the run instead. It reads again
+before it gives up, so one slow Graph read under load leaves the run going.
 """
 
 from __future__ import annotations
@@ -82,9 +55,7 @@ from evals.planner_entry.attribution import (
     tool_refusal_is_dev_fault,
 )
 
-# The data-mcp op that registers a definition in the server's store.
 RESOLVE_DEFINITION = "resolve_definition"
-# What `just apis-proxy` serves dev's dfo-apis on.
 DEFAULT_APIS_URL = "http://localhost:8083"
 WATCH_INTERVAL_S = 30.0
 PROBE_TIMEOUT_S = 10.0
@@ -92,15 +63,13 @@ _PROBE_PATH = "/v2/graph/node/detail"
 _PROBE_NODE = "country/KEN"
 READS_BEFORE_DOWN = 3
 READ_AGAIN_S = 5.0
-# The host every dev Cloud Run service is named under.
 DEV_HOST_MARK = "dfo-dev-"
 
 _PROXY_HOST = re.compile(r"-host\s+(\S+)")
 
 
 class DevApisUnavailableError(RuntimeError):
-    """Dev's dfo-apis does not answer at the URL the surface reads, or stopped
-    answering during the run."""
+    """Dev's dfo-apis does not answer at the URL the surface reads, or stopped during the run."""
 
 
 class NotDevApisError(RuntimeError):
@@ -108,11 +77,8 @@ class NotDevApisError(RuntimeError):
 
 
 def apis_url() -> str:
-    """`DFO_APIS_URL`, or `DEFAULT_APIS_URL` when unset, without a trailing slash.
-
-    Raises:
-        NotDevApisError: The URL is not on a loopback host, such as the Cloud Run
-            URL `.env` holds, which answers a laptop 403.
+    """Raises `NotDevApisError` when the URL is not on a loopback host: dev's Cloud Run URL answers
+    a laptop 403.
     """
     url = os.environ.get("DFO_APIS_URL", DEFAULT_APIS_URL).rstrip("/")
     host = urlsplit(url).hostname or ""
@@ -130,8 +96,7 @@ def apis_url() -> str:
 
 
 def proxied_host(port: int) -> str | None:
-    """The `-host` a `cloud-run-proxy` listening on `port` forwards to, or `None`
-    when no such proxy listens there."""
+    """`None` when no `cloud-run-proxy` listens on `port`."""
     listening = subprocess.run(
         ["lsof", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"],
         capture_output=True,
@@ -148,12 +113,8 @@ def proxied_host(port: int) -> str | None:
 
 
 def check_dev_target(url: str, *, trust_listener: bool = False) -> None:
-    """Refuse a `url` whose listener is not a proxy to a dev host.
-
-    Raises:
-        NotDevApisError: A proxy listens on `url`'s port and forwards to a host
-            outside dev, or something other than a proxy listens there and
-            `trust_listener` is false.
+    """Raises `NotDevApisError` when the listener proxies to a host outside dev, or is no proxy and
+    `trust_listener` is false.
     """
     port = urlsplit(url).port or 80
     host = proxied_host(port)
@@ -168,11 +129,7 @@ def check_dev_target(url: str, *, trust_listener: bool = False) -> None:
 
 
 async def probe_apis(url: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> None:
-    """Read the Graph node the live eval can resolve without running a plan.
-
-    Raises:
-        DevApisUnavailableError: The read failed or could not identify the control node.
-    """
+    """Raises `DevApisUnavailableError` when the read failed or did not identify the control node."""
     try:
         async with httpx2.AsyncClient(timeout=timeout_s) as client:
             answer = await client.get(
@@ -205,10 +162,11 @@ async def probe_apis(url: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> None:
 
 
 class ApisWatchdog:
-    """Reads the Graph control on `url` every `interval_s` seconds once started. A failed read
-    is read again up to `READS_BEFORE_DOWN` times in all, `read_again_s` seconds
-    apart; when every one fails, the last failure is kept in `failure` and the watch
-    stops: the run it guards is void from then on."""
+    """Reads the Graph control on `url` every `interval_s` seconds once started.
+
+    When every repeat of a failed read fails, `failure` keeps the last one and the watch stops: the
+    run it guards is void from then on.
+    """
 
     def __init__(
         self,
@@ -227,12 +185,8 @@ class ApisWatchdog:
         self._task = asyncio.create_task(self._watch())
 
     async def check_now(self) -> None:
-        """Reads the Graph control now, so a failure is attributed to dev before it is attributed
-        to anything else: the last read of the watch may be seconds old.
-
-        Raises:
-            DevApisUnavailableError: A read has failed since the watch started, or
-                this one fails.
+        """The watch's last read may be seconds old, so this one attributes a failure to dev before
+        anything else is blamed. Raises `DevApisUnavailableError`.
         """
         self.raise_if_down()
         try:
@@ -242,7 +196,6 @@ class ApisWatchdog:
             raise
 
     async def wait(self) -> None:
-        """Returns once the watch has stopped on a failed read."""
         if self._task is not None:
             await self._task
 
@@ -253,18 +206,10 @@ class ApisWatchdog:
                 await self._task
 
     def raise_if_down(self) -> None:
-        """Raises:
-        DevApisUnavailableError: A read has failed since the watch started.
-        """
         if self.failure is not None:
             raise DevApisUnavailableError(self.failure)
 
     async def _read(self) -> None:
-        """Reads the Graph control until it answers, at most `READS_BEFORE_DOWN` times.
-
-        Raises:
-            DevApisUnavailableError: Every read failed; the last failure.
-        """
         for attempt in range(1, READS_BEFORE_DOWN + 1):
             try:
                 await probe_apis(self.url)
@@ -288,8 +233,7 @@ class ApisWatchdog:
 class LiveSurface:
     """data-mcp and analysis-mcp over dev, each call guarded by `watchdog`.
 
-    `misses` stays empty: a live surface answers every call, as `entry.EntryRun`
-    reads it of a recorded one.
+    `misses` stays empty, since a live surface answers every call.
     """
 
     def __init__(
@@ -315,25 +259,20 @@ class LiveSurface:
     async def resolve_entities(
         self, scope: Mapping[str, Sequence[str]]
     ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
-        """The graph's resolve door, as the served translation calls it."""
         self.watchdog.raise_if_down()
         answer = await graph_resolve(scope)
         self.watchdog.raise_if_down()
         return answer
 
     async def describe_nodes(self, dcids: Sequence[str]) -> Mapping[str, NodeOutcome]:
-        """The graph's node door, as the served translation calls it."""
         self.watchdog.raise_if_down()
         answer = await graph_describe(dcids)
         self.watchdog.raise_if_down()
         return answer
 
     async def read_frame(self, ref: FrameRef) -> Frame:
-        """The rows of the frame `ref` names.
-
-        Raises:
-            LookupError: The process's store holds no frame under `ref`.
-            DerivedUnread: The exact archived frame could not be read.
+        """Raises `LookupError` when the store has no frame under `ref`, and `DerivedUnread` when
+        the exact archived frame could not be read.
         """
         self.watchdog.raise_if_down()
         if ref.spec_id.startswith(OP_SPEC_HASH_PREFIX):
@@ -378,8 +317,8 @@ async def _read_archived_frame(ref: FrameRef) -> Frame:
             retryable=False,
             detail="the archived rows named a different frame from the certified version",
         )
-    # The scorer keys on the frame's columns. Read the canonical rows under the
-    # certified version, independent of any place-type rendering held by a chart.
+    # The scorer keys on the frame's columns, so read the canonical rows, free of any place-type
+    # rendering a chart has.
     held = await get_frame_store().get(canonical)
     if held is None:
         raise DerivedUnread(
@@ -389,25 +328,19 @@ async def _read_archived_frame(ref: FrameRef) -> Frame:
 
 
 class FaultWatch:
-    """A `LiveSurface` for one stage of one entry that passes every call to it and keeps
-    in `faults` each way dev let the stage down (`attribution.observed_fault`): a call
-    that raised (a failed call or a timeout, as `ParentSurface` raises one), an
-    answer carrying the note that a frame was not fetched (`DEGRADED_FRAME_NOTE`), and
-    a refusal that says to retry after a delay. Each stage gets a watch of its own,
-    so the record says which stage a fault hit."""
+    """A `LiveSurface` for one stage of one entry that keeps in `faults` each way dev let it down.
+
+    Each stage gets a separate watch, so the record says which stage a fault hit.
+    """
 
     def __init__(self, surface: Any) -> None:
         self._surface = surface
         self.misses: list[str] = getattr(surface, "misses", [])
         self.faults: list[dict[str, str]] = []
-        # The arguments of each definition the stage registered (`RESOLVE_DEFINITION`),
-        # which a later process registers again before it runs a plan that reads them.
+        # A later process registers these again before it runs a plan that reads them.
         self.definitions: list[dict[str, Any]] = []
 
     def reader(self, read: Any) -> Any:
-        """`read`, a reader of dev that is no tool call (`StatedScopeReader`), noting
-        what it raises."""
-
         async def watched(texts: Sequence[str]) -> Any:
             try:
                 return await read(texts)
@@ -477,12 +410,9 @@ async def open_live_surface(
 ) -> AsyncGenerator[LiveSurface]:
     """A `LiveSurface` over dev, its watchdog running for the block.
 
-    Sets `DFO_APIS_URL` to the URL it checked, so the services it serves in process
-    read the same one, whichever default they hold.
-
-    Raises:
-        NotDevApisError: As `apis_url` and `check_dev_target`.
-        DevApisUnavailableError: Dev's dfo-apis does not answer.
+    It sets `DFO_APIS_URL` to the URL it checked, so the in-process services read the same one. A
+    session stays open on each server for the whole block, because a server ends its lifespan, and
+    closes the upstream client and the frame store, when its last session closes.
     """
     url = apis_url()
     check_dev_target(url, trust_listener=trust_listener)

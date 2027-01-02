@@ -1,10 +1,7 @@
-"""What a conversation holds on record, and what converting it to `/v2` datasets gives.
+"""The types `harness.db.price_key_rewrite` and the conversion it runs exchange.
 
-`harness.db.price_key_rewrite` runs the conversion and
-`harness.turn.conversation.store.convert` performs it, so the types the two exchange are
-defined here, apart from both. The job runs as a program (`python -m`), which loads its
-file as `__main__`: a type defined there would exist twice, once for the job and once for
-the conversion that imports it, and no outcome of one would be an outcome of the other.
+They are defined apart from the job because it runs as `__main__`: a type defined there would exist
+twice, and no outcome of one would be an outcome of the other.
 """
 
 from __future__ import annotations
@@ -25,18 +22,15 @@ from harness.plan.search.groups import ANSWER_ENTRY_KEY
 
 @dataclass(frozen=True)
 class Recorded:
-    """What a conversation holds on record for `spec_id`: every spec block stating
-    it (`blocks`), and every definition of it (`definitions`): a recorded identity,
-    a plan source's identity, or the `/v2` definition dfo-apis stores for it. Each
-    is held once, in the order the conversation's rows hold them."""
+    """Every spec block and definition a conversation has for `spec_id`, each once, in row order."""
 
     spec_id: str
     blocks: tuple[Mapping[str, Any], ...] = ()
     definitions: tuple[Mapping[str, Any], ...] = ()
 
 
-# A dataset id, as a map keyed by spec_id holds it; other keys (`definition`, `base`,
-# `compiled`) name members of a block.
+# A dataset id. Other keys of a map keyed by one (`definition`, `base`, `compiled`) name members of
+# a block.
 _SPEC_ID: Final = re.compile(r"spec_[0-9a-f]{32}")
 
 
@@ -65,14 +59,7 @@ def _canonical(value: Mapping[str, Any]) -> str:
 
 
 def _walk(value: object, found: _OnRecord) -> None:
-    """Add each spec block and definition `value` holds, at any depth, to `found`.
-
-    A spec block names its `spec_id` and states its definition's identity, or keeps
-    a `/v2` part (`ANSWER_ENTRY_KEY`). A mapping naming a `spec_id` beside an
-    `identity` (a plan source) or a `/v2` `definition` (a held or compiled pin)
-    states that spec_id's definition, as does a mapping keyed by a spec_id holding a
-    `/v2` definition, a recorded identity's `identity`, or a held source's `/v2`
-    `definition`."""
+    """Add each spec block and definition `value` has, at any depth, to `found`."""
     if isinstance(value, list):
         for member in value:
             _walk(member, found)
@@ -102,7 +89,6 @@ def _walk(value: object, found: _OnRecord) -> None:
 
 
 def collect(values: Iterable[object]) -> dict[str, Recorded]:
-    """What `values`, a conversation's stored JSON values, hold on record, by spec_id."""
     found = _OnRecord()
     for value in values:
         _walk(value, found)
@@ -116,19 +102,11 @@ def collect(values: Iterable[object]) -> dict[str, Recorded]:
     }
 
 
-# --- the conversion ------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class StoredValues:
-    """A conversation's stored values the conversion reads and writes: its
-    `conversations.turn_state`, each `conversation_turns.record` by position, and each
-    `conversation_components.entry` by component id. `lineages` holds each card's
-    stored lineage (`conversation_card_lineage`) by component id, as
-    `{"spec_id", "requested_spec_id", "members"}`; a conversion that leaves a card's
-    lineage out deletes its row. `open_turn` holds, read only, the state of the open
-    turn's cursor and the blocks of its `turn_specs` rows, empty when the turn is
-    recorded or its cursor is closed."""
+    """A conversion that leaves a card's lineage out of `lineages` deletes its row. `open_turn` is
+    read only, and empty when the turn is recorded or its cursor is closed.
+    """
 
     turn_state: Mapping[str, Any]
     turns: tuple[Mapping[str, Any], ...] = ()
@@ -148,13 +126,9 @@ class ConversionOutcome(StrEnum):
 
 @dataclass(frozen=True)
 class Conversion:
-    """A conversion's outcome and the values it leaves (`values`, the values it read
-    unless `converted`): `aliases`, each version 1 dataset converted, to the `/v2`
-    dataset it became; `refused`, each one dfo-apis refused to import, to the code it
-    refused with; `transient`, each one whose import or describe failed for a
-    reason a later run can mend, and each card, by component key, whose route 5 or
-    route 6 copy failed likewise, to its code; and whether the open turn was closed
-    `abandoned`."""
+    """`transient` has each dataset and card whose import, describe or copy failed for a reason a
+    later run can mend, and `refused` each dataset dfo-apis refused to import.
+    """
 
     outcome: ConversionOutcome
     values: StoredValues

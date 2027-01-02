@@ -1,10 +1,4 @@
-"""The rank positions a change of position goes between.
-
-A growth of rank positions states how many places each member moved. The positions
-themselves are in the ranking the call read, which the frame store holds. `positions_of`
-reads them, so that an answer names both. An answer whose ranking is not in the store
-states the number of places alone.
-"""
+"""The rank positions a change of position goes between, read from the stored ranking."""
 
 from __future__ import annotations
 
@@ -28,15 +22,13 @@ type Member = tuple[str | None, ...]
 async def positions_of(
     rows: DerivedRows, *, ranking: FrameRef, max_rows: int, timeout_s: float
 ) -> dict[Member, tuple[int, int]]:
-    """The first and last position of each of `rows`, the changes of position of the frame
-    `ranking`, by member. A member whose two positions do not give its change is left out."""
+    """A member whose two positions do not give its change is left out."""
     table = await stored_rows(ranking, max_rows=max_rows, timeout_s=timeout_s)
     return {} if table is None else _positions(rows, table)
 
 
 async def stored_rows(ref: FrameRef, *, max_rows: int, timeout_s: float) -> pa.Table | None:
-    """The rows of the frame `ref` as the frame store holds them, for words an answer can do
-    without; `None` for a frame it does not hold or that could not be read in `timeout_s`."""
+    """`None` for a frame the store does not have or that could not be read in `timeout_s`."""
     try:
         async with asyncio.timeout(timeout_s):
             held = await get_store().open(ref)

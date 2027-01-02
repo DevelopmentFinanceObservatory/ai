@@ -1,9 +1,6 @@
-"""What a one-off job prints of a failure (`common.service.job`).
+"""What a one-off job prints of a failure, which quotes no exception's message.
 
-`describe_failure` states a failure without any message: the class of each exception of
-its chain, the SQLSTATE and the schema, table, column and constraint a database error
-names, and each stack as file, line and function. A `StatedError`, whose message is fixed
-text, counts and ids, keeps its message.
+Only a `StatedError` keeps its message, since any other can quote a stored value.
 """
 
 from __future__ import annotations
@@ -14,7 +11,6 @@ from collections.abc import Iterator, Mapping
 from types import TracebackType
 
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
-# The names a database error gives, by the attribute asyncpg holds each in.
 _NAMES = {
     "schema": "schema_name",
     "table": "table_name",
@@ -24,8 +20,7 @@ _NAMES = {
 
 
 class Shown(str):
-    """Text free of stored values. A log argument prints as it under `%s` and `%r` alike,
-    and a job's log line keeps it."""
+    """Text free of stored values, which a job's log line keeps."""
 
     __slots__ = ()
 
@@ -34,14 +29,13 @@ class Shown(str):
 
 
 class StatedError(RuntimeError):
-    """An error whose message holds fixed text, names, counts and ids alone, so a job
-    prints it. A message built from a stored value, from an answer's body or from
-    another exception's text belongs in no `StatedError`."""
+    """Its message is printed, so it contains no stored value, answer body or other exception's
+    text.
+    """
 
 
 def failure_names(exc: BaseException) -> dict[str, str]:
-    """The `sqlstate` of the first database error in `exc`'s chain and the `schema`,
-    `table`, `column` and `constraint` it names; empty when the chain holds none."""
+    """Empty when `exc`'s chain has no database error."""
     for one in _chain(exc):
         if names := _names(one):
             return names
@@ -49,8 +43,6 @@ def failure_names(exc: BaseException) -> dict[str, str]:
 
 
 def describe_failure(exc: BaseException) -> str:
-    """`exc` and the exceptions behind it, in as many lines as they need, with no
-    message but a `StatedError`'s."""
     lines: list[str] = []
     for one in _chain(exc):
         lines.append(("caused by " if lines else "") + headline(one))
@@ -59,8 +51,7 @@ def describe_failure(exc: BaseException) -> str:
 
 
 def _chain(exc: BaseException) -> Iterator[BaseException]:
-    """`exc`, the members of a group, and each exception behind them, once each, as a
-    traceback would show them."""
+    """Once each, as a traceback would show them, members of a group included."""
     seen: set[int] = set()
     waiting = [exc]
     while waiting:
@@ -89,7 +80,6 @@ def _names(exc: BaseException) -> dict[str, str]:
 
 
 def headline(exc: BaseException) -> Shown:
-    """The class of `exc`, the names a database error gives, and a `StatedError`'s message."""
     kind = type(exc)
     line = f"{kind.__module__}.{kind.__qualname__}".removeprefix("builtins.")
     if names := _names(exc):
@@ -100,7 +90,7 @@ def headline(exc: BaseException) -> Shown:
 
 
 def stated_names(names: Mapping[str, str]) -> str:
-    """`names`, as `failure_names` gives them, in one line: `SQLSTATE 23505, table kept`."""
+    """Such as `SQLSTATE 23505, table kept`."""
     return ", ".join(
         f"{'SQLSTATE' if key == 'sqlstate' else key} {value}" for key, value in names.items()
     )

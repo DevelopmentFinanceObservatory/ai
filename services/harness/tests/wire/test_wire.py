@@ -1,14 +1,3 @@
-"""`harness.wire` against the contract's own fixtures.
-
-The fixtures in `wire_fixtures/studio/` are the studio payload fixtures
-the frontend team builds against. Three things are pinned here: every event
-fixture round-trips bit-for-bit through `STUDIO_FRAME_ADAPTER` (parse, then
-`model_dump(mode="json", exclude_unset=True)` reproduces the fixture
-exactly); every request fixture parses through `STUDIO_REQUEST_ADAPTER`
-and round-trips exactly; and the boundary refuses what the contract says it refuses: unknown
-members, unknown discriminators, out-of-vocabulary enum values.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -132,7 +121,6 @@ REQUEST_FIXTURES = {
 }
 
 
-# The answers of the read routes, by fixture.
 RESPONSE_FIXTURES = {
     "response-01-places-options.json": PlacesOptions,
     "response-02-state-card-change.json": ConversationRead,
@@ -144,7 +132,6 @@ def _load(name: str) -> dict:
 
 
 def test_every_contract_fixture_is_covered() -> None:
-    """A fixture file added to the contract without a pin here fails this test."""
     on_disk = {p.name for p in FIXTURES.glob("*.json")}
     assert on_disk == set(EVENT_FIXTURES) | set(REQUEST_FIXTURES) | set(RESPONSE_FIXTURES)
 
@@ -160,7 +147,6 @@ def test_response_fixture_round_trips_exactly(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(EVENT_FIXTURES))
 def test_event_fixture_round_trips_exactly(name: str) -> None:
-    """A card's description, which the frame passes on unread, is one dfo-apis can give."""
     raw = _load(name)
     if "description" in raw:
         check_body("Description", raw["description"])
@@ -182,10 +168,7 @@ def test_request_fixture_round_trips_exactly(name: str) -> None:
 
 
 def test_fixtures_that_omit_optional_flags_parse_to_the_contract_defaults() -> None:
-    """`exclude_unset` round-trips hide defaults, so pin them here: a turn
-    adds its card to the canvas unless told otherwise, and an elicitation's
-    question is a closed single choice unless it says it takes free text or
-    a skip, as is the pause as a whole."""
+    """Round trips with `exclude_unset` hide the defaults."""
     turn = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-01-turn.json"))
     assert isinstance(turn, TurnRequest)
     assert turn.auto_add is True
@@ -207,8 +190,7 @@ def test_fixtures_that_omit_optional_flags_parse_to_the_contract_defaults() -> N
 
 @pytest.mark.parametrize("name", ["request-01-turn.json", "request-12-interrupt-answers.json"])
 def test_a_request_without_client_features_states_none(name: str) -> None:
-    """A client that predates `client_features` sends none, which leaves the
-    conversation's set as it was (`harness.studio`)."""
+    """A client that predates `client_features` leaves the conversation's set as it was."""
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load(name))
 
     assert isinstance(request, TurnRequest | InterruptResponse)
@@ -230,8 +212,7 @@ def test_a_feature_the_harness_does_not_know_is_ignored() -> None:
 
 
 def test_the_unit_pick_fixture_offers_the_unit_fixture_s_whole_units() -> None:
-    """The unit question a client without `unit_question` gets names the
-    whole units of the typed question's start currency, the start first."""
+    """The question names the whole units of the typed question's start currency, the start first."""
     offer = UnitOffer.model_validate(_unit_question()["unit"])
     (pick,) = _load("event-21-elicitation-unit-pick.json")["questions"]
 
@@ -241,11 +222,6 @@ def test_the_unit_pick_fixture_offers_the_unit_fixture_s_whole_units() -> None:
 
 
 def test_the_unit_row_fixture_offers_its_whole_units_the_start_active() -> None:
-    """The plan card's row for a unit question's whole unit carries the offer,
-    starting on the unit the parts are in, and as options the whole units of
-    that currency, which a client that renders no unit picker switches between.
-    Its `chosen` and `alternatives` are those options' labels, as the
-    harness words them."""
     card = PlanProposed.model_validate(_load("event-22-plan-proposed-unit.json"))
     (row,) = card.decisions
     assert row.unit is not None and row.options is not None
@@ -259,9 +235,6 @@ def test_the_unit_row_fixture_offers_its_whole_units_the_start_active() -> None:
 
 
 def test_the_unit_switch_fixture_names_its_unit_as_the_option() -> None:
-    """A unit switch's `option_id` names the unit it carries, as the row's
-    whole units are named, so an old client's pick and a new client's unit
-    reach the harness alike."""
     switch = InterruptResponse.model_validate(_load("request-20-interrupt-switch-unit.json"))
     assert switch.unit is not None
 
@@ -269,7 +242,6 @@ def test_the_unit_switch_fixture_names_its_unit_as_the_option() -> None:
 
 
 def test_turn_request_surface_defaults_to_studio() -> None:
-    """`surface` is optional on `turn.request` and defaults to Studio."""
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-01-turn.json"))
 
     assert isinstance(request, TurnRequest)
@@ -278,8 +250,7 @@ def test_turn_request_surface_defaults_to_studio() -> None:
 
 @pytest.mark.parametrize("name", sorted(REQUEST_FIXTURES))
 def test_a_request_naming_its_conversation_session_id_is_refused(name: str) -> None:
-    """`session_id`, the conversation id's earlier name, is an unknown
-    member of every request that names a conversation."""
+    """`session_id` is the conversation id's earlier name."""
     raw = _load(name)
     raw["session_id"] = raw.pop("conversation_id")
 
@@ -374,8 +345,6 @@ _STREAMING_REQUESTS = [
 def test_a_streaming_request_takes_hold_removals_only_as_a_boolean(
     name: str, value: object, held: bool | None
 ) -> None:
-    """`hold_removals` on a turn, an interrupt answer and a resume: absent
-    is false, a boolean is taken, and anything else is refused."""
     raw = _load(name)
     if value is not _ABSENT:
         raw["hold_removals"] = value
@@ -487,7 +456,6 @@ _DONOR_USD = {**_CONSTANT_USD, "deflation_basis": "donor"}
 
 
 def _written_component(unit: object) -> dict[str, Any]:
-    """A `write_component` result's `component` whose fact summary states `unit`."""
     component = _load("event-06-component-created.json")
     del component["event"], component["seq"]
     component["fact_summary"]["unit"] = unit
@@ -578,9 +546,9 @@ def test_component_revised_requires_at_least_one_changed_field() -> None:
 
 @pytest.mark.parametrize("offers", ["absent", "none", "some"])
 def test_a_revised_frame_tells_no_offers_from_offers_it_does_not_carry(offers: str) -> None:
-    """The stream drops `None` members, and a revised card offering nothing
-    reaches the page as `card_changes: null`, while a frame that did not work
-    the offers out again carries no member."""
+    """The stream drops `None` members, so a card offering nothing states `card_changes: null`, and
+    a frame that did not work the offers out has no member.
+    """
     offered = _load("event-23-component-card-changes.json")["card_changes"]
     frame = STUDIO_FRAME_ADAPTER.validate_python(_load("event-07-component-revised.json"))
     expected = {"absent": {}, "none": {"card_changes": None}, "some": {"card_changes": offered}}
@@ -597,8 +565,6 @@ def test_a_revised_frame_tells_no_offers_from_offers_it_does_not_carry(offers: s
 
 
 def test_a_mutation_op_missing_its_required_field_is_refused() -> None:
-    """Operations are op-discriminated: an `add` without its
-    component_id (or a `set_card_meta` without `meta`) must not parse."""
     base = {
         "kind": "composition.mutate",
         "schema_version": 1,
@@ -626,8 +592,6 @@ def test_a_mutation_op_carrying_a_foreign_field_is_refused() -> None:
 
 
 def test_a_plan_proposed_without_the_new_fields_still_validates() -> None:
-    """`plan.proposed`'s plan-detail fields and `PlanStep.args` are optional: a
-    plan.proposed without them still parses."""
     raw = _load("event-03-plan-proposed.json")
     for step in raw["steps"]:
         del step["args"]
@@ -689,7 +653,6 @@ def test_a_plan_proposed_carries_a_scope_decision_with_its_choice_and_options() 
 
 @pytest.mark.parametrize("new_plan", [None, False])
 def test_a_plan_card_without_new_plan_dumps_without_the_member(new_plan: bool | None) -> None:
-    """A stored card reads as before in an older release that forbids the member."""
     raw = json.loads((FIXTURES / "event-03-plan-proposed.json").read_text())
     card = PlanProposed.model_validate({**raw, "new_plan": new_plan})
 
@@ -721,7 +684,7 @@ _ROW_MEMBERS = ("choice_id", "active_option_id", "options")
 
 
 def test_a_decision_offering_a_unit_without_its_row_is_refused() -> None:
-    """Only a row a switch can name carries a unit offer."""
+    """Only a row a switch can name has a unit offer."""
     (row,) = _load("event-22-plan-proposed-unit.json")["decisions"]
     plain = {key: value for key, value in row.items() if key not in _ROW_MEMBERS}
 
@@ -741,8 +704,6 @@ def test_studio_frame_adapter_still_discriminates_plan_proposed() -> None:
 
 
 def test_a_plan_proposed_carrying_an_unknown_field_is_refused() -> None:
-    """`extra="forbid"` on `WireModel` is what makes "additive" mean
-    something: a field the contract doesn't name still fails loudly."""
     raw = _load("event-03-plan-proposed.json")
     raw["surprise"] = True
 
@@ -787,8 +748,6 @@ def test_an_interrupt_payload_must_be_text() -> None:
     assert isinstance(accepted, InterruptResponse)
     assert accepted.payload == "spec_1"
 
-    # The same answer with a structured payload is refused for the payload's
-    # shape, the one member that differs.
     with pytest.raises(ValidationError):
         STUDIO_REQUEST_ADAPTER.validate_python({**answer, "payload": {"spec_id": "spec_1"}})
 
@@ -1012,8 +971,9 @@ def test_a_seeded_turn_carries_each_part_s_dataset_and_its_steps() -> None:
 
 
 def test_a_forecast_seed_keeps_the_year_its_step_states_as_its_period() -> None:
-    """The fixture is a forecast part's `dataset` and `steps` as dfo-apis projects
-    them, the operation's `target_year` written as the step's `period`."""
+    """The fixture is a forecast part as dfo-apis projects it, the operation's `target_year` written
+    as the step's `period`.
+    """
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-24-turn-seeded-forecast.json"))
 
     assert isinstance(request, TurnRequest)
@@ -1046,7 +1006,6 @@ def test_a_turn_without_seeds_parses_to_none() -> None:
 
 
 def _seeded_with(change: Callable[[dict[str, Any]], None], name: str) -> dict[str, Any]:
-    """The seeded request fixture `name` with `change` applied to its one seed."""
     raw = _load(name)
     change(raw["seed_spec"][0])
     return raw
@@ -1112,7 +1071,7 @@ _V1 = "request-25-turn-seeded-version-1.json"
 def test_a_seed_the_harness_cannot_use_is_refused_on_its_own_and_the_request_stands(
     name: str, change: Callable[[dict[str, Any]], None], reason: str
 ) -> None:
-    """The request parses; `harness.graph`'s `seed` node refuses the seed."""
+    """The request parses, and `harness.graph`'s `seed` node refuses the seed."""
     raw = _seeded_with(change, name)
 
     request = STUDIO_REQUEST_ADAPTER.validate_python(raw)
@@ -1142,9 +1101,9 @@ def test_seeds_cannot_ride_a_card_edit() -> None:
 
 
 def test_seed_spec_takes_a_list_of_seeds_or_the_reserved_single_reference() -> None:
-    """A request carrying one `{spec_id, content_version}`, the shape the
-    member was reserved with, still parses; it seeds nothing, so
-    `harness.graph`'s `seed` node reports it unused. A list is the seeds."""
+    """One `{spec_id, content_version}` still parses but seeds nothing, and the `seed` node reports
+    it unused.
+    """
     raw = _load("request-01-turn.json")
     reference = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
 
@@ -1195,8 +1154,6 @@ def _forecast(year: object, *, member: str) -> dict[str, Any]:
     return {"verb": "forecast", "phrase": "forecast aid to 2050", member: year}
 
 
-# Each seed form, with the list its operations sit in and the member a forecast's
-# year takes there.
 _FORECAST_FORMS = [
     pytest.param(_V2, "steps", "period", id="v2-step"),
     pytest.param(_V1, "operations", "target_year", id="v1-operation"),

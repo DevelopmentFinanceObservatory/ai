@@ -1,11 +1,5 @@
-"""Registers a dataset version's frames in the shared materialisation store under
-their frame references, the step that closes the gap between a `get_data` read and an
-analysis-mcp verb's own `frame_ref` resolution.
-
-`register_canonical` registers a version's canonical frame under the version's own
-pair once its rows pass the caller's verification. `register_rendering` stores
-a rendering the caller built from it under the rendering's own pair. Both serve
-`data_mcp.get_data.version_path`, which writes no mint record.
+"""Registers a dataset version's frames in the shared materialisation store, where analysis-mcp's
+verbs resolve a `frame_ref`.
 """
 
 from __future__ import annotations
@@ -49,25 +43,20 @@ __all__ = [
 ]
 
 
-# Seconds of a caller's deadline the fetch leaves unspent, for the digest check,
-# parse and store write after it.
+# Left of a caller's deadline for the digest check, parse and store write after the fetch.
 _STORE_WRITE_RESERVE_S = 10.0
 
-# The least fetch budget worth starting a fetch with. The store read must end with
-# this plus `_STORE_WRITE_RESERVE_S` still left, so the fetch after a read that runs
-# out still gets at least this much.
+# The store read must end with this plus `_STORE_WRITE_RESERVE_S` left, so the fetch after a read
+# that runs out still gets at least this much.
 _MIN_FETCH_BUDGET_S = 5.0
 
-# Seconds of a caller's deadline the store write leaves unspent, for the caller's
-# rendering of its result.
+# Left of a caller's deadline for the rendering of its result.
 _AFTER_WRITE_RESERVE_S = 3.0
 
 
-# Why a `"degraded"` outcome holds no confirmed frame. `"fetch"`: the store answered
-# with a miss and the artifact bytes were not fetched. `"store_unchecked"`: the store
-# read ran out of deadline, so the frame may be held, and the bytes were not fetched.
-# `"store_write"`: the bytes were fetched and parsed but the store write did not
-# finish before the deadline.
+# `"store_unchecked"` means the store read ran out of deadline, so the frame may be there, and the
+# bytes were not fetched. `"store_write"` means the frame was parsed but the write did not finish in
+# time.
 DegradedReason = Literal["fetch", "store_unchecked", "store_write"]
 
 
@@ -75,22 +64,12 @@ DegradedReason = Literal["fetch", "store_unchecked", "store_write"]
 class MaterialisationOutcome:
     """The result of one registration.
 
-    `attempts` counts the bare link GET attempts actually made: `0` on the
-    already-held no-op path, `1` on an ordinary successful fetch or a refusal reached
-    before any GET. A `"degraded"` outcome's own count is however many GET attempts
-    actually landed before the fetch gave up -- anywhere from `0` (a link lookup failure or a
-    timeout before the first GET completed) up to the loader's own attempt ceiling (every attempt
-    exhausted), never assumed to be the ceiling. `refusal` is set only when
-    `status == "refused"`, and `degraded_reason` only when `status == "degraded"`. A
-    `"store_write"` degrade's worker thread may still land the write. `role_keys` and
-    `stat_var_count` are the frame's own role columns and distinct StatVars
-    (`observed_shape`), and `family_summed` whether its `stat_var` column holds the
-    family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
-    read the held frame or parsed the fetched one: on every `"registered"` outcome and
-    on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
-    reference to the frame itself, so the frame's rows are freed when the row claim they
-    were read under ends.
+    `attempts` counts the GETs actually made, `0` when the frame was already stored. After a
+    `"store_write"` degrade the worker thread may still land the write. The frame's columns and
+    `family_summed` are set whenever this call read or parsed a frame.
+
+    It has no reference to the frame itself, so the rows are freed when the row claim they were read
+    under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -103,9 +82,8 @@ class MaterialisationOutcome:
     frame_ref: FrameRef | None = None
 
 
-# Reads the canonical frame's bytes on a store miss, given the seconds the fetch may take
-# and the reason a failed fetch degrades with: the bytes, checked against whatever names
-# them, or the outcome that ends the call.
+# The bytes on a store miss, checked against whatever names them, or the outcome that ends the call.
+# Takes the seconds the fetch may take and the reason a failed one degrades with.
 type LoadBytes = Callable[[float, DegradedReason], Awaitable[bytes | MaterialisationOutcome]]
 # Called with a frame a registration read or parsed, while its rows are claimed.
 type OnFrame = Callable[[Frame], None]
@@ -122,27 +100,15 @@ async def register_canonical(
     deadline: CallDeadline | None,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome:
-    """Register the canonical frame held under `ref`, or report why it could not.
+    """Register the canonical frame of a `/v2` version under `ref`, or report why it could not.
 
-    The one registration of a version's canonical frame, for a `/v2` version read
-    (`data_mcp.get_data.version_path`). The store is read first (`_check_store`), and a
-    held pair passing every check that read makes is a no-op, so repeated reads of one
-    frame fetch it once. With `Settings.frame_store_verify_content_version` on, a held
-    frame's rows are hashed too and checked with `verify`, and a held frame `verify`
-    refuses refuses `frame_integrity_failed`, so a stored object that is not the
-    version's rows is never served. On a miss `load_bytes` is called with the fetch budget
-    (`_fetch_budget`) and the reason a failed fetch degrades with.
-    The bytes are bounded by their footer, claimed from the row budget, decoded in the
-    canonical layout, and hashed (`frame_sha256`). `verify` takes that hash and answers
-    the refusal of a frame that is not the one `ref` names, or `None`; `trace` takes it
-    and answers the trace the frame is stored with. An exception `load_bytes` raises
-    propagates.
+    The store is read first, so repeated reads of one frame fetch it once. `verify` takes the
+    frame's `frame_sha256` and refuses a frame that is not the one `ref` names. With
+    `Settings.frame_store_verify_content_version` on, a stored frame is checked too. An exception
+    `load_bytes` raises propagates.
 
-    No mint record is written: the trace names the version
-    (`MaterialisationTrace.v2_version`), which `holder.version_of` reads, and no version
-    1 route serves the pair a record would send it to.
-    `on_frame` is called with the frame whenever this call reads the held one or parses
-    the fetched one, while its rows are still claimed.
+    No mint record is written, since no version 1 route serves the pair a record would send it to.
+    The trace names the version.
     """
     store = get_store()
     held_rows: list[str] = []
@@ -196,20 +162,12 @@ async def register_rendering(
     writer: str,
     deadline: CallDeadline | None,
 ) -> MaterialisationOutcome:
-    """Store `frame`, a rendering the caller built from a registered canonical frame,
-    under its own pair `ref`, or report why it could not.
+    """Store `frame`, a rendering built in memory from a registered canonical frame, under its pair
+    `ref`.
 
-    The frame's rows are claimed from the row budget for the write, a claim that does not
-    fit refuses `service_unavailable`, and the write ends by the deadline a canonical
-    write keeps (`_write_deadline`). No mint record is written: `trace` names the
-    version the rendering was read from.
-
-    `register_canonical` cannot store a rendering: it loads bytes and decodes them in
-    the canonical layout, which refuses a rendering's added columns, and its `verify`
-    and record name the version's canonical pair, whose rows hash differs from a
-    rendering's. A rendering is built in memory from the canonical frame that call
-    read (`data_mcp.get_data.version_path.with_place_types`), so there are no bytes
-    to load."""
+    `register_canonical` cannot do this: it decodes bytes in the canonical layout, which refuses a
+    rendering's added columns, and its `verify` names the canonical pair, whose rows hash differs.
+    """
     try:
         claim = row_budget().claim(frame.num_rows)
     except RowBudgetExhausted as exc:
@@ -246,7 +204,6 @@ async def _load_and_put(
     deadline: CallDeadline | None,
     on_frame: OnFrame | None,
 ) -> MaterialisationOutcome:
-    """`register_canonical` after a store miss: load, bound, claim, decode, verify, put."""
     budget_s = _fetch_budget(settings, ref=ref, deadline=deadline)
     if budget_s is None:
         return MaterialisationOutcome(status="degraded", attempts=0, degraded_reason=failure_reason)
@@ -273,9 +230,7 @@ async def _load_and_put(
 def _fetch_budget(
     settings: Settings, *, ref: FrameRef, deadline: CallDeadline | None
 ) -> float | None:
-    """The seconds a fetch may take: `settings.artifact_fetch_budget_s`, cut to what
-    `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back, or `None` when that is
-    under `_MIN_FETCH_BUDGET_S` and the fetch is not started."""
+    """`None` when too little of `deadline` is left to start a fetch."""
     budget_s = settings.artifact_fetch_budget_s
     if deadline is None:
         return budget_s
@@ -292,7 +247,6 @@ def _fetch_budget(
 
 
 def _write_deadline(deadline: CallDeadline | None) -> CallDeadline | None:
-    """The deadline a frame write ends by, leaving the caller its own."""
     if deadline is None:
         return None
     return deadline.reserving(_AFTER_WRITE_RESERVE_S)
@@ -306,17 +260,8 @@ async def _check_store(
     deadline: CallDeadline | None,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome | DegradedReason:
-    """The outcome the store read settles on its own, or the reason a failed fetch
-    after it reports.
-
-    A held pair that passes every check the store's read makes is a no-op carrying
-    the held frame's role keys and StatVar count, and a held pair that fails the
-    store's integrity or size check refuses. A miss or an expired pair returns
-    `"fetch"`, and a read that runs out of deadline returns `"store_unchecked"`,
-    since the pair may be held. A held pair's rows are claimed
-    before it is read (`_read_held`), a claim that does not fit refuses
-    `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
-    `on_frame` is called with a held frame while its rows are claimed.
+    """The outcome the store read settles, or the reason a failed fetch after it reports. A read
+    that runs out of deadline returns `"store_unchecked"`, since the pair may be there.
     """
     read_deadline = (
         deadline.reserving(_STORE_WRITE_RESERVE_S + _MIN_FETCH_BUDGET_S)
@@ -345,8 +290,8 @@ async def _check_store(
             ),
         )
     except FrameIntegrityError as exc:
-        # Content-addressed and insert-only, so falling through to re-register would
-        # just hit the identical corrupted object again.
+        # Content-addressed and insert-only, so registering again would hit the identical corrupted
+        # object.
         return MaterialisationOutcome(
             status="refused",
             attempts=0,
@@ -355,10 +300,8 @@ async def _check_store(
             ),
         )
     except FrameTooLarge as exc:
-        # Falls through for the same reason as `FrameIntegrityError` above, though
-        # the held object is exactly what was written -- just over the store's own
-        # serve-back ceiling or this service's row ceiling, so only a narrower scope
-        # gets past it.
+        # Registering again would hit the same object, which is over the store's ceiling or this
+        # service's, so only a narrower scope gets past it.
         return MaterialisationOutcome(
             status="refused",
             attempts=0,
@@ -374,17 +317,16 @@ async def _read_held(
     max_frame_rows: int,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome | None:
-    """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
-    `None` when the store does not hold `ref`. The frame is read in full under a claim on
-    its rows, so a cache hit passes every check a read makes, the store's content-version
-    check included, and is then discarded.
+    """`None` when the store does not have `ref`. The frame is read in full, so a cache hit passes
+    every check a read makes, and is then discarded.
 
-    The claim is the row count the store recorded, or `max_frame_rows` for an object
-    stored without one, and the read refuses an object holding more rows than that
-    before decoding it. Raises `FrameTooLarge` for a recorded count over
-    `max_frame_rows`, `RowBudgetExhausted` when the rows do not fit, and whatever the
-    store's `open` or `HeldFrame.read` raises. The claim stays held until the read's
-    worker thread ends, even when the deadline cuts it off."""
+    The claim is the recorded row count, or `max_frame_rows` without one, and lasts until the read's
+    worker thread ends, even when the deadline cuts it off.
+
+    Raises:
+        FrameTooLarge: The recorded count is over `max_frame_rows`.
+        RowBudgetExhausted: The rows do not fit.
+    """
     held = await store.open(ref)
     if held is None:
         return None
@@ -405,16 +347,15 @@ async def _read_held(
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
-    """What `asyncio.timeout` takes for `deadline`: `None` for no bound, never negative."""
     return max(deadline.remaining(), 0.0) if deadline is not None else None
 
 
 def _claimed_rows(
     fetched: bytes, *, ref: FrameRef, settings: Settings
 ) -> RowClaim | MaterialisationOutcome:
-    """A claim on the rows `fetched` holds, read off its Parquet footer, or the refusal of
-    a file that does not parse, holds more than `settings.max_frame_rows`, or does
-    not fit the row budget."""
+    """Read off the Parquet footer. Refuses a file that does not parse, has more than
+    `settings.max_frame_rows`, or does not fit the row budget.
+    """
     try:
         row_count, _columns = parquet_footer(fetched)
     except pa.ArrowException as exc:
@@ -441,7 +382,6 @@ def _claimed_rows(
 
 
 def _unparseable(exc: Exception) -> MaterialisationOutcome:
-    """The refusal for fetched bytes that do not parse into a valid frame."""
     return MaterialisationOutcome(
         status="refused",
         attempts=1,
@@ -463,13 +403,8 @@ async def _put_canonical(
     write_deadline: CallDeadline | None,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome:
-    """Decode `fetched` as a canonical frame, hash its rows, and store it under `ref` with
-    `trace(hash)` once `verify(hash)` answers no refusal (`register_canonical`).
-
-    The trusting decoder (`frame_from_verified_parquet_bytes`) refuses any other schema
-    and checks no row order, so a frame's rows out of order or twice over refuse here when
-    its hash streams them (`row_key_not_increasing`). A `pyarrow.ArrowException` or a
-    `KeyError` for a missing column refuses as a `FrameError` does.
+    """The trusting decoder refuses any other schema and checks no row order, so rows out of order
+    or twice over refuse only when the hash streams them (`row_key_not_increasing`).
     """
     try:
         frame = frame_from_verified_parquet_bytes(fetched)
@@ -502,15 +437,13 @@ async def _put(
     write_deadline: CallDeadline | None,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome:
-    """Store `frame` under `ref` before `write_deadline`, and the outcome of the write.
-    `on_frame` is called with the frame once the write ends or runs out."""
+    """`on_frame` is called with the frame once the write ends or runs out."""
     try:
         async with asyncio.timeout(_seconds_left(write_deadline)):
             await claim.hold_through(store.put(ref, frame=frame, trace=trace, writer=writer))
     except TimeoutError:
-        # The store is insert-only and content-addressed, so a write the worker
-        # thread lands later is the same object a retry would write. The row claim
-        # stays held until that thread's write ends.
+        # The store is insert-only and content-addressed, so a write the worker thread lands later
+        # is the same object a retry would write.
         logger.warning(
             "the store write for %s/%s ran out of deadline unconfirmed",
             ref.spec_id,
@@ -518,12 +451,8 @@ async def _put(
         )
         degraded_reason: DegradedReason | None = "store_write"
     except FrameTooLarge as exc:
-        # `_claimed_rows` bounds against this service's own `settings.max_frame_rows`;
-        # the store's own `_max_frame_rows` is a second, independently-owned constant
-        # (see `common.materialisation.stores.gcs`'s own module docstring for why the two
-        # are never coupled), so a frame that passed that check can still be refused here
-        # if that constant is ever set lower. No object landed, so there is nothing to
-        # register -- a refusal, not a raise.
+        # `_claimed_rows` checks this service's `settings.max_frame_rows`. The store's ceiling is a
+        # separate constant, so it can still refuse here if it is set lower.
         return MaterialisationOutcome(
             status="refused",
             attempts=1,
@@ -543,9 +472,7 @@ def _read_outcome(
     attempts: int,
     degraded_reason: DegradedReason | None = None,
 ) -> MaterialisationOutcome:
-    """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
-    caller holds the claim on `frame`'s rows while this runs."""
+    """Every caller has a claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",

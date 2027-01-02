@@ -1,23 +1,9 @@
-"""The rows of a frame a chart is placed from, read once under a claim on the
-process's row budget, and the facts a chart's placement takes from them.
+"""The rows of a frame a chart is placed from, read once under a claim on the process's row budget,
+and the facts a placement takes from them.
 
-`frame_work` and `read_frame` run a pass over one frame's rows under the row
-budget. A saved frame certified earlier in the call reads its exact v2 version.
-Each read records a `frame.read` span. Inside `frame_reads_once` a frame that fails for
-good is not read again.
-
-`placement_facts` reads a frame once and gives what a chart's placement needs
-of its rows (`PlacementFacts`): the select that names every series, the cut to
-the first members of the one dimension that multiplies, and the latest
-period every series of each select the chart may write holds. Studio's
-`make_charts` places each chart through it (`harness.tools.charts`).
-
-A cut of a typed role (a provider, recipient or place column) ranks by the kind or
-type cells of the charted frame's own rows. A dataset frame fetched without them has
-its own stored version read again with them (`member_kinds`); Studio and `/mcp` both
-read kinds through it, so a cut compares the same members on either surface. A
-derived frame carries the cells its roots were read with, which dfo-apis' analysis
-engine keeps through each verb, and has none read for it.
+A cut of a typed role (a provider, recipient or place column) ranks by kind or type cells. A dataset
+frame fetched without them has its stored version read again with them. A derived frame never has:
+dfo-apis' analysis engine keeps its roots' cells through each verb.
 """
 
 from __future__ import annotations
@@ -91,31 +77,25 @@ from harness.cards.frames.ranking import Direction, PlanRanking, plan_ranking
 
 logger = logging.getLogger(__name__)
 
-# The name of the span each frame read runs inside (`_read_span`).
 FRAME_READ_SPAN = "frame.read"
 
 
 @dataclass(frozen=True, kw_only=True)
 class FrameRows:
-    """A frame and the meaning of its values for ranking. `None` means unknown."""
+    """`rank_positions` is None when what the values mean is unknown."""
 
     frame: FrameColumns
     rank_positions: bool | None
 
 
-# Why a frame's rows were not read: its pair failed for good earlier inside
-# `frame_reads_once` (`skipped`), the store holds no frame under it
-# (`not_held`), the stored frame states no row count (`uncounted`), the row
-# budget had no room for it (`no_budget`), its columns do not decode
-# (`undecoded`), or the store or dfo-apis failed to serve it (`failed`).
+# `skipped` is a pair that failed for good earlier inside `frame_reads_once`, and `uncounted` a
+# stored frame that states no row count.
 type UnreadReason = Literal["skipped", "not_held", "uncounted", "no_budget", "undecoded", "failed"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class FrameUnread:
-    """A frame whose rows were not read, why, and whether reading it again may pass
-    (`passes`): a row budget with no room, or a failure that would not fail again
-    (`_fails_again`)."""
+    """`passes` says whether reading the frame again may pass."""
 
     reason: UnreadReason
     passes: bool = False
@@ -124,44 +104,32 @@ class FrameUnread:
 
 @dataclass(frozen=True, kw_only=True)
 class _Readable:
-    """A frame found and not yet decoded: its row count, which a claim covers
-    before `load` decodes it, and `load`, which gives its columns and whether
-    its values are rank positions."""
+    """A frame found and not yet decoded. A claim covers `num_rows` before `load` decodes it."""
 
     num_rows: int
     load: Callable[[], Awaitable[tuple[FrameColumns, bool | None]]]
 
 
-# The frame pairs one `frame_reads_once` block cannot read: a stored frame that
-# would fail again (`_fails_again`), a derived frame dfo-apis did not serve, or
-# a frame whose columns do not decode, or no set outside a block. Every other
-# pass claims its frame's rows, reads and decodes the frame, runs and gives the
-# rows back, as a read outside a block does.
+# The frame pairs one `frame_reads_once` block cannot read, None outside a block.
 _unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=None)
 
-# The derived files one `frame_reads_once` block has read from dfo-apis, by
-# frame pair, or no mapping outside a block, so each pass decodes a derived
-# frame's file without asking dfo-apis again. The compressed Parquet bytes sit
-# outside the row budget, which counts decoded rows: a 250,000-row file is
-# about 3 MB.
 
-# What `frame_ranking` answered inside one `frame_reads_once` block, by frame pair, an answer
-# a later read could mend left out, or no mapping outside a block.
+# The answers of `frame_ranking` in one `frame_reads_once` block, without any a later read could
+# mend.
 _rankings: ContextVar[dict[tuple[str, str], RankedMembers | None] | None] = ContextVar(
     "rankings", default=None
 )
 
-# The failures of decoding a frame's columns: the same file fails the same way
-# again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
+# The same file fails the same way again. Running out of memory does not, so `pa.ArrowMemoryError`
+# is left out.
 _UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
 
 
 class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `DerivedUnread` is
-    """A frame read whole whose columns do not decode (`_UNDECODABLE`)."""
+    """A frame read whole whose columns do not decode."""
 
 
-# The derived frame pairs whose read failed once for a cause that may pass (a
-# timeout, a transport error, a retryable refusal): the next pass asks dfo-apis
+# The derived pairs whose read failed once for a cause that may pass. The next pass asks dfo-apis
 # once more, and a second failure leaves the pair unread for the block.
 _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
     "derived_retried", default=None
@@ -170,8 +138,9 @@ _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
 
 @contextmanager
 def frame_reads_once() -> Generator[None]:
-    """Inside the block, read each derived file and each plan's ranking from dfo-apis once,
-    and each frame pair that fails for good once, or for a cause that may pass twice."""
+    """Inside the block, read each plan's ranking once, and each frame pair that fails for good
+    once.
+    """
     unread_token = _unread.set(set())
     retried_token = _derived_retried.set(set())
     rankings_token = _rankings.set({})
@@ -188,11 +157,7 @@ def _pair(ref: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def _fails_again(error: Exception) -> bool:
-    """Whether reading the same stored frame pair again meets `error` again: one
-    of the store's permanent errors (`PERMANENT_STORE_ERRORS`), an expired
-    object (`FrameExpired`), a frame the store's own decode refuses (`FrameError`
-    or an Arrow error), or columns that do not decode. Running out of memory
-    (`pa.ArrowMemoryError`) may pass."""
+    """Running out of memory may pass, so the same stored pair can be read again."""
     if isinstance(error, pa.ArrowMemoryError):
         return False
     return isinstance(
@@ -201,7 +166,6 @@ def _fails_again(error: Exception) -> bool:
 
 
 async def _decoded(decode: Callable[[], FrameColumns]) -> FrameColumns:
-    """`decode` in a worker thread, its decode failures raised as `_Undecoded`."""
     try:
         return await asyncio.to_thread(decode)
     except pa.ArrowMemoryError:
@@ -211,15 +175,12 @@ async def _decoded(decode: Callable[[], FrameColumns]) -> FrameColumns:
 
 
 def _keep_failed(ref: Mapping[str, Any], error: Exception) -> None:
-    """Keep the pair `ref` names as unread for the block when `error` fails again."""
     unread = _unread.get()
     if unread is not None and _fails_again(error):
         unread.add(_pair(ref))
 
 
 async def frame_work[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | None:
-    """What `work` makes of the rows of the frame `ref` names, or None when they
-    cannot be read (`read_frame`)."""
     done = await read_frame(ref, work)
     return None if isinstance(done, FrameUnread) else done
 
@@ -230,12 +191,8 @@ async def read_frame[T](
     *,
     required_columns: Sequence[str] = (),
 ) -> T | FrameUnread:
-    """Read the frame's rows and run `work` while they count against the row budget.
-
-    A saved pair reads its certified version from the store or v2 artifact. Standalone
-    reads certify archived calculations, and certify a historical rendering when the
-    local store lacks its rows. Decoding and work run off the event loop, and the budget
-    covers work that outlasts its caller.
+    """Run `work` on the frame's rows, off the event loop, while they count against the row budget,
+    which covers work that outlasts its caller.
     """
     pair = _pair(ref)
     canonical = certified_saved_frame(*pair)
@@ -260,7 +217,6 @@ async def read_frame[T](
 async def _read_archived_rows(
     pair: tuple[str, str], *, required_columns: Sequence[str]
 ) -> tuple[RowClaim, FrameRows] | FrameUnread:
-    """Place an archived frame when an earlier view was read in another call."""
     try:
         frame = FrameRef(spec_id=pair[0], content_version=pair[1])
         canonical = await read_saved_frame(data_client(), frame)
@@ -275,7 +231,6 @@ async def _read_archived_rows(
 async def _read_certified(
     canonical: FrameRef, *, required_columns: Sequence[str]
 ) -> tuple[RowClaim, FrameRows] | FrameUnread:
-    """Read the certified local frame or register its exact v2 artifact under the row limit."""
     open_certified = functools.partial(_open_stored, certified=True)
     held = await _read_span(canonical.model_dump(), open_certified, kind="stored")
     if isinstance(held, FrameUnread):
@@ -325,9 +280,6 @@ async def _read_span(
     *,
     kind: Literal["stored", "derived"],
 ) -> tuple[RowClaim, FrameRows] | FrameUnread:
-    """`_claimed_read` inside a `FRAME_READ_SPAN` span, which states the
-    frame's `kind`, the rows read, how the read ended (`read` or an
-    `UnreadReason`) and its seconds; the span's own duration is the read's."""
     with work_span(FRAME_READ_SPAN, {"dfo.frame.kind": kind}) as note:
         started = time.perf_counter()
         claimed = await _claimed_read(ref, find)
@@ -346,10 +298,7 @@ async def _claimed_read(
     ref: Mapping[str, Any],
     find: Callable[[Mapping[str, Any]], Awaitable[_Readable | FrameUnread]],
 ) -> tuple[RowClaim, FrameRows] | FrameUnread:
-    """The columns of the frame `find` finds for `ref`, decoded under a claim
-    on their rows, with the claim, which the caller releases. A pair left
-    unread inside `frame_reads_once` is not read again. A read or a decode that
-    fails is logged and answers why."""
+    """The columns of the frame, decoded under a claim on their rows, which the caller releases."""
     unread = _unread.get()
     if unread is not None and _pair(ref) in unread:
         return FrameUnread(reason="skipped")
@@ -368,8 +317,6 @@ async def _claimed_read(
         claim.release()
         if not isinstance(error, Exception):
             raise
-        # A ranking leaves the select as the model wrote it when its frame is
-        # unread, and an empty select is refused.
         if isinstance(error, _Undecoded):
             _undecoded(ref)
         else:
@@ -384,8 +331,6 @@ async def _claimed_read(
 async def _open_stored(
     ref: Mapping[str, Any], *, certified: bool = False
 ) -> _Readable | FrameUnread:
-    """The stored frame `ref` names as the store opens it, before any byte of
-    it is read, or why the store holds none or it cannot be opened."""
     pair = _pair(ref)
     try:
         held = await get_frame_store().open(FrameRef(spec_id=pair[0], content_version=pair[1]))
@@ -415,8 +360,7 @@ async def _open_stored(
 
 
 def _undecoded(ref: Mapping[str, Any]) -> None:
-    """Log a frame file this harness cannot decode, a defect on the side that
-    wrote it or on this one. The select stays as written, as for an unread frame."""
+    """Log a frame file this harness cannot decode, a defect here or on the side that wrote it."""
     logger.error(
         "make_charts: could not decode the frame %s/%s",
         ref["spec_id"],
@@ -426,8 +370,7 @@ def _undecoded(ref: Mapping[str, Any]) -> None:
 
 
 def covering_selects(held: FrameRows, *, selects: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Those of `selects` that bind only dimensions every row of a stored
-    frame holds a value on (`frame_covers_every_row`), in their order."""
+    """Those of `selects` that bind only dimensions every row has a value on."""
     return [select for select in selects if frame_covers_every_row(select, held.frame)]
 
 
@@ -438,17 +381,25 @@ def drawn_period(
     view: Mapping[str, Any],
     within: Within | None = None,
 ) -> str | None:
-    """`frame_latest_shared_period` over a stored frame, its series keyed as
-    dfo-apis keys them (`series_key`), among the periods inside `within`."""
     columns = series_key(held.frame, select=select, view=view)
     return frame_latest_shared_period(held.frame, select=select, columns=columns, within=within)
 
 
+def drawn_span(
+    held: FrameRows, *, select: dict[str, Any], within: Within | None = None
+) -> tuple[str, str] | None:
+    """Periods of one frame share a grain, so text order is period order."""
+    valued = array_kernel("is_valid", held.frame.column(VALUE_COLUMN))
+    rows = array_kernel("indices_nonzero", array_kernel("and", valued, held.frame.matching(select)))
+    periods = held.frame.periods()
+    codes = array_kernel("unique", array_kernel("take", periods.codes, rows)).to_pylist()
+    labels = [str(periods.cells[code]) for code in codes]
+    inside = [label for label in labels if period_inside(label, within)]
+    return (min(inside), max(inside)) if inside else None
+
+
 def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float]:
-    """The value at each period of the one series of a stored frame `select`
-    names, for a card drawing one series. Rows with no value are left out.
-    Empty when the rows give no such series: none match, or two valued rows
-    match at one period."""
+    """Empty when two valued rows share a period."""
     positions = array_kernel("indices_nonzero", held.frame.matching(select))
     periods = held.frame.periods()
     labels = array_kernel("take", periods.codes, positions).to_pylist()
@@ -466,16 +417,12 @@ def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float
 
 @dataclass(frozen=True)
 class HeldUnit:
-    """The unit the valued rows of one series hold, read with its values: the unit
-    ref of the one `unit` cell they share, None when they hold no unit, several, or
-    a converted or composed unit no ref names."""
+    """`ref` is None when the rows have no unit, several, or one no ref names."""
 
     ref: str | None
 
 
 def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
-    """The `HeldUnit` of the rows of a stored frame `select` names that hold a value,
-    the rows `series_values` reads."""
     if UNIT_COLUMN not in held.frame.columns:
         return HeldUnit(None)
     valued = array_kernel("is_valid", held.frame.column(VALUE_COLUMN))
@@ -491,32 +438,23 @@ def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
 
 @dataclass(frozen=True)
 class Unranked:
-    """Why the members of a select that rank first were not picked: a cut of a typed role
-    whose cells hold no kind or type for a member they rank, which the frame's
-    kind read may settle (`kinds_needed`), values of unknown meaning (`values_unknown`),
-    or anything else (`not_ranked`)."""
+    """Why no members were picked. The frame's kind read may settle `kinds_needed`."""
 
     reason: Literal["kinds_needed", "not_ranked", "values_unknown"]
 
 
 @dataclass(frozen=True)
 class Narrowed:
-    """A select with its one multiplying dimension listing members in rank
-    order, and for a select cut to what its chart draws, the cut."""
+    """A select whose multiplying dimension lists members in rank order, and the cut, if it is one."""
 
     select: dict[str, Any]
     cut: TopMembers | None
 
 
 def _counted_dimension(count: SeriesCount, *, select: Mapping[str, Any]) -> tuple[str, int] | None:
-    """The one dimension the rows show multiplying a select's series, with its
-    values, when exactly one does and it is not a facet (`is_facet`); None
-    otherwise. An enrichment column the select leaves unbound is not among
-    them, as the view's rule leaves it out (`cut_dimension_of`): a cut lists
-    the members it describes, and the cut's recount judges the rest. Once the
-    rows are counted it names the cut dimension in place of the view's, which
-    cannot tell a column each member determines, such as its region, from one
-    that multiplies the series."""
+    """Replaces the view's answer, which cannot tell a column each member determines, such as its
+    region, from one that multiplies the series. None for several or a facet.
+    """
     multiplying = {
         name: values
         for name, values in count.multiplying.items()
@@ -543,32 +481,16 @@ def plan_cut(
     direction: Direction | None = None,
     ranked: RankedMembers | None = None,
 ) -> Narrowed | Unranked:
-    """`select` cut to the members of `dimension` that rank first (`top_members`), by the
-    plan's ranking `ranked` where it ranks that dimension, by `direction` where one is asked
-    for, and else largest first, as many as a `type_`
-    chart draws under `limits` over the `periods` its window draws (`chart_draws`)
-    among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
-    plan's rank positions, rows that give no ranking and members with no anchor
-    period; and for a place or flow party dimension, `kinds_needed` when neither its
-    rows' own kind or type cells nor `kinds`, which fills the members the rows hold
-    no cell for, give a cell for each member of the rows ranked, after the select and
-    `within`. Such a dimension compares only the members one ranking compares, an
-    `untyped` member counting as another kind. Any other dimension compares every
-    member.
+    """`select` cut to the members of `dimension` that rank first and fit the chart's limits, or why
+    its rows give no cut.
 
-    Rows are ranked by their series key with `dimension` first (`series_key`),
-    so a column the members determine, such as their region, and a column the
-    view lists no dimension for are left out, and without an enrichment
-    column the select leaves unbound. Each facet the select leaves unbound and
-    the view finds splitting a series (`unsplit_facets`) is kept, so values in
-    two units or by two methods give no ranking. Rows count at the periods
-    inside `within`, so the members drawn are the first of the periods a
-    stated window shows. The members drawn are the first whose series
-    (`member_series`) fit the series the chart draws, a member keyed by two
-    cells of a column the key keeps counting as two. With `kept`, the window
-    a table on a frame keeping a selection in each period counts its rows
-    over, they are also the first whose kept points (`kept_points`) fit the
-    table's rows."""
+    A place or flow party dimension compares only the members one ranking compares, so a member with
+    no kind or type cell, here or in `kinds`, gives `kinds_needed`. A facet that splits a series
+    unbound is kept in the key, so values in two units or by two methods give no ranking.
+
+    Members are counted by their series, as one keyed by two cells counts as two, and with `kept` by
+    the points a table keeps over that window.
+    """
     if held.rank_positions is not False:
         return Unranked("values_unknown" if held.rank_positions is None else "not_ranked")
     cells: Mapping[str, str] | None = None
@@ -635,10 +557,7 @@ def _fitting(
     kept: Mapping[str, Any] | None,
     limits: ChartLimits,
 ) -> TopMembers:
-    """`top` with its members, in rank order, as many as resolve to at most
-    `draws` series (`member_series`) and, with `kept`, keep at most a table's
-    rows of points over that window (`kept_points`). The first member stays
-    when none fits, and the chart's count then refuses it."""
+    """The first stays when none fits, and the chart's count then refuses it."""
     series = member_series(held.frame, select=select, view=view, by=dimension)
     points = (
         None
@@ -656,9 +575,9 @@ def _fitting(
 
 
 def _one_values(select: dict[str, Any]) -> dict[str, Any]:
-    """`select` with each one-value list written as its value: apis reads a
-    one-value list as its one value, and refuses a second dimension listed
-    beside the one a chart lists."""
+    """apis reads a one-value list as its value, but refuses a second dimension listed beside the
+    one a chart lists.
+    """
     return {
         name: value[0] if isinstance(value, list) and distinct_count(value) == 1 else value
         for name, value in select.items()
@@ -666,10 +585,7 @@ def _one_values(select: dict[str, Any]) -> dict[str, Any]:
 
 
 def narrowed(select: dict[str, Any], *, dimension: str, top: TopMembers) -> Narrowed:
-    """`select` with `dimension` listing `top`'s members in rank order, only
-    those with a value at its period. Every other one-value list is written as
-    its value (`_one_values`). A cut that leaves out no member the rows hold is
-    drawn as a list, with no cut to state."""
+    """A cut that leaves out no member is drawn as a list, with no cut to state."""
     members = top.members
     whole = len(top.members) == top.holding and not top.unvalued and not top.other_kinds
     return Narrowed(
@@ -682,36 +598,12 @@ def narrowed(select: dict[str, Any], *, dimension: str, top: TopMembers) -> Narr
 class PlacementQuery:
     """What a chart's placement asks of its frame's rows.
 
-    `select` is the chart's own select. `candidates`, given for an empty
-    select, are the selects that may name every series (`every_series_selects`),
-    tried in order. `cuts` is False when the chart's period moves with the data
-    (`harness.cards.charts.intent._moves`), so no cut lists members. `kinds` holds
-    each typed role's member cells from a kind read, for a cut of a role whose rows carry
-    none. `periods` asks for the period a card states of each select it may
-    write uncut and draws at one period (`drawn_at_one`): the select placed and
-    the select of a cut that lists every member (`PlacementFacts.periods`).
-    `window` keeps the cut and those periods to the periods a stated window
-    draws. `values` asks, beside each such period, for the values of the one
-    series a stat card draws (`PlacementFacts.values`). `compare` is the
-    chart's named compare, the dimension a cut lists (`cut_dimension_of`), None
-    for a select that names none. `direction` is the order by value the request
-    names, None for none, and `ranked` the plan's ranking the chart follows, None for none,
-    by which a cut ranks (`top_members`). `limits`, given for a chart whose series are
-    counted, asks for the count of each select it may write uncut
-    (`PlacementFacts.counts`), and a cut is planned only for a select over
-    them; `table_periods` is the periods a table's window draws, by which its
-    rows are counted, None for a chart whose rows are not, which sizes a cut
-    (`chart_draws`). `kept_window`, given for a table on a frame keeping a
-    selection in each period (`selects_per_period`), is the window its rows
-    are counted over as the points kept (`kept_points`), empty for the
-    frame's whole coverage, which sizes its cut. `recount`, given for a
-    window whose periods the view cannot count, is the window the chart
-    draws: on a frame of day grain, where a day the calendar lacks counts
-    only when the frame holds it, and for a window with one end counted from
-    the latest, which dfo-apis anchors at the selected series. Each count
-    then states the periods it draws (`SeriesCount.periods`, `window_periods`
-    over the frame's periods and the select's anchor, `selection_anchor`),
-    which size a table's rows and its cut.
+    `candidates` are for an empty select, tried in order. `cuts` is False when the chart's period
+    moves with the data. `limits` is None for a chart whose series are not counted, and
+    `table_periods` for one whose rows are not. `kept_window` is for a table on a frame keeping a
+    selection in each period, and empty for its whole coverage. `recount` is a window whose periods
+    the view cannot count. `title_only` says the card is drawn without the rows where they are not
+    read.
     """
 
     type: str
@@ -730,72 +622,55 @@ class PlacementQuery:
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
     recount: dict[str, Any] | None = None
+    title_only: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class PlacementFacts:
-    """What one read of a frame gives a chart's placement.
-
-    `select` is the select placed before any cut: the first of the query's
-    `candidates` every row holds a value on (`covering_selects`), or the
-    query's select when it gives none; None when no candidate covers every
-    row, and then nothing else is read. `dimension` is the one dimension that
-    multiplies its series, with how many members it counts
-    (`cut_dimension_of`). `counts` holds, when the query gives `limits`, the
-    series of `select` and of the select of its cut (`count_series`), and a
-    table's rows over its window. `cut` is `select` cut to the members of that
-    dimension the chart draws (`plan_cut`), planned when a cut may list members
-    and the count of `select` passes the limits (`over_limits`), and None
-    otherwise; a cut states the period it ranked at. `observed` holds the
-    frame's periods when the query asks for a `recount`, and is empty otherwise.
-    `periods` holds, for each select the query's `periods` names, the latest
-    period every series of it holds (`drawn_period`), and
-    `values`, when the query asks, the value of its one series at each period
-    (`series_values`), and `units` the unit the valued rows of a stat card's
-    select hold (`series_unit_ref`), read with any rows.
+    """`select` is the one placed before any cut, None when no candidate covers every row, and then
+    nothing else is read. `observed` is empty without a `recount`.
     """
 
     select: dict[str, Any] | None
     dimension: tuple[str, int] | None = None
     cut: Narrowed | Unranked | None = None
     periods: Mapping[str, str | None] = field(default_factory=dict)
+    spans: Mapping[str, tuple[str, str] | None] = field(default_factory=dict)
     values: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     units: Mapping[str, HeldUnit] = field(default_factory=dict)
     counts: Mapping[str, SeriesCount] = field(default_factory=dict)
     observed: frozenset[str] = frozenset()
 
     def period_at(self, select: Mapping[str, Any]) -> str | None:
-        """The period `periods` holds for `select`, None when it holds none."""
         return self.periods.get(_select_key(select))
 
+    def span_at(self, select: Mapping[str, Any]) -> tuple[str, str] | None:
+        return self.spans.get(_select_key(select))
+
     def values_at(self, select: Mapping[str, Any]) -> Mapping[str, float]:
-        """The values `values` holds for `select`, empty when it holds none."""
         return self.values.get(_select_key(select), {})
 
     def unit_at(self, select: Mapping[str, Any]) -> HeldUnit | None:
-        """The unit `units` holds for `select`, None when its rows were not read."""
         return self.units.get(_select_key(select))
 
     def count_at(self, select: Mapping[str, Any]) -> SeriesCount | None:
-        """The count `counts` holds for `select`, None when it was not counted."""
         return self.counts.get(_select_key(select))
 
     @property
     def series(self) -> int | None:
-        """The series the placed select resolves to, None when uncounted."""
         count = None if self.select is None else self.count_at(self.select)
         return None if count is None else count.series
 
     @property
     def rows(self) -> int | None:
-        """The rows a table of the placed select draws, None when uncounted."""
         count = None if self.select is None else self.count_at(self.select)
         return None if count is None else count.rows
 
 
 def drawn_at_one(type_: str, select: Mapping[str, Any]) -> bool:
-    """Whether a card of `type_` drawing `select` draws one period: a stat
-    card, or a bar chart whose select lists a dimension."""
+    """Whether the card draws one period: a stat card, or a bar chart whose select lists a
+    dimension.
+    """
     return type_ == "stat_card" or (
         type_ == "bar_chart" and any(isinstance(value, list) for value in select.values())
     )
@@ -808,7 +683,7 @@ def _select_key(select: Mapping[str, Any]) -> str:
 async def placement_facts(
     ref: Mapping[str, Any], query: PlacementQuery
 ) -> PlacementFacts | FrameUnread:
-    """Place the frame's rows and verify their meaning when a cut would rank them."""
+    """Place the frame's rows, verifying what their values mean when a cut would rank them."""
     placed = await read_frame(ref, functools.partial(_placement, query=query))
     if isinstance(placed, FrameUnread) or placed.cut != Unranked("values_unknown"):
         return placed
@@ -830,13 +705,11 @@ async def placement_facts(
 
 
 async def frame_ranking(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread | None:
-    """How the plan behind the frame `ref` ranks its members
-    (`harness.cards.frames.ranking.plan_ranking`), None for a plan with no one ranking to
-    follow, or why it could not be read where a later read may pass (`FrameUnread.passes`).
+    """How the plan behind the frame ranks its members, None for no one ranking to follow.
 
-    Where the frame holds other values than those ranked, the members' order is read from
-    the version that holds them. A read that would fail again leaves no ranking to follow,
-    or, of that version, the direction alone."""
+    Where the frame has other values than those ranked, the order is read from the version that has
+    them. If that read would fail again, the direction alone is left.
+    """
     pair, held = _pair(ref), _rankings.get()
     if held is not None and pair in held:
         return held[pair]
@@ -866,8 +739,6 @@ async def frame_ranking(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread |
 async def _members_ranked(
     ranked_frame: FrameRef, plan: PlanRanking
 ) -> tuple[str, ...] | FrameUnread | None:
-    """The members `plan` ranks in the order of the values `ranked_frame` holds, or why its
-    rows were not read."""
     claimed = await _read_certified(ranked_frame, required_columns=())
     if isinstance(claimed, FrameUnread):
         return claimed
@@ -877,8 +748,7 @@ async def _members_ranked(
 
 
 def _in_order(held: FrameRows, *, plan: PlanRanking) -> tuple[str, ...] | None:
-    """The members of `held`, the version that holds the values `plan` ranked, by value in
-    its direction, a tie by name; None for rows without the column it ranked."""
+    """By value in the plan's direction, a tie by name. None without the column it ranked."""
     ranked = [name for name in held.frame.columns if column_word(name) == plan.ranked_column]
     if not ranked:
         return None
@@ -895,7 +765,7 @@ def _in_order(held: FrameRows, *, plan: PlanRanking) -> tuple[str, ...] | None:
 
 
 async def _dataset_rank_positions(canonical: FrameRef) -> bool | None:
-    """Read the immutable definition's value semantics, without following an alias."""
+    """Read from the immutable definition, without following an alias."""
     client = record_lookup_client()
     if client is None or client.is_closed:
         return None
@@ -919,12 +789,7 @@ def _counted(
     query: PlacementQuery,
     observed: frozenset[str] = frozenset(),
 ) -> SeriesCount:
-    """`count_series` of `select`, with the periods its window draws over the
-    frame's `observed` periods when the query asks for a `recount`
-    (`_recounted`), and a table's rows: the points it keeps over
-    `kept_window` (`kept_points`) on a frame keeping a selection in each
-    period, else its series times its periods (`table_periods`, or the
-    recount). A window whose ends cannot be read leaves the rows uncounted."""
+    """A window whose ends cannot be read leaves the rows uncounted."""
     count = count_series(held.frame, select=select, view=query.view)
     periods = query.table_periods
     if query.recount is not None:
@@ -947,9 +812,6 @@ def _recounted(
     query: PlacementQuery,
     observed: frozenset[str],
 ) -> int | None:
-    """The periods the query's `recount` window draws for `select`
-    (`window_periods`): over the frame's `observed` periods, an end counted
-    from the latest moved from the select's anchor (`selection_anchor`)."""
     window = query.recount or {}
     relative = [isinstance(end, Mapping) for end in window.values()]
     anchor = (
@@ -975,7 +837,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         if query.cuts
         else None
     )
-    # Only a stated window keeps the cut and the periods to the periods it draws.
+    # Only a stated window limits the cut and the periods.
     window = query.window
     counts: dict[str, SeriesCount] = {}
     cut = None
@@ -1006,12 +868,16 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 held, select=cut.select, query=query, observed=observed
             )
     periods: dict[str, str | None] = {}
+    spans: dict[str, tuple[str, str] | None] = {}
     values: dict[str, dict[str, float]] = {}
     units: dict[str, HeldUnit] = {}
     if query.periods:
         uncut = [select]
         if isinstance(cut, Narrowed) and cut.cut is None:
             uncut.append(cut.select)
+        for one in [*uncut, cut.select] if isinstance(cut, Narrowed) else uncut:
+            if not drawn_at_one(query.type, one):
+                spans[_select_key(one)] = drawn_span(held, select=one, within=window)
         for one in uncut:
             key = _select_key(one)
             if key not in periods and drawn_at_one(query.type, one):
@@ -1019,14 +885,15 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 if query.values:
                     values[key] = series_values(held, select=one)
     if query.type == "stat_card":
-        # A card's change is stated in the unit of the series it binds, whatever its
-        # basis, so the unit is read wherever its rows are.
+        # A card's change is stated in the unit of its series whatever its basis, so the unit is
+        # always read.
         units[_select_key(select)] = series_unit_ref(held, select=select)
     return PlacementFacts(
         select=select,
         dimension=dimension,
         cut=cut,
         periods=periods,
+        spans=spans,
         values=values,
         units=units,
         counts=counts,
@@ -1035,51 +902,37 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
 
 
 class KindsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUnread` is
-    """A kinds read that failed for now and may give the kinds when repeated:
-    `get_data` refused the read for now or it ran out of time, or the served frame could not be read for the row
-    budget or a store failure. `retry_after_s` is the wait a refusal stated, if any."""
+    """A failed read that may succeed if repeated, after `retry_after_s` where one was stated."""
 
     def __init__(self, why: str, *, retry_after_s: float | None = None) -> None:
         super().__init__(why)
         self.retry_after_s = retry_after_s
 
 
-# The harness's data-mcp tool that reads one stored version with its places' types
-# (`data_mcp.get_data.version_types_tool`).
+# Must match `data_mcp.get_data.version_types_tool`.
 VERSION_TYPES_TOOL = "read_version_types"
 
 
 @dataclass(frozen=True, slots=True)
 class KindAsk:
-    """A kinds read's call: the data-mcp tool and its arguments. A dataset frame's own
-    version is read by its pair (`VERSION_TYPES_TOOL`); a frame that names no version
-    is fetched again through `get_data`."""
-
     tool: str
     arguments: dict[str, Any]
 
 
-# A surface's call for a kinds read: given the `KindAsk`, the store pairs of the
-# frames it served, or None when the call was refused for good. It raises
-# `KindsUnread` for a refusal to repeat.
+# The store pairs of the frames served, or None when refused for good. Raises `KindsUnread` for a
+# refusal to repeat.
 type KindRead = Callable[[KindAsk], Awaitable[Sequence[Mapping[str, Any]] | None]]
 
 
 def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
-    """Each typed role's members' kind or type cells among a frame's rows
-    (`member_cells`), the roles it carries no enrichment column for left out."""
     by_role = {role: member_cells(held.frame, role) for role in TYPED_ROLES}
     return {role: cells for role, cells in by_role.items() if cells}
 
 
 def kind_read_arguments(ref: Mapping[str, Any]) -> KindAsk | None:
-    """The kinds read of the frame stored under the pair `ref`: its own stored
-    version, read by the pair with the places' types (`VERSION_TYPES_TOOL`); None for
-    a derived (`ops_`) frame, which dfo-apis' analysis runner computed from roots it
-    read itself.
-
-    A version is immutable, so the kinds are those of the members the frame holds,
-    whatever version of the dataset is latest when the cut is drawn."""
+    """The kinds read of a stored frame's version, None for a derived (`ops_`) frame. A version is
+    immutable, so the kinds are those of the members the frame has, whatever version is latest.
+    """
     spec_id = str(ref.get("spec_id", ""))
     if spec_id.startswith(OP_SPEC_HASH_PREFIX):
         return None
@@ -1088,14 +941,8 @@ def kind_read_arguments(ref: Mapping[str, Any]) -> KindAsk | None:
 
 
 async def _version_kind_read(ref: Mapping[str, Any]) -> KindAsk | None:
-    """`kind_read_arguments` of the frame stored under the pair `ref`, sent for the
-    version the frame was read from, as the store's trace names it (`stored_dataset`):
-    a rendering's pair (`common.materialisation.frame_name.frame_ref_for`), a groupby
-    or a cut of a version 1 mint say, is no version route 10 serves. The frame's own
-    pair where the trace names no version.
-
-    Raises:
-        KindsUnread: The store's trace could not be read for now.
+    """Read for the version the store's trace names, since a rendering's pair is no version route 10
+    serves. Raises `KindsUnread` when the trace could not be read for now.
     """
     arguments = kind_read_arguments(ref)
     if arguments is None:
@@ -1111,8 +958,6 @@ async def _version_kind_read(ref: Mapping[str, Any]) -> KindAsk | None:
 
 
 def _views_kinds(view: Mapping[str, Any]) -> bool:
-    """Whether `view` lists a kind or type column beside each typed role it lists, so a
-    cut of any of them ranks by the rows' own cells."""
     names = {str(dim.get("name")) for dim in view.get("dimensions") or [] if isinstance(dim, dict)}
     return all(
         kind_column(role) in names or type_column(role) in names
@@ -1121,10 +966,7 @@ def _views_kinds(view: Mapping[str, Any]) -> bool:
 
 
 def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
-    """`reads_kinds` of the frame stored under the pair `ref`, which `view` describes,
-    where the view alone answers it: True when the view lists each typed role's kind or
-    type column, False for a derived (`ops_`) frame whose view does not, which reads
-    none, and None for a dataset frame, whose answer `reads_kinds` gives."""
+    """`reads_kinds` where the view alone answers it, None for a dataset frame whose view does not."""
     if _views_kinds(view):
         return True
     if str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX):
@@ -1133,11 +975,7 @@ def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
 
 
 async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
-    """Whether a cut of a typed role of the frame stored under the pair `ref`, which
-    `view` describes, can rank by kinds: its view lists the role's kind or type
-    column, or a kinds read can be sent (`kind_read_arguments`). A derived frame whose
-    view lists none reads none. `harness.cards.charts.intent` offers a cut only where this holds
-    (`ChartFacts.reads_kinds`)."""
+    """Whether a cut of a typed role can rank by kinds, from the view's columns or a kinds read."""
     if (known := kinds_known(ref, view)) is not None:
         return known
     return kind_read_arguments(ref) is not None
@@ -1146,20 +984,8 @@ async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
 async def member_kinds(
     ref: Mapping[str, Any], read: KindRead, *, arguments: KindAsk | None = None
 ) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' kind or type cells, for a cut of the dataset frame
-    stored under the pair `ref` whose rows carry none: its stored version read again
-    with the places' types through `read` (`_version_kind_read`), or the call
-    `arguments` a surface states in place of it, and the served frame's rows read
-    (`role_cells`). Studio and `/mcp` both read kinds through it.
-
-    None when there is no read to send, the call is refused for good, or a served
-    frame cannot be read and would not be on a repeat. A member of the frame the read
-    gave no kind refuses its cut (`plan_cut`).
-
-    Raises:
-        KindsUnread: The read failed for now: the store's trace naming its version,
-            its `get_data` call (`read`), or a served frame's read that may pass when
-            repeated (`FrameUnread.passes`).
+    """None when there is no read to send, or it failed for good. Raises `KindsUnread` when the
+    trace, the call or a served frame's read failed for now.
     """
     if arguments is None:
         arguments = await _version_kind_read(ref)

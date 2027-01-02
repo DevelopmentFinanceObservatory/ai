@@ -44,9 +44,6 @@ def _not_held(dcid: str) -> dict[str, Any]:
     return {"ref": dcid, "status": "not_held"}
 
 
-# 1. Eight ids return one successful result whose digest carries all eight.
-
-
 async def test_eight_ids_return_one_successful_digest_with_all_eight() -> None:
     dcids = [f"country/{i:03d}" for i in range(8)]
 
@@ -56,9 +53,6 @@ async def test_eight_ids_return_one_successful_digest_with_all_eight() -> None:
     text = text_of(result)
     for dcid in dcids:
         assert dcid in text
-
-
-# 2. Nine ids are rejected by the published schema before the tool runs.
 
 
 async def test_nine_ids_rejected_by_the_published_schema() -> None:
@@ -72,9 +66,6 @@ async def test_nine_ids_rejected_by_the_published_schema() -> None:
     assert result.is_error is True
 
 
-# 3. Zero ids are rejected by the published schema before the tool runs.
-
-
 async def test_zero_ids_rejected_by_the_published_schema() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("no upstream call expected for an empty call")
@@ -84,9 +75,8 @@ async def test_zero_ids_rejected_by_the_published_schema() -> None:
     assert result.is_error is True
 
 
-# In-process callers bypass fastmcp's own schema validation, so
-# `_cap_and_grammar_refusal` still guards the cap directly and produces a
-# readable `request_invalid`.
+# In-process callers bypass fastmcp's schema validation, so `_cap_and_grammar_refusal` guards the
+# cap too.
 
 
 def test_cap_and_grammar_refusal_rejects_an_empty_ids_list() -> None:
@@ -111,9 +101,6 @@ def test_cap_and_grammar_refusal_rejects_an_over_cap_ids_list() -> None:
     assert "At most 8 dcids per call, got 9." in text_of(refusal)
 
 
-# 4. A malformed id refuses request_invalid and issues no upstream request.
-
-
 @pytest.mark.parametrize("malformed", ["", "a b", "/leading", "a" * (DCID_MAX_LENGTH + 1)])
 async def test_malformed_id_refuses_request_invalid_with_no_upstream_call(
     malformed: str,
@@ -128,9 +115,6 @@ async def test_malformed_id_refuses_request_invalid_with_no_upstream_call(
     assert result.structured_content["code"] == "request_invalid"
     assert result.structured_content["fix"]["tool"] == "describe"
     assert result.structured_content["fix"]["problems"][0].startswith("ids.0: ")
-
-
-# A dot-segment dcid refuses request_invalid and issues no upstream request.
 
 
 @pytest.mark.parametrize("traversal", ["..", ".", "country/../../api/datasets", "a/.."])
@@ -153,9 +137,6 @@ async def test_dot_segment_dcid_refuses_request_invalid_with_no_upstream_call(
     assert requests == []
 
 
-# 5. One unheld dcid among eight: partial success.
-
-
 async def test_one_unheld_among_eight_is_partial_success() -> None:
     dcids = [f"country/{i:03d}" for i in range(8)]
     not_held_dcid = dcids[3]
@@ -175,9 +156,6 @@ async def test_one_unheld_among_eight_is_partial_success() -> None:
     assert not_held_dcid in text
 
 
-# 6. Every dcid unheld: refusal with no rendered descriptions.
-
-
 async def test_every_dcid_unheld_refuses_with_no_rendered_descriptions() -> None:
     dcids = ["country/AAA", "country/BBB"]
 
@@ -192,10 +170,6 @@ async def test_every_dcid_unheld_refuses_with_no_rendered_descriptions() -> None
     assert "label" not in text.lower()
 
 
-# 7. structured_content on the partial-success case is exactly the refusal
-# envelope, unchanged by the preamble.
-
-
 async def test_partial_success_structured_content_matches_a_plain_refusal() -> None:
     dcids = ["country/AAA", "country/BBB"]
 
@@ -208,10 +182,6 @@ async def test_partial_success_structured_content_matches_a_plain_refusal() -> N
     assert result.structured_content is not None
     assert result.structured_content["code"] == "node_not_held"
     assert result.structured_content["fix"] == {"dcids": ["country/BBB"]}
-
-
-# 8. A successful call's structured_content carries `nodes`, and a field
-# present in the digest is also present in structured content.
 
 
 async def test_successful_call_structured_content_carries_nodes() -> None:
@@ -243,9 +213,6 @@ async def test_stat_var_description_reaches_the_digest_and_structured_content() 
     assert payload["description"] in text_of(result)
 
 
-# 9. A 503 from the door refuses service_unavailable with retry_after_delay.
-
-
 async def test_503_from_the_door_refuses_service_unavailable() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         return problem_response(
@@ -258,9 +225,6 @@ async def test_503_from_the_door_refuses_service_unavailable() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "service_unavailable"
     assert result.structured_content["retry_mode"] == "retry_after_delay"
-
-
-# 10. A 2xx body that will not validate refuses upstream_error / do_not_retry.
 
 
 async def test_unvalidatable_2xx_body_refuses_upstream_response_unusable() -> None:
@@ -278,10 +242,6 @@ async def test_unvalidatable_2xx_body_refuses_upstream_response_unusable() -> No
     assert result.structured_content["retry_mode"] == "do_not_retry"
 
 
-# A well-formed node body naming a different dcid than the one requested
-# refuses upstream_response_unusable rather than being rendered.
-
-
 async def test_response_dcid_mismatch_refuses_upstream_response_unusable() -> None:
     handler = typed_nodes_handler(lambda _dcid: country_node("country/OTHER"))
 
@@ -291,11 +251,6 @@ async def test_response_dcid_mismatch_refuses_upstream_response_unusable() -> No
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
-
-
-# 11. With `data_mcp.upstream.nodes.describe_nodes` monkeypatched to a stub, the tool
-# produces its full digest and issues no HTTP request -- proving the tool
-# never reaches past the node lookup client.
 
 
 async def test_stubbed_node_lookup_produces_the_full_digest_with_no_http_request(
@@ -317,14 +272,6 @@ async def test_stubbed_node_lookup_produces_the_full_digest_with_no_http_request
     assert "Kenya" in text_of(result)
 
 
-# 12. `describe` is among the registered tools -- see test_server.py.
-
-# 13. `to_tool_result(refusal, preamble=...)` -- see refusals/test_refusal.py.
-
-# 14. The published input schema carries the cap as `minItems`/`maxItems`,
-# not just as a runtime check.
-
-
 async def test_published_schema_carries_the_ids_length_bounds() -> None:
     tool = await mcp.get_tool("describe")
 
@@ -334,17 +281,9 @@ async def test_published_schema_carries_the_ids_length_bounds() -> None:
     assert ids_schema["maxItems"] == DESCRIBE_ID_CAP
 
 
-# 15. The docstring states that labels return in English regardless of the
-# query's language.
-
-
 def test_docstring_states_labels_return_in_english() -> None:
     assert describe.__doc__ is not None
     assert "English" in describe.__doc__
-
-
-# 16. The Field description and docstring name the parameter `ids`, not
-# `dcids` -- the keyword `describe`'s own prose used to imply.
 
 
 async def test_published_schema_ids_description_says_ids_not_dcids() -> None:
@@ -362,8 +301,7 @@ def test_docstring_says_ids_not_dcids_per_call() -> None:
     assert "dcids per call" not in describe.__doc__
 
 
-# 17. A leading `dcid:` prefix is stripped before grammar validation and
-# dispatch, matching the exact form `get_data`'s own errors quote.
+# `get_data`'s errors quote ids with the `dcid:` prefix.
 
 
 async def test_leading_dcid_prefix_is_stripped_before_dispatch() -> None:
@@ -391,9 +329,7 @@ async def test_dcid_prefix_stripped_before_grammar_check_still_rejects_malformed
     assert result.structured_content["code"] == "request_invalid"
 
 
-# 18. A classification-value node and a genuine place, described together, both render
-# correctly and distinctly -- `describe(["Japan"])` and `describe(["country/JPN"])` stay
-# individually correct.
+# `Japan` is a classification value and `country/JPN` a place.
 
 
 async def test_classification_value_and_place_render_distinctly_in_one_call() -> None:

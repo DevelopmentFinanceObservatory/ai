@@ -1,10 +1,4 @@
-"""The reads a planner proposal can ask for, made outside a model turn.
-
-`with_source_reads` makes the reads a refused `propose_plan` asks for (the
-first-year history, a scope, a compile on a basis or of a whole, a pin by
-search) and applies them in order, and the helpers it calls: the read
-functions, the pins' containment checks and their refusals.
-"""
+"""The reads of a source a planner proposal can ask for, made outside a model turn."""
 
 from __future__ import annotations
 
@@ -110,6 +104,7 @@ from harness.plan.search.groups import (
     text,
 )
 from harness.plan.search.scope_choices import (
+    in_compile_order,
     mark_planner_axes,
     option_axis,
     planner_axes,
@@ -148,7 +143,6 @@ logger = logging.getLogger(__name__)
 
 
 def _first_year_wanted(result: Mapping[str, object]) -> str | None:
-    """The pinned dataset a first-year refusal names, or `None` for any other answer."""
     detail = result.get("detail")
     if (
         not isinstance(detail, Mapping)
@@ -159,11 +153,7 @@ def _first_year_wanted(result: Mapping[str, object]) -> str | None:
     return spec_id if isinstance(spec_id, str) else None
 
 
-# The seconds one first-year read may take (`read_full_history`). It runs
-# inside a `propose_plan` call, so inside the planner entry's remaining time,
-# which `harness.pipeline.translation.discovery.resolution.resolve_definition`
-# holds it to. The deadline keeps a slow Search from spending that whole
-# remainder on one read.
+# Keeps one slow Search from spending the whole of the entry's remaining time.
 FIRST_YEAR_READ_DEADLINE_SECONDS = 10.0
 
 
@@ -173,21 +163,15 @@ async def read_full_history(
     *,
     deadline_s: float = FIRST_YEAR_READ_DEADLINE_SECONDS,
 ) -> FullHistory | None:
-    """What Search states about every year the dataset `spec_id` holds, read now.
-
-    One `resolve_definition` call setting the dataset's window to every year (a
-    route 5 edit, `{"window": {"kind": "all"}}`), whose describe states the first
-    year it serves (`harness.plan.state.plan_slots.coverage_history`). `None` when
-    Search does not answer with one dataset or its answer states no first year. The
-    copy is read for its first year only and is never retrieved.
+    """What Search states about every year the dataset `spec_id` has, or `None` when it gives no one
+    dataset or no first year. The copy is read for its first year only and is never retrieved.
 
     Raises:
-        DefinitionNotResolvedError: If the call did not complete, or did not
-            answer within `deadline_s`, and can succeed later (`retryable`).
+        DefinitionNotResolvedError: If the call did not complete within `deadline_s`, and can
+            succeed later (`retryable`).
     """
     try:
         async with asyncio.timeout(deadline_s):
-            # Read for its first year alone; its block is never held.
             part = await resolve_definition(
                 surface, spec_id=spec_id, set={"window": {"kind": "all"}}
             )
@@ -208,13 +192,7 @@ async def read_full_history(
 def _first_year_unreadable(
     refused: Mapping[str, object], exc: DefinitionNotResolvedError
 ) -> dict[str, object]:
-    """Return the `SURFACE_UNAVAILABLE` problem for a first-year read that did not complete.
-
-    `refused` is the `first_year_unknown` refusal the read was made for. Its
-    requirements and dataset carry over, under the fault
-    `first_year_read_failed`. The same proposal can succeed later, so
-    nothing in it needs changing.
-    """
+    """The `SURFACE_UNAVAILABLE` problem for a first-year read. The same proposal may pass later."""
     detail = dict(cast("Mapping[str, JsonValue]", refused["detail"]))
     detail["fault"] = OpenPeriodFault.FIRST_YEAR_READ_FAILED.value
     return problem(
@@ -228,37 +206,26 @@ def _first_year_unreadable(
     )
 
 
-# A read of a source, made: applied to the session state, it makes the read's
-# writes and answers the refusal the proposal is given, or `None` once the
-# read is held. `with_source_reads` makes the reads one refusal asks for at
-# once and applies them in order, so a read after a refused one writes nothing.
+# A read of a source, made. Applied to the session state, it makes the read's writes and answers the
+# refusal the proposal is given, or `None`. Reads are applied in order, and none after a refused one.
 type SourceRead = Callable[[SessionState], dict[str, object] | None]
 
 
 def _refusing(refused: dict[str, object]) -> SourceRead:
-    """The read answering `refused`, writing nothing."""
     return lambda _: refused
 
 
 class _Compiled(NamedTuple):
-    """Search's compile of a pin (`compile_on_basis`): its part, spec_id and when it
-    was resolved, and the `/v2` answer describing it."""
-
     part: Mapping[str, Any]
     spec_id: str
     resolved_at: datetime | None
     answer: Mapping[str, Any]
 
 
-# The codes under which Search refuses a scope request, a whole included
-# (`search.scope.compile.RefusalCode`); any other refusal of a whole request is not
+# The codes under which Search refuses a scope request, a whole included. Any other refusal is not
 # Search declining to derive it.
 _WHOLE_REFUSALS = frozenset({"requested_option_unavailable", "conflicting_requested_options"})
 
-# The cause `compile_on_basis` gives where Search refuses stating no code, where it
-# does not answer (which states none), where it answers with no one dataset, where
-# the call cannot reach it for good, and where the pin's record cannot be posted (no
-# choice on the axis).
 _REFUSED = "refused"
 _UNANSWERED = "unanswered"
 _NO_ONE_DATASET = "no_one_dataset"
@@ -267,10 +234,7 @@ _NO_CHOICE = "no_choice_on_record"
 
 
 class _Uncompiled(NamedTuple):
-    """Why Search answered no compile of a pin (`compile_on_basis`): its answer in
-    words (`cause`) and as a code (`code`), whether it can answer later (`retryable`),
-    the refusal's reason (`reason`), and whether the call cannot reach Search for good,
-    which is no answer of Search's about the pin (`unreachable`)."""
+    """Why Search answered no compile. `unreachable` is a lasting fault, no answer about the pin."""
 
     cause: str
     code: str
@@ -284,15 +248,10 @@ async def _edited_on(
 ) -> _Compiled | _Uncompiled:
     """The compile of `part`, a `/v2` part, on `option_ids`, or why dfo-apis stored none.
 
-    Each option the part does not count on is applied by posting the ready edit its
-    alternative carries (`harness.plan.search.dataset_edit.edited_answer`), one option
-    at a time, each from the part describing the dataset the last edit stored. An
-    option the part lists with no edit cannot serve it, and is refused as dfo-apis
-    refuses one (`requested_option_unavailable`). The compile is resolved when its
-    first edit is posted, as a window copy is (`mint_window`), so a compile made after
-    the executor refused its dataset is held as searched after that refusal. A part
-    already counting every option is its own compile, with no edit posted and no
-    resolve time.
+    Options are applied one at a time, each from the part describing the dataset the last edit
+    stored. The compile counts as resolved when its first edit is posted, so one made after the
+    executor refused its dataset counts as searched after that refusal. A part already counting
+    every option is its compile, with no resolve time.
     """
     posted_at = datetime.now(UTC)
     answer: Mapping[str, Any] | None = None
@@ -338,17 +297,13 @@ async def _edited_on(
 
 
 def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> SourceRead:
-    """The read answering `harness.agents.planner.submit.chain.stated_alone_unanswered` for
-    `realignment`'s pin, whose compile on `option_id` alone Search did not answer."""
     return lambda into: stated_alone_unanswered(
         realignment, option_id=option_id, shown=held_sources(into), cause=cause
     )
 
 
 def _stated_refused(spec_id: str, option_id: str, cause: str) -> SourceRead:
-    """The read recording that Search refused for good to compile `spec_id` on the
-    stated provider option `option_id` (`harness.pipeline.stated_scope.record_stated_uncompiled`),
-    so the next proposal is refused for a pin that cannot count it, with the ask."""
+    """The read recording that Search refused for good to count `spec_id` on the stated option."""
 
     def record(into: SessionState) -> None:
         record_stated_uncompiled(into, spec_id=spec_id, option_id=option_id, cause=cause)
@@ -362,57 +317,15 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     *,
     state: SessionState,
 ) -> SourceRead:
-    """Compile `realignment`'s pin on its calculation's options and hold the pin Search answers.
+    """Compile `realignment`'s pin on its calculation's options and store the pin Search answers.
 
-    A pin holding a `/v2` part posts the ready edit of each option its alternatives
-    list (`_edited_on`). A pin of the resolve route posts its dataset with every
-    option as route 5's scope options (`resolve_definition`, `scope_options`), so an
-    input moving on the measure basis and the provider scope is compiled once. The
-    answer is held as a `harness.plan.state.plan_slots.AlignedPin` with the digest of
-    the route 4 answer describing the dataset the edit stored
-    (`harness.pipeline.answer_digest.answer_digest`) and the definition dfo-apis stores
-    for it (`AlignedPin.definition`), its block marking those
-    axes as the planner's, beside any axis the origin's block marks
-    (`harness.plan.search.scope_choices.mark_planner_axes`). The datasets the planner was
-    shown (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`) are left as shown, so a requirement
-    pinning the answer's spec_id directly takes none of the origin's
-    `harness.plan.state.plan_slots.PinSource` fields (settled, warnings, asked roles,
-    provenance ref). Where it was not shown that spec_id it reads the
-    compile's block (`harness.plan.state.standing.held_sources`), choice provenance and
-    planner marks included. The next proposal pins the input to it
-    (`harness.agents.planner.submit.chain.admit`).
+    The datasets the planner was shown are left as shown. `state` is only read here: the writes are
+    made when the returned read is applied.
 
-    The compile takes the time a `resolve_definition` call has
-    (`harness.pipeline.translation.discovery.deadline.call_within_entry`). That is the capability
-    row's call timeout, above data-mcp's budget, within the planner entry's time left.
-
-    `state` is read. The writes are made when the read returned is applied
-    (`SourceRead`). It answers `None` once the pin is held, or the refusal
-    the proposal answers: `SURFACE_UNAVAILABLE` when Search did not answer
-    and can later, `OPERATION_UNSUPPORTED` when it refuses the options or
-    answers with no one dataset. A pin compiled on the provider option its
-    requirement declares, and nothing else
-    (`Realignment.stated`), answers `harness.agents.planner.submit.chain.stated_compile_unanswered`
-    where Search can answer later, and otherwise records Search's code
-    (`harness.pipeline.stated_scope.record_stated_uncompiled`), so the next proposal is
-    refused for a pin that cannot count the option.
-
-    A compile moving a calculation's axis beside the stated option
-    (`Realignment.stated_option`) that Search refuses for good is held for the turn
-    (`harness.pipeline.stated_scope.record_combined_refused`), and the pin is compiled on the
-    stated option alone, since Search may refuse either move. A later proposal posts
-    only that second compile. Where Search refuses it for good too, its code is
-    recorded as above, since the pin cannot count what the user asked for. Where
-    Search does not answer it, the proposal answers `stated_alone_unanswered`, asking
-    to propose again once. A second non-answer, or an alone compile that succeeds,
-    leaves the first compile's refusal standing (`OPERATION_UNSUPPORTED`).
-
-    A compile carrying a stated option that cannot reach Search for good, either of
-    the two, is a fault of the system and no answer about the pin: it records
-    nothing against the option and ends the entry
-    (`harness.pipeline.stated_scope.stated_compile_unreachable`).
-
-    A declared whole (`Realignment.whole_axis`) is compiled by `compile_whole`.
+    Where Search refuses for good a compile that moves a calculation's axis beside the user's stated
+    option, the pin is compiled on the stated option alone, since Search may refuse either move.
+    That second answer alone says whether the pin can count what the user asked for. A compile that
+    cannot reach Search for good is a fault of the system: it records nothing against the option.
     """
     if realignment.whole_axis is not None:
         return await compile_whole(surface, realignment, state=state)
@@ -453,7 +366,6 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
         )
 
     async def attempt(option_ids: tuple[str, ...]) -> _Compiled | _Uncompiled:
-        """Search's compile of the pin on `option_ids`, or why it answered none."""
         if answered is not None:
             return await _edited_on(answered, option_ids, realignment)
         try:
@@ -520,10 +432,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
             return _refusing(_basis_uncompiled(realignment, compiled.cause))
         if stated_option is None:
             return unservable(compiled.reason, code=compiled.code)
-        # The compile also carries a calculation's move, and Search may refuse either.
-        # The stated option alone decides whether the pin can count what the user
-        # asked for. The refused compile is held for the turn, so proposing again
-        # posts only the stated option's.
+        # Search may refuse either move, so the stated option alone decides whether the pin can
+        # count what the user asked for. The refusal is kept for the turn, so proposing again posts
+        # only that option.
         refusal = held or CombinedRefusal(code=compiled.code, reason=compiled.reason)
         alone = await attempt((stated_option,))
         if isinstance(alone, _Uncompiled) and alone.unreachable:
@@ -531,7 +442,6 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
                 stated_compile_unreachable(spec_id=realignment.spec_id, option_ids=(stated_option,))
             )
         if isinstance(alone, _Uncompiled) and alone.retryable and refusal.unanswered:
-            # Search did not answer it once already: the calculation's refusal stands.
             answer = unservable(refusal.reason, code=refusal.code)
         elif isinstance(alone, _Uncompiled) and alone.retryable:
             refusal = refusal._replace(unanswered=refusal.unanswered + 1)
@@ -582,21 +492,11 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 async def read_scope(
     surface: ToolSurface, read: ScopeRead, *, held: Mapping[str, PinSource], state: SessionState
 ) -> SourceRead:
-    """Read how `read`'s pin, a candidate Search offered with no scope choices or a
-    `/v2` dataset with no definition on record, is counted, and hold the block Search
-    answers in its place.
+    """Read how `read`'s pin is counted, and store the block Search answers in its place.
 
-    `held` is the blocks on record (`harness.plan.state.standing.held_sources`), taken
-    before any read of the refusal waits. Resolves the pin's identity once
-    (`harness.pipeline.translation.discovery.discover_source.read_found_scope`), or for
-    a `/v2` dataset describes it on route 4 (`_described_scope`), and holds the
-    definite block Search answers with its scope choices
-    (`harness.plan.state.source_saves.save_read_sources`), so the next proposal aligns the input as any
-    other. It answers `None` once the block is held, or the refusal the proposal answers:
-    `SURFACE_UNAVAILABLE` when Search did not answer and can later, and `OPERATION_UNSUPPORTED` when
-    it refuses the identity or answers with no one dataset, since the input
-    cannot then be counted as its calculation's other inputs are
-    (`_scope_unservable`).
+    `held` is the blocks on record, taken before any read of the refusal waits. Where Search refuses
+    the identity or gives no one dataset, the input cannot be counted as its calculation's other
+    inputs are, so the proposal is refused.
     """
     source = held.get(read.spec_id)
     block = source.spec_block(read.spec_id) if source is not None else None
@@ -628,13 +528,7 @@ async def read_scope(
 
 
 async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceRead:
-    """`read_scope` of `read`'s pin, a `/v2` dataset a candidate names (`block`): the
-    route 4 answer describing it (`described_answer`), held in the found sources'
-    blocks with its scope content standing in `block`
-    (`harness.plan.state.standing.standing_block`), and the definition route 6 stores
-    for the dataset held beside it (`DEFINITION_BLOCK_KEY`), which its measure is read
-    from (`harness.pipeline.prices.Parts.measure`). It marks no axis as the
-    planner's: the dataset's own definition settled them."""
+    """`read_scope` of a `/v2` dataset. Its definition settled every axis, not the planner."""
     try:
         described = await described_answer(read.spec_id)
     except EditNotAppliedError as exc:
@@ -658,16 +552,10 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
 
 
 def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:
-    """Return the `OPERATION_UNSUPPORTED` problem for `read`'s input, whose scope
-    Search does not state, so it cannot be counted as its calculation's other
-    inputs are. `reason` says why, as a clause.
+    """The `OPERATION_UNSUPPORTED` problem for an input whose scope Search does not state.
 
-    It refuses this proposal alone and records nothing. The pin cannot be
-    aligned, and another series of the input, or a plan that leaves it out of
-    the calculation, can be, so the ask stays answerable.
-    `detail.basis` names the input as
-    `harness.agents.planner.submit.alignment.bases.basis_unservable` does, for the refusal's
-    sentence (`harness.cards.plan_card.sentences`).
+    It refuses this proposal alone and records nothing: another series of the input, or a plan that
+    leaves it out of the calculation, can be aligned, so the ask stays answerable.
     """
     return problem(
         ProblemCode.OPERATION_UNSUPPORTED,
@@ -688,11 +576,6 @@ def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:
 
 
 def _origin_warnings(state: SessionState, origin: str) -> tuple[str, ...]:
-    """The warning codes on the record of `origin`, a pin a compile is made from.
-
-    They are read through `harness.pipeline.translation.discovery.pins.pin_warnings`, and the
-    compile keeps the codes.
-    """
     return pin_warnings(
         origin,
         entry=None,
@@ -708,37 +591,15 @@ async def compile_whole(
     *,
     state: SessionState,
 ) -> SourceRead:
-    """Ask dfo-apis for the declared whole `realignment` names, and hold it as a pin.
+    """Ask dfo-apis for the declared whole `realignment` names, and store it as a pin.
 
-    The part is the pin `realignment.spec_id`, the one alignment moved the part to
-    where it moved it, and the axis is `realignment.whole_axis`
-    (`harness.plan.model.requirements.WholeOf.axis`). Posts `{base: part, whole:
-    {axis}}` to route 5 (`harness.plan.search.dataset_edit.whole_answer`), which mints
-    the whole with every other choice of the part held, with no model call, and holds
-    the route 4 answer describing it, with route 5's statement of how it took the
-    whole (`AlignedPin.whole`) and the definition dfo-apis stores for it
-    (`AlignedPin.definition`). The whole of a part over the latest year is tied to
-    the release it was described under (`AlignedPin.release`). The block marks as the
-    planner's (`harness.plan.search.scope_choices.mark_planner_axes`) each axis the
-    part's block marks that the whole holds on the part's option, other than the one
-    widened, so the whole reads as settled the way the part was. It is held as a
-    `harness.plan.state.plan_slots.AlignedPin` from the part on that axis, which every
-    whole declaring the part and the axis pins. The time the whole was asked for is
-    held as the time a search settled on it
-    (`harness.plan.state.plan_slots.record_spec_searched`), which lifts an executor's
-    earlier refusal of it that a fresh answer recovers from. `surface` is not read: the
-    whole is dfo-apis' to mint.
+    The whole keeps every other choice of the part. An axis the part's block marks as the planner's
+    is marked on the whole only where the whole keeps the part's option. The time it was asked for
+    counts as a search of it, which lifts an executor's earlier refusal. A whole over the latest
+    year is tied to the release it was described under.
 
-    `state` is read. The writes are made when the read returned is applied
-    (`SourceRead`). It answers `None` once the pin is held, `SURFACE_UNAVAILABLE` when
-    dfo-apis did not answer and can later, or `SHARE_WHOLE_UNDERIVABLE`
-    (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`): under
-    the cause dfo-apis states for refusing the whole (`part_is_whole`,
-    `whole_ambiguous`, ...), with the wholes its refusal offers in its place, each with
-    its ready edit, none of which is posted; or under `whole_refused` where the
-    process holds no dfo-apis client, dfo-apis refuses the whole for good under
-    another code, states no whole this release reads, or describes it as no one
-    definite part.
+    `surface` is not read, and `state` is written only when the returned read is applied. Wholes a
+    refusal offers in place of this one are passed on with their edits and never posted.
     """
     del surface
     part_pin, axis = realignment.spec_id, cast(str, realignment.whole_axis)
@@ -759,8 +620,8 @@ async def compile_whole(
     whole_id = cast(str, dataset_id(whole_part))
     digest = answer_digest(minted.answer, skill_descriptions={})
     if not isinstance(digest.get("spec_block"), Mapping):
-        # A pin with no block says nothing of the sides the whole holds, and admission
-        # would ask for it again on every proposal.
+        # A pin with no block says nothing of the sides the whole has, and admission would ask for
+        # it again on every proposal.
         return _refusing(
             share_whole_underivable(
                 whole_id=realignment.requirement_id,
@@ -771,9 +632,8 @@ async def compile_whole(
         )
     source = held_sources(state).get(part_pin)
     block = source.spec_block(part_pin) if source is not None else None
-    # An axis reads as the planner's on the whole only where the whole holds the
-    # option the part does: one the whole moved, as a widened side's region, is
-    # dfo-apis' default.
+    # An axis the whole moved, as a widened side's region, is dfo-apis' default and not the
+    # planner's.
     part_active = _active_ids(part_pin, source, block)
     kept = {
         held.axis
@@ -810,9 +670,6 @@ async def compile_whole(
 def _active_ids(
     pin: str, source: PinSource | None, block: Mapping[str, Any] | None
 ) -> dict[str, str]:
-    """The option `pin`'s part holds on each axis: its `/v2` part's active options,
-    else those of its block's scope record (`held_scope`); empty where it states
-    neither."""
     held = held_scope(pin, block, answer=source.answer if source is not None else None)
     if held is None:
         return {}
@@ -820,22 +677,15 @@ def _active_ids(
 
 
 def _window_kind(definition: Mapping[str, Any] | None) -> str | None:
-    """The kind of window (`all`, `latest`, `range`) a part's dataset requests, as
-    `definition`, the definition dfo-apis stores for it
-    (`harness.turn.slots.units.definitions_on_record`), states it; `None` where no
-    definition is on record."""
     return text(mapping(mapping(definition).get("window")).get("kind"))
 
 
 def _whole_refusal(exc: EditNotAppliedError, *, part_pin: str, axis: str) -> dict[str, Any]:
-    """`share_whole_underivable`'s `reason`, `cause` and `alternatives` for `exc`, a
-    whole request for the part pinned `part_pin` over every `axis` failing for good.
+    """`share_whole_underivable`'s arguments for a whole request failing for good.
 
-    dfo-apis refusing it (under one of `_WHOLE_REFUSALS`) states its cause, else says
-    why in its words alone, and offers as alternatives the wholes the part has in its
-    place, each `{ref, label, edit}` with the option it takes and its ready edit.
-    Anything else, no client, another code, an unreadable or undescribed whole, says
-    nothing of whether the part has the whole, and is `whole_refused`."""
+    Only a refusal under one of `_WHOLE_REFUSALS` says the part has no such whole. Anything else,
+    such as no client or an unreadable whole, says nothing of it and is `whole_refused`.
+    """
     if exc.code not in _WHOLE_REFUSALS:
         return {
             "reason": f"Search answered no whole of {part_pin}: {exc}",
@@ -860,28 +710,14 @@ def _whole_refusal(exc: EditNotAppliedError, *, part_pin: str, axis: str) -> dic
 
 
 async def mint_window(wanted: WindowWanted) -> SourceRead:
-    """dfo-apis' copy of the dataset `wanted.spec_id` over `wanted.window`, held in
-    `harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT` for admission
-    (`harness.agents.planner.submit.chain._window_pins`) to pin.
+    """dfo-apis' copy of the dataset `wanted.spec_id` over `wanted.window`, for admission to pin.
 
-    Posts route 5's edit `{base, set: {window}}` (`harness.pipeline.window_copy.window_copy`),
-    which replaces the dataset's
-    window whole and keeps every other choice, with `party_totals` in the `set` where
-    `wanted` states it, so the copy's versions leave out the group totals a step ranks
-    or aggregates, and `open_roles` where it states them, so a sum of the copy keeps each
-    member of those sides apart. It holds the route 4 answer describing
-    the dataset it stored (`WindowedPin.block`) with the definition dfo-apis stores for
-    it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
-    definition cannot be read, for a reason no later ask mends, it holds no copy and
-    why, and the pin keeps its own window. Where the same ask can succeed later, or the
-    deployment is at fault (`WindowNotCopiedError.configuration_fault`, logged as an
-    error), it holds nothing and refuses the proposal (`_window_not_minted`), so a
-    later proposal asks again.
+    Where dfo-apis refuses the edit for a reason no later ask mends, that reason is stored and the
+    pin keeps its window. Where the same ask can succeed later, or the deployment is at fault,
+    nothing is stored and the proposal is refused, so a later proposal asks again.
 
-    A copy held is recorded as settled at the time the edit was posted
-    (`harness.plan.state.plan_slots.record_spec_searched`): dfo-apis answered the
-    definition it stores now, which lifts an executor's refusal of the copy that a
-    refreshed definition recovers from.
+    A copy counts as searched at the time the edit was posted, which lifts an executor's refusal of
+    it that a refreshed definition recovers from.
     """
     copy: WindowedPin | None = None
     reason: str | None = None
@@ -919,11 +755,7 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
 
 
 async def run_together[T](calls: Iterable[Awaitable[T]]) -> list[T]:
-    """Each of `calls`' results in order, run at once.
-
-    The first to raise cancels the rest, which are waited for before it is
-    raised, so none is left running.
-    """
+    """Each of `calls`' results, run at once. The first to raise cancels and awaits the rest."""
     tasks = [asyncio.ensure_future(call) for call in calls]
     try:
         return list(await asyncio.gather(*tasks))
@@ -932,8 +764,7 @@ async def run_together[T](calls: Iterable[Awaitable[T]]) -> list[T]:
 
 
 async def _cancel_and_drain(tasks: Sequence[asyncio.Future[Any]]) -> None:
-    """Cancel each of `tasks` still running, wait for every one, and retrieve each
-    exception, so none is reported as never retrieved."""
+    """Cancel each of `tasks` and retrieve its exception, so none is reported as never retrieved."""
     running = [task for task in tasks if not task.done()]
     for task in running:
         task.cancel()
@@ -945,45 +776,16 @@ async def _cancel_and_drain(tasks: Sequence[asyncio.Future[Any]]) -> None:
 
 
 async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
-    """Search for `unpinned`, a calculation's input the planner pinned no dataset for, and hold what Search settles on.
+    """Search for `unpinned`, an input the planner pinned no dataset for, and store what Search
+    settles on, for the next proposal to pin.
 
-    Posts the `search` part the translator's own discovery sends for the
-    requirement (`harness.pipeline.translation.discovery.search.search_part`), in the planner's
-    words and with no message of the user's, so every axis an entry settled on
-    Search's answer is marked as the planner's
-    (`harness.plan.search.scope_choices.mark_planner_axes`). A `definite` answer is
-    shown to the planner as a source of its own, with the codes of its
-    part's warnings and the request's
-    (`harness.pipeline.answer_digest.answer_digest`; `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`),
-    and held as a
-    `harness.agents.planner.submit.alignment.pins.SearchedPin` with its digest, and the time the
-    search was made as one settling on its spec_id
-    (`harness.plan.state.plan_slots.record_spec_searched`), so the next proposal
-    pins it and the planner adapter stores it as a reading of the conversation
-    (`harness.agents.host.answers.store_searched_pin_readings`). A `definite` answer
-    whose part left out a choice the searched words state
-    (`harness.pipeline.translation.stated_drop.stated_drop_answer`) is shown and held the same way,
-    under the status `stated_choice_not_applied`, which is stored as no reading,
-    and every proposal reading the held search is refused until the user accepts
-    the drop or the requirement changes. Any other
-    answer is held as a search that settled on nothing, under Search's part
-    status, or `refused` for a refusal, and the next proposal is refused. The search takes the time
-    the translator's own discovery gives one
-    (`harness.pipeline.translation.discovery.deadline.search_within_entry`), and is made once an
-    invocation (`harness.pipeline.translation.discovery.resolution.answered_once_at`), so a read the
-    proposal's other refused search discarded (`with_source_reads`) is not
-    repeated.
+    The search uses the planner's words and no message of the user's, so each axis it settled is
+    marked as the planner's. A `definite` answer that left out a choice the words state is stored as
+    `stated_choice_not_applied`, and proposals reading it are refused until the user accepts the
+    drop.
 
-    With data-mcp's `search` reading the `/v2` answer, the answer is held as it is
-    (`_held_answer`).
-
-    The holds are made when the read returned is applied (`SourceRead`). It
-    answers `None` once the search is held, or `SURFACE_UNAVAILABLE` when
-    Search did not answer, or refused in a way that can succeed later
-    (`harness.pipeline.translation.discovery.resolution.refusal_retryable`). Nothing is held then,
-    so the next proposal searches again. A call that failed for a reason no retry
-    changes (a `ToolSurfaceUnavailableError` not marked `retryable`) is held
-    as a refused search.
+    A search that can succeed later stores nothing. One no retry changes is stored as refused. It is
+    made once an invocation, so a read discarded by another search's refusal is not repeated.
     """
     arguments = {"parts": [unpinned.part]}
     try:
@@ -995,7 +797,6 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     except ToolSurfaceUnavailableError as exc:
         if exc.retryable:
             return _refusing(_search_unavailable(unpinned, str(exc)))
-        # A search no later attempt can make is held as a refused one.
         refused = SearchedPin(
             requirement_key=unpinned.requirement_key,
             status="refused",
@@ -1022,21 +823,11 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
 async def _held_answer(
     unpinned: Unpinned, answer: dict[str, Any], searched_at: datetime | None
 ) -> SourceRead:
-    """`pin_by_search`'s hold of `answer`, the `/v2` answer to the search of `unpinned`.
+    """`pin_by_search`'s store of `answer`, the `/v2` answer to the search of `unpinned`.
 
-    A `definite` part is shown to the planner as a source of its own holding the part
-    (`PinSource.answer`) and the definition dfo-apis stores for its dataset
-    (`PinSource.definition`, `read_part_records`), the currencies route 7 lists for it
-    held once in the conversation's state (`ORCHESTRATOR_CURRENCIES_KEY`), with the
-    codes of its warnings and the answer's, and its digest's spec block marking the axes the planner's words
-    settled as the planner's (`mark_searched_axes`), and held as
-    a `SearchedPin` holding the part and its digest
-    (`harness.pipeline.answer_digest.answer_digest`), whose block keeps the rows the
-    part bound for the search's entity words (`_bound_refs`), so "DAC" names the DAC
-    countries total it bound. A part stating a
-    `stated_choice_not_applied` departure (`stated_drop_answer`) is held under that
-    status. Any other answer is held under its part's status, or `unreadable` for an
-    answer holding no one part, and settles on nothing.
+    Its block keeps the rows the part bound for the search's entity words, so "DAC" names the DAC
+    countries total it bound. An answer with no one part is stored as `unreadable` and settles on
+    nothing.
     """
     parts = answer.get("parts")
     part = parts[0] if isinstance(parts, list) and len(parts) == 1 else None
@@ -1058,7 +849,6 @@ async def _held_answer(
         )
     if stated_drop_answer(spec_id, None, answer=part) is not None:
         searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
-    # The planner's words settled each axis they stated, so none reads as the user's.
     mark_searched_axes(digest, spec_id=spec_id)
     records = await read_part_records([part])
     shown = PinSource(
@@ -1081,10 +871,6 @@ async def _held_answer(
 
 
 def _search_unavailable(unpinned: Unpinned, cause: str) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` problem for a search of `unpinned` that can succeed later.
-
-    The same proposal can succeed later, so nothing in it needs changing.
-    """
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
         f"{unpinned.requirement_id!r}, an input of {unpinned.step_id!r}, pins no dataset, "
@@ -1096,11 +882,6 @@ def _search_unavailable(unpinned: Unpinned, cause: str) -> dict[str, object]:
 
 
 def _scope_not_read(read: ScopeRead, cause: str) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` problem for a read of a candidate's scope that did
-    not complete.
-
-    The same proposal can succeed later, so nothing in it needs changing.
-    """
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
         f"How {read.requirement_id!r} is counted could not be read from Search: {cause}. "
@@ -1111,13 +892,7 @@ def _scope_not_read(read: ScopeRead, cause: str) -> dict[str, object]:
 
 
 def _window_not_minted(wanted: WindowWanted, exc: WindowNotCopiedError) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` problem for a copy of `wanted`'s dataset over its window
-    that dfo-apis did not store just now, or cannot store on this deployment.
-
-    Nothing is recorded, so a later proposal asks for the copy again. Where the
-    deployment is at fault (`WindowNotCopiedError.configuration_fault`), the same
-    proposal meets the same refusal, so the message asks for another plan.
-    """
+    """The `SURFACE_UNAVAILABLE` problem for a copy dfo-apis did not store."""
     if exc.configuration_fault:
         say = (
             f"{wanted.requirement_id!r} could not be read over the years it states: {exc}. "
@@ -1139,11 +914,6 @@ def _window_not_minted(wanted: WindowWanted, exc: WindowNotCopiedError) -> dict[
 
 
 def _basis_uncompiled(realignment: Realignment, cause: str) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` problem for a compile on another basis or provider
-    scope that did not complete.
-
-    The same proposal can succeed later, so nothing in it needs changing.
-    """
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
         f"{realignment.requirement_id!r} could not be counted the way the other inputs of "
@@ -1157,13 +927,10 @@ def _basis_uncompiled(realignment: Realignment, cause: str) -> dict[str, object]
 async def with_source_reads(
     propose: Callable[[], dict[str, object]], *, state: SessionState, surface: ToolSurface
 ) -> dict[str, object]:
-    """`propose`'s answer, once every read of a source it was refused for is made
-    (`_after_source_reads`).
+    """`propose`'s answer, once every read of a source it was refused for is made.
 
-    A declared whole Search does not derive (`SHARE_WHOLE_UNDERIVABLE`) permits an
-    `unsupported_ask` decline for the rest of the planner entry, the repair its
-    message names beside a total pinned by search, so the decline is earned. A
-    refusal the harness states (`HARNESS_WHOLE_CAUSES`) earns none.
+    A declared whole Search does not derive permits an `unsupported_ask` decline for the rest of the
+    entry, since its message names that repair. A refusal the harness states earns none.
     """
     result = await _after_source_reads(propose, state=state, surface=surface)
     if (
@@ -1175,7 +942,6 @@ async def with_source_reads(
 
 
 def _whole_cause(result: Mapping[str, object]) -> object:
-    """The cause a `SHARE_WHOLE_UNDERIVABLE` answer states (`detail.whole.cause`)."""
     detail = result.get("detail")
     whole = detail.get("whole") if isinstance(detail, Mapping) else None
     return whole.get("cause") if isinstance(whole, Mapping) else None
@@ -1186,42 +952,12 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
 ) -> dict[str, object]:
     """`propose`'s answer, once every read of a source it was refused for is made.
 
-    A refusal records nothing, so `propose` runs again once the read is held.
-    Two refusals ask for one. A plan rolling from a dataset's first year
-    needs that first year (`read_full_history`, held by
-    `harness.plan.state.plan_slots.save_full_history`). One read serves every requirement, and
-    every later proposal of the turn, that pins the dataset. An answer
-    stating no first year is held too, and the next refusal says so
-    (`first_year_read_failed`). A calculation one of whose inputs pins no
-    dataset while another carries a basis choice needs that input searched
-    for and pinned (`BASIS_UNKNOWN`, `pin_by_search`), as does the part of
-    a declared whole. A search held for the requirement's content is made
-    once. A calculation whose inputs are counted on different measure bases
-    or provider scopes needs each input it names compiled on their shared
-    options, every option of one input in one compile (`BASES_UNALIGNED`,
-    `compile_on_basis`), and a declared whole needs Search's whole of its part
-    on the declared axis (`compile_whole`). A requirement pinning a `/v2` dataset over
-    other years than its own needs dfo-apis' copy of it over them (`WINDOW_UNMINTED`,
-    `mint_window`), each copy asked once a session.
-    An input pinned to a candidate Search offered with no scope choices needs
-    them read first (`SCOPE_UNREAD`, `read_scope`), once a pin, however many
-    inputs pin it, and once a call. A refusal naming a pin already read
-    answers `OPERATION_UNSUPPORTED`, since Search's answer left it unread.
-    A pin already compiled on a set of options, or a whole already compiled,
-    is asked for once, so a refusal naming one is answered as it stands, and
-    inputs sharing a pin and a set of options compile it once
-    (`_alignment_key`). A whole pin whose block states no derived
-    whole is not on record (`harness.plan.state.plan_slots.aligned_pins`), so
-    it is compiled again, once a call: a refusal naming a whole this call
-    compiled answers `SHARE_WHOLE_UNDERIVABLE`.
+    A refusal records nothing, so `propose` runs again once the reads are stored. Each read is asked
+    for once: a refusal naming one this call already made is answered as it stands, since Search
+    would answer it the same again.
 
-    The reads one refusal asks for run at once. Their writes are made in the
-    order the refusal names them, up to the first read refused. That refusal
-    is answered as soon as it and every read before it are made, and the
-    reads after it are cancelled (`_held_in_order`), so the state is the one
-    reading them one after another leaves. A search the refused read's writes
-    discarded keeps its answer for the invocation (`pin_by_search`), so the
-    next proposal searches only for what was refused.
+    The reads one refusal asks for run at once. Their writes are made in the order the refusal names
+    them, up to the first read refused, so the state is the one reading them one by one leaves.
     """
     scopes_read: set[str] = set()
     compiled: set[tuple[str, tuple[str, ...], str | None]] = set()
@@ -1252,7 +988,6 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
         if windows:
             minted = MINTED_WINDOWS_SLOT.read(state)
             if any(item.key in minted for item in windows):
-                # Held and asked again: dfo-apis' answer will not change within the call.
                 return result
             refused = await _held_in_order((mint_window(item) for item in windows), state=state)
             if refused is not None:
@@ -1260,8 +995,6 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
             continue
         reads = scopes_wanted(result)
         if reads:
-            # A pin is read once a call. Search answered a read that left it
-            # unread, and will answer it so again.
             again = next((item for item in reads if item.spec_id in scopes_read), None)
             if again is not None:
                 return _scope_unservable(
@@ -1293,8 +1026,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
             (item for key, item in zip(keys, wanted, strict=True) if key in compiled), None
         )
         if again is not None:
-            # Held and refused again for want of what it holds: Search's answer
-            # will not change within the call.
+            # Search's answer will not change within the call.
             if again.whole_axis is None:
                 return result
             return share_whole_underivable(
@@ -1323,10 +1055,7 @@ async def _held_in_order(
 ) -> dict[str, object] | None:
     """Run `reads` at once, apply each to `state` in order, and answer the first refused.
 
-    Each read is applied once it and every read before it are made, so a
-    refusal is answered without waiting for the reads after it, which are
-    cancelled. A read that raises raises once every read before it is
-    applied without a refusal, and cancels the reads after it. Every read
+    A refusal is answered without waiting for the reads after it, which are cancelled. Every read
     takes `state` before its first wait, so none reads what another wrote.
     """
     tasks = [asyncio.ensure_future(read) for read in reads]
@@ -1343,11 +1072,5 @@ async def _held_in_order(
 def _alignment_key(
     spec_id: str, option_ids: Iterable[str], whole_axis: str | None
 ) -> tuple[str, tuple[str, ...], str | None]:
-    """The key of the compile that puts pin `spec_id` on `option_ids`.
-
-    A request for the pin's whole on `whole_axis` is keyed by that axis.
-
-    The options are sorted and deduplicated, so one compile naming the same
-    options in another order is the same work.
-    """
-    return spec_id, tuple(sorted(set(option_ids))), whole_axis
+    """The key of a compile. The order of the options changes nothing, so they are sorted."""
+    return spec_id, in_compile_order(set(option_ids)), whole_axis

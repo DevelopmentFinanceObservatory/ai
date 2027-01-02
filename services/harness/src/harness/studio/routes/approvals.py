@@ -25,13 +25,10 @@ from harness.wire.frames import PlanApproved, PlanProposed
 def taken_approval(
     conversation: ConversationState, cursor: Cursor, card: PlanProposed | None
 ) -> PlanApproved | None:
-    """The `plan.approved` frame of `card`, the plan card an answer
-    approved, when the turn at `cursor` already took that approval: an
-    earlier segment's `approve` node approved the plan of the card's
-    revision, so no `approve` node of a segment carrying the turn on states
-    it. The frame the turn recorded for that revision
-    (`TurnDraft.approved`) when it holds one, else one built
-    from the card. `None` when the approval is not yet taken."""
+    """The `plan.approved` frame of `card` when an earlier segment already took its approval, since
+    no `approve` node of a segment carrying the turn on then states it. `None` when the approval
+    is not yet taken.
+    """
     if card is None:
         return None
     raw = cursor.state.get("plan")
@@ -50,9 +47,9 @@ def taken_approval(
 def turn_approvals(
     conversation: ConversationState, taken: PlanApproved | None
 ) -> list[PlanApproved]:
-    """Every `plan.approved` the turn recorded, then `taken` when the turn
-    holds none of its revision: what a `/resume` stream sends first, for a
-    page that never read them."""
+    """Every `plan.approved` the turn recorded, and `taken`: what a `/resume` stream sends first,
+    for a page that never read them.
+    """
     approvals = [PlanApproved.model_validate(kept) for kept in conversation.turn.approved]
     if taken is not None and all(kept.revision != taken.revision for kept in approvals):
         approvals.append(taken)
@@ -68,27 +65,17 @@ def approval_admission(
     principal: str,
     conversation_id: str,
 ) -> Callable[[AsyncConnection, int], Awaitable[None]] | None:
-    """The write that admits the run of the plan the turn's `state` holds,
-    approved at `at` through plan interrupt `pending`, for `StudioStore.save`
-    to make in the transaction that records the approval (`alongside`).
+    """The write that admits the run of the approved plan, for `StudioStore.save` to make in the
+    transaction that records the approval (`alongside`).
 
-    The plan is the one `approve.decide` reads from the same cursor, approved
-    when it awaits approval as the revision `pending` is keyed on, as
-    `decide` approves it; its run is the candidate `execute_approved_plan`
-    builds (`approved_work`, `run_candidate`), which `studio.run_ledger`
-    stores with its plan and admits by `execute`'s rule
-    (`StudioRunLedger.admit_with_approval`). So `execute` finds the run its
-    key names and carries it on, and a turn that ends before `execute`
-    leaves the run for the next turn's `seed`. When the admission leaves
-    that run unfinished, the write names it on `pending` (`admitted_run`),
-    which the same save stores, so the answer to `approve` names it on this
-    attempt and on every retry resuming it.
+    The plan must be the one `approve.decide` reads from the same cursor, and the run the candidate
+    `execute_approved_plan` builds, so that `execute` finds the run its key names. A turn that ends
+    before `execute` leaves the run for the next turn's `seed`. An unfinished run is named on
+    `pending`, so every retry resuming it names it too.
 
-    None when there is nothing to admit: no Studio ledger, no plan the state
-    holds that this release reads, a plan keyed on another revision
-    (`decide` amends), a plan that no longer awaits approval (`decide`
-    raises in the turn), or one `approved_work` finds nothing to run for
-    (`execute` raises in the turn). It raises nothing."""
+    `None` when there is nothing to admit, such as a plan keyed on another revision or no Studio
+    ledger. It raises nothing: `decide` or `execute` raises in the turn.
+    """
     ledger = studio.run_ledger
     if ledger is None:
         return None

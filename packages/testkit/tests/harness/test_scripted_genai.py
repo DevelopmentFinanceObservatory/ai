@@ -1,5 +1,3 @@
-"""The scripted google-genai client drives Pydantic AI's Gemini model and each stream behaviour."""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,7 +46,6 @@ async def test_pydantic_ai_streams_text_and_a_function_call_through_the_client()
 
     @agent.tool_plain
     def lookup(key: str) -> str:
-        """Look a key up."""
         return key.upper()
 
     async with agent.run_stream("capital?") as result:
@@ -58,7 +55,7 @@ async def test_pydantic_ai_streams_text_and_a_function_call_through_the_client()
     assert len(scripted.requests) == 2
     first = scripted.requests[0]
     assert first.model == "gemini-test"
-    # Pydantic AI sends the system instruction as a `Content` and adds its own preamble part.
+    # Pydantic AI sends the system instruction as a `Content` and adds a preamble part of its own.
     assert INSTRUCTIONS in [p.text for p in first.generate_config.system_instruction.parts]
     assert _declared_names(first.generate_config) == ["lookup"]
     returned = scripted.requests[1].content_list[-1].parts[0].function_response

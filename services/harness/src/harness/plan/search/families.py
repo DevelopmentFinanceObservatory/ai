@@ -1,4 +1,4 @@
-"""Family reads of a search source: slot codes, family overlap, stat-var readings and measures."""
+"""Family reads of a search source: slot codes, overlap, `StatVar` readings and measures."""
 
 from __future__ import annotations
 
@@ -25,9 +25,8 @@ from harness.plan.terms.workflow import (
 
 
 def count(value: object) -> int | None:
-    """`value` as a count, or `None` when it is not a whole number of zero or more.
-
-    A JSON `true` is no count of one, though Python reads `bool` as an `int`.
+    """`value` as a whole number of zero or more. A JSON `true` is no count, though `bool` is an
+    `int`.
     """
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
@@ -35,17 +34,11 @@ def count(value: object) -> int | None:
 
 
 def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
-    """Whether the parties two sources bind keep their figures apart.
+    """Whether the parties two sources bind keep their figures apart, whatever StatVars they share.
 
-    They do when a role both sources bind names no party in common (`_parties_bound`):
-    ODA to Kenya and ODA to Uganda, or to Africa read as its published total, are two
-    figures, whatever StatVars they share. One party can still hold the other, as
-    Africa holds Kenya. dfo-apis builds such a sum and warns that it counts amounts
-    twice (`places_or_donors_overlap`), and refuses only one that reads one figure on
-    both sides. A side that leaves a role open reads its parties and no set's published
-    total, so it stands apart from one that binds such totals alone (`_binds_totals`):
-    ODA to every recipient and ODA to Africa. Any other role only one side binds proves
-    nothing.
+    They do when a role both bind names no party in common. One party can still contain the other,
+    as Africa contains Kenya, which dfo-apis warns of. A side leaving a role open reads no set's
+    published total. Any other role only one side binds proves nothing.
     """
     return (
         any(
@@ -59,7 +52,6 @@ def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
 
 
 def _open_beside_totals(opened: SelectedSource, bound: SelectedSource) -> bool:
-    """Whether `opened` leaves open a role on which `bound` binds sets' published totals alone."""
     named = {entity.role for entity in opened.entities}
     return any(
         axis.column not in named and _binds_totals(bound, axis.column)
@@ -68,7 +60,6 @@ def _open_beside_totals(opened: SelectedSource, bound: SelectedSource) -> bool:
 
 
 def _binds_totals(source: SelectedSource, role: str) -> bool:
-    """Whether every party `source` binds on `role`, one at least, is a set's published total."""
     bound = {entity.ref for entity in source.entities if entity.role == role}
     totals = {
         name
@@ -80,8 +71,7 @@ def _binds_totals(source: SelectedSource, role: str) -> bool:
 
 
 def _parties_bound(source: SelectedSource, role: str) -> frozenset[str]:
-    """The refs of the parties `source` binds on `role`, a set's published total by both
-    its own node and the set's, since a source can bind it by either."""
+    """The refs `source` binds on `role`, a published total by its node and the set's."""
     bound = {entity.ref for entity in source.entities if entity.role == role}
     for group in source.groups:
         names = {group.ref, group.total} - {None}
@@ -91,9 +81,10 @@ def _parties_bound(source: SelectedSource, role: str) -> frozenset[str]:
 
 
 def countries_apart(left: Collection[str], right: Collection[str]) -> bool:
-    """Whether two sets of entity refs bound on one role name rows that never meet:
-    both name countries alone (`is_country`), at least one each, and none in
-    common. A region holds countries, so a ref that is no country proves nothing."""
+    """Whether two sets of refs on one role are both countries alone, with none in common.
+
+    A region contains countries, so a ref that is no country proves nothing.
+    """
     return (
         bool(left)
         and bool(right)
@@ -111,41 +102,11 @@ class FamilyOverlap(StrEnum):
 
 
 def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap:
-    """Whether two sources' `/v2` definitions can bind a StatVar in common.
+    """Whether two sources' `/v2` definitions can bind a `StatVar` in common, else `UNDECIDED`.
 
-    Two definitions that each pin one StatVar (`pinned_stat_var`) are `NESTED`
-    when they pin the same one and `DISJOINT` otherwise.
-
-    A StatVar has one population type, measure, stat type, measurement
-    qualifier and denominator, which a described definition's `shape` states
-    (`_described_shape`), and at most one code on each constraint property,
-    which `shape.slots` bounds (`_admitted`). So two families are `DISJOINT`
-    when a shape field differs as both state it (`_states_apart`), or when a
-    property admits no code in common on the two sides: health and education
-    aid bind `crsPurpose` to two subtrees of the code index that share no
-    code, and `{"absent": true}` admits no member a bound slot admits.
-
-    A shape field differs only when both sides state it as a dcid string, or
-    both as `{"ref": dcid}`, and the dcids differ. A field one side leaves out
-    proves nothing, since a sparse shape omits what a draft never filled. A
-    denominator stated as `{"unresolved": true}` proves nothing either. One
-    family is written that way while its denominator node is provisional, and
-    as `{"ref": dcid}` once the graph confirms it.
-
-    Two families are `NESTED` when both definitions state the same `family`,
-    their shapes state every field concretely and identically (`_same_shape`),
-    and on every property one admits every code the other admits
-    (`_holds_on`). A definition leaves an unbound slot out, and one family
-    lists the same properties on both sides, so a slot one side leaves out
-    admits every code: all-sector aid holds health aid. Under two different
-    families, or with no family stated, a slot left out proves nothing.
-
-    Everything else is `UNDECIDED`: a side with no described shape, a bound
-    slot whose widened codes are not stated where the verdict rests on them,
-    two families that each bind a property the other leaves open, and two
-    that would nest but whose shapes differ in a field one side leaves out,
-    leaves unresolved, or spells another way, and a definition binding a slot in a
-    form no reader reads (`UnreadSlotBindingError`).
+    A field one side leaves out proves nothing, since a sparse shape omits what a draft never
+    filled, nor does an `{"unresolved": true}` denominator. Only under one family does a slot left
+    out admit every code, so only there is one side `NESTED` in the other.
     """
     pinned = [pinned_stat_var(source.identity) for source in (left, right)]
     if pinned[0] is not None and pinned[1] is not None:
@@ -154,7 +115,6 @@ def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap
 
 
 def _described_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap:
-    """`family_overlap` for two sources that do not both pin a StatVar."""
     left_shape, right_shape = _described_shape(left), _described_shape(right)
     if left_shape is None or right_shape is None:
         return FamilyOverlap.UNDECIDED
@@ -206,22 +166,13 @@ class _Open(Enum):
     UNKNOWN = "unknown"
 
 
-# A slot's binding as the definition states it (`None` when unbound or left out),
-# beside what it admits: the codes a member may carry on the property, with `None`
-# for a member that carries none (`{"absent": true}`), or an `_Open` reading.
+# A slot's binding as the definition states it, beside the codes it admits, with `None` among them
+# for a member that has none (`{"absent": true}`).
 type _Admits = tuple[object, frozenset[str | None] | _Open]
 
 
 def _admitted(source: SelectedSource, binding: object, prop: str, *, same_family: bool) -> _Admits:
-    """What `source` admits on `prop`, beside its definition's `binding` there.
-
-    A node or `{"set": [...]}` admits the codes `source.slot_codes` states for
-    `prop`, the named codes widened to their descendants
-    (`definition_slot_codes`), and is `_Open.BOUND` where it states none.
-    `{"exact": node}` admits that code alone and `{"absent": true}` no code. A
-    slot the definition leaves out (or states unbound) admits every code under
-    a family both sides share (`_Open.EVERY`), and is `_Open.UNKNOWN` otherwise.
-    """
+    """What `source` admits on `prop`, beside its definition's `binding` there."""
     if binding is None:
         return binding, _Open.EVERY if same_family else _Open.UNKNOWN
     if isinstance(binding, str) or (isinstance(binding, Mapping) and binding.keys() == {"set"}):
@@ -236,8 +187,6 @@ def _admitted(source: SelectedSource, binding: object, prop: str, *, same_family
 
 
 def _codes_apart(left: _Admits, right: _Admits) -> bool:
-    """Whether two readings of one slot admit no member in common: two stated code
-    lists that share none, or a slot no member asserts against a bound one."""
     (_, left_codes), (_, right_codes) = left, right
     if isinstance(left_codes, frozenset) and isinstance(right_codes, frozenset):
         return left_codes.isdisjoint(right_codes)
@@ -248,9 +197,6 @@ def _codes_apart(left: _Admits, right: _Admits) -> bool:
 
 
 def _holds_on(wider: _Admits, narrower: _Admits) -> bool:
-    """Whether every member `narrower` admits on one slot, `wider` admits too: `wider`
-    admits every code, both state code lists and `wider`'s holds `narrower`'s, or both
-    state one binding."""
     (wider_binding, wider_codes), (narrower_binding, narrower_codes) = wider, narrower
     if wider_codes is _Open.EVERY:
         return True
@@ -262,20 +208,13 @@ def _holds_on(wider: _Admits, narrower: _Admits) -> bool:
 def definition_slot_codes(
     definition: Mapping[str, object] | None, part: Mapping[str, object]
 ) -> dict[str, tuple[str, ...] | None] | None:
-    """The codes each slot a `/v2` definition binds admits, by property, as
-    `SelectedSource.slot_codes` holds them; `None` for any other identity.
+    """The codes each slot a `/v2` definition binds admits, widened to their descendants.
 
-    `part` is the route 4 part answering the definition. Its `expanded_to_children`
-    assumption about `how:<property>` lists the codes the code index widened that
-    slot's named codes to. A node admits itself and those codes, a node no such
-    assumption widens is a leaf and admits itself alone, and `{"exact": node}`
-    admits that code alone. `{"set": [...]}` admits its nodes and the codes they
-    widened to, `None` where no assumption states a widening, since nothing then
-    says whether its nodes have descendants. An unbound slot and `{"absent": true}`
-    admit no stated code and are left out.
+    A `{"set": [...]}` with no widened codes is `None`, since nothing says whether its nodes have
+    descendants.
 
     Raises:
-        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
+        UnreadSlotBindingError: The definition binds a slot in a form no reader reads.
     """
     if not _is_definition(definition) or pinned_stat_var(definition) is not None:
         return None
@@ -301,18 +240,7 @@ def definition_slot_codes(
 
 
 def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
-    """The codes `source`'s `/v2` definition binds `prop` to, in definition order.
-
-    The definition states each slot under `shape.slots` (`_definition_slots`): a
-    node binds one code, `{"set": [...]}` each of its nodes, and `{"exact": node}`
-    that one code with no descendants. Each is named once; an unbound property, one
-    the definition does not list, and a source with no definition name none. These
-    are the codes the question named, before the code index widened them to their
-    descendants (`SelectedSource.slot_codes`).
-
-    Raises:
-        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
-    """
+    """The codes `source`'s definition binds `prop` to, before widening to descendants."""
     binding = _definition_slots(source.identity).get(prop)
     if isinstance(binding, str):
         refs: Sequence[object] = [binding]
@@ -324,13 +252,11 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
 
 
 def _is_definition(identity: Mapping[str, object] | None) -> bool:
-    """Whether `identity` is a `/v2` definition: it states `"identity_version": 2`."""
     return is_version_2(identity or {})
 
 
 class UnreadSlotBindingError(ValueError):
-    """A `/v2` definition binds a slot in a form no reader of it reads, so what the slot
-    admits is unknown. Only a definition dfo-apis refuses binds one."""
+    """A `/v2` definition binds a slot in an unknown form. Only one dfo-apis refuses does."""
 
     def __init__(self, properties: Sequence[str]) -> None:
         self.properties = tuple(properties)
@@ -338,15 +264,10 @@ class UnreadSlotBindingError(ValueError):
 
 
 def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, object]:
-    """The slots `identity` states as a `/v2` definition, by property, each binding in
-    the definition's form (`_stated_binding`) as its engine view reads it
-    (`common.apis.identity_view.engine_view`); empty for any other identity, and for a
-    definition stating none.
+    """The slots `identity` states as a `/v2` definition, by property.
 
     Raises:
-        UnreadSlotBindingError: If the definition binds a slot the view cannot read
-            (`common.apis.identity_view.unread_slots`), which a slot left out would
-            read as admitting every code.
+        UnreadSlotBindingError: A slot cannot be read. Left out, it would read as admitting every code.
     """
     if not _is_definition(identity):
         return {}
@@ -361,8 +282,6 @@ def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, obj
 
 
 def _stated_binding(binding: Mapping[str, object]) -> object:
-    """An engine slot binding as a `/v2` definition states it: a node, `{"set": [...]}`,
-    `{"exact": node}`, `{"absent": true}`, or `None` for an unbound slot."""
     match binding.get("state"):
         case "value":
             return binding.get("ref")
@@ -377,44 +296,28 @@ def _stated_binding(binding: Mapping[str, object]) -> object:
 
 
 def _family(source: SelectedSource) -> str | None:
-    """The `family` `source`'s `/v2` definition states, `None` where it states none."""
     if not _is_definition(source.identity):
         return None
     return text((source.identity or {}).get("family"))
 
 
 def _same_shape(left: Mapping[str, object], right: Mapping[str, object]) -> bool:
-    """Whether two shapes state every field, and state it identically.
-
-    A field is stated as a dcid string or `{"ref": dcid}`. An absent field or
-    an `{"unresolved": true}` denominator leaves the StatVars it admits open.
-    """
     return left.keys() == right.keys() and all(
         _stated(value) and value == right[field] for field, value in left.items()
     )
 
 
 def _stated(value: object) -> bool:
-    """Whether a shape field's value names one dcid: a string or `{"ref": dcid}`."""
     return isinstance(value, str) or isinstance(mapping(value).get("ref"), str)
 
 
 def _states_apart(left: object, right: object) -> bool:
-    """Whether two values of one shape field are both stated and differ.
-
-    Both must be dcid strings, or both `{"ref": dcid}`. An `{"unresolved": true}`
-    denominator, an absent field, or a value spelled differently on
-    each side gives nothing to compare.
-    """
     if isinstance(left, Mapping) and isinstance(right, Mapping):
         left, right = mapping(left).get("ref"), mapping(right).get("ref")
     return isinstance(left, str) and isinstance(right, str) and left != right
 
 
 def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
-    """The five-tuple fields of `source`'s `/v2` definition, `shape` without its
-    `slots`, when it describes a family; `None` for a pinned definition
-    (`shape.variable`), a shape stating no field, and any other identity."""
     if not _is_definition(source.identity):
         return None
     shape = mapping(engine_view(source.identity or {}).get("shape"))
@@ -425,8 +328,6 @@ def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
 
 
 def pinned_stat_var(identity: Mapping[str, object] | None) -> str | None:
-    """The one StatVar dcid a `/v2` definition pins (`shape.variable`), or `None` for
-    a definition that describes a family and for any other identity."""
     if not _is_definition(identity):
         return None
     shape = mapping(engine_view(identity or {}).get("shape"))
@@ -434,34 +335,24 @@ def pinned_stat_var(identity: Mapping[str, object] | None) -> str | None:
 
 
 def is_family(source: SelectedSource) -> bool:
-    """Whether a retrieval of `source` holds a family of StatVars.
-
-    A source is one StatVar exactly when `search` states it serves one
-    (`served_count`), which it states only once the membership settled. Any
-    other count, and a membership `search` did not settle, read as a family:
-    the mint elects the members, and a family reading of one series serves
-    the same frame.
+    """Whether a retrieval of `source` has a family of StatVars. An unsettled membership reads as
+    one.
     """
     return source.served_count != 1
 
 
 PARTY_TOTALS_LEFT_OUT: Final = "left_out"
-"""The `party_totals` of a `/v2` definition whose versions leave out the group totals of
-its open party roles, the default dfo-apis stores for a definition with an open role."""
+"""The versions leave out the group totals of open party roles: dfo-apis' default."""
 
 
 def keeps_party_totals(identity: Mapping[str, object] | None) -> bool:
-    """Whether `identity` is a `/v2` definition whose versions keep the group totals of
-    its open party roles (`"party_totals": "kept"`). A definition stating none, which
-    dfo-apis stores as `left_out` for one with an open role, and any other identity
-    keep none."""
     return _is_definition(identity) and (identity or {}).get("party_totals") == "kept"
 
 
 def cuts_party_totals(source: SelectedSource) -> bool:
-    """Whether a retrieval of `source` holds no party totals: a flow role column is
-    among its stated or open entity axes, and its definition does not keep the group
-    totals (`keeps_party_totals`), so dfo-apis' version build left them out."""
+    """Whether a retrieval of `source` has no party totals, because dfo-apis' version build left
+    them out.
+    """
     if keeps_party_totals(source.identity):
         return False
     axes = {entity.role for entity in source.entities}
@@ -470,47 +361,35 @@ def cuts_party_totals(source: SelectedSource) -> bool:
 
 
 def stat_var_count(source: SelectedSource) -> int:
-    """How many StatVars `source` holds: `served_count` once settled, else the members `search` confirmed."""
     if source.served_count is not None:
         return source.served_count
     return source.stat_var_member_count or 0
 
 
 def stat_var_count_is_floor(source: SelectedSource) -> bool:
-    """Whether `stat_var_count(source)` is a floor: no served count, and `search` states its confirmed members as one."""
     return source.served_count is None and source.stat_var_member_count_exact is False
 
 
 def member_digest(dcids: Iterable[str]) -> str:
-    """Lowercase SHA-256 hex of the RFC 8785 canonical JSON of the sorted `dcids`.
+    """The digest `search` states as `resolved.shape.member_digest`, over dcids with no `dcid:`
+    prefix.
 
-    The digest `search` states as `resolved.shape.member_digest` (apis
-    `statvar_members.digest.member_digest`). Callers pass bare dcids, without
-    the `dcid:` prefix.
+    It must match apis' function.
     """
     return canonical_digest(sorted(dcids))
 
 
 def varies_along(source: SelectedSource, prop: str) -> bool:
-    """Whether `source`'s member StatVars state more than one value on `prop`: its answer
-    lists the axis, whether its definition leaves the property open or binds it
-    (`OpenAxis.bound`)."""
+    """Whether `source`'s StatVars have several values on `prop`, whether the slot is open or bound."""
     return any(axis.property == prop for axis in source.open_axes)
 
 
 def default_reading(source: SelectedSource) -> StatVarReading:
-    """How a family is read when the plan does not say: summed when every axis its
-    members differ on is summable, whether its definition leaves the axis open or binds
-    it to several codes (`OpenAxis`).
+    """How a family is read when the plan does not say: summed when every axis it varies on is
+    summable.
 
-    A family with no axis has nothing to sum over, so
-    it reads separately, unless apis's mint adds its members by a declared composite
-    (`sums_components`), as it adds DAC2a's bilateral and imputed multilateral
-    lines, or splices them by years (`splices_components`), as it serves the
-    ONE headline series: those members are parts of one figure, whatever its
-    slots bind. A family with any axis apis may not sum over (a sex, an aid type, a
-    netting basis) reads separately either way, since its members are
-    different measures.
+    An axis apis may not sum over (a sex, an aid type) makes its members different measures. With no
+    axis it reads separately, unless apis adds or splices its members into one figure.
     """
     if not all(axis.summable for axis in source.open_axes):
         return StatVarReading.SEPARATE
@@ -522,20 +401,12 @@ def default_reading(source: SelectedSource) -> StatVarReading:
 def stat_var_reading_of(
     source: SelectedSource, requested: StatVarReading | None
 ) -> StatVarReading | None:
-    """How a retrieval of `source` reads its StatVars, `requested` the requirement's reading.
-
-    A source binding one StatVar has no reading. A family takes `requested`
-    when it states one, and `default_reading` otherwise.
-    """
     if not is_family(source):
         return None
     return requested if requested is not None else default_reading(source)
 
 
 def stat_var_reading(source: SelectedSource, requested: StatVarReading | None) -> SelectedSource:
-    """`source` stating how its retrieval reads it (`stat_var_reading_of`), and who
-    said so: the plan where it stated the reading, the rule where `default_reading`
-    settled it."""
     reading = stat_var_reading_of(source, requested)
     set_by = (
         None

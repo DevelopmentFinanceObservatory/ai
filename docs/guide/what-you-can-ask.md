@@ -45,7 +45,7 @@ The omitted calls are Studio's chart-drawing tools.
 
 `search` turned the question into one dataset definition with a `spec_id`. The id identifies what is measured, where, and when. It stays the same when the data is refreshed.
 
-`get_data` returns the data for that id and a frame reference containing `spec_id` and `content_version`. The `content_version` identifies this retrieval. When the World Bank revises the series, the same `spec_id` returns a new `content_version`. An answer that quotes both ids can be checked against the data it used.
+`get_data` returns the data for that id and a frame reference containing `spec_id` and `content_version`. The `content_version` identifies this retrieval. When the World Bank revises the series, the same `spec_id` returns a new `content_version`. The result also carries a `/v/` link to the stored version. An answer that quotes the link can be checked against the data it used.
 
 A direct MCP call to `get_data` with the same id returned the pair and a plain-text citation:
 

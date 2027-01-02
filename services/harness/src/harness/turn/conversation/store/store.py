@@ -1,82 +1,13 @@
-"""`StudioStore`: each conversation's durable state in the harness's own tables.
+"""`StudioStore`: each conversation's durable state in the harness's tables, so that any instance
+can load a conversation and continue it.
 
-A conversation is one `conversations` row (defined in
-`harness/db/migrations/0001_conversations.sql`) and its per-item rows: closed turns, the digest
-entry and write token of each component, and approvals. Every durable field of a
-`ConversationState` lives there, which is everything but the identity field `conversation_id`
-and the process-local fields `_PROCESS_LOCAL_FIELDS` and
-`harness.turn.conversation.draft.PROCESS_LOCAL` name, so any instance can load a
-conversation and continue it. The store keeps only runtime objects and each instance's own live
-`ConversationState` in process, like `harness.cards.frames.provenance.ProvenanceStore`.
+A renewal, a Stop and a `/composition` edit leave `version`, which `save` compares, alone. Every
+canvas writer takes the row lock and applies its change to the canvas as stored. Lease expiry is
+compared in SQL with the database's clock, since the instances' clocks can disagree.
 
-The row's column groups each have their own writer, so writers that touch
-different groups never conflict:
-
-- `save` writes the turn state compare-and-swapped on the row's `version`
-  (`ConversationStale` when another instance moved it, or holds a live
-  lease).
-- `close_segment` is a stream's closing write: fenced on the segment, it
-  stores the turn state and clears the lease, and closes the turn
-  `cancelled`, record and cursor, when a Stop is live for it, in one
-  transaction.
-- `load` records a turn whose cursor closed while its record stayed open,
-  with the error its stream told the client (`closed_turn_error`),
-  compare-and-swapped on `version` and only while no lease is live.
-- `change_canvas` is a write fenced on the segment (`SegmentLost` when
-  another instance holds the lease) with a card change applied: each card
-  the turn lands, holds, swaps, revises or removes commits with its canvas
-  block, every other changed durable field and a drawn card's frame lineage
-  (`conversation_card_lineage`, read back by `card_lineage`) in one
-  transaction, fenced on the segment.
-- `mutate_composition` writes the canvas column alone for each
-  `/composition` edit, unfenced, and leaves `version` alone.
-- `renew` and `request_cancel` each update the lease columns with a
-  conditional statement and leave `version` alone. `request_cancel` sets
-  the boolean `lease_cancel`, as does any writer that knows only that flag,
-  or, given the turn the Stop is for, records the Stop itself, running its
-  update again when a lease on that turn goes live between statements.
-
-A Stop names a turn. The next write of the lease columns after a
-`request_cancel` that set the flag (a renewal, a claim save, a closing
-write, a dropped lease) clears `lease_cancel` and records the Stop as a
-fresh `stop_id` naming the row's turn index as stored before that write
-(`stop_turn`), in the same statement. A `request_cancel` given a turn index
-writes `stop_id` and `stop_turn` at once, and only while the row's turn
-index is that turn. Whether a Stop is live for the row's turn is one predicate
-(`StopState.live`). Every reader locks the row first and reads the turn's
-cursor in a later statement, so it sees every write committed before its
-lock. Closing the turn ends its Stop, whatever the status, and no write marks
-a Stop read. A claim save that starts or resumes work refuses while a Stop is
-live (`StopPending`), so the turn index does not move past a live Stop. A
-Stop naming a turn that lands on a lease claimed for the next turn is acted
-on by the save that begins that turn, which closes the named turn
-`cancelled` (`stop_names_turn`).
-
-Every canvas writer holds the row lock, so each applies its change to the
-canvas as stored. Lease expiry is compared against the database's clock in
-SQL, so instances whose clocks disagree agree on when a lease lapses.
-
-Each write is one transaction. The writes a live stream makes between its
-renewals (`change_canvas`) retry a transient database fault
-until the lease's deadline (`StudioStore.lease_deadline`), then raise
-`DatabaseUnavailable`. The other writes do not retry. The run ledger
-(`harness.turn.ledger`) writes inside `fenced`.
-
-Each write that commits a turn's close writes the turn's `studio.turn` log
-line (`harness.turn.conversation.usage.TURN_LOG_EVENT`) and its `turn` outcome
-observation (`common.telemetry.tracing.record_turn_outcome`), in the task that
-commits it, once the commit returns (`committed_lines`): `close_segment`'s
-closing write, a `/turn` claim save that closes the turn left open as
-`abandoned`, a `/cancel` save that closes a paused turn `cancelled`, and
-`load`'s record of a turn whose cursor closed. A close is a turn record the
-row did not hold before the write, read against this instance's baseline,
-the row as its last read or write left it, so a turn writes one close line.
-A write that carries a line and whose COMMIT raises is confirmed by its
-own transaction's status (`StudioStore._committing_lines`): one that
-committed writes its lines and returns as one that was acknowledged, and
-any other writes none. A canvas write's retry that finds it landed writes
-its lines (`_resolve_canvas_writes`). A pause is the turn's cursor write, so
-its line comes from that commit (`harness.turn.store.TurnStore.pause`).
+A Stop names a turn, and is live until that turn closes or its `StopScope` answers it. Its readers
+lock the row first and read the turn's cursor in a later statement, so they see every write
+committed before the lock.
 """
 
 from __future__ import annotations
@@ -90,7 +21,7 @@ import math
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -127,6 +58,7 @@ from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.convert import ConversionPendingError, converted
+from harness.turn.conversation.store.erase import Erasure, erase_rows
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_CONVERTED,
@@ -171,6 +103,7 @@ from harness.turn.conversation.store.writes import (
     CONVERSATION_COLUMNS,
     ITEM_TABLES,
     SELECT_CARD_LINEAGE,
+    SELECT_CITED_VERSIONS,
     CanvasWrite,
     Written,
     card_lineage_row,
@@ -182,6 +115,7 @@ from harness.turn.conversation.store.writes import (
     row_segment,
     write_delta,
 )
+from harness.turn.conversation.withdrawals import CitedVersion
 from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,
@@ -191,6 +125,7 @@ from harness.turn.segment import (
     SegmentLost,
     wire_id,
 )
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (
     CLOSED,
     Cursor,
@@ -205,27 +140,22 @@ from harness.wire.cards import CompositionManifest
 
 logger = logging.getLogger(__name__)
 
-# This process's id, carried on every segment it claims for logs only.
-# Fencing compares segment ids.
+# This process's id, for logs only. Fencing compares segment ids.
 _OWNER_ID = uuid.uuid4().hex[:12]
 
-# The seconds a load waits for the imports and describes converting a conversation
-# (`StudioStore._convert`) before it refuses the request as retryable. Each dataset takes
-# an import, then a describe, and `convert.CONVERSATION_CONCURRENCY` of a conversation's
-# calls run at once, so a large history can pass the bound. The currencies read beside
-# them never do: they hold a conversion up to `convert.CURRENCY_OFFER_DEADLINE_S` at most.
+# How long a load waits for the imports and describes that convert a conversation before it refuses
+# the request as retryable. A large history can pass the bound. The currency reads cannot, since
+# `convert.CURRENCY_OFFER_DEADLINE_S` bounds them.
 CONVERSION_DEADLINE_S = 30.0
 
-# Identity and the process-local runtime objects, which `serialize_durable`
-# and `apply_delta` skip. The open turn's own are `PROCESS_LOCAL`.
+# What `serialize_durable` and `apply_delta` skip.
 _PROCESS_LOCAL_FIELDS = frozenset({"conversation_id", "lock", "renew_now"})
 
 
 def _undeclared_fields() -> list[str]:
-    """The fields of `ConversationState` and of its `TurnDraft` (`turn.<field>`)
-    that are neither stored (`stored_fields`) nor process-local, which a reload
-    would reset to their defaults; those declared as both; and the names
-    declared that are no such field."""
+    """The fields of `ConversationState` and `TurnDraft` declared neither stored nor process-local,
+    which a reload would reset, those declared as both, and declared names that are no field.
+    """
     fields = {f.name for f in dataclasses.fields(ConversationState) if f.name != "turn"} | {
         f"turn.{f.name}" for f in dataclasses.fields(TurnDraft)
     }
@@ -234,32 +164,26 @@ def _undeclared_fields() -> list[str]:
     return sorted((fields ^ (stored | local)) | (stored & local))
 
 
-# Checked at import, so a field added to either class without a place in one
-# of the lists stops every start and every test.
+# Checked at import, so that an undeclared field stops every start and every test.
 if _undeclared := _undeclared_fields():
     raise RuntimeError(f"fields not declared once as stored or process-local: {_undeclared}")
 
-# Frame numbers a segment's claim reserves (`StudioStore.claim_segment`),
-# more than any segment sends, so a stream numbers its frames with no write
-# of its own and a takeover starts past every number the stream it takes
-# over could have sent. A segment that died unsaved leaves a gap of up to
-# this many in `seq`, which no client reads.
+# The frame numbers a segment's claim reserves, more than any segment sends. A stream then numbers
+# its frames with no write, and a takeover starts past every number the earlier stream could have
+# sent. A segment that died unsaved leaves a gap in `seq`, which no client reads.
 SEQ_BLOCK = 2**20
-# How long before its lease lapses an instance stops trusting it holds the
-# conversation. The heartbeat gives up renewing and writes stop retrying then
-# (`StudioStore.lease_deadline`).
+# How long before its lease lapses an instance stops trusting that it still has the conversation.
 LEASE_MARGIN_S = 10
-# The longest a write that carries a turn line reads the status of a
-# transaction whose COMMIT raised (`_committing_lines`).
+# The longest a write reads the status of its transaction after its COMMIT raised.
 COMMIT_READ_BACK_LIMIT_S = 5.0
 
 
 async def _named[T](
     principal: str, conversation_id: str, end_caller: str | None, work: Awaitable[T]
 ) -> T:
-    """`work`, awaited with `principal`'s `conversation_id` named as the current
-    conversation and its caller, and `end_caller` as the caller it serves. Run as its
-    own task, the names stay in the task's copy of the context."""
+    """`work`, awaited with the conversation and its callers named. Run it as a separate task, so
+    that the names stay in the task's copy of the context.
+    """
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     set_supplied_caller(current_conversation_caller())
@@ -269,36 +193,14 @@ async def _named[T](
 
 @dataclass
 class _RuntimeEntry:
-    """The process-local anchor for one (principal, conversation_id).
+    """This instance's anchor for one conversation. `load` refreshes `state` in place, so `lock` and
+    `renew_now` keep their identity.
 
-    `lock` serialises same-instance requests before any stored data exists,
-    including the pair racing to create a new conversation. `pk` and
-    `version` are the conversation's row id and the turn-state version this
-    instance last read or wrote; `save` compares `version`. `read_at` is the
-    database clock's reading (`time_sql`) when the row was last read, which
-    `claim_segment` compares the loaded lease against, and `read_stamp` this
-    instance's own clock just before that read. `lease_stamp` is this
-    instance's clock just before the read or renewal that set the held
-    lease's expiry: the start of the save that wrote the claim, then each
-    renewal's start, the anchor of `StudioStore.lease_deadline`. `held` is the segment
-    this instance claimed and has not yet released, the one lease its own
-    saves may write under. `seq_reserved` is the stored end of the frame
-    numbers reserved for the conversation's segments (`claim_segment`),
-    and `claimed_reserved` the end a claim not yet saved reserves. `state`
-    is the `ConversationState` this instance keeps live between requests;
-    `load` refreshes its durable fields in place, so `lock` and `renew_now`
-    keep their identity across a reload.
-    `draft` is the working copy a request's claim is built on (`draft`) and
-    the live state as it stood when the copy was taken. `baseline` is the
-    last durable snapshot known stored, the reference a save diffs against.
-    `composition_lock` serialises same-instance `/composition` calls on the
-    shared `state` object, separate from `lock` since a canvas edit must
-    land while a turn streams. `write_lock` serialises this instance's own
-    writes on the conversation, so two of them never interleave their
-    `state`/`baseline` updates. `canvas_pending` holds the canvas writes
-    whose attempt raised once it had queued its write, so their commit is
-    unknown; the next fenced write (`_fenced_save`) or closing write
-    (`close_segment`) resolves them.
+    `lease_stamp` is this instance's clock just before the read or renewal that set the lease's
+    expiry. `baseline` is the last snapshot known to be stored, which a save diffs against.
+    `composition_lock` is separate from `lock`, since a canvas edit must land while a turn streams.
+    `write_lock` keeps two writes of this instance from interleaving their `state` and `baseline`
+    updates. `canvas_pending` lists canvas writes whose commit is unknown.
     """
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -320,20 +222,11 @@ class _RuntimeEntry:
 
 
 class StudioStore:
-    """Conversation state, keyed (principal, conversation_id), stored in the
-    harness's tables over `engine` (module docstring).
+    """Conversation state by principal and conversation id, and the segment lease, which keeps at
+    most one instance streaming a conversation.
 
-    `claim_segment`/`renew`/`request_cancel` are the segment
-    lease API: together they keep at most one instance streaming a
-    conversation at a time.
-
-    Lease expiry is decided on the database's clock: `time_sql` is the SQL
-    expression every lease statement reads the time from, epoch seconds,
-    `extract(epoch FROM now())` by default. A test passes an expression it
-    can move. `clock` is the instance's own `time.time`-shaped clock, which
-    stamps run records (`harness.turn.ledger`) and times the lease deadline
-    (`lease_deadline`) the heartbeat and retried writes stop at, both local
-    measurements.
+    `time_sql` is the SQL expression every lease statement reads the time from. `clock` is for local
+    measurements only.
     """
 
     def __init__(
@@ -345,14 +238,11 @@ class StudioStore:
         time_sql: str = DATABASE_NOW,
     ) -> None:
         self._engine = engine
-        # Card lineage reads run over their own pool
-        # (`harness.db.engine.DatabaseHandle.lineage_engine`); a test store
-        # passes none and reads over `engine`.
+        # Lineage reads have a separate pool.
         self._lineage_engine = lineage_engine or engine
         self._runtime: dict[tuple[str, str], _RuntimeEntry] = {}
         self._clock = clock
         self._time_sql = time_sql
-        # Each read of the row carries the database clock's reading with it.
         self._select_conversation = text(
             f"SELECT {CONVERSATION_COLUMNS}, {time_sql} AS db_now FROM conversations "
             "WHERE principal = :principal AND conversation_id = :conversation_id"
@@ -365,33 +255,25 @@ class StudioStore:
 
     @property
     def engine(self) -> AsyncEngine:
-        """The engine the conversations are stored over; the run ledger
-        reads its rows through it."""
         return self._engine
 
     def now(self) -> float:
-        """The instance clock's current reading, for local measurements
-        (run record stamps, the lease deadline). Lease expiry is never
-        compared against it."""
+        """The instance clock, for local measurements. Lease expiry is never compared against it."""
         return self._clock()
 
     def current(self, principal: str, conversation_id: str) -> ConversationState | None:
-        """This instance's live `ConversationState` for `(principal, conversation_id)`,
-        if `create` or `load` has already read one, with
-        no database access. The held-in-process accessor `make_recall_part`
-        and the recorder read a conversation's in-flight durable state
-        through."""
+        """This instance's live state for the conversation, if it has loaded one, with no database
+        access.
+        """
         entry = self._runtime.get((principal, conversation_id))
         return entry.state if entry is not None else None
 
     def draft(self, principal: str, conversation_id: str) -> ConversationState:
-        """A working copy of this instance's live state, for the changes a
-        request makes before its claim save (a turn begun, an answer marked,
-        a segment claimed). `save` given the copy swaps what it changed into
-        the live state once the write commits; until then, and on any exit
-        that saves nothing (`drop_draft`), the live state stays as loaded.
-        The copy is one level deep (`shallow_copy`), with each pending
-        interrupt copied too, since an answer is marked on its entry."""
+        """A working copy of the live state for the changes a request makes before its claim save.
+        They reach the live state once the save commits, and never if it does not.
+
+        Each pending interrupt is copied too, since an answer is marked on its entry.
+        """
         entry = self._runtime[(principal, conversation_id)]
         assert entry.state is not None
         work = shallow_copy(entry.state)
@@ -400,7 +282,6 @@ class StudioStore:
         return work
 
     def drop_draft(self, principal: str, conversation_id: str) -> None:
-        """Give up the working copy `draft` handed out, its claim unsaved."""
         entry = self._runtime.get((principal, conversation_id))
         if entry is None or entry.draft is None:
             return
@@ -408,36 +289,31 @@ class StudioStore:
         entry.claimed_reserved = None
 
     def lease_deadline(self, principal: str, conversation_id: str) -> float:
-        """When, on this instance's clock (`now`), it stops trusting that it
-        still holds the lease it claimed on `conversation_id`. That is
-        `LEASE_MARGIN_S` before the lease would lapse, counted from just
-        before the read or renewal that set its expiry. The heartbeat ends
-        the stream there when renewals keep failing, and a write that keeps
-        failing stops retrying there (`_retrying`)."""
+        """When, on this instance's clock, it stops trusting that it still has its lease. The
+        heartbeat ends the stream there when renewals keep failing, and a failing write stops
+        retrying.
+        """
         return self._lease_deadline(self._entry(principal, conversation_id))
 
     def _lease_deadline(self, entry: _RuntimeEntry) -> float:
         return entry.lease_stamp + SEGMENT_TTL_S - LEASE_MARGIN_S
 
     def lock_for(self, principal: str, conversation_id: str) -> asyncio.Lock:
-        """This (principal, conversation_id) pair's lock, creating its
-        runtime entry on first use. Callers acquire it before `load` or
-        `create` touch any durable state, so ownership settles while the
-        request handler still controls the response."""
+        """The conversation's lock. Acquire it before `load` or `create`, so that ownership settles
+        while the request handler still controls the response.
+        """
         return self._entry(principal, conversation_id).lock
 
     def composition_lock_for(self, principal: str, conversation_id: str) -> asyncio.Lock:
-        """This (principal, conversation_id) pair's composition lock,
-        creating its runtime entry on first use. `/composition` serialises
-        same-instance calls on this lock, separate from `lock_for`'s turn
-        lock, so a canvas edit can land while a turn streams."""
+        """The lock for `/composition` calls, separate from the turn lock so that a canvas edit can
+        land while a turn streams.
+        """
         return self._entry(principal, conversation_id).composition_lock
 
     def _entry(self, principal: str, conversation_id: str) -> _RuntimeEntry:
         return self._runtime.setdefault((principal, conversation_id), _RuntimeEntry())
 
     def _transaction(self) -> AbstractAsyncContextManager[AsyncConnection]:
-        """One read-committed transaction. Every write goes through here."""
         return self._engine.begin()
 
     async def _write(
@@ -449,12 +325,9 @@ class StudioStore:
         seq_reserved: int | None = None,
         claim: bool = False,
     ) -> Written:
-        """Write `delta` to the turn state, the canvas, the lease and the item
-        rows, and `seq_reserved` when given, and return the row's new version
-        and lease expiry (`write_delta`). With `claim`, the segment `delta`
-        carries expires `SEGMENT_TTL_S` past the database clock's reading at
-        this write, and the canvas write ids recorded under earlier leases
-        (`CanvasWrite`) are cleared."""
+        """Write `delta`. With `claim`, the segment's expiry counts from the database clock at this
+        write, and the canvas write ids of earlier leases are cleared.
+        """
         written = await write_delta(conn, pk, delta, lease_clock=self._time_sql if claim else None)
         if claim:
             await conn.execute(
@@ -471,8 +344,7 @@ class StudioStore:
     async def _write_composition(
         self, conn: AsyncConnection, pk: int, composition: dict[str, Any] | None
     ) -> None:
-        """Write the canvas column alone. It does not move the turn state's
-        version."""
+        """Write the canvas column alone, which does not move the turn state's version."""
         await conn.execute(
             text(
                 "UPDATE conversations SET composition = CAST(:composition AS jsonb), "
@@ -481,11 +353,26 @@ class StudioStore:
             {"pk": pk, "composition": jsonb(composition)},
         )
 
+    async def stored_principal(self, conversation_id: str) -> str | None:
+        """The principal `conversation_id` is stored under, None when it is not stored.
+        An image that looks for the current token's principal alone can have stored an
+        id twice. The row with the latest turn is then the one the client went on with,
+        and a row a refused claim left with no turn comes last."""
+        async with self._engine.connect() as conn:
+            return await conn.scalar(
+                text(
+                    "SELECT principal FROM conversations c WHERE conversation_id = :id ORDER BY "
+                    "(SELECT max(id) FROM turn_cursors WHERE conversation = c.id) DESC NULLS LAST, "
+                    "EXISTS (SELECT FROM conversation_turns WHERE conversation = c.id) DESC, "
+                    "id DESC LIMIT 1"
+                ),
+                {"id": conversation_id},
+            )
+
     async def create(self, principal: str, conversation_id: str) -> ConversationState:
-        """Insert `conversation_id`'s row. This is the only path that creates
-        one (`/turn` on a conversation absent from `load`). Raises
-        `ConversationExists` when another instance inserted it first, a race
-        the caller must answer for."""
+        """Insert the conversation's row. Raises `ConversationExists` when another instance inserted
+        it first.
+        """
         entry = self._entry(principal, conversation_id)
         stamp = self._clock()
         async with self._transaction() as conn:
@@ -518,12 +405,10 @@ class StudioStore:
     async def _read(
         self, principal: str, conversation_id: str
     ) -> tuple[Any, dict[str, Any], Cursor | None, tuple[TurnStatus, str | None] | None] | None:
-        """The conversation's row, with the database clock's reading as
-        `db_now`, its flat durable keys, the cursor of its turn when that
-        cursor and the turn's record disagree on whether the turn is closed,
-        and the status of the turn's cursor with the interrupt id of the
-        pause it holds, `None` when the turn has no cursor, read in one
-        snapshot. None when no row holds it."""
+        """The conversation's row, its flat durable keys, its turn's cursor when cursor and record
+        disagree on whether the turn is closed, and the cursor's status with its pause id, in one
+        snapshot.
+        """
         async with self._engine.connect() as plain:
             conn = await plain.execution_options(isolation_level="REPEATABLE READ")
             async with conn.begin():
@@ -559,32 +444,13 @@ class StudioStore:
         convert: bool = True,
         end_caller: str | None = None,
     ) -> ConversationState | None:
-        """Reload `conversation_id`'s durable fields. `None` when the store
-        does not hold the conversation. An open turn's spec blocks are left
-        empty: its cursor holds them (`harness.turn.store.TurnStore.specs`),
-        and whoever carries the turn on reads them there.
+        """Reload the conversation's durable fields. An open turn's spec blocks are left empty,
+        since its cursor has them. A Stop passes `convert` false, since closing a turn reads and
+        writes no dataset.
 
-        The turn's cursor is the authority on whether the turn is closed. A
-        load that finds the cursor closed and the conversation's record of
-        the turn open, with no live lease on the row, records the turn
-        (`_record_closed_turn`) before it returns. A stream sends its ending
-        frame only once its closing write (`close_segment`) commits, so that
-        state means the closing write failed, and the client was told what
-        `harness.studio.stream.stream.ending` sends for a failed close, or the
-        instance died and the client was told nothing. Without the repair
-        the next turn would record the turn `abandoned`. While a lease is
-        live its holder records the turn.
-
-        The read and the copy into the live state run under this instance's
-        write lock, so no write of this instance, a lease claim say, commits
-        between them and is then overwritten by the row as read before it.
-
-        A conversation stored before Studio read `/v2` datasets is converted first
-        (`_convert`), and one that could not be is served to no request. A Stop
-        loads with `convert` false: closing a turn reads and writes no dataset, so it
-        runs on the conversation as stored, which stays unconverted for the next load.
-        `end_caller` is the caller the request serves, when it carries one, which the
-        conversion's dfo-apis calls name beside the conversation's own.
+        A closed cursor under an open record with no live lease means the closing write failed or
+        the instance died. The turn is then recorded as the client was told it ended, or the next
+        turn would record it `abandoned`.
 
         Raises:
             ConversionPendingError: If the conversation could not be converted.
@@ -598,22 +464,11 @@ class StudioStore:
     async def peek(
         self, principal: str, conversation_id: str, *, end_caller: str | None = None
     ) -> StoredConversation | None:
-        """`conversation_id` as its row stands, for a read that changes
-        nothing but a conversion: no lock, no lease, and this instance's live state left as
-        it is, so a stream running here keeps its own. `None` when the store
-        does not hold the conversation.
+        """The conversation as its row stands, with no lock and no lease, leaving this instance's
+        live state alone. Only a conversion writes.
 
-        A turn whose cursor closed with its record left open and no lease
-        live is shown recorded as `load` would record it
-        (`_record_closed_turn`), and an unrecorded turn with no cursor and no
-        lease live, an Edit Card turn whose closing write failed or a turn
-        claimed and never opened, is shown recorded `abandoned`, as the next
-        turn records it (`ConversationState.begin_turn`). Both are on the
-        copy alone: nothing is written.
-
-        A conversation stored before Studio read `/v2` datasets is converted
-        first, as `load` converts it (`_convert`), so no read serves its
-        version 1 records. `end_caller` is as `load` takes it.
+        With no live lease, a turn whose closing write failed is shown as `load` would record it,
+        and an unrecorded turn with no cursor as `abandoned`, on the copy alone.
 
         Raises:
             ConversionPendingError: If the conversation could not be converted.
@@ -651,7 +506,9 @@ class StudioStore:
         convert: bool,
         end_caller: str | None,
     ) -> ConversationState | None:
-        """`load`'s read and copy. The caller holds the write lock."""
+        """`load`'s read and copy. The caller has the write lock, so that no write of this instance
+        commits between them and is then overwritten.
+        """
         stamp = self._clock()
         stored = await self._read(principal, conversation_id)
         if stored is None:
@@ -690,9 +547,8 @@ class StudioStore:
                     setattr(entry.state, f.name, getattr(durable, f.name))
         entry.baseline = serialize_durable(entry.state)
         if held is not None and held.trace_id == entry.state.trace_id:
-            # Specs the turn noted after its last save, during a pause, say,
-            # are this process's alone. A turn this instance holds keeps them,
-            # and its next save stores them.
+            # Specs noted after the turn's last save, during a pause for example, are only in this
+            # process.
             for spec_id in held.fetched_specs:
                 entry.state.note_spec_use("fetched", spec_id)
             for spec_id in held.drawn_specs:
@@ -710,26 +566,16 @@ class StudioStore:
     async def _convert(
         self, pk: int, principal: str, conversation_id: str, *, end_caller: str | None
     ) -> None:
-        """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
-        price decisions' keys (`convert_conversation`): the rows read with no lock, the
-        imports and describes asked with no connection or lock held, and the write made
-        in one transaction under its row lock, once the rows are as read. A
-        conversation another load converted meanwhile is found stamped, and one gone
-        meanwhile is left to the reread. The imports and describes are bounded by
-        `CONVERSION_DEADLINE_S`.
+        """Convert the conversation's records to `/v2` datasets. No connection or lock is taken
+        during the imports and describes, and the write is made under the row lock once the rows
+        are as read.
 
-        Every import and describe names the conversation's caller, and `end_caller`
-        when the request carries one (`common.service.caller.vouched_caller_headers`):
-        the conversion runs in a task whose context names `principal`'s
-        `conversation_id` and `end_caller`, so it names them whichever request loads
-        the conversation and leaves the request's own context as it was.
+        It runs as a task with a separate context, so its calls name the conversation's caller
+        whichever request loads it.
 
         Raises:
-            ConversionPendingError: If the conversion failed for a reason a later
-                load can mend (an import or describe that failed or ran past the
-                deadline, a live lease, a conversation that kept changing, the
-                database), retryable, or its keys collide, not retryable. The load
-                serves no unconverted conversation.
+            ConversionPendingError: If the conversion failed, retryable when a later load can mend the
+                reason, not retryable when the price decisions' keys collide.
         """
         try:
             rewritten = await asyncio.create_task(
@@ -771,18 +617,12 @@ class StudioStore:
     async def _record_closed_turn(
         self, pk: int, version: int, durable: ConversationState, cursor: Cursor
     ) -> tuple[ConversationState, int] | None:
-        """Record the turn `cursor`, closed, as the client was told it ended:
-        on a copy of `durable`, the conversation as read at `version`, keep
-        the records the cursor's state holds (`keep_turn_records`) and close
-        the record with `closed_turn_error`'s error and no reply, then store
-        the change. One transaction under the row lock, compare-and-swapped
-        on `version` and refused while a lease is live, so a writer that
-        moved the row since the read wins and this records nothing. The
-        write that stores the record writes the turn's line and `turn`
-        outcome once it commits (`committed_lines`), a COMMIT that raised
-        and whose transaction committed included (`_committing_lines`).
-        Returns the copy and the row's new version, `None` when it recorded
-        nothing."""
+        """Record the turn of the closed `cursor` as the client was told it ended. Returns the
+        changed copy and the row's new version.
+
+        `None`, with nothing recorded, when a writer moved the row since the read or a lease is
+        live.
+        """
         recorded = shallow_copy(durable)
         error = record_closed_turn(recorded, cursor)
         before = serialize_durable(durable)
@@ -824,14 +664,10 @@ class StudioStore:
     async def _close_recorded_cursor(
         self, pk: int, version: int, durable: ConversationState, cursor: Cursor
     ) -> None:
-        """Close the cursor of a turn whose record committed while the
-        cursor stayed open, with the status the record states and the
-        record's code as its error (`record_status`, `recorded_close_error`).
-        Every write that commits a record closes the cursor in the same
-        transaction; this closes any cursor still found open under a record.
-        One transaction under the row lock, refused when the row moved past
-        `version` or a lease on it is live, so a writer since the read wins. A cursor that moved
-        since the read is left as it stands."""
+        """Close a cursor found open under a committed record, with the status and code the record
+        states. Does nothing when a writer moved the row or the cursor since the read, or a lease
+        is live.
+        """
         record = durable.turns[-1]
         status = record_status(record)
 
@@ -878,9 +714,9 @@ class StudioStore:
             )
 
     def lease_live(self, principal: str, conversation_id: str) -> bool:
-        """Whether the lease on the conversation's loaded state was live at
-        the database clock's reading taken with the load, as
-        `claim_segment` judges it. `load` must have run first."""
+        """Whether the loaded lease was live at the database clock's reading taken with the load.
+        `load` must have run first.
+        """
         entry = self._runtime[(principal, conversation_id)]
         live = entry.state.segment if entry.state is not None else None
         return live is not None and live.expires_at > entry.read_at
@@ -888,26 +724,15 @@ class StudioStore:
     def claim_segment(
         self, principal: str, conversation_id: str, state: ConversationState | None = None
     ) -> str:
-        """Claim a fresh segment on `state`, a working copy from `draft`, or
-        else on the live state already loaded on this instance (`create` or
-        `load` must have run first). Raises
-        `SegmentBusy` when the loaded lease had not lapsed by the database
-        clock's reading taken with the load. Otherwise writes a fresh segment
-        into that state and returns its id. The expiry it holds,
-        `SEGMENT_TTL_S` after that reading, stands until the claim save
-        writes the stored one, `SEGMENT_TTL_S` after the database clock's
-        reading at that write, so time spent between the load and the save
-        does not come off the lease.
+        """Claim a new segment on `state`, a working copy from `draft`, or on the live state, with
+        no I/O. `create` or `load` must have run first, and the caller's save persists the claim.
 
-        The claim also reserves the segment's frame numbers, one block of
-        `SEQ_BLOCK`, and starts the state's `seq` there. For a turn
-        `begin_turn` just opened the block runs from `0` to `SEQ_BLOCK`.
-        Otherwise it starts after every number reserved before, so each
-        number a stream resuming the turn sends is new to the client.
+        It reserves a block of `SEQ_BLOCK` frame numbers, after every number reserved before unless
+        the turn just opened, so that each number a resuming stream sends is new to the client.
 
-        Does no I/O. The caller's own claim save (the `/turn` claim or the
-        `/interrupt` save) persists it, and refuses it when the stored lease
-        is live by then."""
+        Raises `SegmentBusy` when the loaded lease had not lapsed by the database clock's reading
+        taken with the load.
+        """
         entry = self._runtime[(principal, conversation_id)]
         target = state if state is not None else entry.state
         assert target is not None
@@ -932,37 +757,16 @@ class StudioStore:
         segment_id: str | None = None,
         after_turn: int | None = None,
     ) -> TurnLease:
-        """Claim the conversation's lease for a new turn and write the lease
-        alone, under the row lock, emptying the canvas write ids recorded
-        under earlier leases (`CanvasWrite`). The turn state, its version and the frame
-        numbers reserved are left as stored, so a lapsed segment that wrote
-        them since this instance's `load` does not refuse the claim, and a
-        request that fails after the claim leaves the open turn's
-        reservation as it was. The save that opens the turn reserves its
-        frame numbers (`save`'s `seq_reserved`). Once the claim commits, the
-        lapsed segment's writes are fenced out: its cursor writes on the
-        lease id (`harness.turn.store`), its saves on the live lease this
-        claim holds. The caller loads the conversation afresh before it
-        begins the turn.
+        """Claim the lease for a new turn and write the lease alone. The turn state and its version
+        stay as stored, so a lapsed segment that wrote them since this instance's `load` does not
+        refuse the claim. The caller must load again before it begins the turn.
 
-        `segment_id` is the lease's id, minted here when not given, so a
-        caller that names it can drop the lease of a claim whose COMMIT may
-        have landed though the call raised. `after_turn`, when given, is the
-        turn the new one must follow: the claim is refused when the row's
-        turn index, read under the row lock that orders every claim, is
-        another. The COMMIT and the bookkeeping
-        after it run in one task to the end (`harness.db.commit.committing`),
-        so a cancel of the caller during the COMMIT lands the claim with the
-        live state holding its segment.
+        A caller that gives `segment_id` can drop the lease of a claim whose COMMIT landed though
+        the call raised.
 
-        Raises:
-            SegmentBusy: the loaded lease had not lapsed by the database
-                clock's reading taken with the load.
-            ConversationStale: a lease another segment holds is live on the
-                row as locked.
-            StopPending: a Stop is live for the conversation's open turn
-                (`StopState.live`).
-            TurnMoved: the row's turn index is not `after_turn`.
+        Raises `SegmentBusy` or `ConversationStale` for a live lease, as loaded or on the locked
+        row, `StopPending` for a live Stop, and `TurnMoved` when the row's turn index is not
+        `after_turn`.
         """
         entry = self._runtime[(principal, conversation_id)]
         assert entry.pk is not None and entry.state is not None
@@ -1004,8 +808,8 @@ class StudioStore:
 
             def committed() -> TurnLease:
                 segment = Segment(id=lease_id, owner=_OWNER_ID, expires_at=claimed.lease_expires_at)
-                # Read now: the live state may have been evicted and loaded
-                # afresh while the claim waited for the write lock.
+                # The live state may have been evicted and loaded again while the claim waited for
+                # the write lock.
                 if entry.state is not None:
                     entry.state.segment = segment
                 self._note_segment(entry, segment)
@@ -1031,67 +835,18 @@ class StudioStore:
         alongside: Callable[[AsyncConnection, int], Awaitable[None]] | None = None,
         seq_reserved: int | None = None,
     ) -> bool:
-        """Write this instance's changed durable fields, compare-and-swapped
-        on the turn state's version. Given `state`, the working copy `draft`
-        handed out, the fields are the copy's, and once the write commits
-        each field the copy changed is assigned to the live state, which
-        stays as it was when the write fails. Only the keys whose serialised
-        value changed since the last load or save on this instance are
-        written, and a save with nothing changed writes nothing.
+        """Write the changed durable fields, compare-and-swapped on the turn state's version.
+        Returns whether it wrote a turn line, which a route with no stream must flush
+        (`flush_telemetry`).
 
-        Raises `ConversationStale` when another instance's claim, save or
-        card write moved the version since this instance last read or wrote
-        it, or when the stored lease is live on the database clock and is
-        neither the segment this save claims nor the one this instance
-        holds: a claim over a live lease (a renewal does not move the
-        version, so the lease is compared itself), and a lease-less save
-        while another instance streams, whose turn state that stream alone
-        writes. A renewal, a cancel, a canvas edit or a run-ledger write does
-        not move the version. A save that persists `claim_segment`'s claim
-        also stores the frame numbers it reserved. Only a claim save, or one
-        given `seq_reserved`, moves them, so the end the claim read with its
-        load is the stored one.
+        `alongside` runs in the save's transaction after its checks, also when no field changed.
+        What it raises rolls the save back. It may change the saved state except its segment.
+        The save that opens a turn on a lease from `claim_turn_lease`, which reserves no frame
+        numbers, must pass `seq_reserved`.
 
-        Raises `StopPending` when the save persists a claim and a Stop is live
-        for the conversation's turn as the locked row and its cursor stand
-        (`StopState.live`), unless `stopping`: the claim then acts on the
-        Stop, closing the turn `cancelled`.
-
-        `alongside`, when given, runs on the save's connection and in its
-        transaction, with the conversation's row id, once the row is locked
-        and the checks above passed and before the fields are written: what
-        it writes commits with the save or not at all, and anything it raises
-        rolls the save back and propagates. It may change the durable fields
-        of the state being saved, the segment excepted, and the save writes
-        what it changed. It runs even when no field
-        changed. The interrupt route admits an approved plan's run through it
-        (`harness.turn.ledger.StudioRunLedger.admit_with_approval`) and names the run on
-        the pending interrupt.
-
-        `seq_reserved`, when given, is the end of the frame numbers the save
-        reserves, written with the fields it changes: `/turn`'s save that opens a turn on a
-        lease `claim_turn_lease` claimed reserves the new turn's `0` to
-        `SEQ_BLOCK`.
-
-        A save that persists `claim_segment`'s claim writes its expiry as
-        `SEGMENT_TTL_S` past the database clock's reading at the write and
-        sets the state's segment to the expiry stored, and the lease deadline
-        (`lease_deadline`) counts from the save's start.
-
-        The write writes the `TURN_LOG_EVENT` line and `turn` outcome of each
-        turn close it commits (`committed_lines`), the abandoned turn a
-        `/turn` claim save closes and a turn `/cancel` closes among them, in
-        the task that commits it, and starts their export without waiting
-        for it (`start_telemetry_flush`), so a claim save adds no export time
-        before its stream's first frame. Returns whether it wrote a line; a
-        route that ends with no stream awaits `flush_telemetry` itself when
-        it did. The commit and everything after it run in one task to the
-        end (`harness.db.commit.committing`), so a cancel of the caller cannot
-        land the write without its bookkeeping and lines. A cancel before
-        the commit rolls the write back. A save that closes a turn and whose
-        COMMIT raises is confirmed by its transaction's status
-        (`_committing_lines`), and one that committed returns as one that was
-        acknowledged.
+        Raises `ConversationStale` when the version moved or another segment has a live lease, since
+        a renewal does not move the version, and `StopPending` when a claim meets a live Stop,
+        unless `stopping`.
         """
         entry = self._runtime[(principal, conversation_id)]
         assert entry.pk is not None and entry.state is not None
@@ -1103,8 +858,7 @@ class StudioStore:
                 return False
             claimed = deserialize_segment(delta.get(KEY_SEGMENT))
             reserved = entry.claimed_reserved if claimed is not None else seq_reserved
-            # A segment `claim_segment` claimed, which reserved its frame
-            # numbers; its expiry is set at the write.
+            # A segment `claim_segment` claimed. Its expiry is set at the write.
             claiming = claimed is not None and entry.claimed_reserved is not None
             stamp = self._clock()
 
@@ -1139,8 +893,8 @@ class StudioStore:
 
                 def committed() -> bool:
                     nonlocal claimed
-                    # The lines first: they hold for the committed write
-                    # whatever the bookkeeping below does.
+                    # The lines come first, since they are true of the committed write whatever the
+                    # bookkeeping below does.
                     wrote_lines = write_turn_lines(conversation_id, lines)
                     entry.version = written.version
                     entry.baseline.update(changed)
@@ -1168,9 +922,7 @@ class StudioStore:
 
     @staticmethod
     def _take_draft(entry: _RuntimeEntry, state: ConversationState) -> None:
-        """Assign each field the working copy `state` changed since `draft`
-        took it to the live state, once its save committed. Nothing when
-        `state` is the live state itself."""
+        """Assign each field the working copy changed to the live state, once its save committed."""
         if entry.draft is None or entry.draft[0] is not state:
             return
         work, base = entry.draft
@@ -1189,24 +941,12 @@ class StudioStore:
         *,
         component_ids: Collection[str] = (),
     ) -> CompositionManifest | JSONResponse | None:
-        """`/composition`'s canvas write, unfenced, since a user's edit lands
-        whoever streams the conversation. One transaction locks the
-        conversation's row, reads its stored canvas and the digest entries
-        (`conversation_components`) of the components `component_ids`
-        names, none when it names none, hands both to `mutate`, and writes
-        what `mutate` returns. Every other canvas write, from this instance or
-        another, waits on the row lock, so each change applies to the canvas
-        as stored and none is lost. The canvas has its own column and this
-        write does not move the turn state's version. It reads nothing of
-        this instance's live state, which a stream may be changing, so it
-        needs no `load`.
+        """Write what `mutate` returns for the canvas as stored, under the row lock. It is unfenced,
+        since a user's edit lands whoever streams the conversation, and it reads nothing of the
+        live state, which a stream may be changing.
 
-        `mutate` returning the manifest it was handed (a no-op) or a
-        `JSONResponse` (a refusal) writes nothing and returns it. Any other
-        manifest is written and returned. Returns None, and calls nothing,
-        when the store does not hold the conversation. This instance's live
-        state, when it holds one, takes the canvas read or written unless it
-        already holds a later revision.
+        `mutate` returning the manifest it was given or a `JSONResponse` writes nothing. Returns
+        `None`, and calls nothing, when the store does not have the conversation.
         """
         entry = self._entry(principal, conversation_id)
         components_table = ITEM_TABLES[COMPONENT_ITEM_PREFIX]
@@ -1257,35 +997,16 @@ class StudioStore:
         lineage: CardLineage | None = None,
         landed: Callable[[T], bool] = bool,
     ) -> T:
-        """The write of a card change the turn makes: each card it lands,
-        holds, swaps, revises or removes. A write of the whole
-        conversation, fenced on the segment the live state holds, with
-        `change` applied: the canvas `change` produces and every durable
-        field `change` changed commit in one transaction (`_fenced_save`),
-        so a stored card always has its digest entry, write token and turn
-        line beside it. No other field is written, so a write the turn's
-        drive makes (`harness.turn.conversation.store.live.make_remove_cards`) commits
-        nothing the stream's owner has changed. `lineage`, the drawn card's
-        frame lineage, is serialised before the row lock is taken and commits
-        in the same transaction, once per card, when `landed` says from what
-        `change` returned that it wrote the card's block: a held card, or a
-        revise whose block is gone, stores none. A lineage that cannot be
-        stored leaves the card to land without it (`card_lineage_row`,
-        `insert_card_lineage`).
+        """Write a card change, fenced on the live state's segment. The canvas and every durable
+        field `change` changed commit in one transaction, and no other field does. `lineage`
+        commits with them when `landed` says the card's block was written, and one that cannot be
+        stored does not stop the card.
 
-        Raises `SegmentLost` and writes nothing when the stored lease is not
-        that segment, so a stream another instance took over lands no card.
-        Otherwise `change` runs on a copy of the live state whose canvas is
-        the canvas as stored. It must replace what it changes (a digest
-        entry included) and must not mutate it in place, since the copy is
-        one level deep. The fields `change` changed are assigned to the live
-        state only once the write has committed, so a write that fails
-        leaves the live state as it was. A transient database fault is
-        retried until the lease's deadline (`_retrying`). The call's write id
-        (`CanvasWrite`), kept across its retries, commits with the write, so
-        a retry after a commit whose acknowledgement was lost applies
-        `change` no second time and returns what the attempt that committed
-        returned. Returns what `change` returns.
+        `change` must replace what it changes and not mutate it in place, since it runs on a copy
+        one level deep. A retry after a commit whose acknowledgement was lost does not run it again.
+
+        Raises `SegmentLost`, and writes nothing, when the stored lease is another segment's.
+        `DatabaseUnavailable` when a transient fault lasts until the lease's deadline.
         """
         entry = self._runtime[(principal, conversation_id)]
         state = entry.state
@@ -1315,15 +1036,13 @@ class StudioStore:
         conversation_id: str,
         attempt: Callable[[], Awaitable[T]],
     ) -> T:
-        """Run `attempt`, a write fenced on the live segment, retrying a
-        transient database fault (`harness.pipeline.surface.tool_surface.transient`, the
-        harness's one fault classifier) with backoff until the lease's
-        deadline (`lease_deadline`), then raising `DatabaseUnavailable` from
-        the last fault. By then another instance may claim the conversation,
-        though none has. Each retry sleeps with no lock held, so the
-        heartbeat's renewal does not queue behind it. An attempt whose commit
-        landed but whose acknowledgement was lost is retried as well, so
-        every attempt must leave the stored row as one attempt would."""
+        """Run `attempt`, retrying a transient database fault until the lease's deadline, then raise
+        `DatabaseUnavailable`.
+
+        Each retry sleeps with no lock taken, so the heartbeat's renewal does not queue behind it.
+        An attempt whose acknowledgement was lost is retried too, so every attempt must leave the
+        stored row as one attempt would.
+        """
         delays = retry_delays()
         delay = next(delays)
         while True:
@@ -1357,41 +1076,13 @@ class StudioStore:
         landed: Callable[[T], bool] = bool,
         write: CanvasWrite | None = None,
     ) -> T:
-        """`change_canvas`'s one write. Under the row lock
-        and fenced on `segment_id`, run `change` on a one-level copy of the live
-        state holding the canvas as stored, then write the copy's canvas when
-        `change` replaced it, and the durable keys below whose value differs
-        from `entry.baseline`, and `lineage_row` when given and `landed` holds
-        for what `change` returned, in one transaction.
-        Once it commits, record the
-        written keys in the baseline and the version, and assign the canvas
-        read back and each field `change` changed to the live state.
+        """`change_canvas`'s one write. A field the stream's owner changed since the last write is
+        not written, and waits for the owner's write.
 
-        The durable keys are those `change` changed on the copy. A field the
-        stream's owner changed since the last write waits for the owner's
-        own write, whichever task makes this one. A field the live stream changes
-        during the write keeps its new value, which differs from the
-        baseline and goes out with a later write.
-
-        Given `write`, a canvas change's (`change_canvas`), the write also
-        records `write.id` in the row's `canvas_writes`. The attempt's copy,
-        changed keys and result are kept on `write`, and `write` is queued on
-        `entry.canvas_pending` before the commit and taken off once the
-        commit is acknowledged. Every fenced write first resolves the
-        pending ones from the locked row (`_resolve_canvas_writes`), before
-        it copies the live state, so no write builds on a live state that
-        lacks a commit whose acknowledgement was lost. A `write` resolved as
-        landed returns its kept result, and `change` does not run again. A
-        claim empties `canvas_writes`, so an id found there is this
-        lease's.
-
-        The write writes the `TURN_LOG_EVENT` line and `turn` outcome of each
-        turn close it commits (`committed_lines`), and a write found landed
-        by `_resolve_canvas_writes` writes those of its attempt, which never
-        reached them. The commit and everything after it run in one task to
-        the end (`harness.db.commit.committing`), so a cancel of the caller
-        cannot land the write without its bookkeeping and lines. A cancel
-        before the commit rolls the write back."""
+        The pending writes are resolved from the locked row before the live state is copied, so that
+        no write builds on a live state that lacks a commit whose acknowledgement was lost. A claim
+        empties the row's `canvas_writes`, so an id found there is this lease's.
+        """
         state = entry.state
         assert entry.pk is not None and state is not None
         async with entry.write_lock:
@@ -1449,8 +1140,8 @@ class StudioStore:
                     entry.canvas_pending.append(write)
 
                 def committed() -> T:
-                    # The lines first: they hold for the committed write
-                    # whatever the bookkeeping below does.
+                    # The lines come first, since they are true of the committed write whatever the
+                    # bookkeeping below does.
                     write_turn_lines(conversation_id, lines)
                     if write is not None and write in entry.canvas_pending:
                         entry.canvas_pending.remove(write)
@@ -1471,26 +1162,14 @@ class StudioStore:
         row: Any,
         stored: CompositionManifest | None,
     ) -> bool:
-        """Settle each write on `entry.canvas_pending` against `row`, the
-        conversation's row as locked by the caller (`_fenced_save`,
-        `_close_segment`), and take it off the list once settled. A fault
-        while reading the row's items raises before any write is settled or
-        the live state touched, and the fault fails the calling write: a
-        fenced write raises, and the closing write ends `FAILED`, whose
-        owner evicts the entry so the next claim reloads from the row.
-        Returns whether any write landed.
+        """Settle each pending canvas write against `row`, which the caller locked, and return
+        whether any landed. A write committed if the row's `canvas_writes` has its id. Otherwise
+        it is dropped, and its call's retry runs `change` again.
 
-        A write whose id the row's `canvas_writes` holds committed. The row
-        holds that commit and every later one, so the live state reloads
-        from it the durable keys the write's `change` changed, the baseline
-        reloads the keys the write wrote, the version and the canvas are the
-        row's, and the write is marked `landed`. A process-local field
-        `change` set (`TurnDraft.removal_unreported`) is set on the
-        live state. A write whose id the row lacks did not commit: it is
-        dropped, and its call's retry runs `change` again on a fresh copy.
-        Each landed write's attempt raised before it wrote the lines of the
-        turn closes it committed (`committed_lines`), so they are written
-        here, once it is known to have landed."""
+        A fault while reading the row's items raises before any write is settled or the live state
+        is touched. A landed write's attempt raised before it wrote its turn lines, so they are
+        written here.
+        """
         landed = [write for write in entry.canvas_pending if write.id in row.canvas_writes]
         flat: dict[str, Any] = {}
         if landed:
@@ -1498,8 +1177,7 @@ class StudioStore:
             for prefix, items in ITEM_TABLES.items():
                 for ident, value in await conn.execute(items.select(), {"pk": row.id}):
                     flat[f"{prefix}{ident}"] = value
-        # No await from here on: a write leaves the pending list only once
-        # it is settled, so a fault above leaves every write pending.
+        # No await from here on, so that a fault above leaves every write pending.
         for write in landed:
             assert write.work is not None and write.base is not None
             logger.info(
@@ -1509,8 +1187,7 @@ class StudioStore:
                 write.id,
             )
             before = serialize_durable(write.base)
-            # In the order the write produced them, so new per-item keys
-            # land in the live state in that order.
+            # In the order the write produced them, so that new per-item keys land in that order.
             owned = [
                 key
                 for key, value in serialize_durable(write.work).items()
@@ -1550,27 +1227,13 @@ class StudioStore:
         *,
         timeout: float = 5.0,
     ) -> Renewal:
-        """Push `segment_id`'s expiry to `SEGMENT_TTL_S` past the database
-        clock's reading in one conditional update of the lease columns, which
-        never disturbs whatever the live stream is doing to `entry.state` and
-        never writes the rest of the conversation.
+        """Push the lease's expiry to `SEGMENT_TTL_S` past the database clock. It updates the lease
+        columns alone, and runs to the end even when the caller is cancelled, since the heartbeat
+        is cancelled whenever its stream ends.
 
-        `Renewal.held` is `False` when the stored segment is no longer
-        `segment_id` (another instance took over after this one's TTL
-        lapsed), and the caller ends the stream fatally. Otherwise
-        `Renewal.stop_id` is the Stop live for the lease's turn
-        (`StopState.live`), read after the update locked the row. A set
-        `lease_cancel` is recorded as a fresh id naming the row's turn index
-        in the same update (`STAMP_STOP`). The renewal marks nothing read,
-        so later renewals report the same Stop until its turn closes or a
-        pause write records it taken (`harness.turn.store.TurnStore.pause`).
-        A database error propagates, as does a `TimeoutError` when the renewal
-        takes longer than `timeout`. The caller's own heartbeat decides how
-        long to keep trying.
-
-        Runs to the end even when the caller is cancelled
-        (`run_to_completion`), since the heartbeat that calls it is
-        cancelled whenever its stream ends.
+        When `Renewal.held` is false the caller must end the stream. Later renewals report the same
+        Stop until its turn closes or a pause records it taken. A database error or a `TimeoutError`
+        propagates, and the caller decides how long to keep trying.
         """
         return await run_to_completion(
             self._renew(principal, conversation_id, segment_id, timeout=timeout)
@@ -1579,7 +1242,6 @@ class StudioStore:
     async def _renew(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float
     ) -> Renewal:
-        """`renew`'s write, run as its own task."""
         stamp = self._clock()
         async with asyncio.timeout(timeout):
             entry = self._entry(principal, conversation_id)
@@ -1616,8 +1278,9 @@ class StudioStore:
                 return Renewal(held=True, stop_id=stop.stop_id if stop.live else None)
 
     def _note_segment(self, entry: _RuntimeEntry, segment: Segment) -> None:
-        """Record a lease write in this instance's baseline, and in its live
-        state when that still holds the same segment."""
+        """Record a lease write in the baseline, and in the live state when that still has the same
+        segment.
+        """
         entry.baseline[KEY_SEGMENT] = serialize_segment(segment)
         live = entry.state
         if live is not None and live.segment is not None and live.segment.id == segment.id:
@@ -1626,52 +1289,16 @@ class StudioStore:
     async def close_segment(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float = 5.0
     ) -> SegmentClose:
-        """The closing write of the stream that holds `segment_id`: one
-        transaction, under the row lock and fenced on `segment_id`, that
-        stores this instance's changed durable fields (the turn's record,
-        the pending interrupts and `seq_next` among them) and clears the
-        lease. The canvas is read back from the row, as `change_canvas` reads
-        it, since every card commits as it lands. Before it copies the live
-        state, it settles the canvas writes whose acknowledgement was lost
-        from the locked row (`_resolve_canvas_writes`), as every fenced write
-        does, and folds a landed card's turn line into a record the stream
-        built without it (`refold_turn_cards`).
+        """The stream's closing write: store the changed durable fields and clear the lease in one
+        transaction. When a Stop is live for the open turn, the same transaction closes the turn
+        `cancelled`, also over a failure the stream's close recorded while its cursor stayed
+        open.
 
-        When a Stop is live for the open turn as the locked row and its
-        cursor stand (`StopState.live`, with this segment's own lease
-        counted live), the same transaction closes the turn `cancelled`. The
-        cursor closes through `harness.turn.store.finish_on`, which ends the
-        conversation's unfinished runs. The record keeps the cursor's
-        records and clears the pending interrupts, so no answer reaches
-        them. A turn with no cursor, an Edit Card's, is open while its
-        record is, and a Stop on the lease closes its record the same way. A
-        record the stream's own close already wrote on a failure, its cursor
-        still open, is recorded `cancelled` in its place, so record, cursor
-        and stream agree. A Stop that commits after this transaction finds
-        no live lease, and `/cancel` takes it under the conversation lock.
+        It makes one attempt and raises nothing. `timeout` bounds it up to its COMMIT, whose outcome
+        is then awaited, so a late COMMIT returns as committed.
 
-        Returns how the write ended (`SegmentClose`). It makes one attempt
-        and raises nothing. `timeout` bounds the attempt up to its COMMIT,
-        the wait for this instance's write lock included. The COMMIT and the
-        work owed to it run to their end (`harness.db.commit.committing`),
-        bounded by the connection's `command_timeout`
-        (`harness.db.engine.COMMAND_TIMEOUT_S`, 90 s), so a COMMIT that lands
-        after the timeout returns as committed. A COMMIT that raises is read
-        back in the same task, whatever the timeout, for up to
-        `COMMIT_READ_BACK_LIMIT_S` (5 s, `_committing_lines`): when its
-        transaction committed, the write landed with its acknowledgement
-        lost, and its lines and bookkeeping run then, with no second write.
-        The caller waits for that task, so its wait is `timeout` up to the
-        COMMIT, then the COMMIT and any read back. Any other failure is logged and
-        returned as `FAILED`, and the lease then lapses by its TTL. A COMMIT
-        the server finishes after the read back gave up leaves its record in
-        the row with no line written. The write settles the
-        pending canvas writes under the row lock and rebuilds the record's
-        cards from the row's items. A fault reading those items fails the
-        closing write. After `LOST` or `FAILED` the live state may hold what
-        was not stored, so the caller evicts it (`evict`) and the next claim
-        reloads from the row. Either way this instance stops counting
-        `segment_id` as held.
+        After `LOST` or `FAILED` the live state may have what was not stored, so the caller must
+        `evict` it.
         """
         entry = self._runtime.get((principal, conversation_id))
         if entry is None or entry.state is None or entry.pk is None:
@@ -1704,8 +1331,7 @@ class StudioStore:
                     segment_id,
                 )
             if landed:
-                # The commit landed after the timeout: the write stands, and
-                # so do its lines.
+                # The commit landed after the timeout, so the write and its lines stand.
                 logger.warning(
                     "studio store: conversation %s segment %s's closing write committed "
                     "after its %ss timeout",
@@ -1734,17 +1360,12 @@ class StudioStore:
         *,
         landed: list[SegmentClose],
     ) -> SegmentClose:
-        """`close_segment`'s transaction. The caller holds the write lock.
-        The commit and what follows it run to the end
-        (`harness.db.commit.committing`), and once it commits the result is
-        put on `landed` first, for a caller whose timeout cut in during the
-        commit. A COMMIT that raises is read back in the same task, by the
-        write's own transaction id (`_committing_lines`), and one that
-        landed runs the work owed to its commit as one that returned does.
-        Bookkeeping that raises after the commit is logged and drops the
-        live state, as `evict` does, so the next request loads the row the
-        commit wrote; the dropped state keeps the canvas the write committed,
-        for the stream's ending frame."""
+        """`close_segment`'s transaction, under the caller's write lock. Once it commits, the result
+        goes on `landed` first, for a caller whose timeout cut in during the commit.
+
+        Bookkeeping that raises after the commit drops the live state, so that the next request
+        loads the row.
+        """
 
         async def write(conn: AsyncConnection) -> tuple[str | None, Callable[[], SegmentClose]]:
             assert entry.pk is not None
@@ -1765,9 +1386,8 @@ class StudioStore:
                 if await self._resolve_canvas_writes(conn, entry, state, row, stored):
                     refold_turn_cards(state, entry.baseline)
             stop = await stop_state(conn, row, lease_live=True)
-            # A Stop on this segment's own lease is live for it whatever
-            # the cursor. A turn with no cursor (an Edit Card's) is open
-            # until its record closes.
+            # A Stop on this segment's lease is live for it whatever the cursor. A turn with no
+            # cursor (an Edit Card's) is open until its record closes.
             stopped = stop.live and (stop.cursor_status is not None or not state.turn.recorded)
             base = shallow_copy(state)
             work = shallow_copy(state)
@@ -1786,9 +1406,8 @@ class StudioStore:
                     await end_unfinished(conn, row.id, now=now)
                 work.pending = {}
                 if work.turn.recorded:
-                    # The work's own close recorded the turn on its failure
-                    # while its cursor stayed open. The Stop closes it
-                    # `cancelled`, as the cursor and the stream say.
+                    # The close recorded a failure while the cursor stayed open. The record must say
+                    # `cancelled`, as the cursor and the stream do.
                     work.turns = [
                         *work.turns[:-1],
                         {**work.turns[-1], "error": ErrorCode.CANCELLED.value},
@@ -1808,8 +1427,8 @@ class StudioStore:
             )
 
             def committed() -> SegmentClose:
-                # What landed first, then the lines: both hold for the
-                # committed write whatever the bookkeeping below does.
+                # What landed comes first, then the lines: both are true of the committed write
+                # whatever the bookkeeping below does.
                 closed = SegmentClose.STOPPED if stopped else SegmentClose.SAVED
                 landed.append(closed)
                 write_turn_lines(conversation_id, lines)
@@ -1824,8 +1443,7 @@ class StudioStore:
                         conversation_id,
                         segment_id,
                     )
-                    # The stream's ending frame shows the canvas the write
-                    # committed (`harness.studio.stream.stream`).
+                    # The stream's ending frame shows the canvas the write committed.
                     state.composition = work.composition
                     entry.state = None
                     entry.draft = None
@@ -1841,14 +1459,10 @@ class StudioStore:
     async def _close_cursor_with_record(
         self, conn: AsyncConnection, pk: int, work: ConversationState, segment_id: str
     ) -> None:
-        """Close the cursor of `work`'s recorded turn on `conn`, in the
-        closing write's transaction, when it is still open: with the status
-        the record states and the record's code as its error
-        (`record_status`, `recorded_close_error`). A segment whose node
-        failed and whose own close of the cursor failed, a value JSON could
-        not encode say, records the turn failed and leaves the cursor
-        running; this keeps the two together, so a committed record always
-        comes with a closed cursor."""
+        """Close the cursor of `work`'s recorded turn in the closing write's transaction when it is
+        still open, so that a committed record always has a closed cursor. It can be open when
+        the segment's close of it failed, for example on a value JSON could not encode.
+        """
         at = (await conn.execute(TURN_PAUSE, {"pk": pk, "turn_index": work.turn_index})).first()
         if at is None or TurnStatus(at.status) in CLOSED:
             return
@@ -1870,20 +1484,14 @@ class StudioStore:
         *,
         what: str,
     ) -> T:
-        """Run `write` in a transaction of its own through
-        `harness.db.commit.committing`, and return what the function it
-        returns gives once the transaction commits. `write` also returns the
-        id of its transaction (`_lock_conversation`'s `xact`) when it is to
-        be confirmed, and `None` otherwise: a save or a record of a closed
-        turn returns it when what it commits carries a turn line, and the
-        closing write (`_close_segment`) always does, since its
-        `SegmentClose` tells the stream whether its state was saved. A COMMIT that
-        raises is then confirmed by that transaction's status, read for up
-        to `COMMIT_READ_BACK_LIMIT_S` (`_transaction_committed`): one that
-        committed runs the function and returns as a COMMIT that returned
-        does, so its lines are written once; any other raises. A write that
-        returned `None`, or a status still unknown at the limit, raises the
-        COMMIT's error and writes nothing."""
+        """Run `write` in a transaction and return what the function it returns gives once the
+        transaction commits.
+
+        `write` also returns its transaction's id when the commit must be confirmed. If that COMMIT
+        raises, the transaction's status is read for up to `COMMIT_READ_BACK_LIMIT_S`, and one that
+        committed counts as acknowledged, so its lines are written once. Otherwise the COMMIT's
+        error is raised and nothing is logged.
+        """
         xacts: list[str] = []
 
         async def run(conn: AsyncConnection) -> Callable[[], T]:
@@ -1898,12 +1506,10 @@ class StudioStore:
         return await committing(self._transaction(), run, read_back=read_back)
 
     async def _transaction_committed(self, xact: str, what: str) -> bool:
-        """Whether `what`'s transaction `xact`, whose COMMIT raised,
-        committed (`harness.db.commit.transaction_committed`, reading
-        `_xact_status` for up to `COMMIT_READ_BACK_LIMIT_S`). `False` when
-        it aborted, is unknown, or is still unsettled or unreadable at the
-        limit: that last case, a COMMIT that lands later, leaves what it
-        stored in the row with no line written."""
+        """Whether the transaction `xact`, whose COMMIT raised, committed. Also `False` when that is
+        still unknown at the limit: a COMMIT that lands later leaves its record with no line
+        written.
+        """
         landed = await transaction_committed(
             lambda: self._xact_status(xact), what=what, limit_s=COMMIT_READ_BACK_LIMIT_S
         )
@@ -1912,17 +1518,13 @@ class StudioStore:
         return landed
 
     async def _xact_status(self, xact: str) -> str | None:
-        """`xact_status` of transaction `xact`, read in `_transaction`."""
         return await xact_status(self._transaction(), xact)
 
     def evict(self, principal: str, conversation_id: str) -> None:
-        """Forget this instance's live state for the conversation, so the
-        next request loads the row (`load`). The owner of a stream whose
-        closing write ended `LOST` or `FAILED` calls it before it releases
-        the conversation's lock, since the live state then holds what the
-        row does not. It stops counting any segment as held here, since a
-        stream evicted without a closing write left a lease it no longer
-        writes under. The runtime entry, with its locks, stays."""
+        """Forget the live state, so that the next request loads the row. The owner of a stream
+        whose closing write ended `LOST` or `FAILED` calls it before it releases the
+        conversation's lock. No segment counts as held here afterwards.
+        """
         entry = self._runtime.get((principal, conversation_id))
         if entry is None:
             return
@@ -1931,23 +1533,31 @@ class StudioStore:
         entry.baseline = {}
         entry.held = None
 
+    async def erase(self, principal: str, conversation_id: str, *, dry_run: bool) -> Erasure:
+        """Erase every stored copy of the conversation and this instance's state of it, unless a
+        turn is running or a request here has its lock. `principal` names the live state alone.
+        """
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is not None and entry.lock.locked():
+            return Erasure.BUSY
+        async with entry.lock if entry is not None else nullcontext():
+            async with self._transaction() as conn:
+                outcome = await erase_rows(
+                    conn, conversation_id, time_sql=self._time_sql, dry_run=dry_run
+                )
+            # With no entry at the start, one found here belongs to a later request.
+            if entry is not None and not dry_run and outcome is not Erasure.BUSY:
+                self.evict(principal, conversation_id)
+        return outcome
+
     async def drop_lease(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float = 5.0
     ) -> None:
-        """Clear the stored lease when it is `segment_id` and write nothing
-        else. This is one conditional update of the lease columns, which
-        leaves the turn state and its version as the claim save stored them
-        and records a Stop set on the lease (`STAMP_STOP`). It releases a
-        claim whose stream never started (a route failing between its claim
-        save and its response), so a retry of the same request claims at
-        once and finds what the claim save stored, a resuming pending entry
-        included. Whatever the failed request changed in this instance's
-        live state after its claim save stays unsaved, and the retry's
-        `load` reads the row afresh.
+        """Clear the stored lease when it is `segment_id`, and write nothing else. It releases a
+        claim whose stream never started, so that a retry of the request claims at once.
 
-        Runs to the end even when the caller is cancelled, and raises nothing
-        but that cancellation. A clear that cannot land is logged, and the
-        lease then expires by its own TTL.
+        It runs to the end even when the caller is cancelled, and raises nothing but that
+        cancellation. A clear that cannot land is logged, and the lease then expires.
         """
         await run_to_completion(
             self._drop_lease(principal, conversation_id, segment_id, timeout=timeout)
@@ -1956,7 +1566,6 @@ class StudioStore:
     async def _drop_lease(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float
     ) -> None:
-        """`drop_lease`'s write, run as its own task."""
         entry = self._entry(principal, conversation_id)
         try:
             async with asyncio.timeout(timeout), entry.write_lock:
@@ -1992,35 +1601,14 @@ class StudioStore:
     async def request_cancel(
         self, principal: str, conversation_id: str, *, turn_index: int | None = None
     ) -> bool:
-        """Record a Stop request on `conversation_id`'s live segment, whoever
-        owns it, this instance included, with a conditional update of the
-        lease columns.
+        """Record a Stop on the conversation's live segment, whoever has it. With `turn_index` the
+        Stop is live for that turn alone, so a turn begun after it under the same lease runs on.
 
-        With no `turn_index`, it sets `lease_cancel`: the segment's next
-        lease write records it under a fresh id naming the row's turn index
-        as it then stands (`STAMP_STOP`) and reports it, and a segment that
-        reads only the flag sees it as well. With `turn_index`, it records
-        the Stop itself, a fresh `stop_id` naming that turn in `stop_turn`,
-        and only while the row's turn index is `turn_index`. The Stop is then
-        live for that turn alone (`StopState.live`), so a turn begun after it
-        under the same lease runs on.
-
-        A lease on `turn_index` that went live after the update read the row
-        is found by the read that follows it, and the update runs again, up
-        to `STOP_TURN_ATTEMPTS` times, so a Stop is refused only for a turn
-        other than the one it names.
-
-        Returns whether a live segment was found and signalled. `False`
-        means the Stop is not recorded: no lease was live, the one on record
-        had expired by the database clock, or, given `turn_index`, each of
-        the `STOP_TURN_ATTEMPTS` updates missed a lease on that turn that
-        went live or lapsed between statements, so one may be live now. The
-        caller decides again under the conversation lock, as `/cancel` does
-        (`harness.studio.routes.cancel._stop_under_lock`), whose claim loses to a live
-        lease.
+        Returns `False` when the Stop is not recorded. With `turn_index` a lease on that turn may
+        still be live then, so the caller must decide again under the conversation lock.
 
         Raises:
-            TurnMoved: a live segment holds a turn other than `turn_index`.
+            TurnMoved: a live segment has a turn other than `turn_index`.
         """
         entry = self._entry(principal, conversation_id)
         live = (
@@ -2046,9 +1634,8 @@ class StudioStore:
                     row = (await conn.execute(update, values)).first()
                     if row is not None or turn_index is None:
                         break
-                    # Each statement reads the newest committed row, so a
-                    # claim that committed after the update read it shows
-                    # here, and the update runs again on it.
+                    # Each statement reads the newest committed row, so a claim that committed after
+                    # the update shows here.
                     held = (await conn.execute(held_turn, keys)).first()
                     if held is None:
                         break
@@ -2067,11 +1654,9 @@ class StudioStore:
             return True
 
     async def stop_live(self, principal: str, conversation_id: str) -> bool:
-        """Whether a Stop is live for `conversation_id`'s turn
-        (`StopState.live`). The row is locked `FOR SHARE` first, so a lease
-        write in flight commits before the read, and the turn's cursor is
-        read in a later statement. `False` when the store does not hold the
-        conversation."""
+        """Whether a Stop is live for the conversation's turn. The row is locked `FOR SHARE` first,
+        so that a lease write in flight commits before the read.
+        """
         async with self._transaction() as conn:
             row = (
                 await conn.execute(
@@ -2090,18 +1675,17 @@ class StudioStore:
             return (await stop_state(conn, row, lease_live=live_lease)).live
 
     def claimed_event(self, principal: str, conversation_id: str) -> asyncio.Event:
-        """An event set when the next claim save on this instance commits
-        for `conversation_id`."""
+        """An event set when the next claim save on this instance commits."""
         return self._entry(principal, conversation_id).claimed
 
     @asynccontextmanager
     async def fenced(
         self, principal: str, conversation_id: str, segment_id: str
     ) -> AsyncGenerator[tuple[AsyncConnection, int]]:
-        """A transaction that holds `segment_id`'s lease row `FOR SHARE` for
-        its whole length, and the conversation's row id. A takeover's claim
-        waits for it to commit. Raises `SegmentLost` when `segment_id` is not
-        the stored lease, before anything is written."""
+        """A transaction that has the lease row locked `FOR SHARE` for its whole length, so that a
+        takeover's claim waits for it. Raises `SegmentLost` when `segment_id` is not the stored
+        lease.
+        """
         async with self._transaction() as conn:
             pk = (
                 await conn.execute(
@@ -2131,13 +1715,9 @@ class StudioStore:
         component_id: str | None = None,
         frame: tuple[str | None, str | None] | None = None,
     ) -> CardLineage | None:
-        """The stored lineage of card `component_id`, else of a card drawn from
-        `frame`, else of a card whose write named `frame`
-        (`harness.cards.frames.provenance.CardLineages`), read on the conversation this
-        instance loaded over the lineage engine, in one attempt with no lock
-        and no retry: the caller bounds the read and goes on without it. One
-        row is read; only when it does not decode, logged with its key, is the
-        next read, leaving it out. `None` when none is stored or none decodes.
+        """The stored lineage of card `component_id`, else of a card on `frame`. It is one attempt
+        with no lock and no retry, so the caller bounds the read and goes on without it. A row
+        that does not decode is logged and skipped.
 
         Raises:
             LookupError: This instance has not loaded the conversation.
@@ -2187,13 +1767,20 @@ class StudioStore:
             warnings=warnings_from_json(row.warnings),
         )
 
+    async def cited_versions(self, principal: str, conversation_id: str) -> list[CitedVersion]:
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is None or entry.pk is None:
+            raise LookupError(f"conversation {conversation_id!r} is not loaded here")
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                SELECT_CITED_VERSIONS, {"pk": entry.pk, "frames": ORCHESTRATOR_FRAMES_KEY}
+            )
+            return [CitedVersion(**row) for row in rows.mappings()]
+
     async def run_statuses(
         self, principal: str, conversation_id: str, *, conversation: ConversationState
     ) -> dict[str, RunStatus]:
-        """The run ledger's status of each run `conversation`'s plan records
-        await (`ConversationState.awaited_runs`), by run id, read off the
-        stored records without validating the rest. Not read at all when no
-        record awaits a run."""
+        """The run ledger's status of each run `conversation`'s plan records await, by run id."""
         awaited = conversation.awaited_runs()
         if not awaited:
             return {}
@@ -2205,7 +1792,6 @@ class StudioStore:
     async def _stored_statuses(
         self, principal: str, conversation_id: str, run_ids: Iterable[str]
     ) -> dict[str, Any]:
-        """The status each named run's stored record holds, by run id."""
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 text(

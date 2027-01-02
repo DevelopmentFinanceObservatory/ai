@@ -1,5 +1,3 @@
-"""`frame_series_statistics_table` computes a frame's per-series statistics from its rows."""
-
 from __future__ import annotations
 
 import io
@@ -19,9 +17,7 @@ def _frame(columns: dict[str, list[object]]) -> Frame:
 
 
 def test_each_series_is_counted_from_its_own_rows() -> None:
-    """Kenya's and Uganda's rows are two series, in the canonical frame's order. Kenya's
-    two equal highs take the earlier year, and Uganda's one observation states no change.
-    The places' type column the CSV adds names no series and no entity."""
+    """Kenya's two equal highs take the earlier year, and Uganda's one observation states no change."""
     frame = _frame(
         {
             "stat_var": ["dcid:Aid"] * 4,

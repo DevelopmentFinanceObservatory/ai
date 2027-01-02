@@ -37,24 +37,17 @@ from dfo_frame_grammar.grammar import validate_unit_request
 
 from data_mcp.frames.fetch import MICROSECONDS_PER_DAY, TICKS_PER_DAY, UTC_EPOCH
 
-# Every column name the frame grammar reserves (`derive_columns` of no role, with the
-# optional `reporting_organisation`). Everything else in a fetched artifact's schema is a
-# role key, as `build_frame_from_arrow` reads it.
+# Everything else in a fetched artifact's schema is a role key, as `build_frame_from_arrow` reads
+# it.
 _RESERVED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
 def _time_period_text(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
-    """`time_period` as `build_frame_from_arrow` reads it: text. A `date32`/`date64`
-    column becomes `YYYY-MM-DD`, and a `timestamp` column its date portion, taken in
-    the column's own time zone when it has one. Any other column passes through
-    unchanged, so a string column (the common case for a real fetched artifact) is
-    untouched and a malformed one is left for `build_frame_from_arrow` to refuse.
+    """Dates as text, a `timestamp` in the column's time zone. Any other column passes through
+    unchanged, and a malformed one is left for `build_frame_from_arrow` to refuse.
 
-    Each distinct value is converted once with Python's `datetime` and `zoneinfo`
-    from its stored integer, so a date outside `0001-01-01` to `9999-12-31` refuses
-    `invalid_time_period`. Arrow's own casts are not used: a timestamp to `date32`
-    cast wraps a day count past 32 bits to a wrong date, and its time zone rules
-    stop applying daylight saving after 2037.
+    Arrow's casts are not used: a timestamp to `date32` cast wraps a day count past 32 bits to a
+    wrong date, and its time zone rules stop applying daylight saving after 2037.
     """
     data_type = column.type
     if pa.types.is_timestamp(data_type):
@@ -76,8 +69,7 @@ def _time_period_text(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
 
 
 def _zone(name: str) -> tzinfo:
-    """The time zone an Arrow timestamp type names: a fixed `+HH:MM` offset or an
-    IANA zone. One that names neither refuses `invalid_time_period`."""
+    """A fixed `+HH:MM` offset or an IANA zone. Anything else refuses `invalid_time_period`."""
     try:
         if name[:1] in "+-":
             zone = datetime.strptime(name, "%z").tzinfo
@@ -91,8 +83,7 @@ def _zone(name: str) -> tzinfo:
 
 
 def _date_text(microseconds: int, zone: tzinfo | None) -> str:
-    """The `YYYY-MM-DD` date of the instant `microseconds` after the Unix epoch, in
-    `zone` or in UTC, or a refusal when it falls outside Python's `date` range."""
+    """Refuses a date outside Python's `date` range."""
     try:
         moment = UTC_EPOCH + timedelta(microseconds=microseconds)
         if zone is not None:
@@ -107,11 +98,9 @@ def _date_text(microseconds: int, zone: tzinfo | None) -> str:
 
 
 def _value_numbers(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
-    """`value` as `build_frame_from_arrow` reads it: an integer or floating column.
-    A decimal column becomes `float64` through Python's `float(Decimal)`, applied once
-    per distinct value, because Arrow's own decimal-to-double cast is not correctly
-    rounded. A null stays null for `build_frame_from_arrow` to refuse. Any other column
-    passes through unchanged.
+    """Decimals become `float64` through Python's `float(Decimal)`, because Arrow's
+    decimal-to-double cast is not correctly rounded. A null stays null for
+    `build_frame_from_arrow` to refuse.
     """
     if not pa.types.is_decimal(column.type):
         return column
@@ -122,15 +111,10 @@ def _value_numbers(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
 
 
 def _check_unit_requests(column: pa.ChunkedArray) -> None:
-    """Refuse a struct `unit` column whose requests fail `validate_unit_request` when
-    every struct field counts as a member, a null one included.
+    """Refuse a struct `unit` column whose requests fail `validate_unit_request`.
 
-    A struct column carries `{currency, prices, base_year}` with every field on every
-    row, so a current-price unit arrives with a null `base_year`; its null fields are
-    dropped before the check, as `build_frame_from_arrow` drops them, so it passes. A struct
-    in the frame's own tagged form (`ref`, `request`, `composed`), a current-price unit
-    with a base year, or one with no currency is refused `invalid_unit`. Each distinct value is
-    checked once. A text or null column passes.
+    Every field is on every row, so a current-price unit arrives with a null `base_year`. Null
+    fields are dropped before the check, as `build_frame_from_arrow` drops them.
     """
     if not pa.types.is_struct(column.type):
         return
@@ -142,25 +126,18 @@ def _check_unit_requests(column: pa.ChunkedArray) -> None:
             )
 
 
-# The recipe layout, whose converted-unit struct also holds `recipe` and
-# `deflation_basis`. Arrow drops a struct key its type lacks, so decoding into the
-# default layout would lose a cell's deflation basis. `build_frame_from_arrow`
-# conforms the column back to the default layout when no cell carries either member.
+# The recipe layout, whose converted-unit struct also has `recipe` and `deflation_basis`. Arrow
+# drops a struct key its type lacks, so the default layout would lose a cell's deflation basis.
 _UNIT_TYPE = canonical_frame_schema((UNIT_COLUMN,), recipe=True).field(UNIT_COLUMN).type
 
 
 def _tagged_unit_from_text(text: object, *, composed: bool) -> object:
-    """One text `unit` cell as the value of the frame's tagged unit struct.
+    """One text `unit` cell as the frame's tagged unit struct.
 
-    apis writes a text `unit` column (`materialise.formats._cell_text`): a unit ref
-    as its own text, and a converted or composed unit as the JCS text of its
-    `as_json` object. A unit ref never starts with `{`, so a cell that does is an
-    object. It must parse as JSON, which makes it an object, and the grammar's
-    `unit_cell_from_json` must read it, so Arrow never drops an unknown member or fails
-    on a mistyped one while building the struct. A composed unit (`{numerator, denominator}`)
-    is accepted only when `composed` is set, for a frame the analysis
-    runner computed. Otherwise it is refused `invalid_unit`, since an artifact apis
-    mints holds none.
+    A unit ref never starts with `{`, so a cell that does is an object. The grammar's
+    `unit_cell_from_json` must read it first, so that Arrow never drops an unknown member. A
+    composed unit is refused unless `composed` is set, for a frame the analysis runner computed,
+    since an artifact apis mints has none.
     """
     if text is None:
         return None
@@ -182,10 +159,7 @@ def _tagged_unit_from_text(text: object, *, composed: bool) -> object:
 
 
 def _with_text_units_decoded(table: pa.Table, *, composed: bool) -> pa.Table:
-    """`table` with a text `unit` column decoded into the frame's tagged unit struct
-    (`_tagged_unit_from_text`, composed units accepted under `composed`), each distinct
-    cell once. A table without a `unit` column, or with a struct or null one, is
-    returned unchanged."""
+    """Each distinct cell is decoded once. A struct or null column is returned unchanged."""
     if UNIT_COLUMN not in table.schema.names:
         return table
     index = table.schema.get_field_index(UNIT_COLUMN)
@@ -201,49 +175,30 @@ def _with_text_units_decoded(table: pa.Table, *, composed: bool) -> pa.Table:
 
 
 def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
-    """`frame`'s role columns and its distinct `stat_var` count.
-
-    The role columns are every column outside `_RESERVED_COLUMNS`, in the order
-    `grammar.derive_columns` gives them, which is `normalize_role_keys`' sorted order.
-    An analysis-mcp verb's result declares the same pair as `role_keys` and
-    `stat_var_count` (`analysis_mcp.summary.result.VerbResult`)."""
+    """The role columns and the distinct `stat_var` count. An analysis-mcp verb's result declares
+    the same pair as `role_keys` and `stat_var_count`.
+    """
     role_keys = tuple(column for column in frame.columns if column not in _RESERVED_COLUMNS)
     return role_keys, len(frame.table.column(STAT_VAR_COLUMN).unique())
 
 
 def holds_family_ref(frame: Frame, *, spec_id: str) -> bool:
-    """Whether `frame`'s `stat_var` column holds the family ref `dcid:<spec_id>`.
-
-    apis writes that ref only on the series of a `groupby` that summed the family's
-    StatVars (`datasets_api.render`), so it marks a summed frame whatever the version's
-    description or warnings say."""
+    """apis writes the ref `dcid:<spec_id>` only on the series of a `groupby` that summed the
+    family's StatVars, so it marks a summed frame whatever the version's description or warnings
+    say.
+    """
     return pc.index(frame.table.column(STAT_VAR_COLUMN), f"dcid:{spec_id}").as_py() >= 0
 
 
 def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Frame:
-    """Parse `data` (a whole Parquet file's bytes) into a `Frame`.
+    """Parse a whole Parquet file into a `Frame`. Every column outside `_RESERVED_COLUMNS` is a role
+    key. `composed_units` accepts a composed unit, which only a frame the analysis runner
+    computed can have.
 
-    `role_keys` is every column name in the table's own schema minus the grammar's
-    reserved set (`_RESERVED_COLUMNS`) -- whatever entity/geography roles this dataset's
-    shape declares. `status` is reserved and `build_frame_from_arrow` refuses it if the
-    table carries it at all, so it is dropped here. Raises `FrameError` for a genuinely
-    malformed artifact, `pyarrow.ArrowException` for bytes that aren't a valid or
-    complete Parquet file, and `KeyError` for a Parquet file missing `time_period` or
-    `value`; the caller (`data_mcp.legacy.frames.verify_parse_and_register`) maps all three to a refusal rather
-    than letting any escape. A malformed artifact is refused whatever its row count: a
-    zero-row file missing `stat_var` or `time_period`, or typing a role, `time_period` or
-    `unit` column as an integer, is refused like a populated one.
-
-    A text `unit` column holds unit refs and converted units as JCS object text, each
-    decoded into the frame's own unit cell (`_with_text_units_decoded`). A frame the
-    analysis runner computed can hold a composed unit too, the JCS text of its
-    `{numerator, denominator}` object, which `composed_units` accepts. A minted artifact
-    holds none, so it is refused `invalid_unit` by default.
-
-    A `{role}_type` column, or a party's `{role}_party_kind`, `{role}_party_class` or
-    `{role}_party_whole` column (`dfo_analysis_engine.vocabulary.place_type.enrichment_columns`), which
-    `get_data(place_types=True)` asks for, is a role key too, with each empty cell
-    written `UNTYPED` (`_with_untyped_places`).
+    Raises:
+        FrameError: The artifact is malformed, whatever its row count.
+        pyarrow.ArrowException: The bytes are no complete Parquet file.
+        KeyError: `time_period` or `value` is missing.
     """
     table = _with_untyped_places(pq.read_table(io.BytesIO(data)))
     role_keys = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
@@ -262,13 +217,9 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
 
 
 def _with_untyped_places(table: pa.Table) -> pa.Table:
-    """`table` with each empty or null cell of every enrichment column of a role it
-    carries (`dfo_analysis_engine.vocabulary.place_type.enrichment_role`) written as `dfo_analysis_engine.vocabulary.place_type.UNTYPED`.
-
-    apis leaves the cell empty for a place its graph holds no type for, for a party it
-    declares no kind for, and in the class column of a total holding parties of more than
-    one class, and `build_frame_from_arrow` refuses an empty role cell. A column typed null holds no value at all. A column of another type is left
-    unchanged, for `build_frame_from_arrow` to refuse.
+    """Each empty cell of an enrichment column becomes `UNTYPED`, since `build_frame_from_arrow`
+    refuses an empty role cell. apis leaves the cell empty for a place without a type, a party
+    without a kind, and the class of a total over several classes.
     """
     roles = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
     for name in roles:
@@ -295,14 +246,11 @@ _OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
 
 
 def _with_null_optionals_as_text(table: pa.Table) -> pa.Table:
-    """`table` with each optional column (`unit` and the facet identity columns) whose
-    rows are all null, in a populated table, retyped as a null string column.
+    """Retype an all-null optional column of a populated table as text. A writer that emits one as
+    `float64`, a list or a struct means "absent", but `build_frame_from_arrow` refuses the type.
 
-    `build_frame_from_arrow` accepts a text or null-typed optional column but refuses
-    any other type, even when every cell is null; a writer that emits such a column
-    as `float64`, a list of nulls, or a struct means "absent". Only a struct `unit`
-    column keeps its type (it is the converted-unit type), and a zero-row column keeps
-    its type too so a malformed type still refuses.
+    A struct `unit` column keeps its type, and so does a zero-row column, so that a malformed type
+    still refuses.
     """
     for index, field in enumerate(table.schema):
         column = table.column(index)

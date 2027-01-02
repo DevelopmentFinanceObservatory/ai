@@ -1,5 +1,3 @@
-"""Tests for `harness.pipeline.execution.outcomes`: the run record's outcome and its stop causes."""
-
 from __future__ import annotations
 
 import json
@@ -103,9 +101,7 @@ def test_a_rolling_runs_anchor_survives_a_round_trip() -> None:
 
 
 def test_an_outcome_stored_before_a_gap_named_its_series_still_loads() -> None:
-    """A run recorded before `EvidenceIssue.stat_var` and `entities` existed
-    holds gaps without them; it loads with the gap naming no series. A gap
-    naming none is stored the same way."""
+    """Its gaps were stored before `EvidenceIssue.stat_var` and `entities` existed."""
     frame = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
     gap = EvidenceIssue(
         code=EvidenceIssueCode.WINDOW_SHORT,
@@ -138,7 +134,6 @@ def test_an_outcome_stored_before_a_gap_named_its_series_still_loads() -> None:
 
 
 def test_a_rediscovery_must_name_what_to_rediscover() -> None:
-    # An instruction to rediscover something unnamed is not an outcome.
     with pytest.raises(ValidationError):
         RediscoveryNeeded(
             revision="r" * 64,
@@ -190,9 +185,7 @@ def test_a_stop_that_is_not_a_transport_failure_ignores_the_retryable_mark() -> 
     assert failed_step(stop)["code"] == RefusalKind.EMPTY_ANSWER.value
 
 
-# The run ledger's failure codes for a run, which no refusal carries
-# (`harness.pipeline.execution.ledger`, `harness.pipeline.execution.completion`, `harness.turn.ledger`), so none
-# reaches `failed_step`.
+# The run ledger's failure codes for a run. No refusal has one, so none reaches `failed_step`.
 _LEDGER_CODES = {
     ExecutorCode.CANCELLED,
     ExecutorCode.PUBLICATION_ABANDONED,
@@ -227,22 +220,18 @@ def _served(
 
 
 def _upstream(status: int, *, retryable: bool = False) -> DataRefusal:
-    """data-mcp's refusal for a dfo-apis answer of `status` under a code it does not map."""
     failure = UpstreamError(status=status, code="unmapped_code", detail="d", retryable=retryable)
     return from_upstream_error(failure, tool="get_data")
 
 
-# data-mcp's minted frame that read back wrong, which a narrower scope mints anew.
+# A narrower scope mints this frame anew.
 _MINTED_FRAME_FAILED = DataRefusal.frame_integrity_failed(
     spec_id="spec_" + "0" * 32, content_version="v1", reason="digest"
 )
 
 
 def _every_stop() -> list[Refused]:
-    """A stop for every code a stopped run can fail with: each server code under
-    each retry mode its server answers it with, and each `ceiling_kind`;
-    each refusal the executor mints; each stop kind, retryable
-    or not; and each evidence finding."""
+    """A stop for every code a stopped run can fail with."""
     fixes: list[dict[str, Any]] = [
         {},
         {"retryable": True},
@@ -284,8 +273,7 @@ def _every_stop() -> list[Refused]:
 
 
 def test_the_data_stop_map_places_exactly_the_codes_no_cause_or_disposition_decides() -> None:
-    """A data stop no method choice or rediscovery settles reads its code's
-    place, so a new code fails here until it is placed on purpose."""
+    """A new code fails here until it is placed on purpose."""
     reached = {
         failed["code"]
         for failed in map(failed_step, _every_stop())
@@ -319,7 +307,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
 @pytest.mark.parametrize(
     ("stop", "past"),
     [
-        # A refusal that names a wait is waited out.
         pytest.param(
             _tool_stop(
                 _served(
@@ -331,8 +318,8 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.WAIT,
             id="transient-refusal",
         ),
-        # The harness's and the services' own faults are the system's, but for an
-        # approval a fresh plan renews.
+        # The harness's and the services' faults are the system's, except an approval, which a fresh
+        # plan renews.
         pytest.param(
             _tool_stop(
                 _served(AnalysisRefusal(code=AnalysisCode.PLACE_LEVELS_MIXED, message="m", fix={}))
@@ -340,23 +327,20 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.SYSTEM,
             id="compiler-provable",
         ),
-        # An upstream service that failed of itself: a 5xx, or an answer that
-        # could not be used.
+        # An upstream service that failed of itself.
         pytest.param(_tool_stop(_served(_upstream(502))), Remedy.SYSTEM, id="upstream-5xx"),
         pytest.param(
             _tool_stop(_served(DataRefusal.upstream_response_unusable(detail="bad body"))),
             Remedy.SYSTEM,
             id="upstream-response-unusable",
         ),
-        # A refusal that arrived with no code.
         pytest.param(
             _tool_stop(parse_tool_failure({"retry_mode": "do_not_retry", "message": "m"})),
             Remedy.SYSTEM,
             id="codeless-refusal",
         ),
-        # A narrower scope gets past a frame data-mcp minted that failed its
-        # integrity check, since it mints another. A frame analysis-mcp's store
-        # holds is the store's fault.
+        # A narrower scope gets past a frame data-mcp minted that failed its integrity check, since
+        # it mints another. A bad frame in analysis-mcp's store is the store's fault.
         pytest.param(
             _tool_stop(_served(_MINTED_FRAME_FAILED)), Remedy.REPLAN, id="minted-frame-failed"
         ),
@@ -371,7 +355,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.SYSTEM,
             id="stored-frame-failed",
         ),
-        # analysis-mcp's runner that failed of itself, or refused the request.
         pytest.param(
             _tool_stop(
                 _served(
@@ -394,10 +377,8 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.REPLAN,
             id="runner-refusal",
         ),
-        # A refusal of the request under a code data-mcp does not map, which another
-        # spec or request may avoid.
+        # A refusal under a code data-mcp does not map, which another spec or request may avoid.
         pytest.param(_tool_stop(_served(_upstream(422))), Remedy.REPLAN, id="upstream-4xx"),
-        # A service failure that names a wait.
         pytest.param(
             _tool_stop(_served(_upstream(503, retryable=True))),
             Remedy.WAIT,
@@ -413,7 +394,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.REPLAN,
             id="stale-revision",
         ),
-        # A method choice or a source to discover again is re-planned.
         pytest.param(
             MethodChoiceNeeded(
                 revision="r" * 64,
@@ -446,7 +426,6 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.REPLAN,
             id="rediscovery",
         ),
-        # Any other data stop reads its code's place.
         pytest.param(
             _tool_stop(_served(DataRefusal(code=DataCode.OVER_CEILING, message="m", fix={}))),
             Remedy.USER,
@@ -482,9 +461,7 @@ def test_a_stopped_runs_remedy_follows_its_cause_its_disposition_and_its_code(
 
 
 def test_a_failed_step_with_no_wave_remedy_is_the_systems() -> None:
-    """A failed step with no wave remedy is the system's, and so is a stop with
-    no cause. Neither gives a second plan or tells the user the question was
-    at fault."""
+    """Neither this nor a stop with no cause tells the user the question was at fault."""
     stored = failed_step(_issue_stop(EvidenceIssueCode.UNIT_MISMATCH))
     assert remedy(stored) is Remedy.REPLAN
     del stored["wave_remedy"]
@@ -504,9 +481,7 @@ def test_a_failed_step_with_no_wave_remedy_is_the_systems() -> None:
 def test_a_waves_remedy_is_its_most_severe_stops(
     primary: EvidenceIssueCode, sibling: EvidenceIssueCode
 ) -> None:
-    """A new plan gets past a wave only when it gets past every stop in it, so a
-    stop the user has to accept outweighs one another plan avoids, whichever
-    the run raised, and the user is told of that stop."""
+    """A new plan gets past a wave only when it gets past every stop in it."""
     wave = _issue_stop(primary).model_copy(update={"also_stopped": (_issue_stop(sibling),)})
     failed = failed_step(wave)
 
@@ -515,13 +490,11 @@ def test_a_waves_remedy_is_its_most_severe_stops(
         Remedy.REPLAN,
     }
     assert remedy(failed) is Remedy.USER
-    # The step, the code and the user's words name the stop that decides.
     assert failed["code"] == EvidenceIssueCode.WINDOW_SHORT.value
     assert _user_sentence(failed) == failure_sentence(EvidenceIssueCode.WINDOW_SHORT.value)
 
 
 def _finished(*step_ids: str) -> tuple[StepRecord, ...]:
-    """A record of each of `step_ids` finishing."""
     return tuple(
         StepRecord(
             step_id=step_id,
@@ -535,7 +508,6 @@ def _finished(*step_ids: str) -> tuple[StepRecord, ...]:
 
 
 def _empty(*step_ids: str) -> tuple[StepRecord, ...]:
-    """A record of each of `step_ids` finishing with zero rows."""
     return tuple(record.model_copy(update={"row_count": 0}) for record in _finished(*step_ids))
 
 
@@ -550,8 +522,8 @@ _ANCHOR_FAULT = ToolFailure(
 _R = "r" * 64
 
 
-# `totals` stands as an answer with no row count. `pop_totals`'s tool
-# promises one, which no `_finished` record carries, so its frame does not.
+# `pop_totals`'s tool promises a row count, which no `_finished` record has, so its frame does not
+# stand. `totals` stands without one.
 _CHECKS = {
     "totals": AnswerCheck(output_schema_declared=False, empty_is_an_answer=False),
     "pop_totals": AnswerCheck(output_schema_declared=True, empty_is_an_answer=False),
@@ -741,14 +713,10 @@ def test_each_step_ends_as_the_run_recorded_it_else_as_its_outcome_states(
     recorded: dict[str, StepEnding],
     endings: list[tuple[str, str, dict[str, Any] | None]],
 ) -> None:
-    """A step's recorded ending decides it. A step with none ends as the
-    outcome states: each stop naming a step refuses it, the first deciding,
-    with the terms of the refusal or payload it carries, else its own code
-    read as `do_not_retry`. Each terminal step a stopped run finished whose
-    frame does not stand is refused with its own answer check's code,
-    whatever stop ended the run and whatever its `answers` hold. Each other
-    step the run finished is finished. With no outcome, only the recorded
-    endings stand."""
+    """With no recorded ending, the first stop that names the step decides.
+
+    A finished terminal step whose frame does not stand is refused with its answer check's code.
+    """
     assert [
         (ending.step_id, ending.status, None if ending.terms is None else dict(ending.terms))
         for ending in step_endings(recorded, outcome, checks=_CHECKS)

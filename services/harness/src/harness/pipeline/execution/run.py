@@ -1,155 +1,13 @@
-"""Run an authorised workflow, step by step, and check what comes back.
+"""Run an authorised workflow wave by wave, and check what comes back.
 
-`Run` is the step loop of an admitted run (`harness.pipeline.execution.entry`
-admits the run to the ledger, `harness.pipeline.execution.ledger`, and publishes
-each derived terminal frame afterwards, `harness.pipeline.execution.completion`).
-`Run.execute` runs the plan's compiled `Workflow` as the dependency graph
-its own bindings state, not as a plain list: every step with no unmet frame
-binding runs in one wave, and each further wave holds only the steps whose
-bindings all name a step an earlier wave already ran. A wave's steps run
-concurrently, bounded by `max_concurrent_steps` (`Run`'s semaphore, held
-for a step's own run including its retries), and the wave runs every one of
-its steps to completion. A step's stop ends the steps that rest on it
-(`Run._rests_on_a_stop`), and every other step still runs. A stop about the
-whole run ends it once its wave is over (`ends_the_run`). A stopped run's
-outcome is the first stop met. Its `also_stopped` names the rest, so a run
-that surfaces two stale sources lets one replan fix both, and its `completed`
-names every step that finished, in the plan's own step order rather than the
-order they happened to finish in. Before the first call it re-reads
-the tool surface and refuses to run if any step's tool has changed since the plan was
-compiled -- its argument schema, its output schema, or its declared version.
-For each step it resolves the bindings from the frames earlier steps
-produced, validates the full arguments against the tool's live schema,
-calls the tool, and reads the frame reference the step was compiled to
-produce. A retrieval that is a requirement's evidence is then checked
-against the source the plan was approved with -- the one the step's
-`EvidenceBinding` names, never one looked up by whatever `spec_id` the tool
-happened to return -- through the same `check_evidence` the compiler ran
-before approval, this time on the version result the tool returned.
+A wave runs every step to completion, and a stop ends only the steps that rest on it unless it is
+about the whole run, so a run that surfaces two stale sources lets one replan fix both. The executor
+never corrects a call, because a corrected call is a different plan.
 
-Transient failures are retried, with the delay a refusal names (capped) or a
-doubling backoff, spread by jitter (`harness.pipeline.execution.classify.jittered_retry_delay`)
-so calls refused together retry apart. A `ToolSurfaceUnavailableError` -- the call never reached
-the server, or its answer never came back -- is retried up to
-`MAX_ATTEMPTS_PER_STEP`. The first such failure is final when its raise site
-marked it not `retryable`, or when the step's tool capability sets
-`retry_on_transport_failure=False`: `get_data`'s mint is not safely retryable, so a transport failure on
-it is never retried, however early in the attempt count it happens. This is
-a per-tool boolean read live from the capability table at run time. It
-carries no attempt count or backoff of its own, and it is never hashed into
-a plan's revision.
-Nothing else is retried: a refusal that carries a choice
-goes back to the planner as `MethodChoiceNeeded`; one only a fresh discovery
-can fix -- the source's upstream version changed, or its approved `spec_id`
-is no longer held -- comes back as `RediscoveryNeeded` naming the requirement
-and source off the step's `EvidenceBinding`, since a bare retry reproduces it
-identically and only a new discovery, under a new plan revision, can change
-what gets retrieved. The same refusal on a step bound to no evidence has
-nothing to rediscover: one a second call can get past
-(`harness.pipeline.execution.classify.repost_recovers`, `upstream_version_changed`) is
-called again once, at once, within `MAX_ATTEMPTS_PER_STEP`, and otherwise,
-or when the second call refuses too, it stops the run as `Refused` with the
-refusal's message, as does any other refusal. `harness.pipeline.execution.classify` places
-every server code. The executor never corrects a call, because a corrected
-call is a different plan.
-
-A step whose tool capability pins `call_timeout_s` (every workflow tool's
-does) runs under one absolute budget, `step_budget_s`, covering
-every attempt and every retry delay at their own worst case, so it never cuts
-an attempt the retry policy would have made, plus `EVIDENCE_ALLOWANCE_S` on
-an evidence-bearing step. Each call runs inside it, so its timeout is clipped
-to what remains. The evidence check reads the retrieval's per-series
-statistics (`FetchSeriesStats`, `default_fetch_series_stats`) within what is
-left of the step budget once the check starts, capped at
-`EVIDENCE_ALLOWANCE_S`. A read that fails in transit stops the step
-`TRANSPORT_FAILED`, the same refusal a step that runs past its own budget gets,
-and statistics the run cannot read or trust stop it `STEP_RESULT_UNUSABLE`;
-neither is a fact of the data, so neither is reported as an unmet requirement. A tool with no
-pinned timeout runs at the surface's default per call and has no statistics
-fetch, so each of its attempts is already bounded and no step budget applies.
-
-The compiler names role columns in the approved source's vocabulary (a flow
-axis such as `origin`), while a retrieved frame names them by the dataset's
-declared properties (`financingProvider`) and may carry more of them
-(`stat_var_*` columns). `get_data`'s result reports the frame's `role_keys`
-and each version dimension's flow axis, and the executor binds the plan's
-columns to the frame's (`harness.pipeline.surface.frame_columns`): before each step downstream
-of a retrieval runs, its column-naming arguments are spelled the way the frame
-spells them, and a role the frame carries no column for refuses
-`COLUMN_UNBOUND` before the call. A retrieval whose result carries no
-`role_keys` leaves the plan's own spelling in place.
-
-The StatVars a frame holds are the minted frame's too: a family retrieval
-holds one per member the source has data for, or one when it asks for the
-family summed. `get_data` and every analysis verb declare their frame's
-`stat_var_count`; a summed retrieval must declare one, and the count any
-other step may declare is bounded by the count of the frame it reads
-(`harness.pipeline.surface.frame_columns.bound_stat_var_count`).
-
-A step whose plan states a period against the newest data is rolling
-(`harness.pipeline.compilation.rolling.is_rolling`): its literal years are the ones the plan read
-from Search, and its call states them relative to the latest year instead
-(`harness.pipeline.compilation.rolling.relative_arguments`). The call counts that year over the
-data it reads, and its answer names it. A step that reads rolling steps' rows, such as a
-share whose sides each roll, is called with them as one calculation
-(`harness.pipeline.compilation.rolling.calculations`, `CALCULATE`), so dfo-apis counts one
-latest year for all of them and the stored definition holds no year by name. A step
-computed inside another's call is called by itself only when it is an answer of its own or
-another call reads its frame, and that call counts its own latest year. A pair with no row in
-common stops as `ExecutorCode.ROLLING_PAIR_UNMATCHED`, naming the newest year of each side.
-The outcome carries the year of each call in `anchors`.
-
-The rolling steps that some step reads together form a group
-(`harness.pipeline.compilation.rolling.anchor_groups`), and the plan states one newest
-period for a group: its rolling literals less their offsets. The run reads the plan's years
-moved later. A call that counts from a period before the stated one is refused
-`ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN`, with a message asking the user to ask again, so
-the plan is made from the period the data holds. `read_anchors` takes the same path before
-a plan is approved, so translation states a group's years from the earliest period the calls
-of its run will count from. It runs those calls with no ledger and no check against the
-stated period.
-
-A rolled start before the first year its dataset holds is refused
-`ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` once the year is known, with the first
-year read off the retrieval's own evidence.
-
-A keyed `quotient_of` or `share_of` leaves out each numerator key it finds
-nothing to divide by, and a `join` each entity of either side that matches
-in no period. The result declares how many (`dropped_key_count`, and
-`right_dropped_key_count` for a join's right side). The step's `StepRecord`
-carries both counts, so an answer resting on the step can say its
-population lost members.
-
-Three checks run on what a step's own result declares, in `structured_content`
-rather than the digest prose, which the executor never reads for anything
-load-bearing:
-
-- `_run_step` compares a successful analysis-mcp result's own `role_keys` and
-  `stat_var_count` against the shape the step must produce, refusing
-  `SHAPE_MISMATCH` on a difference. The role keys are the compiler's
-  `expected_role_keys` spelled the way the frame read spells them, except for
-  a filter, which must declare every role column of its input
-  (`bound_role_keys`). A `/v2` result may hold further columns that it says tell
-  none of its rows apart, and may leave out the columns that describe a role, such
-  as a place's type (`holds_the_keys`). A non-empty result declares at least one StatVar and
-  at most the verb's bound (`bound_stat_var_count`): one for `growth`, `rank`,
-  `share_of` and an `aggregate` that does not group by `stat_var`, two for a
-  `join`, and the count its input declared for a `filter`, a `compare` and an
-  `aggregate` grouping by `stat_var`. A retrieval's role keys and StatVar
-  count are the frame's, so only a retrieval asked to sum its family is
-  checked there: it must declare one StatVar, and one that declares more
-  stops with an `ExecutorCode.FAMILY_NOT_SUMMED` payload, which ends the turn.
-- `declared_shape` refuses `STEP_RESULT_UNUSABLE` when a result's declared
-  `role_keys` are not valid role columns, so every role key a later step
-  binds to has passed `normalize_role_keys`.
-- `_answer_refusal` refuses `EMPTY_ANSWER` when a terminal step's own
-  capability says an empty result is not an answer (`empty_is_an_answer`,
-  `True` on `filter` alone) and the call declared zero rows, and refuses
-  `STEP_RESULT_UNUSABLE` when the tool declares an output schema but the
-  call carried no row count -- the schema promises the field, so its absence
-  is a broken contract, not an unknown. A run that stops carries the
-  finished terminal frames this check lets stand as its `answers`, and one
-  stop for each terminal step whose frame it refuses.
+A source is the one a step's `EvidenceBinding` names, never one looked up by the `spec_id` the tool
+returned. Role columns are spelled in the approved source's vocabulary in a plan and in the
+dataset's in a frame, so each step's arguments are respelled before its call. Results are checked on
+`structured_content`, never on the digest prose.
 """
 
 from __future__ import annotations
@@ -310,9 +168,7 @@ from harness.plan.terms.workflow import (
 
 logger = logging.getLogger(__name__)
 
-# What the user reads when a retrieval asked to sum its family of StatVars
-# returns them unsummed (`Run._check_summed_retrieval`): why there is no
-# total, and what to ask instead.
+# What the user reads when a retrieval asked to sum its family of `StatVar`s returns them unsummed.
 _FAMILY_NOT_SUMMED_MESSAGE = (
     "The data service returned this measure's component series side by side and did "
     "not add them up, so there is no total to report."
@@ -321,8 +177,6 @@ _FAMILY_NOT_SUMMED_REMEDY = (
     "Ask for the component series separately, or ask for the total again later."
 )
 
-# The codes a paired step is refused under when no row of one side has a match, or its sides
-# share no year to count from.
 _NO_PAIR = frozenset(
     {
         "compare_no_key_matched",
@@ -333,21 +187,17 @@ _NO_PAIR = frozenset(
         "sum_of_no_key_matched",
     }
 )
-# The one workflow tool that reports its own wait (`data_mcp.get_data`).
 _GET_DATA = ToolId(server="data-mcp", name="get_data")
 
-# How long a call to a tool that reports no progress of its own runs before its step
-# says it is still computing, and how long between two such reports.
+# How long a call to any tool but `get_data`, which reports its own progress, runs before its step
+# says it is still computing, and between two such reports.
 STILL_COMPUTING_EVERY_S = 5.0
 
-# The comparisons under which a rolled period threshold is where a filter's
-# rows start, and how far past the threshold the first year kept is.
 _YEARS_PAST_THRESHOLD = {"gte": 0, "eq": 0, "gt": 1}
 _WINDOW_START = "window_start"
 
 
 def _first_year_kept(bound: RollingBound) -> int | None:
-    """The first year a rolled `bound` keeps, or `None` when it sets no start."""
     if bound.op is None:
         return int(bound.period) if bound.bound == _WINDOW_START else None
     past = _YEARS_PAST_THRESHOLD.get(bound.op)
@@ -357,13 +207,10 @@ def _first_year_kept(bound: RollingBound) -> int | None:
 async def _series_labels(
     label_refs: LabelRefs, retrieved: Retrieved, cells: Sequence[Cell]
 ) -> Mapping[Cell, str]:
-    """The names `label_refs` gives `cells` of `retrieved`, or none where it fails or outruns its deadline.
+    """The names `label_refs` gives `cells`, or none where it fails or outruns its deadline.
 
-    A name labels a series in an answer's notes and nothing else, so the
-    step goes on without it, and its series are counted. The deadline is
-    what remains of the step's budget (`current_step_deadline`), less
-    `EVIDENCE_DEADLINE_MARGIN_S`, capped at `LABEL_ALLOWANCE_S`, so the
-    lookup gives up before the step's own budget does.
+    A name only labels a series in an answer's notes, so the step goes on without it. The deadline
+    ends before the step's budget does.
     """
     allowance_s = LABEL_ALLOWANCE_S
     if (step_deadline := current_step_deadline.get()) is not None:
@@ -383,9 +230,9 @@ async def _series_labels(
 async def _still_computing(
     on_progress: ProgressCallback | None, attempt: int
 ) -> AsyncGenerator[None]:
-    """Report every `STILL_COMPUTING_EVERY_S` of the block that its call, of the
-    zero-based `attempt`, is still computing, with the seconds it has taken. Reports
-    nothing with no `on_progress`, as for `get_data`, which reports its own wait."""
+    """Report every `STILL_COMPUTING_EVERY_S` that the call is still computing. `on_progress` is
+    `None` for `get_data`, which reports its wait itself.
+    """
 
     async def report(heard: ProgressCallback) -> None:
         started = time.monotonic()
@@ -412,15 +259,12 @@ async def _still_computing(
 
 
 def _as_sent(calls: Iterable[tuple[ToolId, dict[str, JsonValue]]]) -> dict[str, JsonValue]:
-    """The arguments of `CALCULATE` for the verbs of one calculation."""
     return {"calls": [{"tool": tool.name, "arguments": sent} for tool, sent in calls]}
 
 
 class Run:
-    """One run's working state.
-
-    A read made before any run is admitted (`read_anchors`) has no `run_id`
-    and no `ledger`, and records nothing.
+    """One run's working state. A read made before any run is admitted has no `run_id` and no
+    `ledger`, and records nothing.
     """
 
     def __init__(
@@ -442,36 +286,22 @@ class Run:
         self.label_refs = runtime.label_refs
         self.on_progress = runtime.on_progress
         self.on_step_ended = runtime.on_step_ended
-        # Each step's ending so far, by step id (`_end`).
         self.endings: dict[str, StepEnding] = {}
-        # The monotonic start of each step's call that has not returned, by
-        # step id. A call its budget cuts off leaves its entry (`_call`).
+        # The monotonic start of each step's call that has not returned. A call its budget cuts off
+        # leaves its entry.
         self.calling: dict[str, float] = {}
-        # Each step's last call of its own tool that returned or failed on
-        # the transport, by step id (`_call`).
         self.last_calls: dict[str, CallEnd] = {}
-        # Bounds how many steps of one wave may have their tool call in
-        # flight at once, acquired in `_attempt` around `_run_step`; a wave
-        # wider than the bound queues at the point of call rather than
-        # opening every call in the wave at once.
         self.concurrency = asyncio.Semaphore(runtime.max_concurrent_steps)
         self.revision = submission.revision
         self.capabilities = {c.tool: c for c in runtime.capabilities}
-        # What decides whether each terminal step's frame stands as an answer
-        # (`_answer_refusal`), as `harness.pipeline.execution.outcomes.step_endings` reads it back.
         self.answer_checks = answer_checks(workflow, runtime.capabilities)
         self.requirements = {r.id: r for r in submission.requirements}
         self.sources = {s.spec_id: s for s in workflow.sources}
         self.evidence_bindings: dict[str, EvidenceBinding] = {
             b.step_id: b for b in workflow.evidence_bindings
         }
-        # The source each evidence-bearing step is checked against: the one
-        # the step was compiled from (`Workflow.source_of`), so two
-        # retrievals of one `spec_id` each keep their own requirement's
-        # reading of it. The `spec_id` the tool answers with
-        # (`evidence.spec_id`) plays no part in the lookup. A whole's is viewed with
-        # its part's name facts, as compile read it (`sources_named_by_parts`).
-        # One binding per requirement, as compile enforces.
+        # The source each step was compiled from, so two retrievals of one `spec_id` each keep their
+        # requirement's reading of it. A whole's has its part's name facts, as compile read it.
         named = sources_named_by_parts(
             self.requirements,
             {
@@ -482,51 +312,34 @@ class Run:
         self.approved_source: dict[str, SelectedSource] = {
             b.step_id: named[b.requirement_id] for b in workflow.evidence_bindings
         }
-        # Each retrieval's evidence is held to its requirement as the compiler read it
-        # on the approved source: a whole (`DatasetRequirement.whole_of`) covering what
-        # its part covers (`harness.pipeline.compilation.state.wholes_on_their_sources`). Every
-        # whole a retrieval reads has its approved source, so none is read without one.
         self.retrieved: dict[str, DatasetRequirement] = wholes_on_their_sources(
             self.requirements,
             {b.requirement_id: self.approved_source[b.step_id] for b in workflow.evidence_bindings},
             summed=(),
         )
         self.steps_by_id: dict[str, WorkflowStep] = {s.id: s for s in workflow.steps}
-        # The entities each retrieval left out, by the role and ref its
-        # approved source resolved them to, with their findings
-        # (`_left_out_narrowing_stops`).
         self.left_out: dict[str, dict[tuple[str, str], EvidenceIssue]] = {}
         self.frames: dict[str, FrameRef] = {}
         self.row_counts: dict[str, int | None] = {}
         self.stat_var_counts: dict[str, int | None] = {}
         self.dropped_key_counts: dict[str, tuple[int, int]] = {}
         self.ranked_before_limit: dict[str, int | None] = {}
-        # Per step that produced a frame: the role keys its result declared,
-        # and the columns of the retrieval it rests on, which the plan's role
-        # columns bind to (`harness.pipeline.surface.frame_columns`). `None` where the result
-        # declared none.
+        # Per step: the role keys its result declared, and the columns of the retrieval it rests on,
+        # which the plan's role columns bind to.
         self.role_keys: dict[str, tuple[str, ...] | None] = {}
         self.columns: dict[str, FrameColumns | None] = {}
-        # Per-step slots, keyed by step id rather than appended to as steps
-        # finish: a wave's steps finish in whatever order the event loop
-        # schedules them, and `_completed_so_far`/`_evidence_so_far` read
-        # these back out in the plan's own step order regardless.
+        # Keyed by step id, since a wave's steps finish in any order and are read back in the
+        # plan's.
         self.records: dict[str, StepRecord] = {}
         self.evidence_by_step: dict[str, EvidenceRecord] = {}
-        # The stop of each call that stopped, by the step called, in the order met. A stop
-        # can name a step computed inside that call instead (`_rolled_start_refusal`).
         self.stops: dict[str, Stop] = {}
-        # The steps that read only entities a retrieval left out (`_left_out_narrowing_stops`).
         self.narrowed: frozenset[str] = frozenset()
-        # The groups of rolling steps the plan states one newest period for, none when
-        # no step rolls; the steps called, each with those computed inside its call; and the
-        # year each call with a rolling step counted from, by the step called.
+        # The groups of rolling steps the plan states one newest period for; the steps called, each
+        # with those computed inside its call; and the year each call with a rolling step counted
+        # from.
         self.anchor_groups = anchor_groups(workflow)
         self.calculations = calculations(workflow)
         self.years: dict[str, str] = {}
-        # The input each retrieval read and the `get_data` result it was
-        # read from, its long StatVar list left out, by step id, and whether
-        # the run has sealed them (`_seal`).
         self.inputs: dict[str, ManifestEntry] = {}
         self.retrievals: dict[str, JsonValue] = {}
         self.sealed = False
@@ -535,17 +348,14 @@ class Run:
         """Run every step that does not rest on a stopped one, wave by wave.
 
         Raises:
-            Stopped: some step stopped, once every step that does not rest on
-                a stop has run, or after the wave that met a stop about the whole run
-                (`ends_the_run`). It carries every stop, in the order met.
+            Stopped: some step stopped. It has every stop, in the order met, and is
+                raised early only after a wave that met a stop about the whole run.
         """
         schemas = await self._surface_as_compiled()
         for wave in dependency_waves(self.workflow):
             runnable = self._runnable(wave)
-            # Every retrieval reads no frame, so it runs in the first wave;
-            # the first wave with a derived step to run seals what they read.
-            # A derived step runs only over a retrieval that finished, so the
-            # seal is never empty.
+            # Every retrieval reads no frame, so it runs in the first wave, and a derived step runs
+            # only over a finished one, so the seal is never empty.
             if not self.sealed and not all(self._retrieves(s) for s in runnable):
                 try:
                     await self._seal()
@@ -556,8 +366,8 @@ class Run:
                 self._stop(narrowings)
                 runnable = self._runnable(wave)
             self._stop(await self._run_wave(runnable, schemas))
-        # A retrieval's frame can be an answer with no derived step to run, and only the
-        # seal checks what it read against the approval.
+        # A retrieval's frame can be an answer with no derived step to run, and only the seal checks
+        # what it read against the approval.
         if not self.sealed and self.records:
             try:
                 await self._seal()
@@ -581,18 +391,15 @@ class Run:
         )
 
     def _runnable(self, wave: Sequence[WorkflowStep]) -> tuple[WorkflowStep, ...]:
-        """The steps of `wave` that do not rest on a stopped one."""
         return tuple(step for step in wave if not self._rests_on_a_stop(step.id))
 
     def _rests_on_a_stop(self, step_id: str) -> bool:
-        """Whether a call that gives a frame the call of step `step_id` rests on stopped, its
-        own included (`called_for`), or a step it reaches through its bindings reads only
-        entities a retrieval left out.
+        """Whether a call that gives a frame the call of step `step_id` rests on stopped, its call
+        included, or a step it reaches reads only entities a retrieval left out.
 
-        A call computes some of the steps it reads itself (`calculations`), so it can run
-        when the own call of such a step stopped. A terminal id the workflow holds no step
-        for rests on nothing: it is refused as a step that produced no frame
-        (`_answer_refusal`).
+        A call computes some of the steps it reads itself, so it can run when such a step's call
+        stopped. A terminal id the workflow has no step for rests on nothing: `_answer_refusal`
+        refuses it.
         """
         return step_id in self.steps_by_id and not (
             called_for(self.workflow, step_id).isdisjoint(self.stops)
@@ -600,27 +407,21 @@ class Run:
         )
 
     def _under(self, step_id: str) -> frozenset[str]:
-        """`step_id` and each step it reaches through its bindings."""
         under = {step_id}
         for binding in self.steps_by_id[step_id].bindings.values():
             under |= self._under(binding.from_step)
         return frozenset(under)
 
     def _stop(self, stops: Mapping[str, Stop]) -> None:
-        """Keep each of `stops`, by the step it stopped.
-
-        Raises:
-            Stopped: one of `stops` ends the run (`ends_the_run`, `_ended`).
-        """
         for step_id, stop in stops.items():
             self.stops.setdefault(step_id, stop)
         if any(ends_the_run(stop) for stop in stops.values()):
             raise self._ended()
 
     def _ended(self, *stops: Stop) -> Stopped:
-        """What the run raises for a stop about the whole run: every stop met and `stops`,
-        those naming no step last, with one for each finished terminal step whose frame
-        does not stand."""
+        """What the run raises for a stop about the whole run: every stop met, those naming no step
+        last, and one for each finished terminal step whose frame does not stand.
+        """
         _, refused = self._answers(s for s in self.workflow.terminal_steps if s in self.records)
         for step_id, stop in refused.items():
             self.stops.setdefault(step_id, stop)
@@ -628,33 +429,20 @@ class Run:
         return self._stopped(sorted(met, key=lambda stop: stop.step_id is None))
 
     def _stopped(self, stops: Iterable[Stop]) -> Stopped:
-        """What the run raises for `stops`: the first, with the rest as its
-        siblings, each carrying what the run finished (`_restamped`)."""
         first, *rest = (self._restamped(stop) for stop in stops)
         return Stopped(first, siblings=tuple(rest))
 
     async def read_anchors(self, *, held: Mapping[str, HeldAnchor]) -> tuple[AnchorRead, ...]:
         """Make the calls each anchor group's year rests on, and read the year.
 
-        The run's own calls for the part of it a group's newest period rests
-        on (`_read_for`): the retrievals, sealed, then the steps from them to the
-        calls that count the group's years. No check of the period
-        against the plan's is made (`_behind_plan`), which the caller makes. A step
-        that stops stops only the groups resting on it, which read as that
-        stop, the first in step order. With no retrieval stopped, a step
-        reading only entities they left out stops the whole read before any
-        derived step runs, as it stops that step in the run (`_left_out_narrowing_stops`).
-        A group whose calls found no rows states no year and is left out: its run
-        answers that no row matched. So is one whose derived step dfo-apis is still
-        computing, or did not answer: its run waits for it again.
+        The period is not checked against the plan's, which the caller does. A step that stops stops
+        only the groups resting on it. With no retrieval stopped, a step reading only entities they
+        left out stops the whole read, as it stops that step in the run.
 
-        A group `held` names by its key (`_group_key`) reads as the held
-        result instead, renamed to the group's steps, and the entities its
-        retrievals left out are taken from it; a step runs only for a
-        group `held` does not name. A held group resting on a retrieval that
-        ran for another group and stopped reads as that stop. The surface is
-        listed and checked (`_surface_as_compiled`) only when some group is
-        read.
+        A group whose calls found no rows is left out: its run answers that no row matched. So is
+        one whose derived step dfo-apis is still computing or did not answer: its run waits for it
+        again. A held group resting on a retrieval that ran for another group and stopped reads as
+        that stop.
         """
         keys = {group.steps: self._group_key(group) for group in self.anchor_groups}
         standing = {steps: held[key] for steps, key in keys.items() if key in held}
@@ -689,8 +477,8 @@ class Run:
         waves = dependency_waves(self.workflow)
         await run_due([step for wave in waves for step in wave if self._retrieves(step)])
         await self._seal()
-        # The run meets a retrieval's stop before this check, which it makes
-        # once its retrievals return (`execute`).
+        # The run meets a retrieval's stop before this check, which it makes once its retrievals
+        # return.
         if not stops and (narrowings := self._left_out_narrowing_stops()):
             raise self._stopped(narrowings.values())
         for wave in waves:
@@ -718,15 +506,12 @@ class Run:
         return tuple(read)
 
     def _read_for(self, group: AnchorGroup) -> tuple[WorkflowStep, ...]:
-        """The steps to call before `group`'s year is read, in step order: those whose calls
-        count it (`_counting`) and those whose frames they read."""
         under = set[str]().union(
             *(called_for(self.workflow, step_id) for step_id in self._counting(group))
         )
         return tuple(step for step in self.workflow.steps if step.id in under)
 
     def _counting(self, group: AnchorGroup) -> tuple[str, ...]:
-        """The steps whose calls hold a rolling step of `group`, in step order."""
         return tuple(
             step_id
             for step_id, held in self.calculations.items()
@@ -734,7 +519,6 @@ class Run:
         )
 
     def _steps_under(self, step_id: str) -> set[str]:
-        """The steps `step_id` reads, directly or through others."""
         reads = {
             step.id: [binding.from_step for binding in step.bindings.values()]
             for step in self.workflow.steps
@@ -742,11 +526,10 @@ class Run:
         return reached(step_id, reads) - {step_id}
 
     def _group_key(self, group: AnchorGroup) -> str:
-        """What `group`'s read rests on, hashed: its population, the calls that count its
-        year, and the tool, arguments and bindings of each step they compute or read, with
-        each retrieval's approved source and requirement. A binding names its step by position and a rolling step's
-        years count as their offsets, so a group compiled again from the same plan, or
-        restated from another year, keeps its key."""
+        """What `group`'s read rests on, hashed. A binding names its step by position and a rolling
+        step's years count as their offsets, so a group compiled again from the same plan, or
+        restated from another year, keeps its key.
+        """
         counting = self._counting(group)
         under = set(counting).union(*map(self._steps_under, counting))
         steps = [step for step in self.workflow.steps if step.id in under]
@@ -774,7 +557,6 @@ class Run:
         return hashlib.sha256(stated_whole.encode()).hexdigest()
 
     def _left_out_of(self, group: AnchorGroup) -> tuple[tuple[LeftOutEntity, ...], ...]:
-        """The entities each retrieval of `group` left out, in the group's order."""
         return tuple(
             tuple(
                 LeftOutEntity(role=role, ref=ref, issue=issue)
@@ -790,21 +572,13 @@ class Run:
         *,
         check_years: bool = True,
     ) -> dict[str, Stop]:
-        """Run every step of `wave` to completion, and return the stop of each that
-        stopped, by step id, in the wave's own step order. `check_years` holds the year each call
-        counted from to the plan's (`_off_plan`)."""
-        # Each step runs as its own task. `asyncio.gather` copies the
-        # calling context per task, so `current_step_id`, set inside
-        # `_run_step`, stays with its step among concurrent siblings.
-        # `return_exceptions=True` lets every step in the wave run to
-        # completion when one of them raises something `_attempt` did not
-        # catch. Such an exception is a defect, since `_attempt` returns
-        # `Stopped` and never raises it, and ending the wave at once would
-        # abandon that wave's other in-flight steps unawaited. A step
-        # that ends with `CancelledError` is captured the same way and
-        # raised below: when this task was cancelled the cancellation
-        # also reaches the `gather` itself, and when it was not, the step
-        # leaked one, which `_drive` records as a defect.
+        """Run every step of `wave` to completion, and return the stop of each that stopped, in the
+        wave's step order.
+        """
+        # With `return_exceptions=True` a defect in one step does not abandon the others in flight.
+        # A `CancelledError` is captured the same way and raised below: either this task was
+        # cancelled, or the step leaked one, which `_drive` records as a defect. Each task copies
+        # the context, so `current_step_id` stays with its step.
         outcomes = await asyncio.gather(
             *(
                 self._attempt(step, schemas[step.tool.name], check_year=check_years)
@@ -814,16 +588,12 @@ class Run:
         )
         stops: dict[str, Stop] = {}
         for step, outcome in zip(wave, outcomes, strict=True):
-            # `_attempt` returns `Stopped`, an `Exception` subclass, and
-            # never raises it, so it is read off first, before the general
-            # `BaseException` check below that re-raises anything else.
+            # `_attempt` returns `Stopped`, an exception, so it is read off before the check below
+            # that raises anything else.
             if isinstance(outcome, Stopped):
                 stops[step.id] = outcome.outcome
                 continue
             if isinstance(outcome, BaseException):
-                # The first such exception in the wave's own step order,
-                # since `outcomes` keeps the wave's order
-                # regardless of which task finished first.
                 raise outcome
             record, evidence = outcome
             self.records[record.step_id] = record
@@ -832,9 +602,6 @@ class Run:
         return stops
 
     async def _record(self, change: RunChange, *, step_id: str | None = None) -> None:
-        """Record `change` to the run, refusing the run when the ledger says
-        the authorisation no longer covers it. A read with no run records
-        nothing."""
         if self.ledger is None or self.run_id is None:
             return
         try:
@@ -847,15 +614,15 @@ class Run:
             raise self._refused(RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION, str(exc)) from exc
 
     def _retrieves(self, step: WorkflowStep) -> bool:
-        """Whether `step`'s tool retrieves a root input, read off a version result."""
         capability = self.capabilities.get(step.tool)
         return capability is not None and any(
             output.extract is Extract.FRAME_REF_FROM_MANIFEST for output in capability.outputs
         )
 
     async def _seal(self) -> None:
-        """Seal the inputs the finished retrievals read, before any derived step
-        runs. What a stopped retrieval read feeds no figure, so it is left out."""
+        """Seal the inputs the finished retrievals read. What a stopped retrieval read feeds no
+        figure, so it is left out.
+        """
         await self._record(
             Seal(
                 tuple(read for step, read in self.inputs.items() if step in self.records),
@@ -869,15 +636,10 @@ class Run:
     async def _attempt(
         self, step: WorkflowStep, schema: ToolSchema, *, check_year: bool
     ) -> tuple[StepRecord, EvidenceRecord | None] | Stopped:
-        """Run one step, returning its own `Stopped` rather than raising it.
+        """Run one step and end it, returning its `Stopped` rather than raising it, so a wave's
+        successes are recorded even when a sibling refuses.
 
-        Lets `execute` gather a whole wave to completion, so a wave's
-        successes are recorded even when a sibling in the same wave refuses.
-        Holds `self.concurrency` for the step's own run. Ends the step
-        (`_end`): refused or cut off by its stop, refused by the answer check
-        for a terminal step whose frame does not stand (`_answer_refusal`),
-        which the run reads once its last wave is over (`_answers`), and
-        finished otherwise. The steps computed only inside its call end with it.
+        The steps computed only inside its call end with it.
         """
         async with self.concurrency:
             try:
@@ -889,8 +651,8 @@ class Run:
                     self._end(self._stopped_ending(step_id, stopped.outcome))
                 return stopped
             except LedgerUnavailableError:
-                # The run raises with no outcome, so a step its tool refused
-                # before the ledger failed ends on that refusal here.
+                # The run raises with no outcome, so a step its tool refused before the ledger
+                # failed ends on that refusal here.
                 last = self.last_calls.get(step.id)
                 if last is not None and last.refused:
                     self._end(self._refused_call_ending(step.id, last))
@@ -901,8 +663,6 @@ class Run:
         return finished
 
     def _only_inside(self, step: WorkflowStep) -> list[str]:
-        """The steps computed inside `step`'s call that no call of their own computes and no
-        other call has ended."""
         return [
             step_id
             for step_id in self.calculations[step.id]
@@ -910,8 +670,6 @@ class Run:
         ]
 
     def _end_returned(self, step_id: str, record: StepRecord) -> None:
-        """End step `step_id`, whose call returned `record`: refused where its frame
-        does not stand as the answer it is for, else finished."""
         refusal = (
             self._answer_refusal(step_id, record)
             if step_id in self.workflow.terminal_steps
@@ -923,25 +681,17 @@ class Run:
             self._end(self._finished_ending(step_id))
 
     def end_stopped(self, stopped: Stopped) -> None:
-        """End each step a stop of `stopped`, its outcome and each sibling,
-        names and that has no ending yet: a stop raised outside the step's own
-        run (`_attempt`), before the step ran, as `_surface_as_compiled`
-        and `_left_out_narrowing_stops` give. A step the
-        run already ended keeps its ending, as a terminal step the answer
-        check refused (`_answers`) does."""
         for outcome in (stopped.outcome, *stopped.siblings):
             step_id = outcome.step_id
             if step_id is not None and step_id not in self.endings:
                 self._end(self._stopped_ending(step_id, outcome))
 
     def _end(self, ending: StepEnding) -> None:
-        """Record `ending` as its step's, and hand it to `on_step_ended`."""
         self.endings[ending.step_id] = ending
         if self.on_step_ended is not None:
             self.on_step_ended(ending)
 
     def _finished_ending(self, step_id: str) -> StepEnding:
-        """Step `step_id`'s ending once its call answered and its result stood."""
         last = self.last_calls.get(step_id)
         if last is None:
             return StepEnding(step_id, "finished")
@@ -954,18 +704,11 @@ class Run:
         )
 
     def _stopped_ending(self, step_id: str, stop: Stop) -> StepEnding:
-        """Step `step_id`'s ending on `stop`, read off its own calls.
+        """Step `step_id`'s ending on `stop`.
 
-        A call the budget cut before it returned is `cut_off`, timed from
-        its start to now, and told by the stop. A step whose last call the
-        tool refused, or the transport failed, is told by that call: the stop
-        is that refusal, or the budget running out in the delay before the
-        next attempt. A stop the ledger raised as the next attempt was
-        recorded drops that call (`_call`). Any other step is told by the
-        stop (`stop_terms`): its last call answered and a check on it, or on
-        the run, refused it, or it made no call, and then the ending has no
-        duration. So is any step whose stop states an internal error of the
-        run's own, whatever its call returned.
+        A call the budget cut is `cut_off`, and told by the stop. A step whose last call was refused
+        or failed on the transport is told by that call. Any other step is told by the stop, and so
+        is any step whose stop states an internal error of the run.
         """
         terms = stop_terms(stop)
         started = self.calling.get(step_id)
@@ -980,8 +723,6 @@ class Run:
 
     @staticmethod
     def _refused_call_ending(step_id: str, last: CallEnd) -> StepEnding:
-        """Step `step_id`'s ending told by `last`, its call the tool refused
-        or the transport failed."""
         return StepEnding(
             step_id,
             "refused",
@@ -992,18 +733,11 @@ class Run:
         )
 
     def _completed_so_far(self) -> tuple[StepRecord, ...]:
-        """Every step that has finished, in the plan's own step order.
-
-        Read off `self.records` by walking `workflow.steps` rather than by
-        when each step finished, so this reads the same whether the step
-        that filled a slot ran alone or alongside others in its wave.
-        """
         return tuple(
             self.records[step.id] for step in self.workflow.steps if step.id in self.records
         )
 
     def _evidence_so_far(self) -> tuple[EvidenceRecord, ...]:
-        """Every requirement met so far, in the plan's own step order."""
         return tuple(
             self.evidence_by_step[step.id]
             for step in self.workflow.steps
@@ -1011,8 +745,6 @@ class Run:
         )
 
     def _anchors_so_far(self) -> tuple[AnchorResult, ...]:
-        """The newest period each call so far counted from, in step order, calls over the same
-        series on the same year as one."""
         held: dict[str, AnchorResult] = {}
         for anchor in self._anchors():
             series = json.dumps([anchor.period, *anchor.populations], sort_keys=True)
@@ -1026,10 +758,9 @@ class Run:
         return tuple(held.values())
 
     def _restamped(self, outcome: Stop) -> Stop:
-        """`outcome` carrying what the run finished: its steps, their evidence,
-        the terminal frames that stand as answers (`_answers`) and the newest
-        periods it resolved. A run that is not sealed has no answers, since its reads
-        were not checked against the approval (`_seal`)."""
+        """`outcome` with what the run finished. A run that is not sealed has no answers, since its
+        reads were not checked against the approval.
+        """
         return outcome.model_copy(
             update={
                 "completed": self._completed_so_far(),
@@ -1044,10 +775,6 @@ class Run:
         )
 
     def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], dict[str, Stop]]:
-        """The frame of each of `step_ids` (terminal steps) that stands as an
-        answer (`_answer_refusal`), by step id in the order given, and the
-        refusal of each that does not stand, likewise.
-        """
         answers: dict[str, FrameRef] = {}
         refused: dict[str, Stop] = {}
         for step_id in step_ids:
@@ -1059,10 +786,6 @@ class Run:
         return answers, refused
 
     def _answer_refusal(self, step_id: str, record: StepRecord | None) -> Stopped | None:
-        """Why terminal step `step_id`'s frame does not stand as an answer: it
-        produced none (no `record`), or its `record` fails its answer check
-        (`harness.pipeline.execution.outcomes.answer_refusal`). `None` when the frame stands.
-        """
         if record is None:
             return self._refused(
                 RefusalKind.STEP_RESULT_UNUSABLE,
@@ -1085,12 +808,9 @@ class Run:
             )
         return self._refused(kind, detail, step_id=step_id)
 
-    # -- before the first call ------------------------------------------------------
-
     async def _surface_as_compiled(self) -> dict[str, ToolSchema]:
-        """Re-read the surface and refuse to run against tools that have changed.
-
-        Each step's tool is compared with what the step was compiled against.
+        """Re-read the surface and refuse to run against tools that have changed since the plan was
+        compiled.
         """
         try:
             schemas = {schema.name: schema for schema in await self.surface.list_tools()}
@@ -1119,7 +839,6 @@ class Run:
         implementation_version: str | None,
         step_id: str,
     ) -> None:
-        """Refuse `SURFACE_CHANGED` unless `schema` is `tool` as it was pinned."""
         if schema is None or schema.server != tool.server:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
@@ -1161,8 +880,6 @@ class Run:
     # -- the newest period ----------------------------------------------------------
 
     def _year_counted_from(self, step: WorkflowStep, result: ToolCallResult) -> str | None:
-        """The year the call of `step` counted from, as `result` states it, or
-        `None` for a result with no rows, which can state none."""
         year = declared_latest_year(result.meta)
         if year is None and self.row_counts[step.id] != 0:
             raise self._refused(
@@ -1175,10 +892,10 @@ class Run:
     def _calculation(
         self, step_id: str, inside: Sequence[str]
     ) -> list[tuple[ToolId, dict[str, JsonValue]]]:
-        """The verbs of `step_id`'s calculation with `inside`, the steps computed in it, each
-        after the ones it reads: their tools and arguments, the years relative to the latest
-        one. It keeps what the frames of `inside` hold (`_expect`), which the checks of
-        `step_id`'s own result read."""
+        """The verbs of `step_id`'s calculation with `inside`, each after the ones it reads. It
+        keeps what the frames of `inside` would declare, which the checks of `step_id`'s result
+        read.
+        """
         frames: dict[str, JsonValue] = {
             read: frame.model_dump() for read, frame in self.frames.items()
         }
@@ -1193,8 +910,6 @@ class Run:
         return calls
 
     def _expect(self, step: WorkflowStep, arguments: Mapping[str, JsonValue]) -> None:
-        """Keep the columns, role keys and StatVar count the frame of `step` would declare,
-        where no call of its own has declared them."""
         read = step.bindings[FRAME_PARAMETER].from_step
         self.columns.setdefault(step.id, self.columns.get(read))
         self.role_keys.setdefault(step.id, self._expected_role_keys(step))
@@ -1206,10 +921,10 @@ class Run:
         )
 
     async def _check_paired(self, step: WorkflowStep, result: ToolCallResult) -> None:
-        """Raise `ExecutorCode.ROLLING_PAIR_UNMATCHED` where `result`, the answer of `step`'s
-        calculation, says that its two sides have no row in common for the year they count
-        from. It names the newest year each side counts from alone, the last one at least half
-        of its series report."""
+        """Raise `ROLLING_PAIR_UNMATCHED` where the two sides of `step` have no row in common for
+        the year they count from, naming the newest year of each, the last one at least half of
+        its series report.
+        """
         computed = (*self.calculations[step.id], step.id)
         paired = [each for each in map(self.steps_by_id.__getitem__, computed) if is_paired(each)]
         stated = result.structured_content or {}
@@ -1234,12 +949,11 @@ class Run:
                 sides.append(
                     (measures[0] if len(measures) == 1 else "", await self._side_year(step, side))
                 )
-        # The step is told by the stop, and no longer by a call that read a side's year.
+        # The step is told by the stop, not by a call that read a side's year.
         self.last_calls.pop(step.id, None)
         raise self._pair_unmatched(paired[-1], sides, step_id=step.id)
 
     async def _side_year(self, step: WorkflowStep, side: str) -> str | None:
-        """The year `side` counts from alone, read for `step`; `None` where it states none."""
         if side in self.years:
             return self.years[side]
         under = self._steps_under(side)
@@ -1250,8 +964,6 @@ class Run:
     def _pair_unmatched(
         self, end: WorkflowStep, sides: Sequence[tuple[str, str | None]], *, step_id: str
     ) -> Stopped:
-        """The stop of `step_id` for the paired step `end`, whose `sides`, each a measure
-        and its newest year, have no row in common for the year they count from."""
         if not all(name for name, _ in sides) or len({name for name, _ in sides}) < len(sides):
             order = ("the first side", "the second side") if len(sides) > 1 else ("this data",)
             sides = [(name, year) for name, (_, year) in zip(order, sides, strict=False)]
@@ -1276,21 +988,17 @@ class Run:
         )
 
     def _anchors(self) -> Iterator[AnchorResult]:
-        """The newest period of each call that counted one, in step order."""
         for group in self.anchor_groups:
             for step_id in self._counting(group):
                 if step_id in self.years:
                     yield self._year_of(group, step_id)
 
     def _year_of(self, group: AnchorGroup, step_id: str) -> AnchorResult:
-        """The newest period the call of `step_id` counted the years of `group` from."""
         under = self._retrievals_under(step_id)
         roots = tuple(root for root in group.roots if root in under)
         return self._anchor_result(group, period=self.years[step_id], steps=(step_id,), roots=roots)
 
     def _off_plan(self, step: WorkflowStep) -> Stopped | None:
-        """The stop of a call of `step` that counted from a year before the plan's
-        (`_behind_plan`), or whose rolled start is before its data (`_rolled_start_refusal`)."""
         year = self.years.get(step.id)
         if year is None:
             return None
@@ -1308,9 +1016,10 @@ class Run:
     def _anchor_result(
         self, group: AnchorGroup, *, period: str, steps: tuple[str, ...], roots: tuple[str, ...]
     ) -> AnchorResult:
-        """The newest period `steps` count from over `roots`, with the series of `group`
-        spelled the way the retrieved frames spell them. A population they cannot spell is left out,
-        which leaves its series out of the answer's notes and no figure."""
+        """The newest period `steps` count from, with the series of `group` spelled the way the
+        frames spell them. A population they cannot spell is left out, which costs the answer's
+        notes its series and no figure.
+        """
         columns: dict[str, list[FrameColumns | None]] = {}
         for root in group.roots:
             read = self.columns.get(root)
@@ -1325,15 +1034,11 @@ class Run:
     def _behind_plan(
         self, group: AnchorGroup, step_id: str, anchor: AnchorResult
     ) -> Stopped | None:
-        """`ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN` for a newest period before the plan's.
+        """Refuse a newest period before the plan's. Every rule the plan met is true of its years
+        moved later, but an earlier year was checked against none, which can leave a step no rows
+        or the wrong years.
 
-        The plan's newest period is the one its literals state
-        (`planned_anchor`). Every rule the plan met holds of its years moved later, so a period
-        on it or after it runs. An earlier one reads years no rule was checked
-        against, which can leave a step no rows or the wrong years.
-
-        The refusal's payload is worded for the user and classifies as a
-        stop, since the same plan counts from the same period over the same data.
+        The payload is worded for the user.
         """
         planned = planned_anchor(group, self.steps_by_id)
         if not AnchorRead(steps=group.steps, planned=planned, result=anchor).behind:
@@ -1362,16 +1067,10 @@ class Run:
     def _rolled_start_refusal(
         self, step: WorkflowStep, group: AnchorGroup, period: str
     ) -> Stopped | None:
-        """`ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` for a rolled start before the data.
+        """Refuse a rolled start before the first year of the dataset, read off the retrieval's
+        evidence. A retrieval whose evidence states no window is not compared.
 
-        The start is the earliest year a rolled bound of `step` keeps, counted from
-        `period` (`_first_year_kept`).
-        A dataset's first year is the start of the window its retrieval's
-        evidence recorded, which is read off the retrieved series. A retrieval
-        whose evidence states no window is not compared.
-
-        The refusal's payload is worded for the user and classifies as a
-        stop, since the same plan counts to the same start over the same data.
+        The payload is worded for the user.
         """
         bounds = [
             replace(bound, period=shift_period(period, bound.offset))
@@ -1418,30 +1117,17 @@ class Run:
         return None
 
     def _measure_of(self, retrieval: str) -> str:
-        """What retrieval step `retrieval` measures, in its source's words, or its
-        requirement's where the source has none."""
         requirement = self.requirements[self.evidence_bindings[retrieval].requirement_id]
         assert isinstance(requirement, DatasetRequirement)
         return self.approved_source[retrieval].measure_label or requirement.measure
 
     def _left_out_narrowing_stops(self) -> dict[str, Stop]:
-        """The stop of each step that narrows a frame to named entities only,
-        every one of which a retrieval under that frame left out
-        (`harness.pipeline.evidence.entities.left_out_entities`), by step id in plan order.
-        The run reads them before its first derived step.
+        """The stop of each step that narrows a frame to named entities only, every one of which a
+        retrieval under that frame left out.
 
-        Every figure such a step gives for the entity rests on the retrieval
-        that lacks it. A side or filter over that retrieval's own rows keeps
-        no row. A keyed `share_of` or `quotient_of` holds no key for the
-        entity when the retrieval lacking it is the numerator or a keyed
-        denominator, and divides it by a total without the entity's own
-        amounts when that retrieval is a denominator read whole. So the step
-        is refused whichever side of the frame the left-out retrieval sits
-        on. It stops as `REQUIREMENT_UNMET`, its requirement the first left-out
-        entity's, carrying each left-out entity's `ENTITY_NO_SERIES` finding as
-        an error. A narrowing is read off the step's compiled arguments
-        (`harness.pipeline.surface.frame_columns.entity_narrowings`), whose
-        columns are the approved source's, as the left-out entities' are.
+        It is refused whichever side the retrieval is on: a filter keeps no row, a keyed share or
+        quotient has no key for the entity, and a denominator read whole would be a total without
+        the entity's amounts.
         """
         stops: dict[str, Stop] = {}
         for step in self.workflow.steps:
@@ -1469,8 +1155,6 @@ class Run:
     def _left_out_narrowing_stop(
         self, step_id: str, refused: Sequence[tuple[str, EvidenceIssue]]
     ) -> Stop:
-        """The stop of step `step_id`, which reads only the entities of `refused`,
-        each with the retrieval that left it out and its finding."""
         retrieval, first = refused[0]
         return self._refused(
             RefusalKind.REQUIREMENT_UNMET,
@@ -1495,7 +1179,6 @@ class Run:
         ).outcome
 
     def _retrievals_under(self, step_id: str) -> frozenset[str]:
-        """The retrieval steps `step_id` rests on, through its bindings."""
         if step_id in self.evidence_bindings:
             return frozenset({step_id})
         return frozenset().union(
@@ -1506,8 +1189,6 @@ class Run:
         )
 
     def _moved_under(self, step: WorkflowStep) -> Iterator[AnalysisWarning]:
-        """The warnings that the data of a step `step` reads changed during the run. They hold
-        for `step`'s figures too, which rest on the later data."""
         under = called_for(self.workflow, step.id)
         for step_id, record in self.records.items():
             if step_id in under:
@@ -1520,29 +1201,10 @@ class Run:
     ) -> tuple[StepRecord, EvidenceRecord | None]:
         """Call `step`'s tool and return what it produced.
 
-        A step that others are computed inside the call of is called with them as one
-        calculation (`_calculation`). Rolling years are sent relative to the latest one, and
-        `self.years[step.id]` is the year they were counted from.
-
-        Writes `self.frames[step.id]`, `self.row_counts[step.id]`,
-        `self.stat_var_counts[step.id]`, `self.dropped_key_counts[step.id]`,
-        `self.ranked_before_limit[step.id]`, `self.role_keys[step.id]` and
-        `self.columns[step.id]`. These dicts are keyed by step id, so a step
-        running concurrently with its siblings can write them safely. It
-        leaves filling `self.records` and `self.evidence_by_step`'s own slots
-        for this step to the caller,
-        which does so once every step in this one's wave has run.
-
-        Everything after the arguments resolve runs inside the step's
-        budget (`_budget_s`), and running past it is `TRANSPORT_FAILED`.
-        `current_step_deadline` carries that same budget as a `CallDeadline`,
-        set for this whole method's body -- not only for `_call`, the way
-        `current_step_id` is -- so the reads `_check_evidence` makes
-        (`_series_labels`) can take a deadline of their own from it.
-
-        The step reports its start, once, just before its call (`_call` runs
-        once per attempt), so a step whose arguments do not bind reports
-        nothing.
+        The step's dicts are keyed by step id, so concurrent siblings can write them safely.
+        Everything after the arguments resolve runs inside the step's budget, and
+        `current_step_deadline` is set for the evidence check too, whose reads take their deadline
+        from it. The start is reported once, here, since `_call` runs once per attempt.
         """
         inside = self.calculations[step.id]
         if inside:
@@ -1623,9 +1285,7 @@ class Run:
                         if step.id in self.evidence_bindings
                         else None
                     )
-                    # Only an accepted result counts as the step's fetch. A
-                    # step the budget or the evidence check stops tells the
-                    # turn of no fetched spec, as `McpExecutor._get_data` does.
+                    # Only an accepted result counts as the step's fetch.
                     if self._retrieves(step):
                         note_spec_use("fetched", self.inputs[step.id].spec_id)
                     return record, evidence
@@ -1644,7 +1304,6 @@ class Run:
             ) from exc
 
     def _budget_s(self, step: WorkflowStep) -> float | None:
-        """`step_budget_s` for `step`, or `None` when its tool pins no call timeout."""
         capability = self.capabilities.get(step.tool)
         if capability is None or capability.call_timeout_s is None:
             return None
@@ -1657,23 +1316,11 @@ class Run:
         arguments: Mapping[str, JsonValue],
         expected_role_keys: tuple[str, ...] | None,
     ) -> None:
-        """Compare a result's own declared shape against the shape `step` must
-        produce, refusing `SHAPE_MISMATCH` on a difference, and record the
-        declared row count, role keys and StatVar count for the steps reading
-        this one and the step's `StepRecord`, which `_answer_refusal` reads,
-        with the keys the result declares it left out
-        (`declared_dropped_key_counts`).
+        """Refuse `SHAPE_MISMATCH` where a result's declared shape is not what `step` must produce,
+        and record it for the steps that read this one.
 
-        `expected_role_keys` is `None` for a retrieval: the role keys and
-        StatVar count its result declares are the frame's own, and stand as
-        its shape, except that a retrieval asked to sum its family must
-        declare one StatVar (`_check_summed_retrieval`). Any other step's
-        declared StatVar count is checked against
-        `bound_stat_var_count` for `arguments` and the count the step that
-        produced its `FRAME_PARAMETER` input declared. With zero rows there
-        is no stat_var to count, so only the role keys are compared. A result
-        whose declared role keys are not valid role columns
-        (`declared_shape`) refuses `STEP_RESULT_UNUSABLE`.
+        `expected_role_keys` is `None` for a retrieval, whose declared shape is the frame's and
+        stands. With zero rows there is no `StatVar` to count, so only the role keys are compared.
         """
         try:
             row_count, role_keys, stat_var_count = declared_shape(result.structured_content)
@@ -1721,21 +1368,11 @@ class Run:
     def _check_summed_retrieval(
         self, step: WorkflowStep, arguments: Mapping[str, JsonValue], stat_var_count: int | None
     ) -> None:
-        """Refuse `SHAPE_MISMATCH` when a retrieval asked to sum its family declares several StatVars.
+        """Refuse a retrieval asked to sum its family that declares several `StatVar`s: every
+        single-measure verb reading the frame would refuse it.
 
-        A summed family's frame holds one StatVar, the family's own ref, or
-        none when it is empty. A count above one means the sum did not
-        happen, and every single-measure verb reading the frame would refuse
-        it at run time. No count passes: `get_data` declares none when its
-        fetch of the frame degraded, which says nothing about the sum, and a
-        retrieval that declares none goes on the way a separate one does. A
-        retrieval that does not sum has no bound (`bound_stat_var_count`).
-
-        The refusal carries an `ExecutorCode.FAMILY_NOT_SUMMED` payload, which
-        `classify_refusal` reads as a stop: the same plan draws the same
-        unsummed frame, so a replan would ask the user to approve it twice.
-        The payload's message and `fix.remedy` are written for the user, who
-        reads them in the turn's closing text.
+        No count passes: `get_data` declares none when its fetch of the frame degraded, which says
+        nothing about the sum. The payload's message and `fix.remedy` are written for the user.
         """
         most = bound_stat_var_count(step.tool, arguments, input_stat_var_count=None)
         if most is None or stat_var_count is None:
@@ -1755,11 +1392,8 @@ class Run:
             )
 
     def _expected_role_keys(self, step: WorkflowStep) -> tuple[str, ...] | None:
-        """The role keys `step` must declare, or `None` for a retrieval, which
-        reads no frame and whose result states its frame's own.
-
-        Raises `COLUMN_UNBOUND`, before the call, when the prediction names a
-        role the frame read carries no column for.
+        """The role keys `step` must declare, or `None` for a retrieval. Raises `COLUMN_UNBOUND`,
+        before the call, for a role the frame read has no column for.
         """
         binding = step.bindings.get(FRAME_PARAMETER)
         if binding is None:
@@ -1775,12 +1409,8 @@ class Run:
             raise self._column_unbound(step, exc) from exc
 
     def _learn_columns(self, step: WorkflowStep, result: ToolCallResult) -> None:
-        """Record the columns the plan's role columns bind to on `step`'s output.
-
-        A retrieval's are read off its result, for every role its approved
-        source resolves under (`retrieved_frame_columns`). Any other step's
-        output carries the binding of its `FRAME_PARAMETER` input, the one
-        its own arguments were spelled against.
+        """Record the columns the plan's role columns bind to on `step`'s output: a retrieval's off
+        its result, any other step's from the input its arguments were spelled against.
         """
         source = self.approved_source.get(step.id)
         if source is None:
@@ -1819,7 +1449,6 @@ class Run:
         )
 
     def _arguments(self, step: WorkflowStep, schema: ToolSchema) -> dict[str, JsonValue]:
-        """The arguments of `step`'s own call (`_stated`), checked against the live `schema`."""
         frames: dict[str, JsonValue] = {
             read: frame.model_dump() for read, frame in self.frames.items()
         }
@@ -1828,12 +1457,8 @@ class Run:
         return arguments
 
     def _stated(self, step: WorkflowStep, frames: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-        """The step's literal arguments plus every binding resolved to one of `frames`,
-        with every role column they name spelled the way that frame spells it
-        (`harness.pipeline.surface.frame_columns.bound_arguments`).
-
-        A rolling step's years are stated relative to the latest one
-        (`harness.pipeline.compilation.rolling.relative_arguments`).
+        """The step's arguments with every binding resolved and every role column spelled the way
+        that frame spells it. A rolling step's years are stated relative to the latest one.
         """
         arguments = relative_arguments(step.args) if is_rolling(step) else dict(step.args)
         for parameter, binding in step.bindings.items():
@@ -1853,7 +1478,6 @@ class Run:
         step: WorkflowStep,
         arguments: Mapping[str, JsonValue],
     ) -> dict[str, JsonValue]:
-        """`arguments` with each role column `step` names spelled as the frames it reads do."""
         try:
             return bound_arguments(
                 step.tool,
@@ -1873,7 +1497,6 @@ class Run:
         arguments: Mapping[str, JsonValue],
         schema: ToolSchema,
     ) -> None:
-        """Refuse `BINDING_INVALID` when `arguments` do not fit `tool`'s live schema."""
         problems = literal_argument_errors(arguments=arguments, schema=schema.parameters)
         if problems:
             raise self._refused(
@@ -1885,14 +1508,11 @@ class Run:
     async def _call(
         self, step_id: str, tool: ToolId, arguments: Mapping[str, JsonValue]
     ) -> tuple[ToolCallResult, int]:
-        """Call `tool` for step `step_id`, retrying only what the tool or the transport says can be retried.
+        """Call `tool` for step `step_id`, retrying only what the tool or the transport says can be
+        retried.
 
-        Each call is recorded as the run's attempt before it goes out. Every
-        call hands `on_progress`, bound to the step's id, to the surface. Each answer is reported as it arrives, so the step's line
-        stops showing the server's last wait message once the call returns.
-        Each retry reports the attempt it is about to make before its delay
-        starts. A refusal `_repost_recovers` reads is called again once, at
-        once, within the same attempt limit.
+        Each call is recorded as the run's attempt before it goes out. Each answer is reported as it
+        arrives, so the step's line stops showing the server's last wait message.
         """
         on_progress = partial(self.on_progress, step_id) if self.on_progress is not None else None
         reposted = False
@@ -1966,18 +1586,15 @@ class Run:
         raise AssertionError("unreachable: every attempt returns or raises")
 
     def _repost_recovers(self, step_id: str, result: ToolCallResult) -> bool:
-        """Whether calling again with the same arguments can get past the refusal `result`
-        carries (`harness.pipeline.execution.classify.repost_recovers`) on a step bound to no
-        evidence. A bound
-        step goes back to the planner as `RediscoveryNeeded` instead."""
+        """Whether calling again can get past the refusal on a step bound to no evidence. A bound
+        step goes back to the planner as `RediscoveryNeeded` instead.
+        """
         return step_id not in self.evidence_bindings and repost_recovers(
             result.structured_content or {}
         )
 
     async def _record_attempt(self, step_id: str, tool: ToolId) -> None:
-        """Record an attempt of `tool` for step `step_id`, with the step's
-        budget, and the deadline `current_step_deadline` carries, stopped
-        while the ledger writes."""
+        """Record an attempt, with the step's budget and deadline stopped while the ledger writes."""
         budget = step_budget.get()
         if budget is None or (expires := budget.when()) is None:
             await self._record(Attempt(step_id, tool.name), step_id=step_id)
@@ -1996,7 +1613,6 @@ class Run:
     async def _before_retry(
         self, delay_s: float, attempt: int, on_progress: ProgressCallback | None
     ) -> None:
-        """Report the attempt after `attempt` (zero-based), then wait `delay_s` for it."""
         if on_progress is not None:
             following = attempt + 2
             deliver_progress(
@@ -2044,21 +1660,15 @@ class Run:
                     evidence=self._evidence_so_far(),
                 )
             )
-        # A rediscovery on a step bound to no evidence would name nothing to
-        # rediscover, so it is a plain stop like any other refusal; `_call`
-        # has already called again once where that can get past it.
+        # A rediscovery on a step bound to no evidence would name nothing to rediscover.
         return self._step_refused(step.id, step.tool, result, failure)
 
     def _step_refused(
         self, step_id: str, tool: ToolId, result: ToolCallResult, failure: ToolFailure
     ) -> Stopped:
-        """The plain stop for a call `tool` refused, carrying `failure` as its payload.
-
-        The detail reaches the planner's replan prompt. A refusal's text ends
-        in its JSON envelope (`common.mcp.refusal.refusal_text`), so the detail
-        takes the structured `message`. A result with no refusal payload,
-        such as a tool that raised, has only its text, which carries no
-        envelope.
+        """The plain stop for a call `tool` refused. The detail reaches the planner's replan prompt
+        and a refusal's text ends in its JSON envelope, so the detail takes the structured
+        `message`.
         """
         reason = result.text if failure.code == ExecutorCode.MALFORMED_REFUSAL else failure.message
         return self._refused(
@@ -2071,9 +1681,6 @@ class Run:
     def _frame(
         self, step: WorkflowStep, result: ToolCallResult
     ) -> tuple[FrameRef, FrameRef | None]:
-        """The frame `step` produced, and the pair dfo-apis serves its version under
-        when the frame is a retrieval held under another (`StepRecord.manifest_ref`,
-        `Retrieved.version_ref`)."""
         capability = self.capabilities.get(step.tool)
         output = (
             next((o for o in capability.outputs if o.artifact is ArtifactKind.FRAME_REF), None)
@@ -2100,9 +1707,8 @@ class Run:
     async def _check_evidence(self, step: WorkflowStep, result: ToolCallResult) -> EvidenceRecord:
         requirement_id = self.evidence_bindings[step.id].requirement_id
         requirement = self.retrieved.get(requirement_id) or self.requirements[requirement_id]
-        # An evidence binding only ever names a retrieval, and only a dataset
-        # requirement is ever carried out by one (`harness.plan.model.proof.mismatches`
-        # rejects any other pairing before a plan can be approved).
+        # An evidence binding only names a retrieval, which only ever carries out a dataset
+        # requirement.
         assert isinstance(requirement, DatasetRequirement)
         try:
             retrieved = read_retrieval(result.structured_content or {})

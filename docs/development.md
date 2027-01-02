@@ -1,136 +1,122 @@
 # Maintainer notes
 
-Setup, configuration, and upgrade notes for ONE maintainers. These steps need access to the `dev-fin-observatory` Google Cloud project. Contributor guidance is in [CONTRIBUTING.md](../CONTRIBUTING.md), and deploys are covered in [deploy/README.md](../deploy/README.md).
+These steps need access to the `dev-fin-observatory` Google Cloud project. [CONTRIBUTING.md](../CONTRIBUTING.md) has the steps that need none, and [deploy/README.md](../deploy/README.md) covers deploys.
 
 ## Local setup with cloud access
 
-You need [`just`](https://github.com/casey/just), [`uv`](https://docs.astral.sh/uv/), the `gcloud` CLI, and access to the `dev-fin-observatory` project.
+You need [`just`](https://github.com/casey/just), [`uv`](https://docs.astral.sh/uv/), the `gcloud` CLI, and Docker for the local Postgres.
 
 ```bash
 gcloud auth login
 gcloud auth application-default login
-just setup    # env file, dependencies, pre-commit hooks
-just dev      # harness on :8080
+just setup        # env file, dependencies, Chromium, pre-commit hooks; safe to repeat
+just apis-proxy   # in a second terminal: dev's API on localhost:8083
+just dev          # harness on localhost:8080
 ```
 
-Recipes that call `apis` (`just dev`, `just studio-live`, `just eval-planner-entry-record`, `just graph-schema`) reach it at `DFO_APIS_URL`, `http://localhost:8083` by default. Cloud Run IAM guards the dev deployment, so serve it on that port from a second terminal:
+The proxy signs each request as your `gcloud` account, which needs `roles/run.invoker` on `dfo-dev-apis`. `just dev` in an `apis` checkout serves the same port instead. `just doctor` checks the setup and prints the command that mends each fault.
 
-```bash
-just apis-proxy   # gcloud run services proxy dfo-dev-apis --region northamerica-northeast1 --project dev-fin-observatory --port 8083
-```
+### Running against another API
 
-The proxy signs each request as your gcloud account, which needs `roles/run.invoker` on `dfo-dev-apis`. A local `apis` checkout's `just dev` serves the same port instead.
-
-`just setup` is safe to re-run and skips what is already done. It checks prerequisites, builds `.env`, syncs the workspace members into the shared `.venv`, and installs pre-commit hooks. `just doctor` checks tooling, gcloud auth, which config keys resolved, and whether the workspace is synced, and prints the command that fixes anything it finds.
-
-### Running against a `/v2` API
-
-Calculations are computed by dfo-apis' `/v2` routes, so trying one in Studio needs a deployment that serves them. Its proxy takes the place of `just apis-proxy` on port 8083, and the harness needs no other address:
+To use another deployment, put its proxy on the same port:
 
 ```bash
 gcloud run services proxy <service> --region <region> --project <project> --port 8083
-just dev   # from a second terminal
 ```
 
-Your gcloud account needs `roles/run.invoker` on that service. Every dataset, version and card a turn makes is stored in that deployment, and its limits count the calls. `just record-calculations http://localhost:8083` records through the same proxy (step 4 of [Moving the API pin](#moving-the-api-pin)).
+Your account needs `roles/run.invoker` there. That deployment stores every dataset and version that a turn makes, and its limits count the calls. A chart made in a local Studio is refused `unauthenticated`, because only the website can name the visitor that it needs.
 
-A chart is stored as a `/v2/components` component, which needs a visitor whom the website names, so a chart made in a local Studio is refused `unauthenticated`.
+The harness must prove itself to the API in one of two ways, and refuses to start with neither:
 
-`LIVE_REFRESH_PRINCIPAL` must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it or with a service account it knows. The harness refuses to start with neither.
+- **By secret.** `LIVE_REFRESH_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL` must equal the deployment's values. `just env` fills in dev's.
+- **By account.** Set `APIS_SERVICE_ACCOUNT` to a service account that the deployment admits to its `/internal/` routes, and `APIS_ID_TOKEN_AUDIENCE` to its `run.app` origin with `https://`. The account needs `roles/run.invoker` on the service, and you need `roles/iam.serviceAccountTokenCreator` on the account. The `just` recipes load `.env`, and a bare command needs `uv run --env-file .env`.
 
-Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`: the planner reads the scope words of the question through a route with the same rule. The harness refuses to start with neither it nor a service account, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
-
-To use neither principal, call a deployment as one of its service accounts: set `APIS_SERVICE_ACCOUNT` to the account's email and `APIS_ID_TOKEN_AUDIENCE` to the deployment's `run.app` origin, `https://` included. Your gcloud account needs `roles/iam.serviceAccountTokenCreator` on that account, and `gcloud auth application-default login` must have run. The account needs `roles/run.invoker` on the service and must be one that the deployment admits to its `/internal/` routes. Both settings are read from the process environment: the `just` recipes load `.env` into it, and a bare command needs `uv run --env-file .env`.
+Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with 401.
 
 ## Configuration
 
-Local config lives in `.env` at the workspace root. It is generated and gitignored, and `just env` builds it from `.env.example`. Two kinds of value live there.
+`just env` builds `.env` from `.env.example`, which describes each setting. It takes a value from `.env` first, then from the shell, then from Secret Manager in `dev-fin-observatory`. So a new default in `.env.example` does not replace an old value in your `.env`. After a change of model, set `MODEL_NAME` and `PLANNER_MODEL_NAME` by hand. The harness refuses to start on a model that it does not know.
 
-Secrets come from Secret Manager in `dev-fin-observatory`:
+To rotate a credential, add a version to the secret in Secret Manager, delete the line from your `.env`, and run `just env`.
 
-| Key                                          | Secret                                                       |
-| -------------------------------------------- | ------------------------------------------------------------ |
-| `GOOGLE_API_KEY`                             | `dfo-dev-gemini-api-key` (shared with `dcp` and `apis`)      |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | `dfo-dev-langfuse-public-key`, `dfo-dev-langfuse-secret-key` |
-| `LIVE_REFRESH_PRINCIPAL`                     | `dfo-dev-live-refresh-principal`                             |
+To add a setting:
 
-Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
+1. Add it to `.env.example`, with a default unless it is a secret.
+1. Add the field to `BaseServiceSettings` (`packages/common`) if every service reads it, or else to the service's own `Settings`.
+1. For a secret, create `dfo-dev-<name>` in Secret Manager and add a `resolve` line to the `env` recipe in the `justfile`.
 
-Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. `MODEL_NAME` and `PLANNER_MODEL_NAME` both name `gemini-helium`, and the harness refuses to start on any other model. Because `just env` keeps existing `.env` values, a `.env` that names another model keeps it: set both `MODEL_NAME` and `PLANNER_MODEL_NAME` to `gemini-helium` in it by hand.
-
-`just dev` runs Studio under `STUDIO_HISTORY=split`, the code default, so a new conversation takes the `digest` or the `full` history arm by a hash of its id. `just studio-live` runs `digest` unless the shell or `.env` sets `STUDIO_HISTORY`. Set `STUDIO_HISTORY=digest` or `full` to run one arm; [services/harness/README.md](../services/harness/README.md) describes both arms and the setting.
-
-With any Langfuse credential missing, the run starts anyway. Traces go to `OTEL_EXPORTER_OTLP_ENDPOINT` when it is set, and tracing is off otherwise. `/healthz` reports the resolved state as `telemetry: langfuse`, `otel` or `off`.
-
-To rotate a credential, add a new version to the secret in Secret Manager, delete that line from your `.env`, and run `just env`.
-
-### Adding a config key
-
-1. Add it to `.env.example`. Give it a default value if it is not a secret.
-1. Add the field to `BaseServiceSettings` (`packages/common`) if every service reads it, or to that service's own `Settings` subclass if one does.
-1. For a secret, create it in Secret Manager as `dfo-dev-<name>` and add a `resolve` line to the `env` recipe in the `justfile`.
+`STUDIO_HISTORY` decides how a follow-up turn reads the earlier ones. The default, `split`, gives each conversation one of two arms for a comparison. Setting it to `digest` on the service stops the `full` arm for new turns. `just studio-live` runs `digest` unless the shell or `.env` names another.
 
 ## Committed baselines
 
-`services/harness/tests/fixtures/agents/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
+`just context-baseline` records again what the planner's model is given (`services/harness/tests/fixtures/agents/context_baseline.json`). Run it after a deliberate change to the planner's instructions, tools or history, and review the diff.
 
 ## Moving the API pin
 
-Four workspace dependencies come from the dfo-apis repository at one commit: `dfo-analysis-engine`, `dfo-spec-kit`, `dfo-spec-kit-frame-grammar` and `dfo-spec-kit-client-contract`. Several fixtures are copied or recorded from dfo-apis at that commit, and each names it or must match it. A pin move runs the steps below in order. `W` is this checkout, `A` a clean dfo-apis checkout detached at the new commit `NEW`, and `S` a scratch directory.
+The workspace installs `dfo-analysis-engine` and three `dfo-spec-kit` packages from one commit of `apis`, and several fixtures are copied or recorded from the same commit. Do these steps in order. `W` is this checkout, `A` a clean `apis` checkout at the new commit, and `NEW` that commit, which must be pushed.
 
-1. Replace the old commit with `NEW` in the `rev` of every dfo-apis source in the six `pyproject.toml` files that name one (`packages/common`, `packages/testkit`, `services/analysis-mcp`, `services/data-mcp`, `services/harness` and `services/presentation-mcp`), then lock and sync. The lint job checks the lock with `uv lock --check`, and its "Verify the API pin" step runs `services/analysis-mcp/tests/support/pins.py`, which refuses two pins, and checks that the dfo-apis target branch contains the pin.
+1. Put `NEW` in the `rev` of every `apis` source in the six `pyproject.toml` files that name one. Then lock and sync. CI refuses two different pins, and a pin that the target branch of `apis` does not contain.
 
-    ```sh
-    cd $W && uv lock --upgrade-package dfo-spec-kit --upgrade-package dfo-spec-kit-client-contract \
-        --upgrade-package dfo-spec-kit-frame-grammar --upgrade-package dfo-analysis-engine
-    uv sync --frozen --all-packages
-    cd $A && uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
-    ```
+   ```sh
+   cd $W && uv lock --upgrade-package dfo-spec-kit --upgrade-package dfo-spec-kit-client-contract \
+       --upgrade-package dfo-spec-kit-frame-grammar --upgrade-package dfo-analysis-engine
+   uv sync --frozen --all-packages
+   cd $A && uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
+   ```
 
-2. Copy both forms of the `/v2` contract. `testkit.v2_contract` reads `openapi.strict.json`, the closed form, and the root `conftest.py` holds every reply dfo-ai's dfo-apis clients receive in the suites to it (`testkit.apis_clients`), so a double that states a member or a value the new contract lacks fails its test. `openapi.json` is the published form, whose replies are open; test modules read its routes and schemas. The recorded answers under `services/data-mcp/tests/fixtures-v2/` and `services/harness/tests/fixtures/answers_v2/` belong to this repository, and a test holds each to the contract: record again, or correct, one the new contract refuses. `STUB_TRANSPORT_REPORT=<file>` lists every refused reply in one local run; a run with `CI` set refuses the variable. Read the replies marked `off_contract` again too: they are served unchecked, and the new contract can list a code or a member the old one lacked. `test_every_refusal_code_a_child_writes_is_one_mcp_can_send[presentation-mcp]` (`services/harness/tests/public_mcp/test_combined.py`) fails at a pin whose registry lacks a code presentation-mcp states for itself.
+1. Copy the two forms of the `/v2` contract. The tests hold every reply of an API double to the closed form, `openapi.strict.json`.
 
-    ```sh
-    cp $A/src/dfo_apis/v2/openapi.json $A/contract/v2/openapi.strict.json $W/services/data-mcp/tests/contract-v2/
-    ```
+   ```sh
+   cp $A/src/dfo_apis/v2/openapi.json $A/contract/v2/openapi.strict.json $W/services/data-mcp/tests/contract-v2/
+   ```
 
-    Copy the version 2 identity schemas and vectors, set `SOURCE_REV` in `packages/testkit/src/testkit/identity_v2/__init__.py` to `NEW`, and write `engine.json` again: `source_rev` is `NEW`, and each pair's `engine` is what dfo-apis' `dfo_apis.stores.specs.definition.engine_definition` returns for the pair's `definition`, or for the vector of its name. Add a pair for each new vector that states no `steps`. No check compares `engine.json` with dfo-apis, since it has no source file there.
+   A recorded answer that the new contract refuses is recorded again or corrected. To list every refused reply in one local run, set `STUB_TRANSPORT_REPORT=<file>`. Also read the replies marked `off_contract`, which no test checks.
 
-    ```sh
-    for f in definition.schema.json derived.schema.json vectors.json; do
-      cp $A/contract/identity-v2/$f $W/packages/testkit/src/testkit/identity_v2/$f
-    done
-    ```
+1. Copy the identity schemas and vectors:
 
-    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches both forms of the contract, the identity files and the vectors from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
+   ```sh
+   for f in definition.schema.json derived.schema.json vectors.json; do
+     cp $A/contract/identity-v2/$f $W/packages/testkit/src/testkit/identity_v2/$f
+   done
+   ```
 
-    ```sh
-    cd $W && python3 - $A/tests/fixtures/chart_count_vectors.json services/harness/tests/fixtures/chart_count_vectors.json $NEW <<'PY'
-    import json, pathlib, sys
-    source, copy, commit = sys.argv[1:]
-    note = f"dfo-apis tests/fixtures/chart_count_vectors.json at {commit[:9]}, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes"
-    body = {"copied_from": note, **json.loads(pathlib.Path(source).read_text())}
-    pathlib.Path(copy).write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n")
-    PY
-    just fixture-copies
-    ```
+   Then set `SOURCE_REV` in `packages/testkit/src/testkit/identity_v2/__init__.py` to `NEW`, and write `engine.json` beside it again. Its `source_rev` is `NEW`, and each pair's `engine` is what `engine_definition` in `dfo_apis.stores.specs.definition` returns for it. Add a pair for each new vector that states no `steps`. No check compares this file with `apis`.
 
-3. Capture the planner-entry graph fixture from dfo-apis' graph TestClient, as `evals/tests/planner_entry/graph_v2_capture.py` describes. `test_planner_entry_eval.py` replays it through data-mcp's typed node and members reads.
+1. Copy the chart count vectors, and check every copy against `apis`:
 
-    ```sh
-    cp $W/evals/tests/planner_entry/graph_v2_capture.py $A/tests/apis/v2/test_ai_graph_capture.py
-    cd $A && GRAPH_V2_FIXTURE=$W/evals/src/evals/planner_entry/graph_v2_fixture.json \
-        PYTHONPATH=. uv run --no-sync pytest tests/apis/v2/test_ai_graph_capture.py -p no:randomly -o addopts=""
-    rm $A/tests/apis/v2/test_ai_graph_capture.py
-    ```
+   ```sh
+   cd $W && python3 - $A/tests/fixtures/chart_count_vectors.json services/harness/tests/fixtures/chart_count_vectors.json $NEW <<'PY'
+   import json, pathlib, sys
+   source, copy, commit = sys.argv[1:]
+   note = f"dfo-apis tests/fixtures/chart_count_vectors.json at {commit[:9]}, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes"
+   body = {"copied_from": note, **json.loads(pathlib.Path(source).read_text())}
+   pathlib.Path(copy).write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n")
+   PY
+   just fixture-copies
+   ```
 
-4. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --origin <proxy URL> --fresh`, naming the deployment's proxy, records the chart parity fixture. The recorder writes to that origin and has no default for it. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `just record-calculations <proxy URL>` sends only what the fixture lacks, or every request with `--fresh`, with the `testkit.derives` recordings `forms` stands for (`testkit.derives.record`), and exits 1 naming what dfo-apis did not build. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. It first stores the datasets its frames read, under the ids they have in `services/data-mcp/tests/fixtures-v2/imports.json`.
+1. Capture the graph fixture of the planner's eval:
 
-## Branches and deploys
+   ```sh
+   cp $W/evals/tests/planner_entry/graph_v2_capture.py $A/tests/apis/v2/test_ai_graph_capture.py
+   cd $A && GRAPH_V2_FIXTURE=$W/evals/src/evals/planner_entry/graph_v2_fixture.json \
+       PYTHONPATH=. uv run --no-sync pytest tests/apis/v2/test_ai_graph_capture.py -p no:randomly -o addopts=""
+   rm $A/tests/apis/v2/test_ai_graph_capture.py
+   ```
 
-`dev` is the trunk. CI runs `lint`, `pytest` (four shards), `browser`, `docker`, and `workflow-lint` on every ready pull request into `dev` or `main`, and an aggregate `test` job that passes only when all of them do. The dev ruleset requires `test`, `lint`, and `docker`. CI has no push trigger of its own. `deploy-dev.yml` and `deploy-prod.yml` each call `ci.yml` on every push to `dev` or `main`, and deploy only once it passes. A release is a pull request from `dev` into `main`. Deploys run one at a time in push order. Each push deploys only when the commit of the image the service's latest ready revision serves lacks a change to a file the image or the deploy steps use; changes only to docs, tests, evals, scripts and other files outside the image do not deploy, and `.github/scripts/deploy_needed.sh` holds that list. The comparison runs between the two commits, so a push that replaced a waiting run deploys that run's changes too, and a re-run of an older run cannot roll the service back. A manual dispatch always deploys. No deploy config sets `STUDIO_HISTORY`, so each service runs the code default, `split`; setting `STUDIO_HISTORY=digest` on the service stops the `full` arm for every new turn and keeps each conversation's stored arm.
+1. Record the planner's cases and the calculations against a deployment that serves the pinned contract. A pin whose contract no deployment serves waits for one. These commands store datasets and cards there, so name the deployment on purpose. The chart parity recorder reads that deployment's `LIVE_REFRESH_PRINCIPAL` and `DFO_CALLER_PRINCIPAL` from the shell, which `just` does not fill from `.env`.
 
-CI builds one image and updates the existing Cloud Run service. The `infra` repository owns the service definition, including its runtime secrets. The `.env` flow above is for local development only. [deploy/README.md](../deploy/README.md) has the full division of responsibilities and the GitHub Environment setup.
+   ```sh
+   just eval-planner-entry-record                # see evals/src/evals/planner_entry/README.md
+   just record-calculations <proxy URL>          # what the fixtures lack; --fresh records the chart parity rows again
+   ```
+
+   Edit a planner case only through `load_recording` and `save_recording`, since its file names are hashes of the content.
+
+## Branches
+
+`dev` is the trunk. Its ruleset requires the checks `test`, `lint` and `docker`, and `test` passes only when every job does. A release is a pull request from `dev` into `main`.
 
 ## Dependency release age
 
-`uv` skips any release newer than 3 days (`exclude-newer` in the root `pyproject.toml`), and Dependabot waits 7 days before it opens a pull request, so a version arrives only after `uv` admits it. To take a fresh security fix sooner, follow the comment above `exclude-newer` in `pyproject.toml`. The two git-rev dependencies are bumped by hand.
+`uv` skips releases newer than 3 days, and Dependabot waits 7 days. To take a security fix sooner, follow the comment above `exclude-newer` in `pyproject.toml`. The packages from `apis` are moved by hand, as above.

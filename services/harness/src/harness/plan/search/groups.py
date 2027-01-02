@@ -15,47 +15,37 @@ from harness.plan.terms.parties import Party, flow_side, role_party
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource, nodes_held
 
 ANSWER_ENTRY_KEY = "_answer_entry"
-"""The block key `harness.plan.search.answer.entry_block` keeps the `/v2` part or
-candidate under, whole."""
 
-
-# The dcid prefix of a country. A country holds no other country, so two
-# country refs that differ name rows that never meet.
+# A country contains no other country, so two country refs that differ name rows that never meet.
 _COUNTRY_PREFIX = "country/"
 
 
 def is_country(ref: str) -> bool:
-    """Whether the resolved party `ref` is a country: its dcid is under `country/`,
-    as Search's own catalogue counts countries. Search's `entity_type` is the
-    graph's type of the node and is absent where the graph states none, so it is
-    not read."""
+    """Whether `ref`'s dcid is under `country/`, as Search's catalogue counts countries.
+
+    Search's `entity_type` is not read, since it is absent where the graph states no type.
+    """
     return ref.startswith(_COUNTRY_PREFIX)
 
 
 def party_class(ref: str) -> PartyClass | None:
-    """The class of party (`PartyClass`) the resolved party `ref` is of, where its ref
-    shows it: `official` for a country (`is_country`), since Search's code index
-    classes a private provider by its OECD private donor code, none of which names a
-    country, and every other party it does not total or count as a residual as
-    official. `None` for any other party, whose class only Search's index states."""
+    """`official` for a country, and `None` for any other party, whose class only Search's index
+    states.
+
+    Search classes a private provider by its OECD donor code, none of which names a country.
+    """
     return "official" if is_country(ref) else None
 
 
-# The role column a `/v2` provider or recipient name fills.
 _PARTY_COLUMNS = {"provider": "origin", "recipient": "destination"}
-# The role column a `/v2` name of each kind fills where its `about` states the `where`
-# axis, the places a dataset's series are about or flow to.
+# The column a name on the `where` axis fills, the places a series is about or flows to.
 _WHERE_COLUMNS = {"recipient": "destination", "place": "observationAbout"}
 
 
 def name_column(name: Mapping[str, object], names: Sequence[object]) -> str | None:
-    """The role column `name`, one of a `/v2` part's `names`, fills: the column of the
-    axis its `about` states (`_about_column`), else the one another name of its kind
-    states, else the column of a provider or recipient; `None` for any other name
-    stating none.
+    """The role column `name` of a `/v2` part fills, `None` where nothing states it.
 
-    A member of a group the part reads in its place states no `about`
-    (`answer_groups`), and fills the column its group's words fill.
+    A member of a group read in its place states no `about`, and fills the column of its kind.
     """
     if column := _about_column(name):
         return column
@@ -71,9 +61,6 @@ def name_column(name: Mapping[str, object], names: Sequence[object]) -> str | No
 
 
 def _about_column(name: Mapping[str, object]) -> str | None:
-    """The role column of the axis `name`'s `about` (`axis:property`) states: a role
-    column itself, such as `origin`, or for the `where` axis the column a name of its
-    kind fills there (`_WHERE_COLUMNS`); `None` where it states no axis."""
     axis = (text(name.get("about")) or "").partition(":")[0]
     if axis == "where":
         kind = name.get("kind")
@@ -82,16 +69,10 @@ def _about_column(name: Mapping[str, object]) -> str | None:
 
 
 def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
-    """The named sets a `/v2` part reads as their members, keyed by the column they fill.
+    """The named sets a `/v2` part reads, by the column they fill.
 
-    Each group node a name's `member_of` states is one set, on the column its
-    members fill (`name_column`). Its `ref` is that node, and its `label` is the
-    label of the part's name for that node, else the node. A name stating `total_of`
-    is the total the dataset publishes for the group that node names, which may be
-    the name's own node; it is the set's `total`, and it makes the set even where no
-    member names it. The nodes of the names whose `member_of` is that node are its
-    `members`. A group the graph holds no node for states no `total_of` and no
-    `member_of`, and is no set here.
+    A `total_of` makes the set even where no member names it. A group with no graph node states
+    neither `total_of` nor `member_of`, and is no set here.
     """
     names = [name for name in sequence(part.get("names")) if isinstance(name, Mapping)]
     labels: dict[str, str | None] = {}
@@ -117,9 +98,6 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 
 
 def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
-    """The named sets a spec block states (`SelectedSource.groups`): those the `/v2`
-    part it keeps under `ANSWER_ENTRY_KEY` reads as their members (`answer_groups`),
-    none for a block keeping no part."""
     part = block.get(ANSWER_ENTRY_KEY)
     return answer_groups(cast(Mapping[str, object], part)) if isinstance(part, Mapping) else ()
 
@@ -127,10 +105,7 @@ def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 def block_wire_groups(
     block: Mapping[str, object], *, leaving_out: str | None = None
 ) -> tuple[ResolvedGroup, ...]:
-    """The named sets a spec block states (`block_groups`), each holding only what a
-    resubmit posts of it (`wire_groups`): its role, `label` and `ref`, skipping the set
-    on the role column `leaving_out`. Every other field keeps its default and is not
-    read. What this returns is for `wire_groups` alone."""
+    """The named sets of `block` with only the fields `wire_groups` posts."""
     return tuple(
         ResolvedGroup(role=group.role, label=group.label, ref=group.ref)
         for group in block_groups(block)
@@ -138,26 +113,20 @@ def block_wire_groups(
     )
 
 
-# The role column a whole over every donor or recipient leaves open, by
-# `harness.plan.model.requirements.WholeOf.axis`. A part and its whole are checked for containment
-# on these columns alone (`parties_outside`).
+# The column a whole over every donor or recipient leaves open. Containment is checked only on
+# these.
 WHOLE_COLUMNS: Mapping[str, str] = {"donor": "origin", "recipient": "destination"}
 
-# The prefix of the axis an identity key outside `IDENTITY_KEY_AXES` names (`identity_side`).
 _DECLARED_ROLE_AXIS = "role:"
 
-# A total holding a whole population can leave out this class of party and still
-# hold every party a part names. A residual names no party (`dfo_analysis_engine.vocabulary.place_type`).
+# A residual names no party, so a total leaving it out still has every party a part names.
 _NOT_A_PARTY_CLASS = "residual"
 
 
 class WholeSide(NamedTuple):
-    """What one dataset of a whole binds on one role column, for `parties_outside`.
+    """What one dataset of a whole binds on one role column.
 
-    `bound` are the parties it binds there, none where it leaves the column open.
-    `group` is the named set Search states there (`ResolvedGroup`), `None` where it
-    states none, and `readable` is false where it states one this release cannot
-    read (`block_groups` raises).
+    `readable` is false where it states a set this release cannot read.
     """
 
     bound: tuple[str, ...]
@@ -166,33 +135,19 @@ class WholeSide(NamedTuple):
 
 
 def identity_side(key: str) -> str:
-    """The axis a role column or a key of an identity's `entities` names
-    (`dfo_analysis_engine.vocabulary.place_type.IDENTITY_KEY_AXES`), so `origin`, `financingProvider` and
-    `creditor` are one axis. A key outside that table, such as a role dfo-apis
-    declares as `reporter`, is an axis of its own, `role:reporter`, compared only
-    with parties resolved under that same role. dfo-apis spells a role in letters,
-    digits and underscores alone, so the colon keeps a declared role named `place`
-    off the place axis."""
+    """The axis a role column names, `role:<key>` for a key dfo-apis declares.
+
+    Such a key is compared only under the same role. The prefix keeps one named `place` off the
+    place axis.
+    """
     return IDENTITY_KEY_AXES.get(key) or f"{_DECLARED_ROLE_AXIS}{key}"
 
 
 def open_side_column(axes: Iterable[OpenEntityAxis] | None, role: str) -> str | None:
-    """The role column of `axes`, the entity axes a spec block leaves open
-    (`SelectedSource.open_entity_axes`), on the side of the
-    flow `role` names, one row per party there; `None` where none is open there,
-    the block binding that side to a total, or where `role` names no side.
+    """The open role column of `axes` on the side of the flow `role` names, `None` where none is
+    open.
 
-    A whole (`harness.plan.model.requirements.WholeOf`) opening that side reads it open where Search
-    leaves it so, as the CRS does over every donor, and an aggregate sums it
-    (`harness.plan.checks.references.WholeSum`). Admission reads the axes off Search's block for the
-    whole's pin (`harness.agents.planner.submit.chain._whole_sums`, which sums the side where
-    route 5 states it summed it, `harness.plan.state.plan_slots.AlignedPin.whole`), and the
-    compiler and the whole's
-    coverage read them off the source the plan retrieves the whole from
-    (`harness.pipeline.compilation.checks.coverage.CoverageChecks._check_whole_sum`,
-    `harness.plan.model.requirements.whole_on_source`), which every answer for the whole's spec_id
-    states, whole request or not. Axes that were never read (`None`, a source recorded without the
-    field) say nothing of the side, and each reader decides what that means.
+    `None` for `axes`, a source recorded without the field, says nothing of the side.
     """
     side = flow_side(role)
     if side is None:
@@ -201,9 +156,6 @@ def open_side_column(axes: Iterable[OpenEntityAxis] | None, role: str) -> str | 
 
 
 def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
-    """What `source` binds on the role column `column`: the parties its definition's
-    identity binds on that axis (`identity_side`) and the named set it states there.
-    `None` where it records no identity, so nothing says what it binds."""
     if source.identity is None:
         return None
     entities = engine_view(source.identity).get("entities")
@@ -219,8 +171,6 @@ def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
 
 
 def stated_parties(source: SelectedSource, *, opened: Party | None = None) -> set[str]:
-    """The parties `source` states, on every column outside the side `opened`:
-    each entity's ref, and each set's ref, published total and registry id."""
     held: set[str] = {
         entity.ref
         for entity in source.entities
@@ -235,32 +185,10 @@ def stated_parties(source: SelectedSource, *, opened: Party | None = None) -> se
 def named_by_part(
     whole: SelectedSource, part: SelectedSource, *, opened: Party | None
 ) -> SelectedSource:
-    """`whole`, a source Search answered with no words, viewed with the name facts of
-    `part`, a source of the same parties Search answered in words, on the parties
-    `whole` keeps.
+    """`whole`, a source answered with no words, with the name facts of `part`, answered in words.
 
-    `whole` is a derived whole's source, viewed with its part's for each reader
-    (`harness.pipeline.compilation.state.sources_named_by_parts`), or a pin's source resolved again
-    by its identity and stored with the rows of the search that found it
-    (`harness.pipeline.translation.discovery.discover_source._recorded_source`,
-    `harness.pipeline.translation.discovery.discover_source._licensed_outcome`).
-
-    A source holds two kinds of fact: the parties its dataset binds (`entities`,
-    `groups`), which belong to its spec_id, and which ref a request's words mean
-    (`bound_refs`, `entity_refs`), which belong to a search's wording. A whole
-    takes its names from its part and its dataset from a request with no words
-    (`harness.agents.planner.reads.source_reads.compile_whole`), so its own source states the
-    parties and its part's states the names. The view keeps `whole`'s parties and adds,
-    after its own, each row of `part.bound_refs` and each `part.entity_refs` entry
-    with a ref among the parties `whole` states (an entity's ref, a set's ref,
-    published total or registry id) on a column outside the side `opened`, the side
-    the whole widens (`harness.plan.model.requirements.whole_side`). The whole's own facts take
-    precedence: a part row whose identity or words a row of the whole's binds, and a
-    part entry for a name the whole's `entity_refs` holds, are not carried. A part's
-    name for a party the whole does not state, as on the side it opens or a side
-    Search rebinds to other parties, is not carried either, and reads on the whole's
-    own source alone. The nodes of the members sums leave out (`left_out_nodes`) are facts
-    of the graph, so the part's are carried beside the whole's own.
+    `part`'s names are added only for parties `whole` states outside the side `opened`, since
+    elsewhere they would name parties it does not have. `whole`'s facts take precedence.
     """
     held = stated_parties(whole, opened=opened)
     bound = {key.casefold() for row in whole.bound_refs for key in (row.identity, row.text)}
@@ -283,17 +211,11 @@ def named_by_part(
 
 
 def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
-    """`copy`, the source of a dataset dfo-apis copied from `base`'s over another window
-    or scope option, with each named set `base` states on a role column `copy` states
-    no set on, where `copy` binds that set: an entity of `copy` on the column is the
-    set's ref, published total or registry id, or `copy`'s entities on the column are
-    exactly the set's members, or exactly the parties `base` read the set over there,
-    so a copy binding one member keeps no set.
+    """`copy`, a dataset dfo-apis copied from `base`'s, with each named set of `base` it still
+    binds.
 
-    A copy keeps its base's parties, but its describe answers no words: dfo-apis names
-    a published total by the total's own label ("DAC countries, total") and states its
-    group only where the graph holds a node for it. The set `base` was read with
-    ("DAC countries") names the same parties on the copy.
+    A copy's describe answers no words, so it names a total by the total's label. A copy binding one
+    member of a set keeps no set.
     """
     stated = {group.role for group in copy.groups}
     kept = [
@@ -308,8 +230,7 @@ def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
 
 
 def _binds_set(source: SelectedSource, group: ResolvedGroup) -> bool:
-    """Whether `source`'s entities on `group`'s column are `group`, by its ref, published
-    total or registry id, or as its members (`with_sets_of`)."""
+    """Whether `source` binds `group` by its ref, total or registry id, or as exactly its members."""
     refs = {entity.ref for entity in source.entities if entity.role == group.role}
     if refs & {key for key in (group.ref, group.total, group.group_id) if key}:
         return True
@@ -317,17 +238,11 @@ def _binds_set(source: SelectedSource, group: ResolvedGroup) -> bool:
 
 
 def _same_parties(copy: SelectedSource, base: SelectedSource, role: str) -> bool:
-    """Whether `copy` binds exactly the parties `base` binds on the role column `role`,
-    at least one (`with_sets_of`)."""
     held = {entity.ref for entity in copy.entities if entity.role == role}
     return bool(held) and held == {entity.ref for entity in base.entities if entity.role == role}
 
 
 class Containment(NamedTuple):
-    """The parties a part names on a role column that a whole shows are outside it
-    (`outside`), and those nothing shows are inside or outside (`unshown`)
-    (`parties_outside`)."""
-
     outside: tuple[str, ...] = ()
     unshown: tuple[str, ...] = ()
 
@@ -335,8 +250,6 @@ class Containment(NamedTuple):
 def _side_holds(  # noqa: PLR0911 -- one return per way a dataset shows what it holds
     whole: WholeSide, party: str, *, bound_is_exact: bool
 ) -> bool | None:
-    """Whether the dataset `whole` describes holds `party` on its column, `None` where
-    nothing shows it (`parties_outside`)."""
     if not whole.bound or party in whole.bound:
         return True
     if not whole.readable:
@@ -364,36 +277,12 @@ def parties_outside(
     part_readable: bool = True,
     bound_is_exact: bool,
 ) -> Containment:
-    """Whether a whole holds each party of `named`, the parties a part binds on one
-    role column. `whole` is each dataset the whole reads on that column, and the
-    whole holds a party one of them holds. `part_group` is the part's named set on
-    the column, and `part_readable` false where it states one this release cannot
-    read.
+    """Whether a whole has each party of `named`, the parties a part binds on one role column.
 
-    A dataset binding nothing on the column counts every party its dataset holds
-    there, so it holds every party the part names. One binding parties there holds
-    those it binds, and of a total it binds, the members Search lists for the group
-    naming it on the column (`ResolvedGroup.members`, DAC countries' total). A total
-    holding a whole population (`ResolvedGroup.whole_of`) holds every party of its
-    classes and no other. It holds the part's party where its ref shows it is of
-    one (`party_class`, a country official), and not where its ref shows another.
-    It holds a party whose ref shows no class where its classes are every class the
-    side publishes (`ResolvedGroup.side_classes`), residuals aside. Where the side
-    publishes another class, or Search states no classes for the side but
-    residuals, nothing here says which class that party is, so it is unshown. Any
-    other party is outside where Search lists the members of the total the dataset
-    binds there or reads its group as members, and unshown where the total it binds
-    states neither its members nor a whole class. Where the dataset states no group
-    there, a party it does not bind is outside where `bound_is_exact` says what it
-    binds is all it holds, as for a whole compiled from the part's own dataset, and
-    unshown otherwise, since a bound region holds countries no group lists. Where
-    its group is not readable, every party it does not bind is unshown.
-
-    A party of the part no dataset of the whole holds is read through the part's
-    own group where it is that group's total (the G7's). The whole holds that party
-    where it holds every member Search lists for the group, does not where one is
-    outside, and nothing shows it does where Search lists no members, or the part's
-    group is not readable.
+    A dataset binding nothing has every party. A party a population total's classes do not show is
+    `unshown`, unless the total covers every class the side publishes. With no group stated, an
+    unbound party is outside only when `bound_is_exact`, since a bound region has countries no group
+    lists. `part_readable` is false where the part states a group this release cannot read.
     """
 
     def holds(party: str) -> bool | None:
@@ -423,7 +312,6 @@ def parties_outside(
     return Containment(outside=tuple(outside), unshown=tuple(unshown))
 
 
-# What a whole-population total holds, by flow side and class of party.
 _WHOLE_OF_HOLDS: dict[tuple[str, PartyClass], str] = {
     ("origin", "official"): "all official donors",
     ("origin", "private"): "private donors",
@@ -433,10 +321,7 @@ _WHOLE_OF_HOLDS: dict[tuple[str, PartyClass], str] = {
 
 
 def _whole_scope(group: ResolvedGroup) -> str:
-    """What `group`'s whole-population total holds, and on the donor side the private
-    donors it leaves out when the source publishes some there (`side_classes`). A group
-    without `side_classes` says nothing it leaves out, since nothing says what the side
-    holds."""
+    """What `group`'s whole-population total covers, and the private donors it leaves out."""
     held = " and ".join(_WHOLE_OF_HOLDS.get((group.role, cls), cls) for cls in group.whole_of)
     if (
         group.role == "origin"
@@ -448,7 +333,6 @@ def _whole_scope(group: ResolvedGroup) -> str:
 
 
 def _whole_reading(group: ResolvedGroup, labels: Mapping[str, str]) -> str:
-    """The sentence saying `group` is read as the source's total for a whole population."""
     scope = _whole_scope(group)
     if group.total is None:
         return (
@@ -466,16 +350,7 @@ def _whole_reading(group: ResolvedGroup, labels: Mapping[str, str]) -> str:
 
 
 def total_reading(group: ResolvedGroup, labels: Mapping[str, str]) -> str | None:
-    """The sentence saying `group` is read as its published total, or `None` when it binds members.
-
-    `labels` maps a ref to its label, so the total party is named as the
-    source names it ("Africa, Total") where that differs from the set's
-    own name. A group with `whole_of` is read as the source's total for a
-    whole population ("Official Donors, Total, the total the source publishes
-    for all official donors (private donors are outside it)" where the source
-    publishes private donors), or as the sum of such totals when it names no
-    single party.
-    """
+    """The sentence saying `group` is read as its published total, or `None` when it binds members."""
     if group.whole_of:
         return _whole_reading(group, labels)
     if group.total is None:
@@ -505,21 +380,6 @@ class MembersAnswer(StrEnum):
 def members_reading(
     group: ResolvedGroup, *, answer: MembersAnswer | None, without: Sequence[str] = ()
 ) -> str | None:
-    """The sentence saying an answer reads `group` as its members, or `None` when it binds the total.
-
-    `answer` is how the answer reads the members, `None` when the column
-    the group sits on is not known. An answer combining the members leaves
-    out the residuals Search says the group's total counts beside them
-    (`ResolvedGroup.left_out`, "Africa, unallocated by country (DAC)"), named
-    as Search names them (`_left_out`). Where Search names none, as for a
-    set with no published total, the sentence names none.
-    Where Search says the source publishes its own figure for the group
-    (`ResolvedGroup.sum_differs`), a second sentence says that figure can
-    differ, after every answer's sentence but `EACH`'s, so the residuals' list
-    ends with the first. `without` names who a sum of the members leaves out on request,
-    which the first sentence then says and no published figure compares with, or which of
-    them an `EACH` answer lists no figure for.
-    """
     if group.reads_total:
         return None
     if without and answer is MembersAnswer.EACH:
@@ -550,13 +410,7 @@ def members_reading(
 
 
 def _left_out(group: ResolvedGroup) -> str:
-    """The clause naming what `group`'s members leave out of its published total,
-    empty where Search names nothing left out (`ResolvedGroup.left_out`).
-
-    On the recipient side the residuals are the money the data allocates to no
-    single country ("Africa, unallocated by country (DAC)"); on any other side
-    they are named as what the group's total counts beside its members.
-    """
+    """The clause naming what `group`'s members leave out of its published total, empty for none."""
     if not group.left_out:
         return ""
     what = (
@@ -568,13 +422,10 @@ def _left_out(group: ResolvedGroup) -> str:
 
 
 def wire_groups(groups: Sequence[ResolvedGroup]) -> dict[str, dict[str, str]]:
-    """`groups` as `resolved.entity_groups` states them, keyed by role column,
-    for a resubmit to post beside the identity they stand for (`groups`).
+    """`groups` as `resolved.entity_groups` states them, by role column, for a resubmit to post.
 
-    `total` is not posted. Search recomputes it from what the role binds,
-    and a server that predates the field refuses it. `group_id` is posted
-    where set: a set the graph holds no node for, read as its members, is
-    kept only through it, with the total its dataset publishes for it.
+    `total` is not posted, since Search recomputes it. `group_id` is, since a set with no graph node
+    is kept only through it.
     """
     return {
         group.role: {
@@ -595,7 +446,6 @@ def mapping(value: object) -> Mapping[str, object]:
 
 
 def identity(value: object) -> dict[str, JsonValue] | None:
-    """The envelope's identity document as the JSON object it is; `None` when there is none."""
     if not isinstance(value, Mapping):
         return None
     return cast(dict[str, JsonValue], dict(cast(Mapping[str, object], value)))

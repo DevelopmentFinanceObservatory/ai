@@ -1,6 +1,3 @@
-"""`frame_series_statistics` reads a retrieval's per-series statistics from the frame
-data-mcp registered for its version."""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +31,6 @@ _PROVENANCE = "provenance/ONEDAC2aBilateral"
 
 
 def _recorded_frame_rows() -> pa.Table:
-    """The recorded version's rows (its `preview`, which holds all three), with the
-    StatVar, the places and the facet its facts name."""
     preview: list[dict[str, Any]] = RECORDED_VERSION["preview"]
     count = len(preview)
     return pa.table(
@@ -52,7 +47,6 @@ def _recorded_frame_rows() -> pa.Table:
 
 
 async def _register(rows: pa.Table, ref: FrameRef) -> None:
-    """Hold `rows` as a canonical frame under `ref`, as data-mcp registers a version's."""
     data = io.BytesIO()
     pq.write_table(rows, data)
     frame = parse.frame_from_parquet_bytes(data.getvalue())
@@ -70,9 +64,7 @@ async def _register(rows: pa.Table, ref: FrameRef) -> None:
 
 
 async def test_the_recorded_versions_statistics_agree_with_a_hand_computed_table() -> None:
-    """France's net ODA to Kenya, 2020 to 2022, is one series: 161,984,925 in 2020, its
-    first and highest, falling to 41,989,796 in 2022, its latest and lowest, a change of
-    -119,995,129, or -74.078% of 2020. The version's own `series` figures say the same."""
+    """France's net ODA to Kenya: 161,984,925 in 2020 and 41,989,796 in 2022, or -74.078%."""
     retrieved = parse_retrieved(version_result(RECORDED_VERSION))
     await _register(_recorded_frame_rows(), retrieved.frame_ref)
 
@@ -120,7 +112,6 @@ async def test_the_recorded_versions_statistics_agree_with_a_hand_computed_table
 
 
 async def test_a_frame_the_store_does_not_hold_is_unusable() -> None:
-    """A version whose frame the store does not hold has no statistics to read."""
     retrieved = parse_retrieved(version_result(RECORDED_VERSION))
 
     with pytest.raises(StatisticsUnusableError):
@@ -128,8 +119,7 @@ async def test_a_frame_the_store_does_not_hold_is_unusable() -> None:
 
 
 async def test_a_frame_over_the_process_row_budget_is_unusable() -> None:
-    """The recorded version's three rows on a process that reads at most two at once
-    cannot be read by any later try, so the statistics are unusable."""
+    """The version has three rows and the process reads at most two, so no later try can read it."""
     retrieved = parse_retrieved(version_result(RECORDED_VERSION))
     await _register(_recorded_frame_rows(), retrieved.frame_ref)
     set_row_budget(RowBudget(max_rows=2))
@@ -143,8 +133,7 @@ async def test_a_frame_over_the_process_row_budget_is_unusable() -> None:
 async def test_a_store_read_past_the_step_deadline_is_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A store that does not answer within what remains of the step's budget, less the
-    margin, ends the read as unreachable before the step's own budget runs out."""
+    """The read ends within what remains of the step's budget, less the margin."""
 
     class _Stalled:
         async def open(self, ref: FrameRef) -> None:

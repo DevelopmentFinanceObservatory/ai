@@ -21,16 +21,13 @@ from evals.planner_entry.score_result import TRANSLATE_STAGE, ResultMatch, Verdi
 
 
 class PlannerTools(ToolSurface, Protocol):
-    """The tools a planner calls (`RecordedSurface`, or a live surface), listing in
-    `misses` each call it could not answer."""
+    """`misses` lists each call it could not answer."""
 
     misses: list[str]
 
 
 class TranslationSurface(PlannerTools, Protocol):
-    """What production's translation reads (`TranslationCalls`, or a live surface):
-    tools, the graph's resolve door and its node door. `misses` lists each call it
-    could not answer."""
+    """`misses` lists each call it could not answer."""
 
     async def resolve_entities(
         self, scope: Mapping[str, Sequence[str]]
@@ -40,8 +37,7 @@ class TranslationSurface(PlannerTools, Protocol):
 
 
 def run_from_record(record: Mapping[str, Any]) -> EntryRun:
-    """The `EntryRun` a record (`entry_record`) states, with no result match: the run a
-    later pass scores again. Its `sources` are empty, which no record holds."""
+    """Its `sources` are empty, which no record has, and it has no result match."""
     return EntryRun(
         inputs=record["inputs"],
         stop_reason=record["stop_reason"],
@@ -70,24 +66,15 @@ def run_from_record(record: Mapping[str, Any]) -> EntryRun:
     )
 
 
-# --- An arm's entry -----------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class EntrySurface:
-    """What an entry reads data through: `tools`, the planner's tool calls, and
-    `translation`, the calls production's translation makes on the planner's output.
-    `recorded_surface` answers both from a task's recording."""
-
     tools: PlannerTools
     translation: TranslationSurface
 
 
 @dataclass(frozen=True)
 class EntrySettings:
-    """What a run hands each entry besides its task: the model client (a live one
-    when `None`), the arm's request edits (`RequestEdit`), the eval's time limit per
-    entry, and the reader of the provider scope the user's words state."""
+    """`client` is a live one when `None`, and `timeout_s` bounds each entry."""
 
     client: Client | None = None
     edits: tuple[RequestEdit, ...] = ()
@@ -99,35 +86,12 @@ class EntrySettings:
 class EntryRun:
     """One finished entry of any arm, in the terms every arm shares.
 
-    `output` is what the arm's planner produced, as JSON, read by no code here.
-    `plan` is the production plan the output became, as JSON, whole: after
-    translation when it ran, its workflow and dataset requirements included, which
-    is what a `ResultScorer` runs. `compiled` says whether translation compiled it
-    into a workflow; it is `None` when nothing was translated, or when the
-    translation missed an answer (`translation_misses`) or raised
-    (`translation_error`), so a refusal cannot be told from a gap in the surface.
-    `plan_calls` is how many times the arm's planner called its plan tool, however
-    that tool is named: the figure `decide.py` holds against its limit. `first_outcome`
-    and `first_refusal` are the outcome of the first plan the planner offered
-    (`ok`, or what refused it) and, when it was refused, the refusal's code; both are
-    `None` when it offered none. `stop_reason` is the ending the refusal tasks are
-    scored on (`score_result.expected_ending`). `faults` are what dev did to the entry's
-    calls, by stage (`draft`, `translate`, `execute`), filled by a run against dev
-    (`live_surface.FaultWatch`) for the record. `draft_s` is the seconds from the
-    entry's start to its plan's recording, `wall_s` to its end; `snapshot` is the
-    session state its plan was translated from, which translates it again
-    (`translate_snapshot`), for an arm whose plan is translated. `definitions` are the
-    arguments of each definition the entry registered on dev (`live_surface.FaultWatch`),
-    which a later process registers again before it runs the plan.
-    `calls` holds one dict per generation, with its prompt, cached, output and
-    thinking tokens and latency (`Probe.calls`). `result_match` is filled by a
-    `ResultScorer` once the run ends. `fields` are the record fields of the arm's own
-    planner (`minimal_entry.minimal_fields` for the served one); they may not reuse a field every
-    record holds. `sources` are the spec blocks on record for the sources the plan's
-    workflow reads (`house_policy.plan_sources`), which no record holds;
-    `departures` are the choices among them that depart from Search's default with
-    no licence in the task's words (`house_policy.departures`), filled once the run
-    ends where Search's reader can be reached, else `None`.
+    `plan` is the production plan as it left translation, or as recorded when none ran. `compiled`
+    is `None` when nothing was translated or translation missed an answer or raised, since a refusal
+    cannot then be told from a gap in the surface. `first_outcome` is `None` when the planner
+    offered no plan. `snapshot` is the session state that translates the plan again. `definitions`
+    are registered again by a later process before it runs the plan. `fields` may not reuse a field
+    every record has. `departures` is `None` where Search's reader cannot be reached.
     """
 
     inputs: str
@@ -160,9 +124,6 @@ class EntryRun:
 
 
 class Entry(Protocol):
-    """An arm's planner entry: one run of `task` over `recording`, reading data through
-    `surface`, under the run's `settings`."""
-
     async def __call__(
         self,
         task: Task,
@@ -173,29 +134,18 @@ class Entry(Protocol):
     ) -> EntryRun: ...
 
 
-# Scores a finished run's result against its task's reference results
-# (`score_result.result_scorer`).
 type ResultScorer = Callable[[Task, EntryRun], Awaitable[ResultMatch]]
 
 
 @dataclass(frozen=True)
 class Attempt:
-    """One entry of any arm, in the terms its record is read from (`attempt_run`), so
-    every arm's record fields come of one reading.
+    """One entry of any arm, in the terms its record is read from.
 
-    `recorded` is the plan on record as the entry's final translation read it, `None`
-    when the entry ended with no plan standing, and `translated` the plan as that
-    translation left it, `None` when it raised or did not run. `translates` says
-    whether the arm translates its plan at all. `translation`, `translation_s`,
-    `translation_error`, `translation_misses` and `snapshot` are the final
-    translation's answer, seconds, fault, unanswered calls and the session state it
-    read. `draft_s` is the seconds to the plan's recording, `None` where none was
-    recorded. `proposals` holds one entry per call of the arm's plan tool: what
-    admission was sent and answered (`proposals`); for a call refused before
-    admission, the outcome and code admission gives arguments it refuses; `None` for
-    a call cut off before it answered. `ending` is how an entry that recorded no plan, raised nothing
-    and did not time out ended. `fields` are the arm's own record fields
-    (`EntryRun.fields`), beside those `attempt_run` reads.
+    `recorded` is the plan as the final translation read it, `None` when none stands, and
+    `translated` as that translation left it, `None` when it raised or did not run. `proposals` has
+    one entry per call of the plan tool: `None` for a call cut off before it answered, and the
+    outcome and code admission gives arguments it refuses for one refused before admission. `ending`
+    is how an entry that recorded no plan, raised nothing and did not time out ended.
     """
 
     inputs: str
@@ -224,17 +174,7 @@ class Attempt:
 
 
 def attempt_run(attempt: Attempt) -> EntryRun:
-    """`attempt` in the terms every arm shares (`EntryRun`). `plan` is the plan as
-    the final translation left it, else as it was recorded; `accepted` says a plan
-    was recorded. `compiled` is `None` where no plan was recorded, the arm translates
-    none, or the translation missed an answer or raised. `plan_calls` counts the plan
-    tool's calls, and `first_outcome` and `first_refusal` read the first one's
-    proposal, `None` where it was cut off before it answered. `plan_kinds` and the period
-    reductions read the recorded plan.
-
-    Raises:
-        ValueError: If `attempt.fields` holds a field this reads.
-    """
+    """Raises `ValueError` if `attempt.fields` has a field this reads."""
     recorded, translated = attempt.recorded, attempt.translated
     plan = translated or recorded
     first = attempt.proposals[0] if attempt.proposals else None
@@ -304,25 +244,18 @@ def attempt_run(attempt: Attempt) -> EntryRun:
     )
 
 
-# --- The record of one run -----------------------------------------------------------
-
-# The value of the record field and fingerprint key `planner_runner`, which stored
-# baselines carry.
+# Stored baselines have this value in `planner_runner`, so a change stops them from pairing.
 PLANNER_RUNNER = "pydantic_ai"
-# A summary reads records of this schema alone, so a stored baseline of another
-# does not pair. Schema 8 names the planner's own fields plainly, where schema 7 put
-# `minimal_` before each (`replay_drafts._field`).
+# A summary reads records of this schema alone, so a stored baseline of another does not pair.
+# Schema 8 names the planner's fields plainly, where schema 7 put `minimal_` before each.
 RECORD_SCHEMA = 8
 
 
 def period_reductions(plan: Plan) -> list[dict[str, Any]]:
-    """Each step of `plan` that turns several years into one figure, with those years
-    and whether `propose_plan` refuses it.
+    """Each step of `plan` that turns several years into one figure, and whether it is refused.
 
-    Both readings are `harness.plan.model.plan.unstated_period_reductions`, the rule `propose_plan`
-    enforces at a first entry: once on the plan with no ask marked across years and no
-    licence, which reports every reduction, and once on the plan as it stands, which
-    reports those it refuses.
+    The rule `propose_plan` enforces is read twice: on the plan with no ask marked across years and
+    no licence, which reports every reduction, and on the plan as it stands.
     """
     refused = {gap.step_id for gap in unstated_period_reductions(plan)}
     unmarked = plan.model_copy(update={"asks_across_years": (), "period_licences": ()})
@@ -338,23 +271,17 @@ def period_reductions(plan: Plan) -> list[dict[str, Any]]:
 
 
 def plan_period_reduction(reductions: Sequence[Mapping[str, Any]]) -> PeriodReduction:
-    """What a plan holding `reductions` (`period_reductions`) does with its years:
-    unstated when the rule refuses any, else across years when it holds one."""
+    """Unstated when the rule refuses any reduction, else across years when there is one."""
     if any(reduction["refused"] for reduction in reductions):
         return PeriodReduction.UNSTATED
     return PeriodReduction.ACROSS_YEARS if reductions else PeriodReduction.NONE
 
 
 def record_period_reduction(record: Mapping[str, Any], task: Task) -> PeriodReduction | None:
-    """What the accepted plan of `record`, a run of `task`, does with its years, or
-    `None` when it accepted none or its plan fails to validate.
+    """`None` when `record` accepted no plan or its plan fails to validate.
 
-    A record without `period_reduction` holds a plan with no ask
-    marked across years, since the revision that wrote it had no mark. Its plan is read
-    with the asks `task` marks, the marks the orchestrator hands a run, so a stored
-    baseline is scored on the same asks as the arm.
-    A stored plan that `Plan` refuses to validate is not read; `summarise` counts it
-    as an accepted plan that misses its task's years.
+    A record without `period_reduction` predates the across-years mark. Its plan is read with the
+    asks `task` marks, so a stored baseline is scored on the same asks as the arm.
     """
     if (kept := record.get("period_reduction")) is not None:
         return PeriodReduction(kept)
@@ -370,10 +297,9 @@ def record_period_reduction(record: Mapping[str, Any], task: Task) -> PeriodRedu
 
 
 def _stop_reason(*, error: str | None, recorded: bool, timed_out: bool, ending: str) -> str:
-    """How the entry ended: `error`, `accepted`, `timeout` (the eval's own limit), or
-    `ending`, how an entry that recorded no plan ended (`Attempt.ending`), in that
-    order. An error wins over a recorded plan: a step that raised, or a state the turn
-    store refused, fails the served turn, so the plan never reaches the user."""
+    """An error wins over a recorded plan: a step that raised, or a state the turn store refused,
+    fails the served turn, so the plan never reaches the user.
+    """
     if error is not None:
         return "error"
     if recorded:
@@ -383,7 +309,6 @@ def _stop_reason(*, error: str | None, recorded: bool, timed_out: bool, ending: 
     return ending
 
 
-# The fields every record holds, whatever its arm.
 _SHARED_FIELDS = frozenset(
     {
         "schema",
@@ -435,21 +360,11 @@ def entry_record(
     experiment: str,
     treatment: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """One run's JSON record: what the planner did, what it cost, and how it ended.
+    """One run's JSON record.
 
-    `treatment` is what every arm of a comparison has to share besides the arm
-    itself (`run.treatment`): the surface it read, the recording set, whether stale
-    recordings were let through, and the UTC day it ran. `decide.py` refuses arms
-    whose records differ on it.
-
-    `experiment` identifies the treatment the run had (`run.experiment`), so a resumed
-    run directory never mixes two, and `planner_runner` holds `PLANNER_RUNNER`. The
-    fields of the arm's own planner (`EntryRun.fields`, `minimal_entry.minimal_fields` for the served
-    one) sit beside those every arm writes. `result_match` is `None` until a scorer
-    (`ResultScorer`) has read the run.
-
-    Raises:
-        ValueError: If `run.fields` reuses a field every record holds.
+    `treatment` is what every arm of a comparison has to share, and `decide.py` refuses arms whose
+    records differ on it. `experiment` keeps a resumed run directory from mixing two treatments.
+    Raises `ValueError` if `run.fields` reuses a field every record has.
     """
     if clash := sorted(set(run.fields) & _SHARED_FIELDS):
         raise ValueError(f"the arm's own fields reuse {clash}")
@@ -473,8 +388,8 @@ def entry_record(
         "faults": run.faults,
         "definitions": run.definitions,
         "draft_s": round(run.draft_s if run.draft_s is not None else run.wall_s, 3),
-        # Kept only for a cell left unscored on its translation, which a later pass
-        # runs again from it.
+        # Kept only for a cell left unscored on its translation, which a later pass runs again from
+        # it.
         "translation_snapshot": (
             run.snapshot
             if run.result_match is not None

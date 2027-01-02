@@ -1,5 +1,3 @@
-"""`refusal_code` reads the code from the refusal envelope."""
-
 from __future__ import annotations
 
 import logging
@@ -455,8 +453,7 @@ class _Entries(BaseModel):
 
 
 def test_render_validation_errors_past_the_cap_count_them_and_name_their_types() -> None:
-    # `_Entry` has 6 required fields, so four empty entries fail 24, past the cap of
-    # 20: no field is named and none is said to be the rest.
+    # Four empty entries fail 24 required fields, past the cap of 20, so no field is named.
     with pytest.raises(ValidationError) as exc_info:
         _Entries.model_validate({"entries": [{}] * 4})
 
@@ -521,8 +518,7 @@ def test_a_shape_mismatch_states_a_count_and_logs_the_field_paths(
     model: type[BaseModel] | None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The field paths concern the upstream response, so the detail a caller reads
-    counts them and the log keeps them, with or without the model to render them."""
+    """The field paths concern the upstream response, so they go to the log."""
     with pytest.raises(ValidationError) as exc_info:
         _Entries.model_validate(payload)
 
@@ -562,7 +558,6 @@ def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
         ("rate_limited", 76_523, "stop"),
         ("service_unavailable", 3_600, "stop"),
         ("service_unavailable", None, "retry"),
-        # Minutes before midnight the allowance is as spent as at noon.
         ("allowance_exhausted", 120, "stop"),
     ],
 )
@@ -595,8 +590,6 @@ def test_a_build_too_large_for_an_anonymous_caller_still_asks_for_a_narrower_one
     assert relayed_problem(problem).action == "fix"
 
 
-# dfo-apis' own words for two refusals a corrected call gets past, each ending in what to
-# change: `dfo_data_tools.materialise.facets.facets` and `dfo_apis.v2.derive`.
 _SCOPE_TOO_BROAD = (
     "the request's entity-scope groups would probe 48000 stat_var/entity pairs, over the cap "
     "of 20000; a member that binds no place counts every place where it holds data, so name "
@@ -629,7 +622,6 @@ def test_a_relayed_detail_keeps_the_instruction_it_ends_in(
 
 def test_a_relayed_problem_caps_its_detail_and_its_labels_apart() -> None:
     offered = {"relation": "edit", "label": "x" * 5_000, "ask": {"question": "y" * 5_000}}
-    # The second alternative is outside the contract, which relaying leaves as it is.
     problem = v2_problem(
         {
             "type": "about:blank",

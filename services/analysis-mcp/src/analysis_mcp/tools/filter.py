@@ -1,5 +1,4 @@
-"""The signature and docstring of the `filter` tool. `verbs.filter_verb` registers them
-and computes each call on dfo-apis' analysis runner, so this body never runs."""
+"""The signature and docstring of the `filter` tool. dfo-apis computes it, so this body never runs."""
 
 from __future__ import annotations
 

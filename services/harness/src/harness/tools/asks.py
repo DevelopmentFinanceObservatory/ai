@@ -84,12 +84,12 @@ class AskedOutput(BaseModel):
     across_years: bool = Field(
         default=False,
         description=(
-            "true when the user asked for this output as one figure, or one ranking, taken "
-            'across several years: a total, an average, a peak or a low over them ("the '
-            'total between 2015 and 2022", "in total, over all years", "the year aid '
-            'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a change, growth or drop between two years, even beside each year's "
-            "figure, for a figure for each year and for one year, and for a total or a "
+            "true when the user asked for this output as one figure, or one ranking, that "
+            'adds up or averages several years ("the total between 2015 and 2022", "in '
+            'total, over all years"). It permits the plan to combine the years and requires '
+            "nothing. Leave it false for the year a figure was highest or lowest, which its "
+            "yearly figures show, for a change, growth or drop between two years, even beside "
+            "each year's figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),
@@ -98,23 +98,19 @@ class AskedOutput(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _bare_text(cls, value: Any) -> Any:
-        """Read an ask sent as its text alone as one with no parties."""
+        """An ask may be sent as its text alone."""
         return {"text": value} if isinstance(value, str) else value
 
     @field_validator("by")
     @classmethod
     def _country_named_once(cls, by: list[BreakdownWord]) -> list[BreakdownWord]:
-        """Drop `country` beside a receiving word, the same party (`without_repeated_country`)."""
+        """`country` beside a receiving word is the same party."""
         return list(without_repeated_country(by))
 
     @model_validator(mode="after")
     def _one_party_a_side(self) -> AskedOutput:
-        """Refuse a `by` holding two words for one side of a flow.
-
-        One ask is one output, whose flow has one party on each side, so
-        "donor" beside "creditor" lists the parties of two flows, each an
-        ask of its own. `over` may hold both: it totals, and the plan
-        checks each word on its own (`harness.plan.model.asks.AskBreakdown`).
+        """Refuse a `by` with two words for one side of a flow. "donor" beside "creditor" lists the
+        parties of two flows, each an ask. `over` may have both, since it totals.
         """
         if shared := words_for_one_party(self.by):
             raise ValueError(
@@ -126,13 +122,8 @@ class AskedOutput(BaseModel):
 
     @model_validator(mode="after")
     def _listed_or_totalled(self) -> AskedOutput:
-        """Refuse a party the ask both lists one by one and totals across.
-
-        One ask is one output, whose flow has one party on each side, so two
-        words on one side name one party (`harness.plan.terms.parties.same_party`):
-        `by: ["donor"]` beside `over: ["creditor"]` lists and totals the
-        giving party, and `by: ["country"]` beside `over: ["recipient"]` the
-        receiving one (`harness.plan.terms.parties.flow_word`).
+        """Refuse a party the ask both lists and totals across. Two words on one side name one
+        party, so `by: ["donor"]` beside `over: ["creditor"]` is refused too.
         """
         by = [flow_word(word) for word in self.by]
         listed = [
@@ -149,11 +140,9 @@ class AskedOutput(BaseModel):
 
 
 def asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
-    """The refusal of a `plan` call whose `asks` list none or break the
-    planner's limits (`harness.plan.model.requirements.MAX_PLAN_ASKS`, `MAX_ASK_CHARS`), or None.
-
-    A plan held to no asks has no ask to license combining a step's years
-    (`harness.plan.model.plan.Plan.period_licences`), so a brief lists at least one."""
+    """A `plan` call lists at least one ask, since a plan held to none has no ask to license
+    combining a step's years.
+    """
     problems = []
     if not asks:
         problems.append("asks lists no outputs: list each output the user asked for")
@@ -185,24 +174,16 @@ def asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
 def breakdowns_missing(
     call: OrchestratorCall, asks: Sequence[AskedOutput]
 ) -> dict[str, Any] | None:
-    """The refusal of a `plan` call whose asks leave out a party this turn's search held open, or None.
+    """The refusal of a `plan` call whose asks leave out a party this turn's search held open, in
+    `by` or in `over`, or `None`.
 
-    A party a settled reading asked to hold open (`SearchReading.open_roles`)
-    is one the user asked to see one by one or to total across, so some ask
-    names it in `by` or in `over`. The turn's readings are of different
-    sources, so a `PARTY_ROLES` word keeps its kind of flow: only that word
-    names it, and a turn that held "donor" open for aid and "creditor" open
-    for debt needs an ask naming each. A role column, held open by a word
-    naming a side alone (`harness.plan.terms.parties.open_party`), is named by any word
-    on its side (`harness.plan.terms.parties.same_party`): a reading that held `origin`
-    open is answered by `by: ["creditor"]`. Each ask by `country` names one receiving
-    party no ask names in its own word, so it names none where the readings held more
-    of them than there are such asks.
-    The refusal names the party as
-    its reading does (`_held_party_repair`), under `party` in its `invalid`
-    entry. The refusal counts against the turn's
-    invalid-call budget (`invalid_arguments`), so a model that disputes it
-    cannot call again without end.
+    Only the same word names a `PARTY_ROLES` party, since "donor" open for aid and "creditor" open
+    for debt are different flows, while any word on its side names a role column. An ask by
+    `country` names one receiving party, so it names none where more are open than there are such
+    asks.
+
+    The refusal counts against the invalid-call budget, so a model that disputes it cannot call
+    again without end.
     """
     named = [role for ask in asks for role in (*ask.by, *ask.over)]
     held: dict[str, str] = {}
@@ -234,8 +215,7 @@ def breakdowns_missing(
     return invalid_arguments(call, "plan", problems) if problems else None
 
 
-# Added where an ask by `country` leaves out the party giving the flow: adding that
-# party beside `country` would list every pair of the two.
+# Adding the party giving the flow beside `country` would list every pair of the two.
 _NOT_THE_COUNTRY = (
     '. "country" names the side receiving the flow, so where that ask lists each party '
     'giving it, put the party in place of "country"'
@@ -243,12 +223,8 @@ _NOT_THE_COUNTRY = (
 
 
 def _held_party_repair(role: str) -> str:
-    """What a `plan` call adds to its asks to name `role`, a party a search reading held open.
-
-    A `PARTY_ROLES` word is the party to add. A role column
-    (`harness.plan.terms.parties.open_party`) holds a different party in each kind of
-    flow, so the repair lists the column's parties
-    (`harness.plan.terms.parties.column_party_roles`) for the one this flow has.
+    """What to add to the asks to name `role`. A role column has a different party in each kind of
+    flow, so the repair lists them all.
     """
     parties = column_party_roles(role).split("/")
     if len(parties) == 1:
@@ -276,15 +252,16 @@ class LeftOutPart(BaseModel):
     @field_validator("text", "why")
     @classmethod
     def _stated(cls, value: str) -> str:
-        """The words as the card quotes them, cut to an ask's length. Blank ones are refused."""
+        """Cut to an ask's length. Blank words are refused."""
         if not (words := value.strip().rstrip(".")):
             raise ValueError("say it in words")
         return cut_user_text(words, MAX_ASK_CHARS)
 
 
 def parts_left_out(state: SessionState, parts: Sequence[LeftOutPart]) -> list[LeftPart]:
-    """Each of `parts` with why: what search answered for the variable it names, where the
-    turn's newest reading of those words found no data, else the call's own reason."""
+    """Each part with why: Search's reason where the turn's newest reading of those words found no
+    data, else the call's reason.
+    """
     newest = {
         reading.text.strip().casefold(): reading
         for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
@@ -300,8 +277,9 @@ def parts_left_out(state: SessionState, parts: Sequence[LeftOutPart]) -> list[Le
 
 
 def _search_reason(reading: SearchReading | None) -> str | None:
-    """Why `reading` has no series, `None` where it found one. A part Search could not read
-    (`category` `unresolved`) says nothing of what DFO holds."""
+    """`None` where the reading found a series, or where Search could not read the part, which says
+    nothing of what DFO has.
+    """
     if reading is None or reading.status not in ("no_data", "unsupported"):
         return None
     if reading.category == "unresolved":
@@ -320,7 +298,6 @@ def _search_reason(reading: SearchReading | None) -> str | None:
 
 
 def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
-    """The parties each ask lists in `by` and totals across in `over`, by number, for the asks that name any."""
     return [
         AskBreakdown(
             ask=number, by=tuple(dict.fromkeys(ask.by)), over=tuple(dict.fromkeys(ask.over))
@@ -331,14 +308,11 @@ def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
 
 
 def asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
-    """The numbers of the asks that set `across_years`."""
     return [number for number, ask in enumerate(asks) if ask.across_years]
 
 
 def _named_spec_ids(call: OrchestratorCall) -> set[str]:
-    """Every spec_id this turn's search results named: each part's own and each
-    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count a part's result
-    offers (`measure_choice`)."""
+    """Every `spec_id` this turn's search results named, candidates and other counts included."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     named = set(specs)
     for block in specs.values():
@@ -349,7 +323,6 @@ def _named_spec_ids(call: OrchestratorCall) -> set[str]:
     return named
 
 
-# The questions one `ask_user` call may put to the user in one pause.
 MAX_ASK_QUESTIONS = 3
 
 
@@ -360,20 +333,13 @@ def _questions_refusal(
     measures: Mapping[str, str | None] | None = None,
     units: Sequence[UnitAsk | None] = (),
 ) -> dict[str, Any] | None:
-    """The refusal of an `ask_user` call that asks no question or more than
-    `MAX_ASK_QUESTIONS`, asks a question with no option, asks the unit of a
-    part that is none of `parts`, the spec_ids of the readings whose prices
-    are open (`harness.turn.slots.units.open_parts`), asks one part's unit, or
-    the units of two parts measuring the same thing over other windows
-    (equal `measures`, `harness.cards.units.price_decisions.part_key`), in two
-    questions, asks a unit no currency serves in both prices for the parts
-    it covers (`units`, `harness.turn.slots.asks.unit_asks`), offers a spec_id
-    no search result this turn named (`_named_spec_ids`), or offers one
-    spec_id on two options of the call, or lets the user tick several
-    (`AskQuestion.multi_select`) of options that carry a spec_id or of a unit
-    question; None when it asks well. `questions`
-    hold the options a unit question is given
-    (`harness.turn.slots.asks.prices_question`)."""
+    """What is wrong with an `ask_user` call, or `None`.
+
+    `parts` are the readings whose prices are open. `measures` group those of the same thing over
+    other windows, whose unit may be asked only once. `units` are the offers, `None` where no
+    currency serves the parts in both prices. `questions` must already have the options a unit
+    question is given.
+    """
     options = [option for question in questions for option in question.options]
     spec_ids = [option.spec_id for option in options if option.spec_id is not None]
     problems = []
@@ -443,12 +409,9 @@ def _questions_refusal(
 
 
 def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, Any]:
-    """Record `action` as the turn's pending action, unless one is pending.
-
-    A recorded action ends the agent's run on the call, which waits deferred
-    for its hand-back (`harness.agents.orchestrator.agent`): the planner's result or the
-    user's answer becomes the call's result. The refusal of a second hand-off
-    goes back to the model.
+    """Record `action` as the turn's pending action, or refuse a second hand-off. A recorded action
+    ends the agent's run on the call, which waits deferred for the planner's result or the user's
+    answer.
     """
     pending = pending_action(call.state)
     if pending is not None:
@@ -465,11 +428,9 @@ def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, 
 
 
 def removal_reply(answer: Mapping[str, Any]) -> str | None:
-    """The reply to a turn whose only call was `remove_cards`, written from
-    the call's `answer`: each card taken off and each pinned card kept, by
-    title, and how the user unpins a kept one. None for an answer that holds
-    anything else (a refusal, `already_off`, `not_in_conversation`) or names
-    no card, which the model answers instead."""
+    """The reply to a turn whose only call was `remove_cards`, or `None` for an answer with anything
+    besides removed and pinned cards, which the model answers instead.
+    """
     if not answer.keys() <= REMOVAL_KEYS:
         return None
     removed = answer.get("removed") or []
@@ -495,8 +456,6 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
 
 
 def build_ask_user(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `ask_user` tool over `ctx`."""
-
     def ask_user(questions: list[AskQuestion], call: OrchestratorCall) -> dict[str, Any]:
         """Ask the user one to three questions before going on, with the likely
         answers to each. The user sees them together in one pause and answers

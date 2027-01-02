@@ -1,5 +1,3 @@
-"""The call limit of the combined server (`CallLimit`) over a resource read."""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +12,7 @@ _URI = "skill://dfo-faq/SKILL.md"
 
 
 async def test_a_stalled_resource_read_is_stopped_at_the_limit() -> None:
-    """The read is cancelled at the limit, and its error says when to read it again."""
+    """Its error says when to read it again."""
     cancelled: list[str] = []
     server = FastMCP("resources", middleware=[CallLimit(limit_s=0.05)])
 

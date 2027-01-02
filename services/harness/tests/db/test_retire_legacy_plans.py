@@ -1,9 +1,5 @@
-"""`harness.db.retire_legacy_plans` over conversations an earlier release stored.
-
-Each conversation is `test_plan_rewrite`'s seeded one, written as the earlier
-writers stored it (`tests.support.db.legacy_plans.store_legacy`): every plan in one legacy
-form, keyed and hashed by its own revision, and, for the forms that reached
-run submissions, each submission too.
+"""`harness.db.retire_legacy_plans` over conversations whose every plan is in one legacy form, keyed
+and hashed by its revision.
 """
 
 from __future__ import annotations
@@ -49,8 +45,6 @@ from ..support.studio.store_clock import StoreClock
 
 type _Json = dict[str, Any]
 
-# Each legacy form, whether it reached run submissions, and the cause it is
-# retired for.
 _FORMS: Final = [
     pytest.param(bound_refs_as_a_map, True, "bound_refs_map", id="bound refs as a map"),
     pytest.param(whole_over_the_sector, True, "sector_whole", id="sector whole"),
@@ -62,7 +56,6 @@ _FORMS: Final = [
 async def _retire(
     engine: AsyncEngine, mode: Mode, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
-    """Run `mode`; returns its status, its summary line and its conversation lines."""
     out, ids = io.StringIO(), io.StringIO() if mode is Mode.COUNT else None
     status = await retire_legacy_plans.run(
         engine, mode=mode, time_sql=StoreClock.SQL, out=out, ids=ids, **kw
@@ -74,8 +67,6 @@ async def _retire(
 
 
 async def _rows(engine: AsyncEngine) -> dict[str, dict[str, _Json]]:
-    """Every row of every table the rewrite reads, keyed by its key, version and
-    `updated_at` left out."""
     rows: dict[str, dict[str, _Json]] = {}
     async with engine.connect() as conn:
         for table in plan_rewrite.TABLES:
@@ -169,8 +160,6 @@ async def test_a_mixed_conversation_passes_the_rewrite_once_its_legacy_plans_are
     submission: bool,
     cause: str,
 ) -> None:
-    # The conversation holds a plan a later turn stored in this release's form
-    # beside its legacy ones.
     seeded = await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, legacy, submission=submission)
     readable = Plan.model_validate(entry_naming("rank")["plan"])
@@ -211,7 +200,6 @@ async def _spoil_a_spec_digest(engine: AsyncEngine, pk: int) -> None:
 
 
 async def _pause_on_its_card(engine: AsyncEngine, pk: int) -> None:
-    """Store the turn paused on the approved plan's card, offered again."""
     plan = Plan.model_validate(entry_naming("sum_of")["plan"]).approve(at=APPROVED_AT)
     card = to_json_param(plan_card(plan, summary="Total aid"))
     async with engine.begin() as conn:
@@ -226,7 +214,6 @@ async def _pause_on_its_card(engine: AsyncEngine, pk: int) -> None:
 
 
 async def _keep_another_copy(engine: AsyncEngine, pk: int) -> None:
-    """Keep the turn's plan under a state key the retire does not clear."""
     async with engine.begin() as conn:
         cursors = await conn.execute(
             text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
@@ -240,9 +227,9 @@ async def _keep_another_copy(engine: AsyncEngine, pk: int) -> None:
 
 
 async def _name_the_readable_plan(engine: AsyncEngine, pk: int) -> None:
-    """Store two plans in this release's form, the second's question naming the
-    first's revision prefix. No current target moves either, and any target that
-    moves the first changes the second's hashed text without its map."""
+    """The second plan's question names the first's revision prefix, so a target that moves the
+    first changes the second's hashed text without its map.
+    """
     named = Plan.model_validate(entry_naming("rank")["plan"])
     naming = copy.deepcopy(entry_naming("compare")["plan"])
     naming["question"] += f" (revises plan {plan_revision(named)[:12]})"
@@ -252,8 +239,7 @@ async def _name_the_readable_plan(engine: AsyncEngine, pk: int) -> None:
 
 
 def _bound_refs_as_text(value: _Json) -> _Json:
-    """`value` with each source's `bound_refs` one string, which `Plan` refuses
-    where `bound_refs_as_a_map` is refused, in a shape no release stored."""
+    """In this shape, which no release stored, `Plan` refuses each source's `bound_refs`."""
     legacy = bound_refs_as_a_map(value)
     for source in legacy["workflow"]["sources"]:
         if isinstance(refs := source.get("bound_refs"), dict):
@@ -262,8 +248,6 @@ def _bound_refs_as_text(value: _Json) -> _Json:
 
 
 async def _close_beside_a_readable_plan(engine: AsyncEngine, pk: int) -> None:
-    """Close each turn while its node input held its legacy plan beside a plan in
-    this release's form."""
     readable = Plan.model_validate(entry_naming("rank")["plan"]).model_dump(mode="json")
     async with engine.begin() as conn:
         cursors = await conn.execute(
@@ -286,7 +270,6 @@ async def _no_change(engine: AsyncEngine, pk: int) -> None:
 
 
 async def _compact_the_state(engine: AsyncEngine, pk: int) -> None:
-    """Store each turn's state compact, as no writer of the column writes it."""
     async with engine.begin() as conn:
         cursors = await conn.execute(
             text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
@@ -364,8 +347,8 @@ async def test_a_conversation_the_retire_refuses_is_left_whole(
     left: str,
     found: str,
 ) -> None:
-    # The second conversation could be retired, but the first one left stops
-    # the run before it writes anything.
+    # The first conversation stops the run before it writes anything, so the second, which could be
+    # retired, is not.
     seeded = await seed(pg_engine, clock, "conversation-1")
     retired = await seed(pg_engine, clock, "conversation-2")
     if before_legacy:
@@ -392,12 +375,10 @@ def _card(plan: Plan) -> _Json:
 
 
 def _amend_with_answer(plan: Plan) -> _Json:
-    """`approve`'s input to `amend` for an answer that approves nothing."""
     return {"plan": plan.model_dump(mode="json"), "answer": {"text": "Use 2022 instead"}}
 
 
 def _amend_with_pick(plan: Plan) -> _Json:
-    """`approve`'s input to `amend` for a switch of a planner decision."""
     switch = {"choice_id": "choice_1", "option_id": "option_2"}
     return {"plan": plan.model_dump(mode="json"), "pick": switch, "switch": switch}
 
@@ -416,7 +397,6 @@ async def test_a_legacy_plan_left_on_a_closed_turn_is_retired(
     node_input: Callable[[Plan], _Json],
     status: str,
 ) -> None:
-    # The turn closed while its node input held the approved plan.
     seeded = await seed(pg_engine, clock, "conversation-1")
     plan = Plan.model_validate(entry_naming("sum_of")["plan"]).approve(at=APPROVED_AT)
     async with pg_engine.begin() as conn:
@@ -555,7 +535,6 @@ async def test_a_survey_lists_each_conversation_it_failed_to_read(
 
 
 async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
-    """Clear every legacy value of conversation `pk`, as the retire would."""
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM run_plans WHERE conversation = :pk"), {"pk": pk})
         await conn.execute(
@@ -573,7 +552,6 @@ async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
 
 
 async def _lease_it(engine: AsyncEngine, pk: int) -> None:
-    """Give conversation `pk` a live lease."""
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -720,8 +698,7 @@ async def test_a_failed_commit_names_whether_it_may_have_landed(
         wrote.append(1)
 
     async def failing(self: Any, query: str, *args: Any, **kwargs: Any) -> Any:
-        # Only the commit of the retire's writes fails: the survey's read-only
-        # transactions commit before it.
+        # The survey's read-only transactions commit first, so only the commit of the writes fails.
         if query != "COMMIT;" or not wrote:
             return await execute(self, query, *args, **kwargs)
         if ended:

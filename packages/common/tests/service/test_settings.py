@@ -92,7 +92,6 @@ def test_a_budget_below_one_frame_at_the_ceiling_fails_naming_both_fixes(
         FrameServiceSettings()
 
 
-# Registered once, as a service's module-level accessor is, so `reset_settings` reaches it.
 _ports = SettingsAccessor(BaseServiceSettings)
 
 
@@ -138,8 +137,7 @@ def _reset_settings_reads_again(monkeypatch: pytest.MonkeyPatch) -> int:
 def test_an_accessor_answers_what_it_read_or_was_set(
     monkeypatch: pytest.MonkeyPatch, read: Callable[[pytest.MonkeyPatch], int], port: int
 ) -> None:
-    # Emptied here, so no row leans on the conftest's `reset_settings`, which the last
-    # row tests.
+    # No row may depend on the conftest's `reset_settings`, which the last row tests.
     _ports.set(None)
 
     assert read(monkeypatch) == port

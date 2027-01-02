@@ -1,6 +1,6 @@
-"""The frame row ceiling the harness's frame-holding pieces share: data-mcp bounds a
-fetched artifact and the durable store what it writes and serves back. `common.service.settings.BaseServiceSettings.frame_rows_in_flight_max`
-and `packages/common/benchmarks/bench_frames.py` are derived from this one figure."""
+"""One frame row ceiling bounds what data-mcp fetches and what the durable store writes, and
+`frame_rows_in_flight_max` and `bench_frames.py` are derived from it.
+"""
 
 from __future__ import annotations
 

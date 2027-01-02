@@ -1,5 +1,4 @@
-"""The signature and docstring of the `growth` tool. `verbs.growth` registers them
-and computes each call on dfo-apis' analysis runner, so this body never runs."""
+"""The signature and docstring of the `growth` tool. dfo-apis computes it, so this body never runs."""
 
 from __future__ import annotations
 
@@ -49,7 +48,8 @@ async def growth(
             default=(),
             description=(
                 "Column names identifying each entity whose own growth rate is computed. "
-                "Empty treats the whole frame as one entity's series."
+                "Name every column that tells the frame's series apart, since each entity takes "
+                "one series. Empty treats the whole frame as one entity's series."
             ),
         ),
     ] = (),

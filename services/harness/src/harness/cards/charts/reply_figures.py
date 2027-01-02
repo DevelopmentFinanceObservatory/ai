@@ -1,32 +1,23 @@
-"""What a drawn card holds, and the values of it a reply may state.
+"""What a drawn card covers, and the values of it a reply may state.
 
-`make_charts` (`harness.tools.charts`) returns two things for each
-card it draws, both built here from the drawn payload of the platform's
-write reply, which holds every series the card draws with every point:
-`holds`, what the card covers with no value in it, and `reply_figures`, the
-values a reply may state, each with its series, unit and period.
-
-The platform's fact summary lists at most twelve of a card's series, so no
-count, extreme or value here is read from it. It supplies only identity,
-where the payload carries none: a stat card's series id, and the coordinates
-of the series it lists, which a series is named by.
-
-A breakdown cell (`stat_var_<axis>`) may hold a code's dcid, and a place or party
-role cell (`financingRecipient`) a place's or a party's. `labelled` names a table's
-series by the texts of its cells, a dcid cell as its label with the dcid after it,
-and a name matches a series or a coordinate by that text, by the label alone or by
-the cell value (`common.reading.breakdown_labels`).
+The platform's fact summary lists at most twelve of a card's series, so no count, extreme or value
+is read from it, only identity where the drawn payload has none.
 """
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 import pyarrow as pa
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
+from common.reading.figures import change_reading, unit_reading
 from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -41,11 +32,10 @@ from dfo_frame_grammar.grammar import (
 
 from harness.cards.charts.binding import FrameColumns, TopMembers, series_codes, series_key
 
-# The dimensions of a table row that name no entity, which its label leaves out.
+# The dimensions that name no entity, which a table series' label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
-# The most members a card may compare for a reply to state every one, as a "top five" asks.
+# The most members for which a reply may state every value, as a "top five" asks.
 _FEW_MEMBERS = 5
-# The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
 type Point = tuple[str | None, float]
@@ -53,11 +43,10 @@ type Point = tuple[str | None, float]
 
 @dataclass(frozen=True)
 class DrawnSeries:
-    """One series a card draws. `points` are its observed points, each a
-    period and a value, in drawn order, which need not be period order
-    (`series_ends`); a point with no value is left out. `coordinates` are
-    None when nothing states them. `cells` are the dimension cells a table's
-    series label joins, empty for a series the platform labels itself."""
+    """One series a card draws. `points` are in drawn order, which need not be period order.
+    `coordinates` are None when nothing states them, and `cells` are empty for a series the
+    platform labels itself.
+    """
 
     id: str | None
     label: str
@@ -68,16 +57,9 @@ class DrawnSeries:
 
 
 def drawn_series(component: Mapping[str, Any], summary: Mapping[str, Any]) -> list[DrawnSeries]:
-    """Every series `component`, the drawn component of a write reply's
-    payload, holds, in drawn order. A line or bar chart draws its `series`. A
-    stat card is one series of its headline point. A table's rows are grouped
-    as the platform groups them, by `series_id` when every row carries one
-    and by `dimensions` otherwise. Any other card draws none.
-
-    `summary`, the card's wire fact summary, gives a series its coordinates,
-    and a series the payload leaves unnamed its id. It matches by id where the
-    id is unique in both, and by position where the payload names no series
-    and the summary lists as many as the card draws.
+    """A table's rows are grouped as the platform groups them: by `series_id` when every row has
+    one, else by `dimensions`. `summary` matches by an id unique in both, and by position only
+    where the payload names no series and the counts agree.
     """
     match component.get("type"):
         case "stat_card":
@@ -111,19 +93,14 @@ def _period(point: Mapping[str, Any]) -> str | None:
 
 
 def _observed(points: Sequence[Mapping[str, Any]]) -> tuple[Point, ...]:
-    """The points holding a value. One the platform marks missing holds no
-    `value`, and a null `value` is none."""
+    """The points with a value. The platform marks a missing one with no `value`, or a null one."""
     return tuple(
         (_period(point), point["value"]) for point in points if point.get("value") is not None
     )
 
 
 def _period_key(period: str | None) -> tuple[str, str] | None:
-    """Where `period` sits in time, as the day it ends at and then the day it
-    begins at, or None when it is not a period the frame grammar writes
-    (`parse_time_period`): a year, a month, a day, or a span of two of one
-    grain. A year or a month ends at its last day, so periods of every grain
-    order together, and a span orders by its end and then its start."""
+    """A year or a month ends at its last day, so periods of every grain order together."""
     if period is None:
         return None
     try:
@@ -137,9 +114,7 @@ def _period_key(period: str | None) -> tuple[str, str] | None:
 
 
 def _first_and_last(periods: Sequence[str | None]) -> tuple[int, int]:
-    """The positions of the earliest and the latest of `periods`, at least
-    one, by `_period_key`. When any of them has no key they keep the order
-    they are given in, so the result is the first position and the last."""
+    """When any period has no key, the given order stands."""
     keys = [_period_key(period) for period in periods]
     if None in keys:
         return 0, len(periods) - 1
@@ -148,10 +123,7 @@ def _first_and_last(periods: Sequence[str | None]) -> tuple[int, int]:
 
 
 def series_ends(series: DrawnSeries) -> tuple[Point, Point] | None:
-    """The first and the last point of `series`, or None when it holds no
-    point. They are the earliest and the latest by period (`_period_key`),
-    whatever order the series draws its points in. A series holding a period
-    with no key begins at its first drawn point and ends at its last."""
+    """The first and the last point of `series` by period, whatever order it draws them in."""
     points = series.points
     if not points:
         return None
@@ -160,10 +132,7 @@ def series_ends(series: DrawnSeries) -> tuple[Point, Point] | None:
 
 
 def _table_series(rows: Sequence[Mapping[str, Any]]) -> list[DrawnSeries]:
-    """A table's rows as series, in first-seen order. A series is labelled as
-    the platform labels it: the values of its entity dimensions, which the
-    rows hold as labels, joined in the order of their names, or its
-    `stat_var` when it has none."""
+    """Labelled as the platform does: entity values by dimension name, else the `stat_var`."""
     by_id = bool(rows) and all(
         isinstance(row.get("series_id"), str) and row["series_id"] for row in rows
     )
@@ -194,21 +163,17 @@ def _table_series(rows: Sequence[Mapping[str, Any]]) -> list[DrawnSeries]:
 
 
 def _joined(cells: Sequence[Cell], labels: CellLabels) -> str:
-    """A table series' label: its cells' texts (`CellLabels.text`), joined."""
     return " / ".join(labels.text(name, value) for name, value in cells)
 
 
 def _cell_names(column: str, value: str, labels: CellLabels) -> set[str]:
-    """What names the cell `value` of `column`, casefolded: its value, its text and
-    its label in `labels`."""
+    """What names the cell `value`, casefolded: its value, its text and its label."""
     label = labels.label(column, value)
     names = {value, labels.text(column, value), *(() if label is None else (label,))}
     return {name.casefold() for name in names}
 
 
 def _series_names(series: DrawnSeries, labels: CellLabels) -> set[str]:
-    """What names `series` itself, casefolded: its label, and for a table series its
-    cells joined by their values or by their labels in `labels`."""
     names = {series.label}
     if series.cells:
         names.add(_joined(series.cells, NO_LABELS))
@@ -217,23 +182,19 @@ def _series_names(series: DrawnSeries, labels: CellLabels) -> set[str]:
 
 
 def series_cells(series: Sequence[DrawnSeries]) -> list[Cell]:
-    """Every cell `series` are labelled or named by: a table series' dimension
-    cells and each series' coordinates, whose breakdown cells and place and party
-    role cells `labelled` and `card_result` read labels for."""
+    """Every cell `series` are labelled or named by."""
     return [cell for one in series for cell in (*one.cells, *(one.coordinates or {}).items())]
 
 
 def labelled(series: Sequence[DrawnSeries], labels: CellLabels) -> list[DrawnSeries]:
-    """`series` with each table series labelled by its cells' `labels`; a
-    series the platform labels keeps its label."""
+    """`series` with each table series relabelled. A series the platform labels keeps its label."""
     return [replace(one, label=_joined(one.cells, labels)) if one.cells else one for one in series]
 
 
 def _identified(
     series: list[DrawnSeries], listed: Sequence[Mapping[str, Any]]
 ) -> list[DrawnSeries]:
-    """`series` with the ids and coordinates the summary's `listed` series
-    state for them. A repeated id names no one series, so it gives nothing."""
+    """A repeated id names no one series, so it gives nothing."""
     if all(one.id is None for one in series):
         if len(listed) != len(series):
             return series
@@ -264,8 +225,7 @@ def _coordinates(entry: Mapping[str, Any]) -> dict[str, str] | None:
 def unplaced_names(
     series: Sequence[DrawnSeries], names: Sequence[str], *, labels: CellLabels = NO_LABELS
 ) -> list[str]:
-    """The `names` matching no series of a card some of whose series state no
-    coordinates, since a name among them may be one of those series."""
+    """Names matching no series while some series state no coordinates: a name may be one."""
     if all(one.coordinates is not None for one in series):
         return []
     return [name for name in names if not _named(series, name, labels)]
@@ -279,17 +239,10 @@ def frame_with_coordinates(
     view: Mapping[str, Any],
     columns: Collection[str],
 ) -> list[DrawnSeries]:
-    """`series` with the coordinates of each one that states none, found
-    among the rows of `frame`, the frame the card draws, that `select`, the
-    card's select, matches: the one series of the frame holding every point
-    the drawn series holds, at the same value. The frame's series are keyed as
-    dfo-apis keys the series a select resolves to (`series_key` over `view`),
-    and the coordinates are the cells of `columns` each row of that series
-    shares. A drawn series that several of the frame's series could be, or
-    that shares its frame series with another, stays without coordinates, as
-    does one with no dated point. A later row of a series at one period stands
-    for it. Only the values at the periods the drawn series hold are read into
-    Python."""
+    """A drawn series takes the coordinates of the one frame series with all its points at the same
+    values. One that matches several, shares its match with another, or has no dated point stays
+    without.
+    """
     wanted = [
         index
         for index, one in enumerate(series)
@@ -319,8 +272,7 @@ def frame_with_coordinates(
     # A later row of a series at a period stands for it, as a later write does.
     last = held.group_by(["series", "period"], use_threads=False).aggregate([("row", "max")])
     last_values = array_kernel("take", frame.column(VALUE_COLUMN), last["row_max"].combine_chunks())
-    # Arrow keeps the rows whose value may equal a drawn one, and Python's own
-    # equality then decides.
+    # Arrow keeps the rows that may equal a drawn value, and Python's equality then decides.
     candidates = last.filter(
         array_kernel(
             "is_in",
@@ -371,9 +323,7 @@ def frame_with_coordinates(
 
 
 def _float_forms(series: Iterable[DrawnSeries]) -> list[float]:
-    """The floats a frame's value equals where it equals a value `series`
-    draw. These are each number as a float and both signs of zero, which
-    `is_in` tells apart and a Python set does not."""
+    """Both signs of zero are given, which `is_in` tells apart and a Python set does not."""
     forms: set[float] = set()
     for one in series:
         for _, value in one.points:
@@ -396,36 +346,15 @@ def card_result(
     cut: TopMembers | None = None,
     labels: CellLabels = NO_LABELS,
 ) -> dict[str, Any]:
-    """What `make_charts` returns of a drawn card beside its title.
+    """What `make_charts` returns of a drawn card beside its title: `holds`, `reply_figures` and
+    `extremes`.
 
-    `holds` is `card_holds`. `reply_figures` are the values a reply may
-    state, each a series label, a value, its unit where the series has one
-    and its period where the point has one:
+    A card of several series that share a period and a unit gives its largest and smallest, with
+    every tie, and every series when there are at most `_FEW_MEMBERS`. A card whose series were all
+    in `on_canvas` is a redraw and gives only the series named.
 
-    - A series named in `state_values_for` gives its last value; its first
-      as well when `state_span`; and when `state_period` names a period, its
-      value there in place of the last. First and last are by period
-      (`series_ends`).
-    - A card of one series gives the same with no name, and with
-      `state_period` its last value beside the one at that period.
-    - A card of several series that share one period and one unit also gives
-      its largest and smallest series, marked, with the members the mark
-      was chosen among (`among`: the series drawn, and on a cut card the
-      members with a value they were cut from). Every series tying for the
-      largest or for the smallest is given with that mark, and none is marked where
-      all hold one value. Of five series or fewer it gives every one, in drawn order.
-    - A redraw gives only the series named. A card every series of which was
-      on the canvas as the turn began (`on_canvas`, series ids) has nothing
-      new to state, and a card drawing any other series, or one with no id,
-      is a new card.
-
-    A name matches a series on its label or on the value of a coordinate
-    that tells the card's series apart, or on the label in `labels` of a
-    cell it holds (`_named`), whatever its case. A name matching
-    none is listed under `not_in_card`, or under `not_matched` while a series
-    of the card states no coordinates, since it may be that series. A stated
-    series with no value at `state_period`, or with no value to give at all,
-    is listed under `no_value`, with the period asked of it.
+    A name matching none is `not_in_card`, or `not_matched` while a series states no coordinates,
+    since it may be that one.
     """
     result: dict[str, Any] = {"holds": card_holds(series, cut=cut)}
     chosen: list[DrawnSeries] = []
@@ -464,6 +393,13 @@ def card_result(
                 figures.append(figure)
             figure.update(mark=mark, among=among)
     result["reply_figures"] = figures
+    over_time = [
+        {"series": one.label, **found}
+        for one in chosen or (series if len(series) == 1 else ())
+        if (found := series_extremes(one))
+    ]
+    if over_time:
+        result["extremes"] = over_time
     if unmatched:
         placed = all(one.coordinates is not None for one in series)
         result["not_in_card" if placed else "not_matched"] = unmatched
@@ -473,23 +409,9 @@ def card_result(
 
 
 def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) -> dict[str, Any]:
-    """What a card covers, with no value in it: its series count, the first
-    and last period any of its series holds a value at (ordered as
-    `series_ends` orders a series' points), the unit its series
-    share, and its series labels in drawn order. Every count and relation is
-    taken over every drawn series:
-
-    - `cut`, on a card cut to the members of a dimension that rank first: how many it
-      draws, of how many members with a value at which period, and how many
-      it leaves out as group totals, unallocated amounts or members of another
-      level (`other_kinds`) and for having no value at that period (`unvalued`), with
-      which members it lists when they are not the largest (`ranking`).
-    - `direction`, on a card of several series: how many of those holding
-      more than one period end higher than, lower than or level with their
-      own first value by period (`series_ends`), and among how many.
-    - `series_order`, on a card of several series sharing one period and one
-      unit: `highest_first` or `lowest_first` when the labels are listed in
-      that order of their values, series of one value in either order.
+    """Every count and relation is taken over every drawn series. `direction` compares only series
+    with a value in both the first and the last period, and is left out where fewer than two have
+    both.
     """
     holds: dict[str, Any] = {"series_count": len(series)}
     periods = [period for one in series for period, _ in one.points if period is not None]
@@ -501,30 +423,86 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
     holds["series"] = [one.label for one in series]
     if cut is not None:
         holds["cut"] = cut.stated()
-    spans = [
-        ends
-        for one in series
-        if len({period for period, _ in one.points}) > 1 and (ends := series_ends(one))
-    ]
-    if len(series) > 1 and spans:
-        ends = [(first[1], last[1]) for first, last in spans]
-        holds["direction"] = {
-            "higher_at_last": sum(last > first for first, last in ends),
-            "lower_at_last": sum(last < first for first, last in ends),
-            "unchanged": sum(last == first for first, last in ends),
-            "among": _among(len(spans), cut=cut),
-        }
+    if periods and (direction := _direction(series, periods[first], periods[last], cut=cut)):
+        holds["direction"] = direction
     if order := _series_order(series):
         holds["series_order"] = order
     return holds
 
 
+def _direction(
+    series: Sequence[DrawnSeries], first: str, last: str, *, cut: TopMembers | None
+) -> dict[str, Any] | None:
+    drawn = [dict(one.points) for one in series]
+    ends = [(held[first], held[last]) for held in drawn if first in held and last in held]
+    if first == last or len(ends) < 2:
+        return None
+    return {
+        "higher_at_last": sum(end > start for start, end in ends),
+        "lower_at_last": sum(end < start for start, end in ends),
+        "unchanged": sum(end == start for start, end in ends),
+        "among": {"with_both_periods": len(ends), **_among(len(series), cut=cut)},
+    }
+
+
+def series_extremes(series: DrawnSeries) -> dict[str, Any]:
+    """A change over periods with no value is of another length, so it is not ranked and
+    `no_value_between` names it. Empty for fewer than two values or periods that do not order.
+    """
+    values = dict(series.points)
+    keys = {period: _period_key(period) for period in values}
+    if len(values) < 2 or len(values) < len(series.points) or None in keys.values():
+        return {}
+    ordered = sorted(values, key=lambda period: keys[period] or ("", ""))
+    levels = {str(period): Decimal(str(values[period])) for period in ordered}
+    gaps = _gaps(list(levels))
+    steps = {
+        f"{before} to {after}": levels[after] - levels[before]
+        for before, after in pairwise(levels)
+        if (before, after) not in gaps
+    }
+    reading = unit_reading(series.unit)
+    moved, factor = change_reading(reading)
+    found: dict[str, tuple[dict[str, Decimal], Decimal, Any]] = {
+        "highest": (levels, max(levels.values()), series.unit),
+        "lowest": (levels, min(levels.values()), series.unit),
+    }
+    step_unit = series.unit if moved is reading else moved.label
+    if (rise := max(steps.values())) > 0:
+        found["largest_rise"] = (steps, rise, step_unit)
+    if (fall := min(steps.values())) < 0:
+        found["largest_fall"] = (steps, fall, step_unit)
+    extremes: dict[str, Any] = {
+        name: {
+            "value": float(extreme * Decimal(str(factor)) if held is steps else extreme),
+            **({"unit": unit} if unit is not None else {}),
+            "periods": [period for period, value in held.items() if value == extreme],
+        }
+        for name, (held, extreme, unit) in found.items()
+    }
+    if gaps:
+        extremes["no_value_between"] = [f"{before} to {after}" for before, after in gaps]
+    return extremes
+
+
+def _gaps(periods: Sequence[str]) -> list[tuple[str, str]]:
+    """The spacing is the shortest in the series, so five-yearly data has no period missing."""
+    ends = {period: _last_day(period) for period in periods}
+    apart = {(one, other): (ends[other] - ends[one]).days for one, other in pairwise(periods)}
+    # Months, quarters and years differ in length by less than half.
+    longest = 1.5 * min(apart.values())
+    return [pair for pair, days in apart.items() if days > longest]
+
+
+def _last_day(period: str) -> date:
+    year, month, day = map(int, (_period_key(period) or ("", ""))[0].split("-"))
+    return date(year, month, min(day, monthrange(year, month)[1]))
+
+
 def _named(
     series: Sequence[DrawnSeries], name: str, labels: CellLabels = NO_LABELS
 ) -> list[DrawnSeries]:
-    """The series `name` names: those it names itself (`_series_names`), or
-    holding it as the value, the text or the label in `labels` of a coordinate
-    (`_cell_names`) that not every series of the card holds at that value."""
+    """Matches a label, or a coordinate that not every series of the card shares."""
     wanted = name.strip().casefold()
     placed = [one.coordinates for one in series if one.coordinates is not None]
 
@@ -545,12 +523,7 @@ def _named(
 def _stated_points(
     series: DrawnSeries, *, state_span: bool, state_period: str | None, sole: bool
 ) -> list[Point]:
-    """The points of `series` a reply states, in period order: its last, or
-    the one at `state_period` in its place; before it its first when
-    `state_span`; and after the one at `state_period` its last when
-    `state_span` or when the card draws no other series (`sole`). First and
-    last are `series_ends`, and a period two of its points share gives no
-    point."""
+    """A period two of the series' points share gives no point."""
     ends = series_ends(series)
     at = [point for point in series.points if point[0] == state_period]
     stated = [ends[0]] if ends and state_span else []
@@ -562,9 +535,6 @@ def _stated_points(
 
 
 def point_figure(series: DrawnSeries, point: Point) -> dict[str, Any]:
-    """`point` of `series` as an entry of `reply_figures`: the series label,
-    the value, the unit where the series has one and the period where the
-    point has one."""
     period, value = point
     figure: dict[str, Any] = {"series": series.label, "value": value}
     if series.unit is not None:
@@ -575,22 +545,19 @@ def point_figure(series: DrawnSeries, point: Point) -> dict[str, Any]:
 
 
 def _shared_unit(series: Sequence[DrawnSeries]) -> Any:
-    """The unit every series holds, or None when they differ or hold none."""
+    """The unit every series has, or None when they differ or have none."""
     units = [one.unit for one in series]
     return units[0] if units and all(unit == units[0] for unit in units) else None
 
 
 def _compared(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
-    """The series that rank against each other: those of `_alike`, when their values
-    differ; else none."""
+    """The series of `_alike` when their values differ, else none."""
     alike = _alike(series)
     return alike if len({one.points[0][1] for one in alike}) > 1 else []
 
 
 def _alike(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
-    """The series holding a value, when a card of several series draws each
-    at one point, all at one period and in one unit; else none. Values with no
-    unit are not known to be of one kind."""
+    """Values with no unit are not known to be of one kind."""
     valued = [one for one in series if one.points]
     periods = {period for one in valued for period, _ in one.points}
     units = [one.unit for one in valued]
@@ -606,8 +573,7 @@ def _alike(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
 
 
 def _extremes(series: Sequence[DrawnSeries]) -> dict[str, list[DrawnSeries]]:
-    """The largest and the smallest of the series that rank against each
-    other (`_compared`): every series tying for each, in drawn order."""
+    """Every series tying for the largest and for the smallest, in drawn order."""
     compared = _compared(series)
     if not compared:
         return {}
@@ -619,8 +585,7 @@ def _extremes(series: Sequence[DrawnSeries]) -> dict[str, list[DrawnSeries]]:
 
 
 def _among(drawn: int, *, cut: TopMembers | None) -> dict[str, int]:
-    """The members a count or an extreme describes. They are `drawn` series of
-    the card, and on a cut card the members with a value they were cut from."""
+    """The members a count or an extreme describes: on a cut card, those it was cut from."""
     among = {"drawn": drawn}
     return among if cut is None else among | {"with_a_value": cut.holding}
 

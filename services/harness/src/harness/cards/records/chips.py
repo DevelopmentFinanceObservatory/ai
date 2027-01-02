@@ -30,41 +30,12 @@ def basis_line(
     plans: Sequence[Mapping[str, Any]],
     drawn: Collection[str] | None = None,
 ) -> str | None:
-    """One line on how the turn's figures were counted, from its stored readings.
+    """One line on how the turn's figures were counted, or `None`.
 
-    `None` when the turn used no part with scope choices or an elected
-    count. The line speaks for the parts the turn's cards draw (`drawn`), and for every
-    part used where that is `None`.
-    A part is used as `used_readings` reads it; its newest reading
-    speaks for it. A part a plan read states the scope of the dataset the plan read, since
-    its cards draw that one, whatever a fetch of the part returned (`_read_axes`). A compile
-    alignment moved inputs onto speaks through its plan source's
-    `PlanSource.aligned_basis`, the newest plan's, unless a reading of its
-    own does. The stated pin's reading does not speak for it, since its
-    choices on the moved axes name the basis the compile left. A part whose
-    count search elected (`SearchReading.counted_as`) and that holds no
-    scope choice on `measure_basis` states that count first. Each
-    scope choice of a used part gives one clause (`_alternative_clauses`).
-    Parts whose clauses are the same share them. Otherwise the clauses every
-    part holds come first, in the first part's order, and each part's other
-    clauses follow its name (`part_name`). Parts left with the same other
-    clauses share one name list; a part left with none goes unnamed.
-
-
-        Counted as: health incl. population and reproductive health
-        (CRS 120 + 130) · Africa incl. regional buckets · gross disbursements.
-
-        Counted as: gross disbursements, current USD · bilateral plus
-        imputed multilateral, 2023; health: health incl. population and
-        reproductive health (CRS 120 + 130).
-
-        Counted as: "health aid": ... · ...; "education aid": ... · ....
-
-    Args:
-        readings: The turn's search readings, as `SearchReading` JSON.
-        specs: The spec blocks the turn's searches returned, by spec_id.
-        plans: The turn's plan records, as `PlanRecord` JSON.
-        drawn: The datasets the turn's cards draw (`harness.cards.records.text.drawn_datasets`).
+    The newest reading of a part speaks for it, but a part a plan read states the scope of the
+    dataset the plan read, since its cards draw that one. Inputs moved onto a compile state the
+    compile's basis, since their stated pin names the one they left. Clauses every part shares come
+    first.
     """
     used = newest_per_spec_id(
         [
@@ -96,7 +67,6 @@ def basis_line(
         return None
     first, *others = parts
     shared = tuple(clause for clause in first if all(clause in other for other in others))
-    # Parts grouped again by the clauses they hold beyond the shared ones.
     remainders: dict[tuple[str, ...], list[str]] = {}
     for clauses, names in parts.items():
         remainder = tuple(clause for clause in clauses if clause not in shared)
@@ -110,28 +80,16 @@ def basis_line(
     return f"{BASIS_LEAD}{'; '.join(pieces)}."
 
 
-# The axis a count chip names: a part's other ways of counting its flow
-# (`SearchReading.alternatives`), which Search offers as datasets of their own
-# rather than as a scope choice of the part. No scope axis
-# (`data_mcp.search.scope.ScopeAxis`) takes this name, so a count choice's id
-# (`count_choice_id`) cannot equal a scope choice's. A plan card's count row
-# names the same axis (`harness.cards.plan_card.display.count_choice_id`).
+# The axis of a part's other counts, which Search offers as datasets and not as a scope choice. No
+# scope axis takes this name, so the two ids cannot be equal.
 COUNT_AXIS = plan_display.COUNT_AXIS
 # The order chips take by axis, and how many an answer offers.
-_CHIP_AXES: tuple[str, ...] = (COUNT_AXIS, "sector", "region", "provider", "measure_basis")
+_CHIP_AXES: tuple[str, ...] = (COUNT_AXIS, "sector", "region", "flow_scope", "measure_basis")
 MAX_SCOPE_CHIPS = 4
 
 
 class ScopeChip(NamedTuple):
-    """One other option of a choice the answer's figures were counted on, and
-    the spec_id of the reading that holds the choice. `label` is the
-    option's label, such as "health, CRS 120 alone" on the sector axis or
-    "net disbursements" for another count, after the part's name
-    (`part_name`) and a colon when the answer's chips span several parts.
-
-    A scope choice's chip has the choice's id (`"<base spec_id>:<axis>"`)
-    and the option's id. A count chip has `count_choice_id` of the reading's
-    spec_id and, as its option, the spec_id of the other count."""
+    """A count chip's option is the spec_id of the other count, and a scope chip's the option's id."""
 
     label: str
     choice_id: str
@@ -140,14 +98,10 @@ class ScopeChip(NamedTuple):
 
 
 def count_choice_id(spec_id: str) -> str:
-    """The id of the choice between the count a reading of `spec_id` reads
-    and the other counts it offers (`SearchReading.alternatives`):
-    `"<spec_id>:count"`."""
     return f"{spec_id}:{COUNT_AXIS}"
 
 
 def is_count_choice(choice_id: str) -> bool:
-    """Whether `choice_id` names a count choice (`count_choice_id`)."""
     return choice_id.endswith(f":{COUNT_AXIS}")
 
 
@@ -157,31 +111,9 @@ def scope_chips(
     specs: Mapping[str, Mapping[str, Any]],
     drawn: Collection[str] | None = None,
 ) -> list[ScopeChip]:
-    """The chips an answer offers: one per other option of each choice on
-    the parts its fetches used, at most `MAX_SCOPE_CHIPS`.
-
-    A part is used when a `fetch` of its spec_id returned data and, where `drawn` is given,
-    a card draws it; its newest reading speaks for it. A plan step's retrieval is no fetch, and the plan card
-    switches those. A scope choice offers chips only on the newest of
-    `readings` holding it (`stored_choice`), the one a chip applies to, so a
-    reading a switch compiled again offers none on the choices it shares.
-    Each scope choice offers every option other than its active one that
-    Search can serve (`available` or `partial`), labelled with the option's
-    label. A part offers a count chip for each other count it lists
-    (`SearchReading.alternatives`), labelled with that count's label, while
-    the count is on the part's own spec_id (`stored_count`). Each label
-    follows the part's name (`part_name`) when the chips offered span
-    several parts. Chips run by axis (`_CHIP_AXES`, the count first), then
-    part, then option. A choice whose options add places to a role (a region's
-    members, `_PLACES_AXIS`) offers none when the fetch named its own places
-    (`roles` in the edit of any of `FetchReading.args`). The chip refetches with
-    those places, so the choice would change nothing.
-
-    Args:
-        readings: The turn's search readings, as `SearchReading` JSON.
-        specs: The spec blocks the turn's searches returned, by spec_id,
-            which name a part `part_name` does not name by its words.
-        drawn: The datasets the turn's cards draw (`harness.cards.records.text.drawn_datasets`).
+    """Only the newest reading with a scope choice offers it, the one a chip applies to. A choice
+    that adds places to a role offers none when the fetch named its places, since the chip
+    refetches with them and nothing would change.
     """
     used = newest_per_spec_id(
         [
@@ -194,7 +126,7 @@ def scope_chips(
             and (drawn is None or reading.spec_id in drawn)
         ]
     )
-    # Each chip offered: its axis's rank, the reading, the choice and the option's id and label.
+    # Each chip's axis rank, reading, choice id, option id and label.
     offered: list[tuple[int, SearchReading, str, str, str]] = []
     for reading in used:
         assert reading.spec_id is not None
@@ -238,29 +170,18 @@ def scope_chips(
     ]
 
 
-# The rule axis whose options add places to a role (a region's members), in a `/v2`
-# part's alternatives, which state no binding.
+# Its options add places to a role, which `/v2` alternatives do not state.
 _PLACES_AXIS = "region"
 
 
-# What a chip that does not apply to its answer says: the studio's refusal of
-# it (`harness.studio.answers._scope_chip_refusal`) and the turn that finds it stale (`harness.graph.nodes.switch`).
+# What a chip that does not apply to its answer says.
 CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so nothing changed."
 
 
 def stored_choice(
     readings: Sequence[Mapping[str, Any]], choice_id: str
 ) -> tuple[SearchReading, HeldChoice] | None:
-    """The newest of `readings` holding the choice `choice_id`
-    (`SearchReading.held_choices`), with that choice.
-
-    A choice keeps its id through a switch (`"<base spec_id>:<axis>"`), so
-    the newest reading holds the option it is on now. A reading this release
-    cannot read is passed over.
-
-    Args:
-        readings: Stored readings, oldest first, as `SearchReading` JSON.
-    """
+    """A choice keeps its id through a switch, so the newest reading has its option now."""
     for raw in reversed(readings):
         try:
             reading = SearchReading.model_validate(raw)
@@ -275,30 +196,16 @@ def stored_choice(
 
 
 class CountChoice(NamedTuple):
-    """A count choice as the stored readings hold it (`stored_count`).
-
-    `reading` is the newest reading of the spec_id the choice names, whose
-    `alternatives` are the other counts it offers. `current` is the spec_id
-    of the count the part reads now: `reading`'s own, or that of a newer
-    reading of one of its other counts (`SearchReading.other_count_of`),
-    which a fetch of that count, a chip's among them, leaves. A reading
-    whose fetch was refused (`FetchReading.refusal_code`) read no data, so
-    the part does not read its count."""
+    """`reading` offers the other counts, and `current` is the count the part reads now. A refused
+    fetch read no data, so its reading does not set `current`.
+    """
 
     reading: SearchReading
     current: str
 
 
 def stored_count(readings: Sequence[Mapping[str, Any]], choice_id: str) -> CountChoice | None:
-    """The count choice `choice_id` (`count_choice_id`) as `readings` hold it.
-
-    `None` when `choice_id` names no count choice or no reading of its
-    spec_id offers another count. A reading this release cannot read is
-    passed over.
-
-    Args:
-        readings: Stored readings, oldest first, as `SearchReading` JSON.
-    """
+    """The count choice `choice_id` as `readings`, oldest first, have it."""
     if not is_count_choice(choice_id):
         return None
     spec_id = choice_id.removesuffix(f":{COUNT_AXIS}")
@@ -324,18 +231,8 @@ def stored_count(readings: Sequence[Mapping[str, Any]], choice_id: str) -> Count
 
 
 def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether the turn after one that applied a chip kept it.
-
-    `applied` is the earlier turn's `applied_choice` record
-    (`harness.turn.slots.keys.ORCHESTRATOR_APPLIED_KEY`). The turn reversed it
-    when its newest reading holding the chip's choice is back on the option
-    the chip moved from, by a chip or a plan card's switch; it kept it
-    otherwise, a turn that read no part with that choice included. A count
-    chip's choice is back on its option when the turn's newest reading of
-    the count it moved from (`stored_count`) is that count's own.
-
-    Args:
-        readings: The later turn's search readings, as `SearchReading` JSON.
+    """Whether the turn after one that applied a chip kept it. Only a newest reading back on the
+    option the chip moved from reverses it, so a turn that read no such part kept it.
     """
     choice_id = str(applied.get("choice_id"))
     if is_count_choice(choice_id):
@@ -348,11 +245,7 @@ def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]])
 def _read_axes(
     reading: SearchReading, plans: Sequence[Mapping[str, Any]]
 ) -> list[AxisAlternatives]:
-    """The scope axes of `reading`'s part as the dataset the turn's cards read states
-    them: the one the newest of `plans` retrieved the part from, whose own block labels
-    them (`PlanSource.series_options`), or the reading's own where the plan read the part
-    as search found it; else, for a part no plan retrieved, as its fetch was served
-    (`_served_axes`)."""
+    """The newest plan's axes, else the fetch's."""
     for plan in reversed(plans):
         failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
         for source in plan.get("sources") or ():
@@ -370,7 +263,6 @@ def _read_axes(
 
 
 def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[AxisAlternatives]:
-    """The axes of `reading`'s scope choices as `served` states each, else its own."""
     return [
         (served.axis(choice.axis) if served is not None else None) or choice.alternatives
         for choice in reading.held_choices
@@ -378,21 +270,14 @@ def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[Ax
 
 
 def _served_axes(reading: SearchReading) -> list[AxisAlternatives]:
-    """The scope axes of `reading`'s part as the figures it fetched were served: each
-    axis as the series a price default served the fetch through states it
-    (`FetchReading.series_options`), whose labels name the unit served, else as the
-    reading holds it."""
+    """A price default's series labels the axes with the unit it served."""
     return _axes_in(reading, reading.fetch.series_options if reading.fetch is not None else None)
 
 
 def _alternative_clauses(
     axes: Sequence[AxisAlternatives], served: ServedScope | None
 ) -> tuple[str, ...]:
-    """The basis line's clauses for a used `/v2` part's scope `axes`: one per axis that
-    names its active option (`_alternative_clause`). A composite frame's `served`
-    components state what its figures count (`ServedScope.composite_clause`) in place
-    of the axis that clause speaks for, or after the axes when the part lists none on
-    it."""
+    """What a composite frame's components count replaces the axis it speaks for."""
     composite = served.composite_clause() if served is not None else None
     clauses = [
         composite[1]
@@ -406,9 +291,7 @@ def _alternative_clauses(
 
 
 def _alternative_clause(alternatives: AxisAlternatives) -> str | None:
-    """One axis of a `/v2` part in the basis line: its active option's label, and for
-    a partial one why (`REASON_COPY`) and the years it covers; `None` when the part
-    lists no option active on it."""
+    """One axis's active option, with why and for which years where it is partial."""
     active = alternatives.active
     if active is None:
         return None
@@ -420,6 +303,5 @@ def _alternative_clause(alternatives: AxisAlternatives) -> str | None:
 
 
 def named_spec_ids(reading: SearchReading) -> list[str]:
-    """The reading's own spec_id, when it has one, and each candidate's."""
     own = [reading.spec_id] if reading.spec_id else []
     return own + [candidate.spec_id for candidate in reading.candidates]

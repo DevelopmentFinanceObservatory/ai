@@ -29,8 +29,7 @@ def _adapter(annotation: Any) -> TypeAdapter[Any]:
     return TypeAdapter(annotation)
 
 
-# A correction for a known mistake, appended to the problem it names. Keyed by
-# the pydantic error type and the location with list indices as `*`.
+# Corrections for known mistakes, by pydantic error type and location, with list indices as `*`.
 type ArgumentHints = Mapping[tuple[str, str], str]
 
 SEARCH_ARGUMENT_HINTS: ArgumentHints = {
@@ -43,8 +42,7 @@ SEARCH_ARGUMENT_HINTS: ArgumentHints = {
 def _argument_problems(
     name: str, exc: ValidationError, hints: ArgumentHints
 ) -> list[tuple[dict[str, str], str]]:
-    """Each of `exc`'s errors as its `{"loc", "type"}` entry and its line of
-    prose (`<loc>: <msg>`, then any hint), without the input."""
+    """The input stays out of both the entry and the prose."""
     problems = []
     for error in exc.errors(include_url=False):
         steps = (name, *error["loc"])
@@ -58,10 +56,10 @@ def _argument_problems(
 
 
 def raised_answer(tool: str, error: Exception) -> dict[str, Any]:
-    """The answer to `tool` raising `error`: the tool's name and the exception's
-    class, under the code `raised`, so a tool that breaks costs the model one
-    tool result and the turn goes on. The exception's message stays out of the
-    answer, since it can carry internal URLs or data."""
+    """The answer to `tool` raising `error`, so a tool that breaks costs the model one tool result
+    and the turn goes on. The exception's message stays out, since it can have internal URLs or
+    data.
+    """
     failure = type(error).__name__
     return failed(
         HarnessCode.RAISED,
@@ -72,7 +70,6 @@ def raised_answer(tool: str, error: Exception) -> dict[str, Any]:
 def invalid_arguments(
     call: OrchestratorCall, name: str, problems: Sequence[tuple[dict[str, str], str]]
 ) -> dict[str, Any]:
-    """Return argument problems, bounded by the turn's invalid-call budget."""
     spent = used(call, "invalid_arguments")
     if spent >= budgets(call)["invalid_arguments"]:
         return failed(
@@ -94,10 +91,9 @@ _RETRY_STATUSES = frozenset({"no_data", "unsupported"})
 
 
 def _next_step(reading: Mapping[str, Any]) -> str | None:
-    """The `next_step` of a part `reading` Search found no data for or could
-    not support, for a cause named in `harness.tools.texts.NEXT_STEPS`. None for any
-    other reading. A window outside the data's years is the step a part with a
-    `year_unavailable` departure takes, whatever its reason."""
+    """The step for a reading Search found no data for or could not support, `None` for any other. A
+    window outside the data's years takes its step whatever the part's reason.
+    """
     if reading.get("status") not in _RETRY_STATUSES:
         return None
     departures = reading.get("departures") or ()
@@ -110,7 +106,6 @@ def _next_step(reading: Mapping[str, Any]) -> str | None:
 
 
 def add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
-    """Add `next_step` to each of `readings` `_next_step` names one for."""
     for reading in readings:
         if step := _next_step(reading):
             reading["next_step"] = step
@@ -119,19 +114,11 @@ def add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
 def validated_arguments(
     tool: FunctionType, *, hints: ArgumentHints | None = None
 ) -> Callable[..., Any]:
-    """`tool` wrapped to validate every argument but `call` before it runs.
+    """`tool` wrapped to validate every argument but `call` before it runs, since the orchestrator
+    hands it the model's arguments as parsed JSON, whatever the annotations say.
 
-    The orchestrator hands a tool the model's arguments as parsed JSON, whatever
-    the annotations say (`harness.agents.orchestrator.agent`). A call that lacks a required
-    argument is answered first, one `{"loc": <name>, "type": "missing"}` entry
-    per missing argument. The wrapper validates the rest with pydantic and calls
-    `tool` with the validated values. If any fail, it returns the problems as
-    `{"error": <prose>, "invalid": [{"loc", "type"}, ...]}` under the code
-    `tool_arguments_invalid`, with `hints` appended to the prose of the
-    problems they match, and does not call `tool`. Rejected calls count
-    against `BUDGETS["invalid_arguments"]`; past it the reply is the error
-    alone, under `tool_budget_spent`. A tool with no model arguments is
-    returned as is.
+    A call with a problem is answered with it and does not run. Rejected calls count against
+    `BUDGETS["invalid_arguments"]`. A tool with no model arguments is returned as is.
     """
     signature = inspect.signature(tool)
     annotations = get_type_hints(tool, include_extras=True)
@@ -149,7 +136,6 @@ def validated_arguments(
     def bind(
         args: tuple[Any, ...], kwargs: dict[str, Any]
     ) -> inspect.BoundArguments | dict[str, Any]:
-        """The call's arguments, validated, or the error the model is given."""
         bound = signature.bind_partial(*args, **kwargs)
         if missing := [name for name in required if name not in bound.arguments]:
             logger.warning("orchestrator %s: missing %s", tool.__name__, ", ".join(missing))

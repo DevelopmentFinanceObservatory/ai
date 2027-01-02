@@ -1,5 +1,4 @@
-"""Tests for `harness.plan.search.answer`: reading a `/v2` answer of `search` into
-selectable sources, over the generated `/v2` answers data-mcp's tests hold."""
+"""A `/v2` answer of `search` read into selectable sources, over generated answers."""
 
 from __future__ import annotations
 
@@ -36,8 +35,7 @@ from ...support.cards.v2_units import CURRENT_USD, constant_usd, v2_block
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 
-# The names route 4 states for the United Kingdom's ODA part, in the contract's shape, with
-# a source the part was asked to leave out.
+# In the contract's shape, with a source the part was asked to leave out.
 _UK_ODA_NAMES = [
     {
         "about": "origin:",
@@ -70,8 +68,6 @@ def _answers() -> list[dict[str, Any]]:
 
 
 def _one_part(status: str, *, refusal: str | None = None) -> dict[str, Any]:
-    """The first generated single-part answer whose part has `status`, and the
-    `refusal` code when given, with a coverage window when it is definite."""
     for answer in _answers():
         if answer.get("status") == "declined" or len(answer["parts"]) != 1:
             continue
@@ -108,7 +104,7 @@ def test_a_definite_part_is_its_dataset_with_its_sentence_and_served_years() -> 
     assert block[ANSWER_ENTRY_KEY] == part
 
 
-# The question's own source, listed before the one the part serves.
+# The question's source, listed before the one the part serves.
 _ASKED_DAC1 = {
     "kind": "source",
     "label": "DAC1",
@@ -345,8 +341,6 @@ def test_a_part_s_measure_is_its_measure_name_with_the_measures_it_offers() -> N
 
 
 def test_a_part_read_back_from_storage_keeps_what_it_states_of_its_dataset() -> None:
-    """A part reloaded from a stored block is an equal but distinct mapping; it reads as
-    the same source, with its measure and places, as the part the answer carried."""
     part = {**_one_part("definite")["parts"][0], "names": _UK_ODA_NAMES}
 
     stored = json.loads(json.dumps(part))
@@ -372,9 +366,7 @@ def test_what_a_dataset_covers_leaves_out_how_its_flow_is_counted() -> None:
 
 
 def test_a_part_read_with_its_definition_states_the_codes_each_slot_admits() -> None:
-    """A part read with its dataset's definition states the codes each slot it binds
-    admits, the health purpose widened to the children the part's assumption lists; read
-    with no definition it states none."""
+    """The health purpose is widened to the children the part's assumption lists."""
     widened = {
         "code": "expanded_to_children",
         "about": "how:crsPurpose",
@@ -395,11 +387,9 @@ def test_a_part_read_with_its_definition_states_the_codes_each_slot_admits() -> 
 def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wire(
     warned: tuple[str, ...],
 ) -> None:
-    """A held block keeping a `/v2` part reads with the definition dfo-apis stores for
-    its dataset: the definition is its identity, each role the definition leaves open
-    and the part's names do not bind is an open entity axis, and the part's
-    `sums_components` or `splices_components` warning says the mint adds or splices
-    its members. A block with no definition holds none of the three."""
+    """From the stored definition, or the part's `sums_components` and `splices_components`
+    warnings.
+    """
     answer = _one_part("definite")
     part = {
         **answer["parts"][0],
@@ -450,10 +440,7 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
     named: list[dict[str, Any]],
     open_axes: tuple[OpenEntityAxis, ...],
 ) -> None:
-    """A part counting entities on a role, as GDP across 210 places or CRS ODA to
-    Kenya from 74 providers does, holds that role open where neither its definition
-    nor its names bind it, though the definition's `open_roles` do not list it: the
-    place axis is never listed, and the CRS publishes no total over providers."""
+    """`open_roles` never lists the place axis, and the CRS publishes no total over providers."""
     answer = _one_part("definite")
     part = {
         **answer["parts"][0],
@@ -470,11 +457,7 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
 
 
 def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provider() -> None:
-    """A definite part's members state how many series the mint serves, its open axes
-    whether its members sum over each and whether its definition binds it, its entity axes how many members each open role
-    counts, and its active provider alternative the provider option it counts. A role
-    the part's names bind is not open, and one its entity axes do not count states no
-    count."""
+    """A role the part's names bind is not open. One its entity axes do not count states no count."""
     answer = _one_part("definite")
     part = {
         **answer["parts"][0],
@@ -489,15 +472,15 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
         "alternatives": [
             {
                 "relation": "scope",
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "Bilateral aid only",
                 "active": True,
             },
             {
                 "relation": "scope",
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "With imputed multilateral aid",
             },
         ],
@@ -539,9 +522,7 @@ def test_a_source_reads_its_part_s_unit_in_force_before_its_definition(
     definition: dict[str, Any],
     unit: tuple[str, str, int],
 ) -> None:
-    """A source's unit is the unit in force its `/v2` part's active unit option states,
-    whatever its definition says of its prices. A part listing no unit option leaves it to
-    the unit the definition states."""
+    """A part listing no unit option leaves it to the unit the definition states."""
     block = v2_block(served=served or CURRENT_USD, spec_id="spec_" + "a" * 32)
     part = dict(answered_part(block) or {})
     if served is None:
@@ -573,9 +554,7 @@ def test_a_source_reads_its_part_s_unit_in_force_before_its_definition(
 def test_each_member_of_a_named_set_binds_in_its_own_name(
     fixture: str, words: dict[str, str]
 ) -> None:
-    """A set the question named one by one, "Kenya and Ghana", holds the sentence's words
-    at its first member's node; a row no sent row pairs with takes that member's own name,
-    a group's included."""
+    """ "Kenya and Ghana": the sentence's words sit at the first member's node."""
     (part, *_) = json.loads((_FIXTURES / fixture).read_text())["parts"]
     sent = [{"text": "the first place"}, {"text": "the second place"}]
 
@@ -602,7 +581,6 @@ def test_each_member_of_a_named_set_binds_in_its_own_name(
 def test_a_set_read_as_its_members_holds_each_party_of_its_column(
     fixture: str, ref: str, count: int
 ) -> None:
-    """dfo-apis states a set where a side binds exactly the set's members."""
     (part, *_) = json.loads((_FIXTURES / fixture).read_text())["parts"]
 
     source = source_of_answer(part)
@@ -617,7 +595,6 @@ _NAMED = identity_v2.made(window={"kind": "range", "from": 2025, "to": 2025})
 
 
 def _counted(*years: dict[str, int], served: int = 2025) -> dict[str, Any]:
-    """The coverage of a part serving `served`, whose `recent_years` are `years`."""
     return {"coverage": {"from": served, "to": served, "recent_years": list(years)}}
 
 

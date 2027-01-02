@@ -59,8 +59,6 @@ _clean_env = clean_env(
 
 @pytest.mark.parametrize("database_url", [None, "sqlite+aiosqlite:///:memory:"])
 def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str | None) -> None:
-    """The studio stores conversations in Postgres, so an app with no
-    database, or one that is not Postgres, is refused at construction."""
     with pytest.raises(RuntimeError, match="Postgres"):
         create_app(settings=Settings(database_url=database_url))
 
@@ -69,8 +67,6 @@ def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str
 def test_create_app_builds_the_title_writer_with_no_key(
     monkeypatch: pytest.MonkeyPatch, model: str, writes: bool
 ) -> None:
-    """The writer reaches the runner without a genai client being built, and a
-    blank model leaves titles off."""
     for key in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("STUDIO_TITLE_MODEL", model)
@@ -92,8 +88,9 @@ def test_create_app_refuses_a_title_model_that_takes_no_minimal_thinking(
 async def test_the_title_writer_has_a_genai_client_apart_from_the_agents(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A client is a connection pool, so the title's request cannot take the
-    agent's warm connection."""
+    """A client is a connection pool, so the title's request cannot take the agent's warm
+    connection.
+    """
     monkeypatch.setenv("GOOGLE_API_KEY", "k")
     monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemma-4-31b-it")
     built: dict[str, Any] = {}
@@ -139,12 +136,9 @@ async def test_lifespan_shutdown_ends_a_title_before_it_closes_the_titles_client
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(
     pg_database_url: str,
 ) -> None:
-    """A Studio stream's owner still making its closing write at shutdown
-    finishes before `_lifespan` closes the database it writes to
-    (`harness.studio.stream.stream.LiveOwners`). The early mints are cancelled
-    first, which ends an owner's wait for its stream's mints, so the wait
-    for the owners is spent on closing writes. The process's gate has shut before
-    the mints are cancelled."""
+    """The early mints are cancelled first, which ends an owner's wait for them, so the wait for the
+    owners is spent on closing writes.
+    """
     app = create_app(settings=Settings(database_url=pg_database_url))
     order: list[str] = []
     admitting: list[bool] = []
@@ -162,8 +156,6 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         await close_database()
 
     async def settling() -> None:
-        # The closing write, then the wait for the stream's mints, which
-        # gives up after a while.
         await asyncio.sleep(0.05)
         await asyncio.wait({asyncio.ensure_future(cancelled.wait())}, timeout=0.5)
         order.append("owner finished")
@@ -181,9 +173,9 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
 async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_closes_its_apis_client(
     monkeypatch: pytest.MonkeyPatch, pg_database_url: str, surface: str
 ) -> None:
-    """A rolling card's work runs on past the request that started it, and its replay
-    calls through the refresh's apis client. The shutdown ends that work, on Studio's
-    cards and on `/mcp`'s, before the refresh releases the client."""
+    """A rolling card's work runs on past its request and replays calls through the refresh's apis
+    client.
+    """
     built: dict[str, Any] = {}
 
     def capturing(*, surface: str) -> RollingCards:
@@ -210,7 +202,6 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
             order.append("read ended")
 
     async with run_lifespan(app):
-        # The startup probes use a separate short-lived client.
         monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
         reading = asyncio.create_task(
             built[surface].kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
@@ -222,7 +213,6 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
         await reading
 
 
-# Route 7's edit binding the recipient to the United States.
 _PLACED = "spec_" + "a" * 32
 _USA = {"base": _PLACED, "set": {"roles": {"recipient": ["country/USA"]}}}
 
@@ -230,9 +220,6 @@ _USA = {"base": _PLACED, "set": {"roles": {"recipient": ["country/USA"]}}}
 async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
     pg_database_url: str,
 ) -> None:
-    """Once the lifespan has shut down, a place read refuses `PlacesUnavailableError`
-    and reads nothing, even for a key whose places a read before the shutdown kept."""
-
     class _Apis:
         def __init__(self) -> None:
             self.reads = 0
@@ -278,8 +265,9 @@ async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp's lifespan runs for the app and for the combined server,
-    and that lifespan, which owns the chart worker, starts it once for both."""
+    """presentation-mcp's lifespan runs for the app and for the combined server, and must start the
+    worker once for both.
+    """
     worker = tools.chart_worker()
     monkeypatch.setattr(worker, "_warm", True)
     app = create_app(settings=Settings(database_url=pg_database_url))
@@ -299,8 +287,7 @@ async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(
 
 
 def test_the_console_script_module_leaves_the_harness_unimported() -> None:
-    """A worker process spawned from `harness-server` runs the script's module
-    again, so importing it must not import `harness.server`."""
+    """A worker process spawned from `harness-server` runs the script's module again."""
     probe = "import sys, harness.cli; print('harness.server' in sys.modules)"
 
     ran = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
@@ -311,9 +298,9 @@ def test_the_console_script_module_leaves_the_harness_unimported() -> None:
 def test_a_chart_worker_started_from_the_console_script_module_leaves_the_harness_unimported(
     tmp_path: Path,
 ) -> None:
-    """`spawn` runs the parent's `__main__` file again in the worker, so the
-    worker reports `harness.server` imported if `harness.cli` imports it. The
-    script is a file, since a `-c` script has no `__main__` to run again."""
+    """`spawn` runs the parent's `__main__` file again in the worker. The script is a file, since a
+    `-c` script has no `__main__` to run again.
+    """
     script = tmp_path / "console_script.py"
     script.write_text(
         "import asyncio\n"
@@ -349,8 +336,7 @@ def test_a_server_without_a_shared_secret_logs_that_auth_is_open(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
-    # `configure_logging` replaces the root handlers, so the warning is read
-    # off the module logger rather than through caplog.
+    # `configure_logging` replaces the root handlers, so caplog does not see the warning.
     warnings: list[str] = []
     monkeypatch.setattr(
         server_module.logger, "warning", lambda msg, *args: warnings.append(msg % args)
@@ -375,7 +361,6 @@ def test_the_server_says_at_startup_that_early_mints_are_on(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
-    """The studio gets early mints, and the server logs it."""
     infos: list[str] = []
     monkeypatch.setattr(server_module.logger, "info", lambda msg, *args: infos.append(msg % args))
 
@@ -389,8 +374,7 @@ def test_the_server_says_at_startup_that_early_mints_are_on(
 def test_early_load_decides_whether_a_search_can_start_one(
     monkeypatch: pytest.MonkeyPatch, pg_database_url: str, on: bool
 ) -> None:
-    """On, the early fetch and the model's go through the two sides of one kept answer.
-    Off, the tools get nothing to start a load with and the bare definition surface."""
+    """On, the early fetch and the model's go through the two sides of one kept answer."""
     captured: dict[str, Any] = {}
     real_build = server_module.build_orchestrator_tools
 
@@ -418,15 +402,6 @@ def test_the_execute_node_runs_against_the_recorded_surface(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
-    """The `execute` node must run the approved plan against the RECORDED
-    surface (`harness.studio.translate.recording.RecordingSurface`, wrapping
-    `StudioRunner.surface_recorder`),
-    not the bare `ToolSurface` `build_studio_surface` returns -- otherwise
-    every plan step's `activity.step` frame goes missing on the served path
-    and only compose's presentation calls show up. A test that only checked
-    the constructor lambda's arity would pass while the feed stayed dark;
-    this asserts on the actual object `studio_graph` receives.
-    """
     captured: dict[str, Any] = {}
     real_studio_graph = server_module.studio_graph
 
@@ -462,8 +437,7 @@ def test_telemetry_state_is_readable_from_a_route_that_reaches_the_app(
     state: str,
     pg_database_url: str,
 ) -> None:
-    """Cloud Run answers `/healthz` itself, so the resolved backend is also
-    served from `/status/telemetry`, and that route carries only that value."""
+    """Cloud Run answers `/healthz` itself. The route must give only that value."""
     monkeypatch.setattr(telemetry, "_backend", None if state == "off" else state)
     client = TestClient(create_app(settings=Settings(database_url=pg_database_url)))
 
@@ -512,11 +486,9 @@ async def test_the_combined_server_serves_an_outside_client(pg_database_url: str
 async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_mounts_are_gone(
     pg_database_url: str,
 ) -> None:
-    """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, and
-    Prefab's renderer and the fonts beside it, from the host's browser, and cannot
-    send the bearer, so the paths stay open to an outside client. Nothing else answers under the presentation mount, and
-    data-mcp and analysis-mcp have no mount: Studio calls the children in
-    process and outside clients use `/mcp/`."""
+    """A view's iframe loads its theme, renderer and fonts from the host's browser, which cannot
+    send the bearer, so those paths stay open and nothing else does.
+    """
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     headers = {
         "authorization": "Bearer test-token",
@@ -558,8 +530,6 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
 
 
 def test_studio_routes_are_mounted(pg_database_url: str) -> None:
-    """The studio surface is part of the served app: an unauthenticated turn
-    against `create_app` hits the auth check and gets a 401."""
     client = TestClient(create_app(settings=Settings(database_url=pg_database_url)))
 
     response = client.post(
@@ -578,8 +548,6 @@ def test_studio_routes_are_mounted(pg_database_url: str) -> None:
 async def test_lifespan_disposes_the_database_on_shutdown(
     monkeypatch, pg_database_url: str
 ) -> None:
-    """The lifespan's shutdown phase disposes the engine `build_database`
-    built (`harness.db.engine.DatabaseHandle`), and not before."""
     app = create_app(settings=Settings(database_url=pg_database_url))
 
     closed: list[bool] = []
@@ -600,9 +568,9 @@ async def test_lifespan_disposes_the_database_on_shutdown(
 async def test_lifespan_applies_the_harness_migrations_on_postgres(
     pg_empty_engine: AsyncEngine,
 ) -> None:
-    """Startup on a Postgres `DATABASE_URL` creates the harness's tables. The
-    test database is a throwaway one, since the migrations
-    write to whichever schema the connection's `search_path` names."""
+    """The migrations write to whichever schema the connection's `search_path` names, so the
+    database is a throwaway one.
+    """
     base_url = pg_empty_engine.url
     name = f"t_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(base_url, isolation_level="AUTOCOMMIT")
@@ -634,10 +602,6 @@ async def test_lifespan_applies_the_harness_migrations_on_postgres(
 def _fake_clock_and_sleep(
     start: float = 0.0,
 ) -> tuple[Callable[[], float], Callable[[float], Awaitable[None]]]:
-    """A mutable fake clock plus a `sleep` that advances it by the requested
-    duration instead of actually waiting -- `_retry_startup_step`'s deadline
-    arithmetic runs against this pair, so a test exercises the
-    real budget/backoff logic without any real delay."""
     clock = [start]
 
     def now() -> float:
@@ -650,9 +614,6 @@ def _fake_clock_and_sleep(
 
 
 async def test_a_startup_step_succeeds_after_transient_failures() -> None:
-    """A startup step that fails twice then succeeds returns normally,
-    having paused between attempts through the injected `sleep` and `now`
-    -- no real delay, so the test stays fast."""
     attempts: list[int] = []
 
     async def flaky_step() -> None:
@@ -674,8 +635,6 @@ async def test_a_startup_step_succeeds_after_transient_failures() -> None:
 
 
 async def test_a_startup_step_raises_after_the_budget_is_exhausted() -> None:
-    """A startup step that always fails re-raises the last error once the
-    retry budget runs out, rather than retrying forever."""
     attempts: list[int] = []
 
     async def failing_step() -> None:
@@ -693,16 +652,14 @@ async def test_a_startup_step_raises_after_the_budget_is_exhausted() -> None:
             now=now,
         )
 
-    # backoff sequence: 1s, 2s -- a third 4s pause would exceed the 3s
-    # budget, so the third attempt's failure is the one that re-raises.
+    # The backoff is 1 s, then 2 s. A third pause of 4 s would exceed the 3 s budget.
     assert attempts == [1, 2, 3]
 
 
 async def test_a_slow_migration_is_not_cut_short(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An attempt has no bound of its own, since `apply_pending` bounds each
-    statement, so a slow migration completes on its first attempt."""
+    """`apply_pending` bounds each statement, so an attempt as a whole has no bound."""
     attempts: list[int] = []
 
     async def slow_apply_pending(engine: object, **_: object) -> list[str]:
@@ -736,10 +693,9 @@ async def _preflight(app: FastAPI, origin: str) -> httpx2.Response:
 
 
 async def test_cors_origins_setting_admits_listed_origins_only(pg_database_url: str) -> None:
-    """The server answers browser preflights for the origins in
-    STUDIO_CORS_ORIGINS and for no other; with the list empty (the deployed
-    posture) it sends no CORS headers at all. A listed origin may read the
-    turn index header a stream names its turn in."""
+    """With the list empty, as deployed, the server sends no CORS headers. A listed origin may read
+    the turn index header.
+    """
     listed = "http://localhost:8091"
     app = create_app(settings=Settings(database_url=pg_database_url, studio_cors_origins=[listed]))
     allowed = await _preflight(app, listed)
@@ -758,7 +714,6 @@ async def test_cors_origins_setting_admits_listed_origins_only(pg_database_url: 
 
 
 def test_cors_origins_setting_parses_a_comma_separated_env_value() -> None:
-    """The env var is a comma-separated list, the shape a shell can set."""
     settings = Settings(studio_cors_origins="http://localhost:8091, http://localhost:3000")  # type: ignore[arg-type]
     assert settings.studio_cors_origins == ["http://localhost:8091", "http://localhost:3000"]
     assert Settings(studio_cors_origins="").studio_cors_origins == []  # type: ignore[arg-type]
@@ -816,8 +771,6 @@ def test_create_app_gives_the_orchestrator_and_edit_card_one_resolved_model_name
 def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name(
     name: str, pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every name `resolved_model_name` accepts starts the server, and the
-    planner and the orchestrator reach the model under the one resolved name."""
     monkeypatch.setenv("PLANNER_MODEL_NAME", name)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     graph: dict[str, Any] = {}
@@ -840,9 +793,9 @@ def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name
 def test_main_bounds_the_request_drain_so_the_owners_close_before_sigkill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cloud Run sends SIGKILL 10 s after SIGTERM. Uvicorn's drain, the wait
-    for the stream owners' closing writes and the engine close fit inside it,
-    with a second to spare."""
+    """Uvicorn's drain, the wait for the owners' closing writes and the engine close must fit before
+    SIGKILL, with a second to spare.
+    """
     passed: dict[str, Any] = {}
 
     def fake_app(*, settings: Settings) -> object:
@@ -868,7 +821,7 @@ def _postgres_error(sqlstate: str | None) -> asyncpg.PostgresError:
 
 
 async def test_a_migration_refusal_is_fatal_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A SQLSTATE beginning `DFA`, a migration's own refusal, is not retried."""
+    """A SQLSTATE beginning `DFA` is a migration's refusal."""
     attempts: list[int] = []
 
     async def refusing_apply_pending(engine: object, **_: object) -> list[str]:
@@ -890,8 +843,6 @@ async def test_a_migration_refusal_is_fatal_at_once(monkeypatch: pytest.MonkeyPa
 async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_applied(
     pg_empty_engine: AsyncEngine,
 ) -> None:
-    """0003's cutover gate (DFA02) stops startup at the first attempt while an
-    ADK ledger session was never imported, and the run applies no migration."""
     async with pg_empty_engine.begin() as conn:
         await conn.execute(
             text(

@@ -1,5 +1,3 @@
-"""The source checks: drift and series codes."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -18,8 +16,6 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 
-# --- Run time: what was retrieved against what was approved -------------------
-
 
 def reads_as_asked(
     evidence: RetrievalEvidence,
@@ -27,18 +23,14 @@ def reads_as_asked(
     *,
     breakdown: tuple[str, int] | None = None,
 ) -> bool:
-    """Whether the retrieval read what the plan asked of the approved dataset.
+    """Whether the retrieval read the approved dataset, or the sum or `breakdown` of it the plan
+    asked for.
 
-    That is the approved dataset itself, or the calculation `get_data` makes of it for the
-    arguments of the approved step: the sum of a source read summed
-    (`SelectedSource.stat_var_reading`), or `breakdown`, a sum within each code of a code
-    system at one level (`asked_breakdown`). dfo-apis stores a calculation as a
-    dataset with an id of its own, so its definition is read instead: the approved dataset is
-    its only input, and its one step adds it up keeping apart the roles the approved
-    definition states (`common.apis.definition_roles.kept_apart`) and the breakdown's codes, and
-    nothing else. A definition that states no role is summed by place, or without one where
-    its measure has none. An approved source with no version 2 definition on record cannot
-    show which roles those are, so no calculation is taken for it.
+    dfo-apis stores a calculation as a dataset with an id of its own, so its definition is read
+    instead: the approved dataset is its only input, and its one step adds it up keeping apart the
+    roles the approved definition states and the breakdown's codes, and nothing else. An approved
+    source with no version 2 definition on record cannot show which roles those are, so no
+    calculation is taken for it.
     """
     if evidence.spec_id == approved.spec_id:
         return True
@@ -61,8 +53,6 @@ def reads_as_asked(
 
 
 def asked_breakdown(args: Mapping[str, Any]) -> tuple[str, int] | None:
-    """The code system and level the arguments of a `get_data` step break its total down by,
-    `None` where they state no breakdown."""
     stated = args.get("breakdown")
     return None if stated is None else (stated["code_system"], stated["level"])
 
@@ -74,18 +64,11 @@ def drift_issues(
     *,
     breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
-    """`SOURCE_DRIFT` when the retrieval is neither the dataset approved nor the sum or
-    breakdown of it the plan asked for (`reads_as_asked`).
+    """`SOURCE_DRIFT` when the retrieval is neither the dataset approved nor the sum or breakdown of
+    it the plan asked for.
 
-    A `/v2` dataset id is content-addressed: dfo-apis mints it from the canonical form of
-    its definition (`mint_spec_id(canonicalize(definition))`), and the definition states
-    the StatVar or family it binds. The version's dataset equal to the approved dataset
-    id therefore proves the retrieval read the definition, and the membership, the plan
-    was approved with. The id of a calculation is minted the same way, from its inputs and
-    steps, so the sum or breakdown the plan asked of the approved dataset proves as much. Any other dataset, and
-    any other calculation, is not the retrieval that was approved.
-    An approved source that held no identity is recorded as `IDENTITY_UNVERIFIED`, a
-    WARNING.
+    dfo-apis mints a `/v2` dataset id from the canonical form of its definition, so an equal id
+    proves the retrieval read the definition the plan was approved with.
     """
     if not reads_as_asked(evidence, approved, breakdown=breakdown):
         return [
@@ -113,5 +96,4 @@ def drift_issues(
     return []
 
 
-# The findings that name one retrieved series (`EvidenceIssue.entities`).
 SERIES_CODES = frozenset({EvidenceIssueCode.WINDOW_SHORT, EvidenceIssueCode.COVERAGE_GAPS})

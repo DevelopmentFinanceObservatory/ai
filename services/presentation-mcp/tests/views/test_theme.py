@@ -1,5 +1,3 @@
-"""The theme: the CSS and fonts every view payload carries, and the renderer resource."""
-
 from __future__ import annotations
 
 import base64
@@ -54,7 +52,6 @@ def _css_classes(tree: Any) -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def bundle() -> str:
-    """Every vendored renderer file, joined."""
     app = files("presentation_mcp").joinpath("views", "vendor", "prefab-ui", "app")
     return "\n".join(app.joinpath(name).read_text() for name in sorted(assets.PREFAB_FILES))
 
@@ -74,7 +71,7 @@ def test_the_renderer_resource_loads_the_vendored_renderer_from_the_base_url() -
     assert "jsdelivr" not in page
     assert f'href="{base}/renderer.css"' in page
     assert f'src="{base}/renderer.js"' in page
-    # An inlined bundle would be megabytes and a module script of its own.
+    # An inlined bundle would be megabytes and a second module script.
     assert re.findall(r"<script type=\"module\"[^>]*>", page) == [
         f'<script type="module" crossorigin src="{base}/renderer.js">'
     ]
@@ -108,14 +105,15 @@ def test_the_theme_is_unlayered_so_it_beats_prefabs_tailwind_layers(css: str) ->
 
 def test_the_vendored_renderer_is_the_installed_prefab_version() -> None:
     """A prefab-ui bump fails here until the npm files are vendored again
-    (`views/vendor/README.md`)."""
+    (`views/vendor/README.md`).
+    """
     assert prefab_ui.__version__ == assets.PREFAB_VERSION
 
 
 def test_every_chunk_a_vendored_renderer_file_imports_is_vendored() -> None:
-    """The renderer loads its lazy chunks by relative URL, so a missing file is
-    a view that cannot draw what that chunk holds. `./name.css` strings in the
-    files are Tailwind's own source text, not requests."""
+    """The renderer loads its lazy chunks by relative URL. `./name.css` strings in the files are
+    Tailwind's source text, not requests.
+    """
     app = files("presentation_mcp").joinpath("views", "vendor", "prefab-ui", "app")
     imported = {
         name
@@ -250,8 +248,8 @@ def test_the_uri_changes_with_either_page(monkeypatch: pytest.MonkeyPatch, publi
 
 
 def test_the_uri_changes_with_the_base_url() -> None:
-    # The origin reaches the CSP, and the whole URL the page's notice, whose
-    # stylesheet sits under it.
+    # The origin reaches the CSP, and the whole URL the page's notice, whose stylesheet sits under
+    # it.
     uri = theme.renderer_uri(BASE_URL)
 
     assert theme.renderer_uri("https://other.example.test/mcp/presentation") != uri
