@@ -344,9 +344,12 @@ class _RuntimeEntry:
         self.write_lock = _EntryLock(self)
 
     def idle(self) -> bool:
-        """Whether no request or stream of this instance is using the live state."""
-        locks = (self.lock, self.composition_lock, self.write_lock)
-        return self.held is None and not any(lock.locked() for lock in locks)
+        """Whether no request or stream of this instance is using the live state. Each holds
+        a lock while it does, and a segment in `held` past them is one whose lease could not
+        be dropped, which lapses by itself."""
+        return not any(
+            lock.locked() for lock in (self.lock, self.composition_lock, self.write_lock)
+        )
 
     def forget(self) -> None:
         """Drop the live state, which the next `load` reads from the row again."""
