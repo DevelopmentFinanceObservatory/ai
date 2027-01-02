@@ -121,10 +121,12 @@ class Served:
 @dataclass(frozen=True)
 class Refused:
     """No series serves the part in the unit: `reason`, one sentence, and
-    `retryable`, whether the same resolve can succeed if made again."""
+    `retryable`, whether the same resolve can succeed if made again; `unsent` where the turn
+    had no time left to make it."""
 
     reason: str
     retryable: bool
+    unsent: bool = False
 
 
 def series_scope(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -335,7 +337,7 @@ async def resolve_series(
         # A call the turn had no time left to make is not retried.
         if exc.retryable and not exc.not_issued:
             return Refused("Search could not be reached just now.", retryable=True)
-        return Refused(unserved_cause(exc), retryable=False)
+        return Refused(unserved_cause(exc), retryable=False, unsent=exc.not_issued)
     except PartNotResolvedError as exc:
         logger.info("series in unit not answered as one dataset: %s: %s", part, exc)
         return Refused(engine_refusal(exc) or PART_FAULTS[exc.fault], retryable=False)
