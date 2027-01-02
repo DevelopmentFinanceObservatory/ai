@@ -49,6 +49,7 @@ def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
 _NOT_CARRIED = {
     "composed_unit_sum_unsupported": {"side", "verb"},
     "growth_gap_year": set(),
+    "op_spec_invalid": {"detail"},
     "place_levels_mixed": set(),
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
     "role_ambiguous": {"parameter"},
