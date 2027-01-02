@@ -15,9 +15,7 @@ Arguments, plan rules and worked plans for `run_steps`, with the calls before an
 
 ## get_data
 
-`get_data(spec_id | question, scope?, stat_vars?, breakdown?)` returns the frame a plan reads.
-
-- `question`: a question about one measure in the user's words, such as "ODA from Germany to Kenya since 2015", in place of a `spec_id`. It searches and reads in one call. The digest ends with how DFO read the question, so check that against what the user asked. A question with several readings, several measures or no data returns what `search` returns and reads nothing. `search` with one part per measure suits a comparison.
+`get_data(spec_id, scope?, stat_vars?, breakdown?)` returns the frame a plan reads.
 
 - `scope.entities`, `scope.window` and `scope.facets` each replace that whole member. To add Ghana beside Togo with France as provider, send `{"provider": ["France"], "recipient": ["Togo", "Ghana"]}`.
 - `scope.window`: `{"kind": "range", "start_year": 2015, "end_year": 2024}`, with `"include": ["partial"]` or `["projected"]` for held-back years the user asked about.

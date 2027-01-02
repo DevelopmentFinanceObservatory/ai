@@ -31,7 +31,6 @@ from data_mcp.definitions.holder import get_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
-from data_mcp.get_data.question import unread_answer_text
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
@@ -127,12 +126,6 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
         digest = _public_search_digest(result.meta or {})
         if digest is not None:
             content = [TextContent(type="text", text=digest)]
-    if tool is not None and tool.name == "get_data":
-        # The answer to a question `get_data` read no data for.
-        answer = (result.meta or {}).get(SEARCH_ANSWER_META_KEY)
-        if isinstance(answer, Mapping):
-            text = unread_answer_text(answer, sources_pointer=PUBLIC_SOURCES_POINTER)
-            content = [TextContent(type="text", text=text)]
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None
     if isinstance(pair, Mapping) and isinstance(first, TextContent):

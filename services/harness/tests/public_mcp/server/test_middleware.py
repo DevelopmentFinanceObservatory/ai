@@ -26,7 +26,6 @@ from common.mcp.meta_keys import (
     Audience,
 )
 from data_mcp.export.tool import download_data
-from data_mcp.get_data.question import unread_answer
 from data_mcp.get_data.version_path import RegisteredFrame, version_result
 from data_mcp.search.answer_route import answer_result
 from data_mcp.search.digest import SOURCES_POINTER, render
@@ -133,20 +132,6 @@ async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     assert PUBLIC_SOURCES_POINTER in block.text
     assert block.text.endswith("Methodology guides: oda-concepts")
     assert shaped.meta is None or SEARCH_ANSWER_META_KEY not in shaped.meta
-
-
-async def test_an_unread_question_points_at_describe_on_mcp() -> None:
-    """The answer `get_data` returns for a question it read no data for renders again as
-    `search`'s does, and keeps the line naming the call that follows."""
-    child = unread_answer(_NO_DATA_ANSWER)
-
-    shaped = shape_result(child, tool=await data_mcp.get_tool("get_data"))
-
-    (block,) = shaped.content
-    assert isinstance(block, TextContent)
-    assert PUBLIC_SOURCES_POINTER in block.text
-    assert SOURCES_POINTER not in block.text
-    assert block.text.splitlines()[-1] == child.content[0].text.splitlines()[-1]  # type: ignore[union-attr]
 
 
 async def test_a_bare_spec_download_refuses_frame_ref_incomplete_on_mcp() -> None:
