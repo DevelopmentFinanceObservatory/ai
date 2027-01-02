@@ -552,7 +552,8 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
             component_id="cmp_1",
         )
 
-    (warned,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    (warned,) = [r for r in caplog.records if r.name == place_options.__name__]
+    assert warned.levelno == logging.WARNING
     assert warned.args[:2] == ("conv_1", "cmp_1")
 
 
