@@ -32,6 +32,7 @@ from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from harness.cards.charts.cuts import CardRecord, CutTitle
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.search import newest_per_spec_id
@@ -70,12 +71,14 @@ from harness.turn.conversation.digest import (
     SERIES_IDS,
     TITLE_BYTE_CAP,
     block_title,
+    card_record,
     card_runs,
     copied_sources,
     cut_text,
     digest_block,
     digest_entry,
     history_turn,
+    keep_card_record,
     model_entry,
     turn_component_entry,
     turn_identities,
@@ -192,6 +195,30 @@ _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
 # (`harness.graph.nodes.orchestrate.carried_record`). Past it the next turn opens a
 # fresh chain from the digest (`carried_opening`).
 CARRIED_HISTORY_TOKEN_CAP = 60_000
+
+# The most characters of the user's words a turn record keeps in `user_words` and
+# the guess at a turn's cards (`harness.graph.nodes.expected_card`) and the
+# session's title (`harness.studio.session_title`) read, so a pasted document is
+# not copied into the turns after it (`cut_words`).
+USER_WORDS_MAX_CHARS = 1000
+
+# The most questions a conversation keeps for its title to be written from
+# (`ConversationState.title_questions`). A question can point back further than
+# the few before it, as "go back to the first one" does.
+TITLE_QUESTIONS_KEPT = 10
+
+
+def cut_words(words: str) -> str:
+    """`words` stripped, and past `USER_WORDS_MAX_CHARS` only their two ends. The
+    question can sit at either: ahead of a pasted document, or after the recap
+    Studio opens a continued conversation's first message with."""
+    words = words.strip()
+    if len(words) <= USER_WORDS_MAX_CHARS:
+        return words
+    end = (USER_WORDS_MAX_CHARS - 3) // 2
+    return f"{words[:end]} … {words[-end:]}"
+
+
 # The chain reset a turn logs when the previous turn, on the `full` arm,
 # closed `done` and the write that would have stored its record and carry
 # failed (`harness.turn.conversation.store.writes.record_closed_turn`).
@@ -319,9 +346,9 @@ class ConversationState:
     renew_now: asyncio.Event | None = None
     # The current turn's auto-add preference; reset per turn.
     auto_add: bool = True
-    # The question forms the latest turn or interrupt request declared the
-    # client renders (`harness.wire.requests`, `client_features`). Stored, so a
-    # resume on another instance asks in the same forms.
+    # What the latest turn or interrupt request declared the client renders
+    # (`harness.wire.requests`, `client_features`). Stored, so a resume on another
+    # instance asks in the same forms and titles the session for the same clients.
     client_features: frozenset[ClientFeature] = field(default_factory=frozenset)
     # Digest entries for every component this conversation streamed,
     # keyed by component_id: {type, title, revision, fact_summary}.
@@ -343,9 +370,9 @@ class ConversationState:
     # of the plans the turn ran, `readings` the `SearchReading`s it read, as
     # JSON, `skills` the description of each skill those readings name, by
     # skill id, `specs` the spec block `search` returned for each source those
-    # plans used, and `identities` the `RecordedIdentity` of every source the
-    # turn's searches returned or its plans used, as JSON, by spec_id
-    # (`recorded_identity`). A record `close_turn` builds also names the
+    # plans used or the planner's programs read, and `identities` the
+    # `RecordedIdentity` of every source the turn's searches returned or its
+    # plans used, as JSON, by spec_id (`recorded_identity`). A record `close_turn` builds also names the
     # turn's `trace_id` and its `TurnUsage` as `usage`. Every key but `user`
     # and `assistant` is optional, and a record without `plans`, `readings`,
     # `specs` or `identities` holds none. Feeds the conversation digest (newest
@@ -370,6 +397,18 @@ class ConversationState:
     # `harness.turn.conversation.store.writes.keep_turn_records` copies it back here. No
     # model reads it.
     licence: dict[str, Any] | None = None
+    # The session's title as the harness last wrote it
+    # (`harness.studio.session_title`), `None` until it has written one. A
+    # name the reader types is the client's and is not known here. The Studio
+    # translator sets it. No agent reads it.
+    title: str | None = None
+    # The index of the last turn that finished its work on `title`, whether it wrote
+    # one or kept it, so a turn carried on after its client left does not repeat it.
+    title_turn: int | None = None
+    # The questions the title is written from, as `{"turn", "words"}`, oldest first:
+    # the newest `TITLE_QUESTIONS_KEPT` found fit to name the session. `turn` is 0
+    # for one asked before the session began, in the conversation it continues.
+    title_questions: list[dict[str, Any]] = field(default_factory=list)
     # On the `full` history arm, the orchestrator's conversation as the
     # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
     # where `turn` is the turn's number and the rest is the turn's
@@ -608,6 +647,27 @@ class ConversationState:
             window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
 
+    def earlier_title_questions(self) -> list[dict[str, Any]]:
+        """The `title_questions` of the turns before the open one. The first turn has
+        none, since it judges the questions of turn 0 itself."""
+        if self.turn_index == 1:
+            return []
+        return [entry for entry in self.title_questions if entry["turn"] < self.turn_index]
+
+    def keep_title_questions(self, fit: Iterable[tuple[int, str]], *, alone: bool) -> None:
+        """Add `fit`, the questions the open turn judged fit, each with its turn's
+        index, to the `title_questions` of the turns before, in place of any the
+        open turn kept earlier. With `alone`, keep only `fit`."""
+        judged = [{"turn": turn, "words": words} for turn, words in fit]
+        kept = [*([] if alone else self.earlier_title_questions()), *judged]
+        self.title_questions = kept[-TITLE_QUESTIONS_KEPT:]
+
+    def earlier_user_words(self, count: int) -> list[str]:
+        """`TurnDraft.user_words`, cut by `cut_words`, of the newest
+        `count` recorded turns that hold any, oldest first. A card change, a chip, a turn whose record is the
+        minimal one (`close_turn`) and one stored without the field hold none."""
+        return [words for turn in self.turns if (words := turn.get("user_words"))][-count:]
+
     def carried_opening(
         self, *, model_name: str, loads: Callable[[object], bool]
     ) -> tuple[str, dict[str, Any]] | None:
@@ -710,6 +770,12 @@ class ConversationState:
             if isinstance(drawn, dict) and drawn.get("revision") == block.revision:
                 cards.append({"component_id": block.component_id, **drawn})
         return cards
+
+    def cut_titles(self) -> list[CutTitle]:
+        """The title of each card of the conversation that states a cut, on the canvas or
+        off it, as its record keeps it (`CARD_RECORD_KEY`)."""
+        titles = (card_record(entry).title for entry in self.components.values())
+        return [title for title in titles if title is not None]
 
     def recall_part(
         self,
@@ -953,6 +1019,11 @@ class ConversationState:
             "user": self.turn.user_message,
             "assistant": final_text,
         }
+        # `user` can hold text a card change or a chip wrote itself, so the
+        # user's own words go in `user_words`. Only `earlier_user_words` reads
+        # that field. No model-facing digest does.
+        if words := self.turn.user_words.strip():
+            record["user_words"] = cut_words(words)
         if match_notes:
             record["match_notes"] = match_notes
         if basis_line:
@@ -985,7 +1056,10 @@ class ConversationState:
             named = {skill for reading in readings for skill in reading.get("skills") or ()}
             if skills := {s: d for s, d in self.turn.skills.items() if s in named}:
                 record["skills"] = skills
-        # Keep the blocks of the sources the turn's plans used, of the source
+        # Keep the blocks of the sources the turn's plans used, of the series the
+        # planner was asked for or its programs read, whether or not one compiled
+        # (`TurnDraft.planned_specs`), without which a later turn's reading of one
+        # has no parties, sides or unit to plan with, of the source
         # each windowed copy among them copies, and of the pin each input
         # alignment moved states (`PlanSource.aligned_from`): a later turn can
         # pin or fetch that source through `earlier_block`, and of the spec each
@@ -1007,6 +1081,7 @@ class ConversationState:
                 for source in plan.sources
                 for spec_id in (source.spec_id, *source.aligned_from)
             }
+            | set(self.turn.planned_specs)
             | copied
             | self._unit_card_specs()
             | set(self.turn.identities)
@@ -1239,7 +1314,7 @@ class ConversationState:
         A reading whose requested window is `latest` contributes no block,
         since the latest year may have moved and a pin of it is confirmed by
         a fresh search. A reading with no stored block, such as a source
-        only the translator found or a spec_id no plan of its turn used,
+        only the translator found or a spec_id no plan or program of its turn read,
         contributes none either.
         """
         readings, blocks, _ = self._earlier_ledger()
@@ -1497,6 +1572,7 @@ def land_component(
     unit_card: dict[str, Any] | None = None,
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
+    record: CardRecord | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
     calls this at drain time for a write `make_charts` stamped through
@@ -1510,7 +1586,8 @@ def land_component(
     `make_charts` wrote from `intent`, that intent with the revision it
     was drawn as (`canvas_cards`), and for a card whose unit can change, its
     `unit_card` (`harness.cards.units.card.UnitCard.as_json`), and for a card drawn
-    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`). `auto_add=False` means
+    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`), and for a cut card and
+    one drawn in an order its user asked for, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
     there is no block to append: the component still streams to the
     client, but nothing here composes for it, and the return is `"held"`.
     Otherwise a new block is appended and the return is `"created"`.
@@ -1534,6 +1611,8 @@ def land_component(
         entry[CARD_UNIT_KEY] = unit_card
     if plan is not None:
         entry[PLAN_LINK_KEY] = dict(plan)
+    if record is not None:
+        keep_card_record(entry, record)
     conversation.components[component["component_id"]] = entry
     conversation.turn.components.append(
         turn_component_entry(

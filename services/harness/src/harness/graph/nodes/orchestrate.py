@@ -39,7 +39,9 @@ from harness.agents.orchestrator.run import (
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import priced_unit, served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
+from harness.graph.nodes.expected_card import CardWatch
 from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.slot import SessionState
@@ -176,6 +178,12 @@ def orchestrate_node(
         that answer, so the node emits nothing else for it. Every event of
         the run is emitted as it comes.
 
+        On a turn's first run, Jev is asked beside the run what cards
+        to expect from the words the user wrote in this turn and the ones
+        before it (`CardWatch`). Its answer is emitted only ahead of the run's
+        first event, and the run does not wait for it. A run that answers the agent's
+        `ask_user` or `plan` call carries no new question and asks nothing.
+
         A run that hands off stores its conversation and takes the action
         its call recorded (`ORCHESTRATOR_PENDING_KEY`) as the edge and the
         next node's input. Anything the run raises fails the turn: a model
@@ -227,28 +235,35 @@ def orchestrate_node(
                 result=hand_back.response(),
                 written=tuple(hand_back.written),
             )
-        run = run_orchestrator(
-            orchestrator,
-            state=ctx.state,
-            turn_id=turn_id(ctx.key),
-            model=run_model,
-            opening=opening,
-            history=history,
-            hand_back=resumed,
-            conversation_id=ctx.key.conversation_id,
-        )
-        async for event in run:
-            if isinstance(event, HandedOff):
-                return _handed_off(ctx, event)
-            if isinstance(event, Answered):
-                if event.history is not None and inputs.history == "full":
-                    ORCHESTRATOR_CARRIES_SLOT.write(ctx.state, True)
-                    return Next(
-                        "answered",
-                        carried_record(event.history, model_name=run_model.model_name),
-                    )
-                return Next("answered")
-            ctx.emit(event)
+        watch = CardWatch(ctx.emit)
+        if hand_back is None or hand_back.answers is None:
+            watch.ask(current_user_message.get(), earlier=inputs.earlier_questions)
+        try:
+            run = run_orchestrator(
+                orchestrator,
+                state=ctx.state,
+                turn_id=turn_id(ctx.key),
+                model=run_model,
+                opening=opening,
+                history=history,
+                hand_back=resumed,
+                conversation_id=ctx.key.conversation_id,
+            )
+            async for event in run:
+                watch.close()
+                if isinstance(event, HandedOff):
+                    return _handed_off(ctx, event)
+                if isinstance(event, Answered):
+                    if event.history is not None and inputs.history == "full":
+                        ORCHESTRATOR_CARRIES_SLOT.write(ctx.state, True)
+                        return Next(
+                            "answered",
+                            carried_record(event.history, model_name=run_model.model_name),
+                        )
+                    return Next("answered")
+                ctx.emit(event)
+        finally:
+            watch.close()
         raise RuntimeError("the orchestrator's run ended without its reply or a hand-off")
 
     return Node(run=orchestrate)

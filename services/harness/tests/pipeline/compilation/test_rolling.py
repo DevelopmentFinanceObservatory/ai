@@ -26,7 +26,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from dfo_analysis_engine.spec.rolling import PairingKeysUnstatedError, anchor_populations
 from harness.agents.planner.submit.chain import _open_window
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
@@ -1399,7 +1399,7 @@ _FRAME = Binding(from_step="placeholder", output=ArtifactKind.FRAME_REF)
 
 def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_columns_from() -> None:
     """A filter above a `compare` narrows the compare's output, whose columns are its
-    right side's (`dfo_analysis_engine.engine.paired.DATA_SIDE`). The other side keeps
+    right side's (`dfo_analysis_engine.paired_verbs.paired.DATA_SIDE`). The other side keeps
     only what crosses the compare's keys, and an unkeyed compare passes nothing. The
     compiler's populations are those of the tree a stored recipe states for the steps."""
     predicate = {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}

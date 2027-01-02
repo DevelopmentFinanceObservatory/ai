@@ -90,7 +90,7 @@ def _in_wire_order(config: types.GenerateContentConfig) -> str:
     return json.dumps(dumped)
 
 
-@pytest.mark.usefixtures("hydrogen_studio")
+@pytest.mark.usefixtures("helium_studio")
 async def test_a_planned_turns_config_is_sent_in_wire_order(request: pytest.FixtureRequest) -> None:
     """A planned turn's first request holds the stored config, field for field and
     list for list in the order sent, with the stored prefix key. Equal keys alone

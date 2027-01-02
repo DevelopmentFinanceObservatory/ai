@@ -2203,7 +2203,8 @@ def _gdp_plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan
 
 async def test_the_planner_runs_on_the_model_and_translation_the_adapter_is_given() -> None:
     """Every draft the model writes is translated by the translation the adapter
-    was given, which here gives no verdict, so no plan is ever ready."""
+    was given, which here gives no verdict, so no plan is ever ready. The part of a
+    draft that passes admission is tried by itself once, with no model call."""
     translated: list[Plan | None] = []
 
     async def translate(call: Any) -> dict[str, object]:
@@ -2218,7 +2219,8 @@ async def test_the_planner_runs_on_the_model_and_translation_the_adapter_is_give
 
     assert result is not None
     assert result["refused"]["code"] == StopCode.PLAN_NOT_READY
-    assert len(translated) == len(malawi.scripted.requests) == 3
+    assert len(malawi.scripted.requests) == 3
+    assert len(translated) == 4
     assert all(plan is not None and plan.question for plan in translated)
 
 

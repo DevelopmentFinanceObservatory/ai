@@ -500,6 +500,34 @@ def record_usage(span: trace.Span, usage: Usage | None) -> None:
     span.set_attribute(_USAGE_DETAILS, json.dumps(details))
 
 
+def record_response(
+    span: trace.Span, response: types.GenerateContentResponse, *, model_name: str
+) -> None:
+    """Put on `span` the response model, finish reason and token usage of
+    `response`, a call made outside `GoogleModel`, under the names Pydantic AI and
+    this module give them on the orchestrator's and the planner's model calls."""
+    if not span.is_recording():
+        return
+    span.set_attribute("gen_ai.response.model", response.model_version or model_name)
+    candidates = response.candidates or []
+    reason = candidates[0].finish_reason if candidates else None
+    span.set_attribute("dfo.model.finish_reason", reason.name if reason else "none")
+    if reason:
+        span.set_attribute("gen_ai.response.finish_reasons", (reason.name.lower(),))
+    usage = response.usage_metadata
+    if usage is None:
+        return
+    prompt = (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0)
+    span.set_attribute("gen_ai.usage.input_tokens", prompt)
+    span.set_attribute(
+        "gen_ai.usage.output_tokens",
+        (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+    )
+    if usage.cached_content_token_count is not None:
+        span.set_attribute("gen_ai.usage.cache_read.input_tokens", usage.cached_content_token_count)
+    record_usage(span, usage)
+
+
 def _usage_details(usage: Usage | None) -> dict[str, int] | None:
     """The usage details Langfuse derives from `usage` (`record_usage`), or
     `None` when Gemini reported neither input nor output."""

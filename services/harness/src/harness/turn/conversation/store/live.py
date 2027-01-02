@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.cards.charts.cuts import CutTitle
 from harness.pipeline.surface.context import current_conversation_key
 from harness.turn.conversation.state import (
     CardRemoval,
@@ -104,6 +106,19 @@ def make_canvas_cards(store: StudioStore) -> Any:
         return conversation.canvas_cards() if conversation is not None else []
 
     return canvas_cards
+
+
+def make_cut_titles(store: StudioStore) -> Callable[[], list[CutTitle]]:
+    """The callable `make_charts` reads the titles of the conversation's cut cards through
+    (`ConversationState.cut_titles`), bound to a store and resolved to the conversation at
+    CALL time, as `make_recall_part` is. Empty when there is no conversation."""
+
+    def cut_titles() -> list[CutTitle]:
+        key = current_conversation_key.get()
+        conversation = store.current(*key) if key is not None else None
+        return conversation.cut_titles() if conversation is not None else []
+
+    return cut_titles
 
 
 def make_remove_cards(store: StudioStore) -> Any:

@@ -5,6 +5,7 @@
   "message": "How much did health aid to Ethiopia fall after 2021?",
   "client_features": [
     "unit_question",
-    "multi_select"
+    "multi_select",
+    "session_title"
   ]
 }

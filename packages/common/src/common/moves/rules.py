@@ -149,9 +149,9 @@ class Move:
 def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     """The moves the verb layer runs on the frame `facts` describe, in tier-one order.
 
-    A frame of one row or none admits no move, and `filter` and `write_component` need
-    only rows. Every other move reads the frame's move facts, so a frame with none admits
-    only those two.
+    A frame of one row or none admits no move. A frame of two or more rows admits
+    `filter` and `write_component` whatever its move facts hold, and every other move
+    reads those facts, so such a frame with none admits only those two.
 
     `rank` and `growth` come from the calls the engine states (`MoveFacts.calls`), each
     checked over the frame with its exact arguments; a call that refuses is left out.

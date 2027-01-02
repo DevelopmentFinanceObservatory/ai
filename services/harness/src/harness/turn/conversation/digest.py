@@ -20,6 +20,7 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
 from pydantic import BaseModel, ValidationError
 
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.reply_figures import drawn_series
 from harness.cards.records.plan import PlanRecord, PlanSource, RecordedIdentity
 from harness.cards.records.text import TURN_CARD_PROJECTED, TURN_CARD_RUNS, TURN_CARD_SPECS
@@ -408,6 +409,24 @@ REPLACED_CARD_KEY = "replaces"
 # in `created_from`, so a card that takes its slot names them too
 # (`harness.studio.edit.reads.swapped`). No digest, listing or recall states it.
 PLAN_LINK_KEY = "plan_link"
+# The key of a stored entry holding the card's `harness.cards.charts.cuts.CardRecord`, for
+# a cut card and one ordered as its user chose. An edit of the card reads it. No digest, listing or
+# recall states it.
+CARD_RECORD_KEY = "card_record"
+
+
+def card_record(entry: Mapping[str, Any] | None) -> CardRecord:
+    """The `CardRecord` the stored `entry` keeps (`CARD_RECORD_KEY`), empty for none."""
+    return CardRecord.from_json((entry or {}).get(CARD_RECORD_KEY))
+
+
+def keep_card_record(entry: dict[str, Any], record: CardRecord) -> None:
+    """Keep `record` on the stored `entry` in place of the one it holds; an empty one is
+    left out."""
+    if stored := record.as_json():
+        entry[CARD_RECORD_KEY] = stored
+    else:
+        entry.pop(CARD_RECORD_KEY, None)
 
 
 def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
@@ -442,12 +461,17 @@ def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
 
 def model_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """A stored entry as a model may read it, without its `SERIES_IDS`,
-    `DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
-    return {
-        key: value
-        for key, value in entry.items()
-        if key not in {SERIES_IDS, DRAWN_CARD, CARD_UNIT_KEY, REPLACED_CARD_KEY, PLAN_LINK_KEY}
+    `DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY`, `PLAN_LINK_KEY` and
+    `CARD_RECORD_KEY`."""
+    kept = {
+        SERIES_IDS,
+        DRAWN_CARD,
+        CARD_UNIT_KEY,
+        REPLACED_CARD_KEY,
+        PLAN_LINK_KEY,
+        CARD_RECORD_KEY,
     }
+    return {key: value for key, value in entry.items() if key not in kept}
 
 
 def turn_component_entry(

@@ -16,6 +16,7 @@ from harness.cards.plan_card.steps import (
     axis_word,
     breakdown_of,
     governing,
+    left_out_clause,
     measure_of,
     place_level_word,
     population_count,
@@ -44,6 +45,7 @@ from harness.plan.model.requirements import (
     Unit,
     inputs_of,
 )
+from harness.plan.shapes.rules import sides_kept
 from harness.plan.terms.parties import flow_side, party_role, singular
 from harness.plan.terms.records import (
     DenominatorScope,
@@ -128,17 +130,18 @@ def card_summary(plan: Plan) -> str | None:
         joiner = (
             ", as a share of " if isinstance(requirement, ShareOfRequirement) else ", divided by "
         )
-        sides = [
-            datasets_of(shown.requirement(requirement.numerator.input_id), shown),
-            datasets_of(shown.requirement(requirement.denominator.input_id), shown),
+        operands = [
+            shown.requirement(requirement.numerator.input_id),
+            shown.requirement(requirement.denominator.input_id),
         ]
     elif _reads_ratio(requirement, shown):
         return None
     else:
         joiner = ""
-        sides = [datasets_of(requirement, shown)]
+        operands = [requirement]
     # Keyed by side, so a share whose two sides read one retrieval keeps both.
-    counted = [[_counted(dataset, shown) for dataset in side] for side in sides]
+    counted = [[_counted(dataset, shown) for dataset in datasets_of(o, shown)] for o in operands]
+    left_out = [left_out_clause(operand, shown) for operand in operands]
     facts = [fact for side in counted for fact in side]
     if len(facts) == 1:
         (only,) = facts
@@ -146,7 +149,8 @@ def card_summary(plan: Plan) -> str | None:
         # closes it before the sector.
         comma = "," if "," in only.basis else ""
         what = f"{only.basis}{comma} for {only.sector}" if only.sector else only.basis
-        return _sentence_case(", ".join(filter(None, [what, only.who, only.years, only.source])))
+        said = [what, only.who, *left_out, only.years, only.source]
+        return _sentence_case(", ".join(filter(None, said)))
     shared_basis = len({fact.basis for fact in facts}) == 1
     shared_years = len({fact.years for fact in facts}) == 1
     shared_source = len({fact.source for fact in facts}) == 1
@@ -170,7 +174,8 @@ def card_summary(plan: Plan) -> str | None:
         )
 
     body = joiner.join(
-        " and ".join(dict.fromkeys(clause(fact) for fact in side)) for side in counted
+        ", ".join(filter(None, [" and ".join(dict.fromkeys(map(clause, side))), without]))
+        for side, without in zip(counted, left_out, strict=True)
     )
     lead = ", ".join(filter(None, head))
     return _sentence_case(f"{lead}: {body}" if lead else body)
@@ -627,8 +632,8 @@ def _share_divides_by(
 
 def _by_party(plan: Plan, decision: Decision) -> str | None:
     """`GroupBy.ENTITY` in words: by each dimension every aggregate citing
-    `decision` keeps when it groups by entity, its input's roles but an open
-    `across` one, which it sums away (`harness.plan.shapes.roles.aggregated`): each
+    `decision` keeps when it groups by entity
+    (`harness.plan.shapes.rules.sides_kept`): each
     named party, a breakdown by its dimension ("sector"), and the places
     named with no role as "each place named". `None` where the aggregates
     keep different ones, or none cites `decision`."""
@@ -637,7 +642,8 @@ def _by_party(plan: Plan, decision: Decision) -> str | None:
         [
             tuple(
                 dict.fromkeys(
-                    role.role for role in shapes[aggregate.input_id].roles if not role.open
+                    role.role
+                    for role in sides_kept(shapes[aggregate.input_id].roles, by=aggregate.by)
                 )
             )
             for aggregate in _citing(plan, decision, AggregateRequirement)

@@ -7,10 +7,12 @@ from typing import Any
 
 from common.materialisation.frame_ref import FrameRef
 from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.execution.completion import ResultPublisher
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.turn.events import NodeDone, TurnEvent, TurnFailed
 from harness.turn.slots.keys import APPROVE_PAUSE
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import scripted_publish_result
 from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
 from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
 from testkit.harness.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
@@ -52,11 +54,12 @@ def plan_runner(
     executor: Any = None,
     early_mints: EarlyMints | None = None,
     conversation_id: str = CONVERSATION,
+    publisher: ResultPublisher = scripted_publish_result,
 ) -> tuple[PlanTurn, ScriptedGenai]:
     """The plan path whose agent hands `_BRIEF` to `planner` and then answers
     in plain text, in conversation `conversation_id`, and the agent's
     scripted client; `tool_surface` runs the approved plan, and with `None`
-    `execute` refuses."""
+    `execute` refuses; its derived results are published through `publisher`."""
     models = scripted_models(
         orchestrator=[reply(plan_call(_BRIEF)), *(reply(text_part("done")) for _ in range(4))]
     )
@@ -69,6 +72,7 @@ def plan_runner(
         executor=executor,
         planner=planner,
         early_mints=early_mints,
+        publisher=publisher,
     )
     driver = TurnDriver(engine, graph=opening_graph(nodes), conversation_id=conversation_id)
     return PlanTurn(driver), models.orchestrator

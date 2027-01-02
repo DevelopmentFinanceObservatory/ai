@@ -8,7 +8,7 @@ from common.mcp.echoed_text import truncate_value
 from common.reading.figures import Printed, SeriesPoint, printed_operands, unit_reading
 from common.reading.figures import printed as printed_figure
 from common.reading.figures import share as share_of_printed
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
     cell_name,

@@ -55,12 +55,12 @@ from common.telemetry.tracing import record_event, turn_segment
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.get_data.mint import RootMint
 from data_mcp.upstream.operations import QueuedOperation
-from dfo_analysis_engine.anchor import latest_period
-from dfo_analysis_engine.calls import admit
-from dfo_analysis_engine.op_spec import Populations
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import anchor_key, anchor_populations
+from dfo_analysis_engine.run.anchor import latest_period
+from dfo_analysis_engine.run.calls import admit
+from dfo_analysis_engine.spec.op_spec import Populations
+from dfo_analysis_engine.spec.rolling import anchor_key, anchor_populations
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from harness.cards.frames import derived as derived_frames

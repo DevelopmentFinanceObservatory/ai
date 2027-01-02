@@ -65,7 +65,21 @@ class TurnInput(BaseModel):
     without its `turns` as `conversation_tail`, which the orchestrator reads
     in place of `conversation_digest`; the planner reads the digest.
     `history` is absent from the dumped inputs when `digest`, and the other
-    two when unset."""
+    two when unset.
+
+    `earlier_questions` are the user's own words in the last turns that hold
+    any, oldest first
+    (`harness.turn.conversation.state.ConversationState.earlier_user_words`),
+    absent from the dumped inputs when none do. Only the guess at the cards to
+    expect (`harness.graph.nodes.expected_card`) reads them. No agent does.
+
+    `authored_message` is what the user typed, on a turn whose `message` opens with
+    a recap of the conversation it continues, and `authored_earlier` the questions
+    they typed there, oldest first
+    (`harness.wire.requests.TurnRequest.authored`), each cut by
+    `harness.turn.conversation.state.cut_words`. Both are absent from the dumped
+    inputs when the request sent none. Only the session's title
+    (`harness.studio.session_title`) reads them."""
 
     message: str
     canvas_digest: str | None = None
@@ -74,6 +88,9 @@ class TurnInput(BaseModel):
     history: StudioHistory = Field(default="digest", exclude_if=lambda value: value == "digest")
     carried_from: CarriedRef | None = Field(default=None, exclude_if=lambda value: value is None)
     conversation_tail: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    earlier_questions: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    authored_message: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    authored_earlier: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class AskOption(BaseModel):
@@ -134,17 +151,27 @@ class PendingAsk(BaseModel):
     questions: list[AskQuestion]
 
 
+class LeftPart(BaseModel):
+    """A part of the user's question a `plan` call leaves out, in the call's words, and why, as
+    a clause the user reads."""
+
+    ask: str
+    reason: str
+
+
 class PendingPlan(BaseModel):
     """`plan` asked: the workflow runs the plan path on the brief, holding the
     plan to `asks`, the outputs the user asked for, to `ask_breakdowns`, the
     parties those asks break down by, and to `asks_across_years`, the numbers
-    of the asks put to one figure over several years."""
+    of the asks put to one figure over several years. `left_out` holds the parts of the
+    question the call says it does not plan, `None` where those an earlier call stated stand."""
 
     kind: Literal["plan"] = "plan"
     brief: str
     asks: list[str] = []
     ask_breakdowns: list[AskBreakdown] = []
     asks_across_years: list[int] = []
+    left_out: list[LeftPart] | None = None
 
 
 def prices_question(

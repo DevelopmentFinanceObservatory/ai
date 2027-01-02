@@ -48,7 +48,10 @@ from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_id
+from harness.settings import Settings
 from harness.studio import runner as runner_
+from harness.studio.clients.early_load import current_early_loads, keep_early, start_early_load
+from harness.studio.routes.segment import set_turn_context
 from harness.studio.runner import SegmentWork, event_key
 from harness.studio.stream import stream as studio_stream
 from harness.studio.stream.relay import Channel, StudioStream
@@ -82,6 +85,7 @@ from harness.wire.frames import (
 )
 from pydantic import BaseModel
 from starlette.types import Message
+from testkit.clock import until
 from testkit.harness.turn_driver import unconnected_store
 
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
@@ -972,10 +976,14 @@ class _LandingStore:
 
 
 async def _owned(
-    work: _ScriptedWork, conversation: ConversationState, store: _LandingStore
+    work: _ScriptedWork,
+    conversation: ConversationState,
+    store: _LandingStore,
+    *,
+    gone: asyncio.Event | None = None,
 ) -> list[dict[str, Any]]:
     """Run the owner over `work` to its end; the frames it put on the
-    channel, as the wire carries them."""
+    channel, as the wire carries them. The client leaves once `gone` is set."""
     channel: Channel = asyncio.Queue()
     await conversation.lock.acquire()
     await own_segment(
@@ -986,7 +994,7 @@ async def _owned(
         conversation_id=CONVERSATION,
         segment_id=SEGMENT,
         channel=channel,
-        gone=asyncio.Event(),
+        gone=gone or asyncio.Event(),
         hold=LockHold(conversation.lock),
     )
     frames: list[dict[str, Any]] = []
@@ -1072,6 +1080,31 @@ class _RemovingSegment(SegmentWork):
         frames = await super().frames(event)
         self._responded.set()
         return frames
+
+
+class _LoadingSegment(_RemovingSegment):
+    """A segment whose drive starts an early load and, once the load's `get_data` is
+    running, ends as `_RemovingSegment`'s does. The call runs until it is cancelled."""
+
+    def __init__(self, conversation: ConversationState, **ends: Any) -> None:
+        super().__init__(conversation, calls=False, **ends)
+        self.running = asyncio.Event()
+        self.cancelled = asyncio.Event()
+
+    async def drive(self, emit: Emit) -> Segment:
+        async def get_data() -> None:
+            self.running.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                self.cancelled.set()
+
+        async def fetch() -> dict[str, Any]:
+            return await keep_early("get_data", {}, get_data, refused=lambda _answer: None)
+
+        start_early_load("spec_1", fetch)
+        await self.running.wait()
+        return await super().drive(emit)
 
 
 async def _never_called(*, tool: str, args: dict[str, object]) -> dict[str, object]:
@@ -1514,3 +1547,35 @@ async def test_the_response_sends_keepalive_comments_while_the_next_frame_is_slo
     assert len([line for line in lines if line.startswith("data: ")]) == 2
     assert [line for line in lines if line.startswith(": ka")]
     assert lines[0].startswith("data: ")
+
+
+@pytest.mark.parametrize(
+    "ends",
+    [
+        {"ends": Outcome.DONE},
+        {"ends": Outcome.PAUSED},
+        {"ends": Outcome.CANCELLED},
+        {"raises": RuntimeError("the drive failed")},
+        {},
+    ],
+    ids=["done", "paused", "stopped", "failed", "client-left"],
+)
+async def test_an_early_load_ends_with_its_segment_however_that_ends(
+    spans: Spans, ends: dict[str, Any]
+) -> None:
+    """The route gives the segment a holder of its own, and the segment's end cancels
+    the load's running call."""
+    conversation = _two_cards()
+    before = asyncio.all_tasks()
+    set_turn_context(PRINCIPAL, CONVERSATION, conversation, Settings())
+    work = _LoadingSegment(conversation, **ends)
+
+    await _owned(
+        cast(Any, work), conversation, _LandingStore(), gone=None if ends else work.running
+    )
+    await asyncio.wait_for(work.cancelled.wait(), timeout=1.0)
+    await until(lambda: asyncio.all_tasks() <= before, timeout=1.0)
+
+    held = current_early_loads.get()
+    set_turn_context(PRINCIPAL, CONVERSATION, conversation, Settings())
+    assert current_early_loads.get() is not held

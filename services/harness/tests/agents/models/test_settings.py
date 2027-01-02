@@ -13,7 +13,7 @@ _clean_env = clean_env(_FIELDS)
 
 def test_defaults_pin_the_planner_to_one_concrete_model() -> None:
     """A version, not a floating alias -- the point of the pin."""
-    assert AgentSettings().planner_model_name == "gemini-4-hydrogen"
+    assert AgentSettings().planner_model_name == "gemini-helium"
 
 
 def test_reads_from_env(monkeypatch) -> None:

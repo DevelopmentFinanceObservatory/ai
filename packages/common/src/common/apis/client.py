@@ -59,7 +59,7 @@ from typing import Any, Self
 
 import httpx2
 
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.errors import (
     LiveApisError,
     LiveApisNotConfigured,
@@ -592,7 +592,9 @@ class LiveApisClient:
     async def _with_auth(self, headers: Mapping[str, str] | None) -> dict[str, str]:
         """`headers` plus the auth hook's, minted after the principal check has passed.
 
-        The auth hook's headers win over a header of the same name in `headers`.
+        The auth hook's headers win over a header of the same name in `headers`. A call
+        with a principal carries the service-token proof too, which dfo-apis reads instead
+        of the principal once `DATASETS_PRINCIPAL_SOURCE` is `account`.
 
         Raises:
             LiveApisTransportError: the hook could not mint a token.
@@ -601,7 +603,8 @@ class LiveApisClient:
             auth = await self._auth() if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        return {**(headers or {}), **auth}
+        proven = headers is not None and PRINCIPAL_HEADER in headers
+        return {**(headers or {}), **auth, **(service_token_headers(auth) if proven else {})}
 
     async def _attempt(
         self,

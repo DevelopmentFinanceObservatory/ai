@@ -13,11 +13,15 @@ import asyncio
 import hashlib
 import itertools
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+from common.moves import jev as jev_
+from common.service.logging import JSON_FIELDS
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
@@ -28,8 +32,9 @@ from harness.studio.routes import reads as reads_module
 from harness.studio.routes import turn as turn_module
 from harness.studio.routes.reads import _conversation_read, _read_status
 from harness.studio.routes.resume import _answer_again, _carried_answer, _resume_refusal
+from harness.studio.session_title import SESSION_TITLE_LOG
 from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.state import ConversationState, cut_words
 from harness.turn.conversation.store.standing import (
     SegmentClose,
     Standing,
@@ -48,9 +53,10 @@ from harness.wire.requests import MAX_INTERRUPT_TEXT_CHARS, TextAnswer
 from harness.wire.units import ApplyUnit, UnitChoice, UnitPrices
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from testkit.harness.scripted import ScriptedSurface
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from testkit.harness.scripted_tools import (
     CannedSearch,
+    ask_user_call,
     chart,
     definite_envelope,
     fetch_call,
@@ -68,6 +74,7 @@ from testkit.harness.studio_routes import (
 )
 from testkit.harness.turn_driver import CONVERSATION
 
+from ...support.jev import Answer, is_about_the_title, title_scores
 from ...support.studio.store_clock import StoreClock
 from ...support.studio.studio_resume import (
     DEADLINE_S,
@@ -76,6 +83,8 @@ from ...support.studio.studio_resume import (
     post_then_leave,
     resume_body,
 )
+
+WIRE_FIXTURES = Path(__file__).parents[2] / "wire_fixtures" / "studio"
 
 # The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
@@ -1153,6 +1162,424 @@ async def test_a_stop_naming_an_earlier_turn_leaves_the_latest_one_open(
     assert (kept["index"], kept["status"]) == (2, "paused")
     assert stopped.status_code == 204
     assert (ended["index"], ended["status"]) == (2, "cancelled")
+
+
+@pytest.mark.parametrize("ending", ["done", "paused", "failed", "stopped"])
+async def test_a_title_is_sent_and_stored_however_the_turn_ends(
+    pg_engine: AsyncEngine,
+    jev: Callable[[Answer], Any],
+    caplog: pytest.LogCaptureFixture,
+    ending: str,
+) -> None:
+    """The next instance reads the title from the conversation's row, and its
+    turn, which stays on the topic, keeps it and writes none."""
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    jev(title_scores(moved=0.0))
+    written = asyncio.Event()
+    asked: list[str] = []
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        asked.append(question)
+        return "Health aid to Kenya"
+
+    async def step(request: Any) -> Any:
+        while not _title_outcomes(caplog):
+            await asyncio.sleep(0.01)
+        written.set()
+        match ending:
+            case "paused":
+                return ask_user_call("Which?", "A", "B")
+            case "failed":
+                raise ValueError("refused")
+            case "stopped":
+                await asyncio.Event().wait()
+        return _text("Done.")
+
+    app, _ = orchestrator_app(step, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        turn = asyncio.create_task(stream(client, "/api/studio/turn", turn_body("Health aid?")))
+        if ending == "stopped":
+            await asyncio.wait_for(written.wait(), timeout=5)
+            stopped = await client.post("/api/studio/cancel", json=_CANCEL, headers=AUTH)
+            assert stopped.status_code == 204
+        frames = await asyncio.wait_for(turn, timeout=10)
+
+    assert [f["title"] for f in frames if f["event"] == "session.title"] == ["Health aid to Kenya"]
+    assert frames[-1]["event"] == {"done": "done", "paused": "elicitation.request"}.get(
+        ending, "error"
+    )
+    other, _ = orchestrator_app(_text("More."), engine=pg_engine, write_title=write_title)
+    async with studio_client(other) as client:
+        assert (await _state(client)).json()["title"] == "Health aid to Kenya"
+        following = await stream(client, "/api/studio/turn", turn_body("And Uganda?"))
+        assert (await _state(client)).json()["title"] == "Health aid to Kenya"
+    assert "session.title" not in _events(following)
+    assert asked == ["Health aid?"]
+
+
+def _title_outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        getattr(record, JSON_FIELDS)["outcome"]
+        for record in caplog.records
+        if record.getMessage() == SESSION_TITLE_LOG
+    ]
+
+
+@pytest.mark.parametrize("titled", [True, False], ids=["after its title", "before any title"])
+async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
+    pg_engine: AsyncEngine,
+    jev: Callable[[Answer], Any],
+    caplog: pytest.LogCaptureFixture,
+    titled: bool,
+) -> None:
+    """The resumed segment reads the title as stored. When the turn wrote it,
+    the segment neither writes one nor asks whether to."""
+    jev(title_scores())
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    asked: list[str] = []
+    writing = asyncio.Event()
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        asked.append(question)
+        writing.set()
+        if not titled and len(asked) == 1:
+            await asyncio.Event().wait()
+        return f"Title {len(asked)}"
+
+    async def once_writing(request: Any) -> Any:
+        await writing.wait()
+        return search_call("aid to Kenya")
+
+    async def once_titled(request: Any) -> Any:
+        while len(_title_outcomes(caplog)) < (1 if titled else 2):
+            await asyncio.sleep(0.01)
+        return _text("Done.")
+
+    searching = _HangOnce()
+    app, _ = orchestrator_app(
+        once_writing, once_titled, resolver=searching, engine=pg_engine, write_title=write_title
+    )
+    await leave_once(app, "/api/studio/turn", turn_body("aid to Kenya"), searching.entered)
+    async with studio_client(app) as client:
+        stored = (await _state(client)).json().get("title")
+        left = await StudioStore(pg_engine).load(PRINCIPAL, CONVERSATION)
+        # The check's verdict is stored whether or not its title was written.
+        assert left is not None
+        assert left.title_questions == [{"turn": 1, "words": "aid to Kenya"}]
+        resumed = await asyncio.wait_for(
+            stream(client, "/api/studio/resume", resume_body(1)), timeout=10
+        )
+        title = (await _state(client)).json()["title"]
+
+    assert resumed[-1]["event"] == "done"
+    sent = [f["title"] for f in resumed if f["event"] == "session.title"]
+    if titled:
+        assert (stored, sent, title) == ("Title 1", [], "Title 1")
+        assert _title_outcomes(caplog) == ["written"]
+    else:
+        assert (stored, sent, title) == (None, ["Title 2"], "Title 2")
+        assert _title_outcomes(caplog) == ["late", "written"]
+
+
+async def test_a_title_still_being_written_ends_with_its_segment(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    jev(title_scores())
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    writing, cut = asyncio.Event(), asyncio.Event()
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        writing.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cut.set()
+        return "Too late"
+
+    async def once_writing(request: Any) -> Any:
+        await writing.wait()
+        return _text("Done.")
+
+    app, _ = orchestrator_app(once_writing, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        frames = await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+
+    assert cut.is_set()
+    assert frames[-1]["event"] == "done"
+    assert "session.title" not in _events(frames)
+    assert _title_outcomes(caplog) == ["late"]
+
+
+async def _until_logged(caplog: pytest.LogCaptureFixture, count: int = 1) -> None:
+    async with asyncio.timeout(DEADLINE_S):
+        while len(_title_outcomes(caplog)) < count:
+            await asyncio.sleep(0.01)
+
+
+async def test_a_turn_left_while_it_plans_is_titled_by_the_segment_that_carries_it_on(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The client leaves before Jev answers, and the resumed segment opens at the
+    planner, past the agent's first run."""
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    planning, answering = asyncio.Event(), asyncio.Event()
+    scores = title_scores()
+    asked: list[str] = []
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        await answering.wait()
+        response = scores(request)
+        assert isinstance(response, httpx2.Response)
+        return response
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        asked.append(question)
+        return "Health aid to Kenya"
+
+    class Planner(ScriptedPlannerModel):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            if not planning.is_set():
+                planning.set()
+                await asyncio.Event().wait()
+            await _until_logged(caplog, 2)
+            return await super().__call__(**kwargs)
+
+    jev(answer)
+    app, model = orchestrator_app(
+        plan_call("health aid"), planner=Planner(), engine=pg_engine, write_title=write_title
+    )
+    await leave_once(app, "/api/studio/turn", turn_body("Health aid?"), planning)
+    answering.set()
+    async with studio_client(app) as client:
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
+
+    assert resumed[-1]["event"] == "plan.proposed"
+    assert [f["title"] for f in resumed if f["event"] == "session.title"] == ["Health aid to Kenya"]
+    assert asked == ["Health aid?"]
+    assert len(model.requests) == 1
+    assert _title_outcomes(caplog) == ["late", "written"]
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["declared", "not declared"])
+async def test_a_turn_an_instance_without_titles_began_is_carried_on_with_its_own_question(
+    pg_engine: AsyncEngine,
+    jev: Callable[[Answer], Any],
+    caplog: pytest.LogCaptureFixture,
+    declared: bool,
+) -> None:
+    """That instance moved the row on a turn and left the title's keys as they were.
+    One that did not know `session_title` stored the client's list without it."""
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    jev(title_scores())
+    asked: list[tuple[str, list[str], str | None]] = []
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        asked.append((question, list(earlier), title))
+        return f"Title {len(asked)}"
+
+    async def once_titled(request: Any) -> Any:
+        await _until_logged(caplog)
+        return _text("Done.")
+
+    first, _ = orchestrator_app(once_titled, engine=pg_engine, write_title=write_title)
+    async with studio_client(first) as client:
+        await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+    searching = _HangOnce()
+    without, _ = orchestrator_app(search_call("debt"), resolver=searching, engine=pg_engine)
+    features = [*(["session_title"] if declared else []), "unit_question"]
+    second = {**turn_body("Debt of Ghana?"), "client_features": features}
+    await leave_once(without, "/api/studio/turn", second, searching.entered)
+
+    async def carried_on(request: Any) -> Any:
+        if declared:
+            await _until_logged(caplog, 2)
+        return _text("Done.")
+
+    last, _ = orchestrator_app(carried_on, engine=pg_engine, write_title=write_title)
+    async with studio_client(last) as client:
+        resumed = await stream(client, "/api/studio/resume", resume_body(2))
+        title = (await _state(client)).json().get("title")
+
+    sent = [f["title"] for f in resumed if f["event"] == "session.title"]
+    assert resumed[-1]["event"] == "done"
+    assert (sent, title) == ((["Title 2"], "Title 2") if declared else ([], None))
+    assert asked[1:] == ([("Debt of Ghana?", ["Health aid?"], "Title 1")] if declared else [])
+
+
+async def test_a_title_reads_no_recap_and_no_clarification(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first turn opens with a recap and asks the user a question, and the second
+    is an ordinary follow-up."""
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    bodies = jev(title_scores())
+    asked: list[Any] = []
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        asked.append((question, list(earlier), title))
+        return f"Title {len(asked)}"
+
+    async def ask(request: Any) -> Any:
+        await _until_logged(caplog)
+        return ask_user_call("Which CLARIFICATION?", "Health", "Water")
+
+    async def follow_up(request: Any) -> Any:
+        await _until_logged(caplog, 2)
+        return _text("Done.")
+
+    long = "x" * 5000
+    typed = [f"Question {number}?" for number in range(11)] + [long]
+    opening = {
+        **turn_body("User: Aid? Assistant: A RECAP. And now?"),
+        "authored": {"message": "And now?", "earlier": typed},
+    }
+    app, _ = orchestrator_app(
+        ask, _text("Done."), follow_up, engine=pg_engine, write_title=write_title
+    )
+    async with studio_client(app) as client:
+        frames = await stream(client, "/api/studio/turn", opening)
+        answered = await stream(
+            client,
+            "/api/studio/interrupt",
+            {
+                "kind": "interrupt.response",
+                "schema_version": 1,
+                "conversation_id": CONVERSATION,
+                "interrupt_id": frames[-1]["interrupt_id"],
+                "decision": "answer",
+                "answers": {"q1": {"kind": "text", "text": "A TYPED ANSWER"}},
+            },
+        )
+        await stream(client, "/api/studio/turn", turn_body("And Uganda?"))
+
+    assert "session.title" not in _events(answered)
+    cut = cut_words(long)
+    assert asked == [
+        ("And now?", [*typed[2:11], cut], None),
+        ("And Uganda?", [*typed[3:11], cut, "And now?"], "Title 1"),
+    ]
+    sent = json.dumps([body for body in bodies if is_about_the_title(body)])
+    assert "And Uganda?" in sent
+    assert not any(words in sent for words in ("RECAP", "CLARIFICATION", "TYPED ANSWER", long))
+
+
+async def test_a_seeded_turns_title_does_not_wait_for_the_seeds(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    jev(title_scores())
+    looked_up: list[str] = []
+
+    class Definitions(ScriptedSurface):
+        async def call_tool(self, *, op: str, **kwargs: Any) -> ToolCallResult:
+            await _until_logged(caplog)
+            looked_up.append(op)
+            return ToolCallResult(is_error=True, text="unavailable")
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        return "Health aid to Kenya"
+
+    app, _ = orchestrator_app(
+        _text("Done."),
+        definition_surface=Definitions(),
+        engine=pg_engine,
+        write_title=write_title,
+    )
+    seeded = json.loads((WIRE_FIXTURES / "request-11-turn-seeded.json").read_text())
+    async with studio_client(app) as client:
+        frames = await stream(
+            client,
+            "/api/studio/turn",
+            {**turn_body("Health aid?"), "seed_spec": seeded["seed_spec"]},
+        )
+
+    assert looked_up
+    assert _title_outcomes(caplog) == ["written"]
+    assert "session.title" in _events(frames)
+
+
+async def test_a_client_that_declares_no_session_title_costs_no_request_and_gets_none(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A title an earlier client's turn was given stays out of its state read."""
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    bodies = jev(title_scores())
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        return "Health aid to Kenya"
+
+    async def once_titled(request: Any) -> Any:
+        await _until_logged(caplog)
+        return _text("Done.")
+
+    app, _ = orchestrator_app(once_titled, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+        assert (await _state(client)).json()["title"] == "Health aid to Kenya"
+        bodies.clear()
+        frames = await stream(
+            client, "/api/studio/turn", {**turn_body("Debt?"), "client_features": []}
+        )
+        state = (await _state(client)).json()
+
+    assert not any(is_about_the_title(body) for body in bodies)
+    assert "session.title" not in _events(frames)
+    assert "title" not in state
+
+
+async def test_an_edit_card_turn_starts_no_title_and_adds_no_question(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness.studio.session_title")
+    bodies = jev(title_scores())
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        return "Health aid to Kenya"
+
+    async def once_titled(request: Any) -> Any:
+        await _until_logged(caplog)
+        return _text("Done.")
+
+    app, _ = orchestrator_app(once_titled, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+        bodies.clear()
+        card = {"component_id": "cmp_unknown", "revision": 1, "intent": "edit"}
+        await stream(
+            client, "/api/studio/turn", {**turn_body("Make it a bar chart"), "component_ref": card}
+        )
+
+    stored = await StudioStore(pg_engine).load(PRINCIPAL, CONVERSATION)
+    assert stored is not None
+    assert (stored.turn_index, stored.title_turn) == (2, 1)
+    assert [entry["words"] for entry in stored.title_questions] == ["Health aid?"]
+    assert bodies == []
+
+
+async def test_a_stalled_title_leaves_the_card_prediction_its_place(
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jev_, "JEV_MAX_IN_FLIGHT", 1)
+
+    async def stalls(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    bodies = jev(stalls)
+
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
+        raise AssertionError("Jev never answered")
+
+    async def once_asked(request: Any) -> Any:
+        await asyncio.sleep(0.05)
+        return _text("Done.")
+
+    app, _ = orchestrator_app(once_asked, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        frames = await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+
+    assert frames[-1]["event"] == "done"
+    assert sorted(is_about_the_title(body) for body in bodies) == [False, True]
 
 
 async def test_a_stop_naming_an_earlier_turn_leaves_a_streaming_turn_running(

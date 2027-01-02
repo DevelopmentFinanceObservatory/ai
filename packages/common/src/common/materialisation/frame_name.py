@@ -19,7 +19,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import normal_groupby
 
 # The bare tokens apis expands to a `{column}_{token}` column for every party column a flow
-# table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.place_type`).
+# table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.vocabulary.place_type`).
 # Sorted, the order dfo-apis reads a root's columns in (`root_options.mint_options`), so a
 # mint that sends them as listed renders and links the file a root of its frame reads.
 KIND_COLUMNS: tuple[str, ...] = ("party_class", "party_kind", "party_whole")

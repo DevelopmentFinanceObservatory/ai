@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from common.reading.figures import unit_reading
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 
 from analysis_mcp.digest.compare import series_point_line
 from analysis_mcp.digest.shared import (

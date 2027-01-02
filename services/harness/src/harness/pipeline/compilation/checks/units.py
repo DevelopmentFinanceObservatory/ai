@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -354,7 +354,7 @@ class UnitChecks(BuildBase):
 
         analysis-mcp marks a share's result as a ratio already and carries the
         mark through every later verb, a sum taking it from either side
-        (`dfo_analysis_engine.calls`), and `quotient_of` refuses a side so marked
+        (`dfo_analysis_engine.run.calls`), and `quotient_of` refuses a side so marked
         (`quotient_of_side_unit_unsupported`).
         """
         while op_id not in seen:

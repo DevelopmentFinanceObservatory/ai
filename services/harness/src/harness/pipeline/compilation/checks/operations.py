@@ -38,7 +38,7 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, GroupBy, Period
+from harness.plan.terms.records import EntityIn, GroupBy, MemberIn, Period
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:
@@ -80,7 +80,8 @@ class OperationChecks(BuildBase):
                     any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
-                self._check_share_holds_part(operation)
+                if not self._check_left_out_of_both(operation):
+                    self._check_share_holds_part(operation)
                 self._check_ratio_sides(operation)
             elif isinstance(operation, QuotientOfOperation):
                 self._check_two_sided(
@@ -149,6 +150,7 @@ class OperationChecks(BuildBase):
             )
 
     def _check_aggregate(self, operation: AggregateOperation) -> None:
+        self._left_out_nodes(operation, report=True)
         if GroupBy.ENTITY not in operation.group_by:
             return
         source = self._source_upstream(operation.input)
@@ -451,6 +453,8 @@ class OperationChecks(BuildBase):
 
     def _check_filter(self: Build, operation: FilterOperation) -> None:
         for predicate in operation.predicates:
+            if isinstance(predicate, MemberIn):
+                self._kept_nodes(operation, predicate, report=True)
             if not isinstance(predicate, EntityIn):
                 continue
             if not self._check_names_known(

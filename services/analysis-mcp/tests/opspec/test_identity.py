@@ -24,7 +24,7 @@ from analysis_mcp.opspec.models import (
 )
 from analysis_mcp.opspec.types import CategoryMatchPredicate
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from pydantic import ValidationError
 
 from ..support.engine_identity import EXECUTION_IDENTITY

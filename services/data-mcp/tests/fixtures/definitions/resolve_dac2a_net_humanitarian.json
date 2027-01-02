@@ -1,0 +1,173 @@
+{
+  "comment": "A real `/api/search/resolve` response from dev (engine build 84de55bb4): DAC2a asked for net humanitarian aid, which it holds only gross; nothing offered. Unchanged apart from this comment and the dropped `diagnostics`.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "humanitarian aid, net disbursements",
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "severity": "warn",
+          "message": "No years were given, so the answer covers every year with data."
+        },
+        {
+          "code": "skills_not_matchable",
+          "severity": "warn",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+      ],
+      "timing_ms": {
+        "total": 134,
+        "by_step": {
+          "recall": 1,
+          "phase_resolve_places": 0,
+          "phase_check_entities": 0,
+          "shape_arcs": 1,
+          "shape_probe": 0,
+          "shape_groups": 2,
+          "shape_labels": 1,
+          "shape_admission": 2,
+          "phase_derive_shapes": 0,
+          "shape_denominators": 0,
+          "shape_quantity": 0,
+          "shape_rank": 0,
+          "shape": 9,
+          "phase_prune_and_rank": 0,
+          "jev_bind": 76,
+          "bind": 13,
+          "phase_bind": 32,
+          "phase_settle": 3
+        }
+      },
+      "rendered_sentence": "No series for this query comes from OECD DAC2A.",
+      "sentence_plan": [
+        {
+          "kind": "text",
+          "text": "No series for this query comes from OECD DAC2A.",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        }
+      ],
+      "restatement": {
+        "variable_text": "humanitarian aid, net disbursements",
+        "entities": [
+          {
+            "text": "DAC countries",
+            "role_text": "donor"
+          },
+          {
+            "text": "sub-Saharan Africa",
+            "role_text": "recipient"
+          }
+        ],
+        "sources": [
+          {
+            "text": "DAC2a",
+            "ref": "provenance/OECDDAC2A",
+            "polarity": "include"
+          }
+        ],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "DAC countries",
+          "refs": []
+        },
+        {
+          "text": "sub-Saharan Africa",
+          "refs": [
+            "SubSaharanAfrica"
+          ]
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "placeholder",
+        "variable_text": "humanitarian aid, net disbursements",
+        "status": "no_data",
+        "reason": "qualifier_not_bound",
+        "operations": [],
+        "warnings": [
+          {
+            "code": "time_window_defaulted",
+            "severity": "warn",
+            "message": "No years were given, so the answer covers every year with data."
+          },
+          {
+            "code": "skills_not_matchable",
+            "severity": "warn",
+            "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+          }
+        ],
+        "restatement": {
+          "variable_text": "humanitarian aid, net disbursements",
+          "entities": [
+            {
+              "text": "DAC countries",
+              "role_text": "donor"
+            },
+            {
+              "text": "sub-Saharan Africa",
+              "role_text": "recipient"
+            }
+          ],
+          "sources": [
+            {
+              "text": "DAC2a",
+              "ref": "provenance/OECDDAC2A",
+              "polarity": "include"
+            }
+          ],
+          "operations": []
+        }
+      },
+      "status": "no_data",
+      "no_data": {
+        "reason": "qualifier_not_bound",
+        "category": "absent",
+        "message": "No series for this query comes from OECD DAC2A.",
+        "entity_terms": [],
+        "ambiguous_entities": [],
+        "source_terms": [],
+        "ambiguous_sources": [],
+        "unbound_qualifiers": [
+          {
+            "text": "OECD DAC2A",
+            "named": [
+              {
+                "ref": "provenance/OECDDAC2A",
+                "label": "OECD DAC2A"
+              }
+            ],
+            "disposition": "unbound",
+            "selected": [],
+            "held_by": []
+          }
+        ],
+        "options": []
+      }
+    }
+  ],
+  "rendered_sentence": "No series for this query comes from OECD DAC2A.",
+  "sentence_plan": [
+    {
+      "kind": "text",
+      "text": "No series for this query comes from OECD DAC2A.",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

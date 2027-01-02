@@ -5,7 +5,7 @@ A rolling call states a period relative to the latest period of the data and
 carries the literal period that stood for. `resolve_anchor` finds that latest
 period once, over the populations of a question (`analysis_mcp.opspec.types.Populations`)
 and its root frames, and stores it as an anchor record
-(`common.materialisation.records.anchor_record.AnchorRecord`) under `dfo_analysis_engine.rolling.anchor_key`.
+(`common.materialisation.records.anchor_record.AnchorRecord`) under `dfo_analysis_engine.spec.rolling.anchor_key`.
 `verbs.resolve_anchor` registers the signature and docstring here, runs
 `too_many` and `unmatched`, and asks dfo-apis' analysis runner for the period
 (`analysis_mcp.runner.client.find_anchor`).
@@ -23,7 +23,7 @@ from typing import Annotated, Any
 
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import LeftOutSeries
-from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
+from dfo_analysis_engine.spec.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 

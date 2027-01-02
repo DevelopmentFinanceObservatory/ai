@@ -13,7 +13,7 @@ dataset requirements each have to be read by a derived one -- so an inline
 literal in every test would repeat those pairings.
 
 The autouse fixtures come from `testkit.harness.guards`, whose docstring says
-what each holds off; `hydrogen_studio` and `pg_engine` come from
+what each holds off; `helium_studio` and `pg_engine` come from
 `testkit.harness.fixtures`.
 
 `source` builds the `SelectedSource` a discovered dataset resolves to, for the
@@ -64,7 +64,7 @@ from mcp.shared._httpx_utils import McpHttpClientFactory
 from sqlalchemy.ext.asyncio import create_async_engine
 from testkit.asgi import run_lifespan
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
-from testkit.harness.fixtures import hydrogen_studio, pg_engine  # noqa: F401 -- fixtures, found by name
+from testkit.harness.fixtures import helium_studio, pg_engine  # noqa: F401 -- fixtures, found by name
 from testkit.harness.guards import *  # noqa: F403 -- the autouse guards, found by name
 from testkit.postgres import create_database, database_url, drop_database, server_url
 

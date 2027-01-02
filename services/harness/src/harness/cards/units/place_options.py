@@ -55,7 +55,7 @@ from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from dfo_analysis_engine.place_type import PLACE_ROLE
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
 

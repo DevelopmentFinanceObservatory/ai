@@ -17,7 +17,7 @@ keeps no member list (`stat_vars` and `stat_var_truncated` dropped, the one
 StatVar it bound stated as `served_count`), with the revisions recomputed.
 `fixtures/plan/revision_base_fields.json` lists every field of every model a plan
 holds at that commit, less the two dropped, the base revision format. A field
-outside that list carries `dfo_analysis_engine.hashed_fields.HASHED_WHEN_SET`, which keeps it
+outside that list carries `dfo_analysis_engine.spec.hashed_fields.HASHED_WHEN_SET`, which keeps it
 out of the hash while it holds its default.
 """
 
@@ -30,12 +30,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import DecisionScope, ScopeWords
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
+    AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
     QuotientRequirement,
@@ -47,10 +48,12 @@ from harness.plan.model.requirements import (
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
+    LeftOut,
     PlaceLevel,
     PlaceType,
     Severity,
 )
+from harness.plan.terms.workflow import LeftOutNode
 from pydantic import BaseModel
 
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -157,6 +160,9 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(ShareOfRequirement(id="share", numerator=part, denominator=whole))
     walk(QuotientRequirement(id="quotient", numerator=part, denominator=whole))
     walk(SumOfRequirement(id="sum", left=part, right=whole))
+    # Nor any sum leaving a member out: exercise one.
+    walk(LeftOut(name="France", role="donor"))
+    walk(LeftOutNode(name="France", role="donor"))
     # Nor any scope decision: exercise one.
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
     # Nor any plan card's scope words: exercise them.
@@ -266,6 +272,28 @@ def test_an_entity_field_enters_the_revision_once_set(field: str, value: object)
     assert revision_content(asked)["entities"][0][field] == value
     assert f'"{field}"' not in json.dumps(revision_content(kept))
     assert f'"{field}"' not in plan.model_dump_json()
+
+
+def test_the_members_a_sum_leaves_out_enter_the_revision_once_named() -> None:
+    fields = {"kind": "aggregate", "id": "total", "input_id": "aid", "group_by": ["period"]}
+    whole = AggregateRequirement.model_validate(
+        fields | {"reduction": "sum", "decision_ids": ["measure"]}
+    )
+    named = [{"name": "United States", "role": "donor"}]
+
+    without = AggregateRequirement.model_validate(
+        whole.model_dump(mode="json") | {"without": named}
+    )
+
+    picked = [named[0] | {"dcid": "country/USA"}]
+    settled = AggregateRequirement.model_validate(
+        whole.model_dump(mode="json") | {"without": picked}
+    )
+
+    assert revision_content(without)["without"] == named
+    assert revision_content(settled)["without"] == picked
+    assert "without" not in revision_content(whole)
+    assert "without" not in whole.model_dump(mode="json")
 
 
 def test_a_sets_published_total_enters_the_revision_once_set() -> None:

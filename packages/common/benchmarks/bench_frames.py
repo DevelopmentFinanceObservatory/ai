@@ -74,7 +74,7 @@ from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import verify_parse_and_register
 from data_mcp.get_data.manifest import strip_manifest
 from data_mcp.settings import Settings as DataSettings
-from dfo_analysis_engine.place_type import kind_column
+from dfo_analysis_engine.vocabulary.place_type import kind_column
 from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
 
 DEFAULT_ROWS = (50_000, 60_000, 250_000)

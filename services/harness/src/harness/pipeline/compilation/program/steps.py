@@ -6,13 +6,13 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import (
+from dfo_analysis_engine.spec.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
 )
+from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_frame_grammar.grammar import normalize_role_keys
 from pydantic import JsonValue
 

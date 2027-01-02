@@ -44,7 +44,7 @@ from analysis_mcp.summary.models import (
 )
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.reading.breakdown_labels import NO_LABELS, CellLabels
-from dfo_analysis_engine.artifact import Exclusion
+from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart

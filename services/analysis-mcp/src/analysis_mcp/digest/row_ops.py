@@ -8,8 +8,8 @@ from typing import Any
 from common.reading.figures import UnitReading, unit_reading
 from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
-from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
+from dfo_analysis_engine.run.artifact import Exclusion, Time
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_client_contract.analysis_summary import NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
 
@@ -109,7 +109,7 @@ def render_join_digest(
 
 def _dropped_warning(left: int, right: int) -> str:
     """The warning the engine raises for keys one side of an inner join lacks
-    (`dfo_analysis_engine.engine.join`), word for word, which the digest states as its
+    (`dfo_analysis_engine.verbs.join`), word for word, which the digest states as its
     dropped sentence."""
     return (
         f"{left} left-side and {right} right-side key(s) "

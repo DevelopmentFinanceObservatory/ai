@@ -35,7 +35,7 @@ from harness.wiring import build_planner
 
 from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, base_program, run_minimal
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 

@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis import client as live_apis
-from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import (
     PRINCIPAL_HEADER,
     RECIPE_NOT_FOUND,
@@ -104,7 +104,7 @@ class CountingAuth:
 
     async def __call__(self) -> Mapping[str, str]:
         self.calls += 1
-        return {TOKEN_HEADER: f"Bearer token-{self.calls}"}
+        return {TOKEN_HEADER: f"Bearer header.payload.token-{self.calls}"}
 
 
 def ok(body: object, status: int = 200) -> httpx2.Response:
@@ -1194,14 +1194,15 @@ async def test_auth_headers_ride_every_route_once_per_call_beside_the_principal(
             r.url.path.rsplit("/", 1)[-1],
             r.headers.get(TOKEN_HEADER),
             r.headers.get(PRINCIPAL_HEADER),
+            r.headers.get(SERVICE_TOKEN_HEADER),
         )
         for r in calls.requests
     ]
     assert sent == [
-        ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
-        ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
-        ("cmp_1", "Bearer token-2", None),
-        ("data", "Bearer token-3", LIVE_PRINCIPAL),
+        ("refresh", "Bearer header.payload.token-1", LIVE_PRINCIPAL, "header.payload.token-1"),
+        ("refresh", "Bearer header.payload.token-1", LIVE_PRINCIPAL, "header.payload.token-1"),
+        ("cmp_1", "Bearer header.payload.token-2", None, None),
+        ("data", "Bearer header.payload.token-3", LIVE_PRINCIPAL, "header.payload.token-3"),
     ]
 
 

@@ -13,7 +13,7 @@ from typing import Annotated
 
 import pytest
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from harness.pipeline.execution.classify import MAX_RETRY_AFTER_SECONDS
 from harness.pipeline.execution.completion import (
     PUBLISH_ATTEMPTS,

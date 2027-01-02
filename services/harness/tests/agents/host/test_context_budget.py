@@ -106,8 +106,8 @@ from ...support.agents.context_probe import (
 from ...support.agents.planner_host import PlannerHarness, ask_call, plan_call, served_planner
 from ...support.agents.session_events import one_answer
 
-# The budget guards the prompts that ship, which are Hydrogen's (`hydrogen_studio`).
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+# The budget guards the prompts that ship, run on the model that ships (`helium_studio`).
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = (
@@ -123,11 +123,11 @@ _ENCODING = tiktoken.get_encoding("o200k_base")
 
 # The static prefix every planner request repeats, in o200k tokens: the system
 # instruction, and each tool declaration as compact JSON, as the request carries them.
-# Measured 1,698. It is the prefix the shared explicit cache holds and Gemini's
+# Measured 1,795. It is the prefix the shared explicit cache holds and Gemini's
 # implicit cache matches, so it is billed on every call that misses both, and every
 # token of it is read before the brief. The bound is deliberate: an instruction or
 # declaration edit that crosses it is a decision to raise it, not a re-measure.
-PREFIX_TOKEN_BOUND = 1_700
+PREFIX_TOKEN_BOUND = 1_800
 
 # The `get_skill` answer in the planner's `contents`, bucketed as
 # `functionResponse:get_skill`: one full page of a skill file

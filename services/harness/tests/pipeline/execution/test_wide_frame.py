@@ -98,6 +98,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue
+from testkit.harness.scripted import scripted_publish_result
 
 from ...support.runner_frames import hold_root, result_table
 from .conftest import ScriptedSurface, ok, refusal
@@ -2832,29 +2833,36 @@ async def test_a_donor_with_no_series_in_the_period_is_left_out_and_named(
 
 
 @pytest.mark.parametrize(
-    ("plan_of", "step_id"),
+    ("plan_of", "step_id", "ran"),
     [
-        pytest.param(_compare_plan, "compared_op", id="compare"),
-        pytest.param(_germany_share_plan, "share_op", id="share"),
-        pytest.param(_entity_filter_plan("Germany"), "kept_op", id="filter"),
-        pytest.param(_germany_sum_plan, "total_op", id="sum"),
+        pytest.param(_compare_plan, "compared_op", [], id="compare"),
+        # The donors' total rests on no stop.
+        pytest.param(_germany_share_plan, "share_op", ["aggregate"], id="share"),
+        pytest.param(_entity_filter_plan("Germany"), "kept_op", [], id="filter"),
+        pytest.param(_germany_sum_plan, "total_op", [], id="sum"),
+        # The share itself rests on no stop.
         pytest.param(
-            _shared_germany_plan(bilateral_numerator=True), "germany_op", id="share-then-filter"
+            _shared_germany_plan(bilateral_numerator=True),
+            "germany_op",
+            ["share_of"],
+            id="share-then-filter",
         ),
         pytest.param(
             _shared_germany_plan(bilateral_numerator=False),
             "germany_op",
+            ["share_of"],
             id="share-over-it-then-filter",
         ),
     ],
 )
-async def test_a_step_reading_the_left_out_donor_alone_is_refused_before_any_verb_runs(
+async def test_a_step_reading_the_left_out_donor_alone_is_refused_before_it_runs(
     plan_for: PlanFactory,
     decision: Callable[..., Decision],
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     plan_of: Callable[..., Plan],
     step_id: str,
+    ran: list[str],
 ) -> None:
     plan = plan_of(plan_for, decision)
     surface = await _stopped_bilateral(plan, retrieved, surface_for)
@@ -2873,9 +2881,55 @@ async def test_a_step_reading_the_left_out_donor_alone_is_refused_before_any_ver
     assert "resolves no entity" not in failed["message"]
     assert "remedy" not in failed
     assert plan.workflow is not None
-    assert [name for name, _ in surface.calls] == ["get_data"] * len(
-        plan.workflow.evidence_bindings
+    assert [name for name, _ in surface.calls] == [
+        *(["get_data"] * len(plan.workflow.evidence_bindings)),
+        *ran,
+    ]
+
+
+async def test_each_step_reading_a_left_out_donor_alone_has_its_own_stop_and_the_rest_run(
+    plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
+) -> None:
+    kept = {"first": ("Germany",), "second": ("Germany",), "third": ("Germany", "France")}
+    plan = plan_for(
+        [
+            _requirement(),
+            *(
+                FilterRequirement(
+                    id=id,
+                    decision_ids=["measure"],
+                    input_id="oda",
+                    predicates=(EntityIn(names=names),),
+                )
+                for id, names in kept.items()
+            ),
+        ],
+        [
+            _RETRIEVE,
+            *(
+                FilterOperation(
+                    id=f"{id}_op",
+                    requirement_id=id,
+                    input="crs",
+                    predicates=(EntityIn(names=names),),
+                )
+                for id, names in kept.items()
+            ),
+        ],
+        terminal=[f"{id}_op" for id in kept],
     )
+    surface = await _stopped_bilateral(plan, retrieved, surface_for)
+
+    _, outcome = await execute_approved_plan(
+        plan, surface=surface, publisher=scripted_publish_result
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert [(stop.step_id, len(stop.issues)) for stop in (outcome, *outcome.also_stopped)] == [
+        ("first_op", 1),
+        ("second_op", 1),
+    ]
+    assert list(outcome.answers) == ["third_op"]
 
 
 TANZANIA = ResolvedEntity(role="destination", ref="country/TZA", label="Tanzania")
@@ -3000,6 +3054,25 @@ async def test_an_answer_states_the_short_series_of_its_own_newest_year(
     ]
     if with_kenya:
         assert answer_notes(None, outcome, plan=plan, terminals=["kenya_op"]) == []
+
+
+async def test_a_group_whose_newest_year_stops_leaves_the_other_group_its_answer(
+    plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
+) -> None:
+    # The plan counts both groups from 2024. Kenya's newest year is 2021.
+    planned, results, _ = await _latest_oda_branches(plan_for, retrieved, with_kenya=True)
+    plan = planned()
+
+    _, outcome = await execute_approved_plan(
+        plan,
+        surface=surface_for(get_data=_get_data_answers(plan, results)),
+        publisher=scripted_publish_result,
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert outcome.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN
+    assert (outcome.step_id, outcome.also_stopped) == ("kenya_op", ())
+    assert list(outcome.answers) == ["others_op"]
 
 
 async def test_a_held_group_reads_as_the_stop_of_a_retrieval_it_shares_with_a_group_read_again(

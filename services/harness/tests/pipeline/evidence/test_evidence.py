@@ -13,7 +13,7 @@ from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
 )
 from data_mcp.get_data.manifest import Manifest
-from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,

@@ -21,13 +21,14 @@ double-reporting it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from dfo_analysis_engine.place_type import PLACE_ROLE
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
     binds_unnamed,
+    left_out_node,
     named_by_column,
     named_members,
     open_axes_for,
@@ -77,6 +78,8 @@ from harness.plan.terms.records import (
     EntityIn,
     GroupBy,
     Identifier,
+    LeftOut,
+    MemberIn,
     Period,
     PeriodThreshold,
     Predicate,
@@ -97,7 +100,29 @@ def breakdown_column(breakdown: Breakdown) -> str:
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
 
 
-def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
+def breakdown_system(column: str) -> str | None:
+    """The code system `column` holds codes of (`breakdown_column`), `None` for any other column."""
+    return next(
+        (system for system in BREAKDOWN_CODE_SYSTEMS.values() if column == f"stat_var_{system}"),
+        None,
+    )
+
+
+def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
+    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
+    dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
+    return tuple(
+        ref
+        for one in left_out
+        if one.role in dimensions
+        and (node := left_out_node(one, source)) is not None
+        and (ref := node.ref) is not None
+    )
+
+
+def breakdown_level(
+    breakdown: Breakdown, source: SelectedSource, *, left_out: Iterable[LeftOut] = ()
+) -> int | None:
     """The level a retrieval of `source` broken down by `breakdown` reads.
 
     With no code of the breakdown's code system named in the source's
@@ -110,21 +135,28 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     children: health alone reads level 2, its subsectors. A code the graph
     holds nothing below (`SelectedSource.leaf_codes`) keeps its own level.
     A level the plan states deeper than the floor is kept.
-    `None` when a named code has no path recorded, so the level cannot be
-    known.
+    So is the level of the deepest code a sum over the retrieval leaves out
+    (`left_out`), which needs a row of its own: leaving health (120) out reads
+    level 1, where it stands apart from the rest of social infrastructure.
+    `None` when a named code, or one left out, has no path recorded, so the
+    level cannot be known.
     """
+    apart = [source.code_paths.get(code) for code in left_out_codes(source, left_out)]
+    if not all(apart):
+        return None
+    stated = max((breakdown.level, *(len(path) - 1 for path in apart if path)))
     prop = BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]
     codes = bound_codes(source, prop)
     if not codes:
-        return breakdown.level
+        return stated
     paths = [path for code in codes if (path := source.code_paths.get(code))]
     if len(paths) < len(codes):
         return None
     if len(paths) > 1:
-        return max(breakdown.level, _split_level(paths))
+        return max(stated, _split_level(paths))
     (path,) = paths
     leaf = path[-1] in source.leaf_codes
-    return max(breakdown.level, len(path) - 1 if leaf else len(path))
+    return max(stated, len(path) - 1 if leaf else len(path))
 
 
 def _split_level(paths: Sequence[tuple[str, ...]]) -> int:
@@ -770,8 +802,8 @@ def _carry_columns(
     Every transform in `harness.plan.shapes.roles` either carries an input `RoleDimension`
     through unchanged or selects one from a single side, so `(role, requirement_id)`
     always finds its match in `previous` -- this only
-    updates `narrowed` to what the new shape says, since `filtered` is the
-    one transform that flips it. `surplus` and `open` carry unchanged.
+    updates `narrowed` and `open` to what the new shape says, since `filtered`
+    is the one transform that flips them. `surplus` carries unchanged.
     """
     by_key = {(role.role, role.requirement_id): role for role in previous}
     result: list[ResolvedRole] = []
@@ -782,6 +814,7 @@ def _carry_columns(
                 replace(
                     prior,
                     narrowed=dim.narrowed,
+                    open=dim.open,
                     mixed_levels=dim.mixed_levels,
                     levelled=dim.levelled,
                     level_filterable=dim.level_filterable,
@@ -806,6 +839,7 @@ def _aggregate_resolved(
         by_period=by_period,
         by_breakdown=by_breakdown,
         reduction=operation.reduction,
+        by=operation.by,
         kept_open=kept_open,
     )
     if reason is not None:
@@ -816,7 +850,9 @@ def _aggregate_resolved(
         by_entity=by_entity,
         by_period=by_period,
         by_breakdown=by_breakdown,
+        by=operation.by,
         kept_open=kept_open,
+        left_out_of=[one.role for one in operation.without],
         step_id=operation.id,
     )
     return ResolvedShape(shape=shape, columns=_carry_columns(upstream.columns, shape.roles))
@@ -939,6 +975,7 @@ def _filter_resolved(
         narrowed_roles=narrowed_roles,
         years=years,
         levelled_role_keys=levels.role_keys,
+        members=[one for one in operation.predicates if isinstance(one, MemberIn)],
     )
     return ResolvedShape(shape=shape, columns=_carry_columns(upstream.columns, shape.roles))
 

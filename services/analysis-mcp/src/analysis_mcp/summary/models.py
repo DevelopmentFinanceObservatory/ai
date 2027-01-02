@@ -1,7 +1,7 @@
 """The facts of one verb call, as dfo-apis' analysis runner states them.
 
 `POST /api/datasets/analysis` answers a computed tree with the `summary` of
-its top step (`dfo_analysis_engine.calls.VerbCall.summary` in dfo-apis): the
+its top step (`dfo_analysis_engine.run.calls.VerbCall.summary` in dfo-apis): the
 verb, its canonical op-spec `parameters`, every `result.VerbResult` field,
 the execution identity, the derived marker, and the engine's result. A unit is
 its pin form (`dfo_frame_grammar.grammar.unit_cell_to_json`), and join's
@@ -39,7 +39,7 @@ dfo-apis states them optionally. They only feed that line, so facts in a shape o
 the contract read as absent (`LineOnly`).
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
-(`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
+(`dfo_analysis_engine.paired_verbs.paired.PairedResult`), which `PairedFacts` reads in
 place of the verb's own facts, chosen by the `on` its parameters state.
 """
 
@@ -49,7 +49,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
-from dfo_analysis_engine.artifact import (
+from dfo_analysis_engine.run.artifact import (
     Exclusion,
     ExclusionReason,
     ExclusionSide,

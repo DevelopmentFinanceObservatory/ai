@@ -54,6 +54,7 @@ from harness.wire.frames import (
     TurnState,
     TurnStatusName,
 )
+from harness.wire.requests import ClientFeature
 from harness.wire.units import PlaceOption, PlacesOptions
 
 logger = logging.getLogger("harness.studio")
@@ -283,6 +284,7 @@ def _conversation_read(
         )
     return ConversationRead(
         conversation_id=state.conversation_id,
+        title=state.title if ClientFeature.SESSION_TITLE in state.client_features else None,
         turn=turn,
         closed_since=closed,
         closed_total=len(state.turns),

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from data_mcp.search.answer import render_answer
 from data_mcp.search.digest import render_digest
 
@@ -152,6 +153,38 @@ def test_captured_unmatched_variable_ends_with_the_exit_and_the_pointer() -> Non
         "wording or a related indicator.",
         f"If no wording fits, tell the user DFO does not hold this. {_POINTER}",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (
+            "resolve_who_health_per_head.json",
+            "A same-variable match exists [spec_b0a90d4638992405c23dfb6899613bd8] but WHO "
+            "has no data on it for Kenya, Liberia, and Niger. Search again without the "
+            "source, or for another indicator from it.",
+        ),
+        (
+            "resolve_dac2a_net_humanitarian.json",
+            "Not in the asked source; another may have it. Search again without the "
+            f"source. {_POINTER}",
+        ),
+        (
+            "resolve_teachers_nauru.json",
+            "A same-variable match exists [spec_1f6bfbe8edcb52e8c0c3529c5ba9dd2a] but this "
+            "one series has no data for Nauru; that says nothing of other series.",
+        ),
+    ],
+    ids=["source-flagged", "source-nothing", "one-series"],
+)
+def test_captured_refusal_speaks_only_for_what_was_checked(name: str, expected: str) -> None:
+    """Each fixture is a refusal of data DFO holds elsewhere (its `comment` says how)."""
+    envelope = _load_captured_envelope(f"definitions/{name}")
+
+    digest = render_digest(envelope, sources_pointer=_POINTER)
+
+    assert expected in digest.split("\n\n") or f"\n\n{expected}\n" in digest
+    assert "DFO does not hold" not in digest
 
 
 def test_captured_skill_of_an_equivalent_reading_is_not_listed() -> None:

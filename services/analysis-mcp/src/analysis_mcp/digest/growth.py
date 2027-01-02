@@ -7,13 +7,13 @@ from collections.abc import Mapping, Sequence
 from common.reading.figures import (
     UnitReading,
     annual_rate,
+    change_operands,
     difference,
     printed,
-    printed_operands,
     relative_change,
     unit_reading,
 )
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
     column_nouns,
@@ -63,11 +63,11 @@ _NO_RATE = "no rate of change from a start that prints as zero"
 
 def _change_text(growth: EntityGrowth, *, change: str, unit: UnitReading) -> tuple[str, str, str]:
     """`growth`'s change and its two endpoints, printed as the operands of their
-    difference (`printed_operands`), the change derived from them: `difference`, in
+    difference (`change_operands`), the change derived from them: `difference`, in
     percentage points for a per-cent unit, or `relative_change` for a relative growth.
     A relative growth whose start prints as zero states `_NO_RATE` instead."""
-    first, latest = printed_operands(
-        [growth.value_start, growth.value_end], unit=unit, toward="difference"
+    first, latest = change_operands(
+        growth.value_start, growth.value_end, unit=unit, relative=change == "relative"
     ).operands
     if change != "relative":
         return difference(first, latest).signed, first.text, latest.text
@@ -98,8 +98,8 @@ def _compounded(growth: EntityGrowth, *, unit: UnitReading, years: int | None) -
     rate that reads zero."""
     if years is None or years < 2 or unit.kind not in _COMPOUNDING_KINDS:
         return None
-    first, latest = printed_operands(
-        [growth.value_start, growth.value_end], unit=unit, toward="difference"
+    first, latest = change_operands(
+        growth.value_start, growth.value_end, unit=unit, relative=True
     ).operands
     rate = annual_rate(first, latest, years=years)
     return f"{rate.signed} a year compounded" if rate.amount else None
@@ -151,8 +151,8 @@ def _scale_sentence(printed_growths: Sequence[EntityGrowth], *, unit: UnitReadin
     states the scale alone, since an example rate the digest does not print reads as one
     of its figures."""
     for growth in printed_growths:
-        first, latest = printed_operands(
-            [growth.value_start, growth.value_end], unit=unit, toward="difference"
+        first, latest = change_operands(
+            growth.value_start, growth.value_end, unit=unit, relative=True
         ).operands
         if not first.sign:
             continue

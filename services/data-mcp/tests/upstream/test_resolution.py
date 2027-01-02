@@ -19,6 +19,7 @@ from data_mcp.upstream.resolution import (
     RegionMember,
     ResolvedEntity,
     ResolvedRegion,
+    resolve_codes,
     resolve_entities,
 )
 from pydantic import ValidationError
@@ -67,6 +68,19 @@ async def _resolve(handler: Handler, scope: dict[str, list[str]]) -> dict[str, d
 # The request
 
 
+async def test_codes_are_asked_for_in_their_own_code_system() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async with _client(_echo_handler(requests)) as upstream:
+        client_holder.set_client(upstream)
+        outcomes = await resolve_codes(["health"], code_system="CRSPurposeCodeEnum")
+
+    assert requests == [
+        {"texts": ["health"], "kinds": ["code"], "code_system": "CRSPurposeCodeEnum"}
+    ]
+    assert outcomes["health"].dcid == "dcid:health"
+
+
 async def test_request_posts_the_texts_with_members_expanded() -> None:
     requests: list[dict[str, Any]] = []
 
@@ -113,6 +127,7 @@ async def test_resolved_group_maps_to_its_inline_members() -> None:
     outcomes = await _resolve(_json_handler(result), {"observationAbout": ["G7"]})
 
     assert outcomes["observationAbout"]["G7"] == ResolvedRegion(
+        dcid="GroupOfSeven",
         name="Group of Seven",
         entity_type="group",
         members=[RegionMember(dcid=m["ref"], name=m["label"]) for m in _G7_MEMBERS],
@@ -132,6 +147,7 @@ async def test_resolved_region_maps_its_members_and_names_an_unlabelled_one_by_r
     outcomes = await _resolve(_json_handler(result), {"observationAbout": ["North America"]})
 
     assert outcomes["observationAbout"]["North America"] == ResolvedRegion(
+        dcid="northamerica",
         name="North America",
         entity_type="continent",
         members=[

@@ -144,8 +144,8 @@ def make_charts_call(*charts: Mapping[str, Any]) -> types.Part:
 def plan_call(brief: str, *asks: str) -> types.Part:
     """A `plan` call handing `brief` and its `asks` to the planner. Given no
     asks, it lists `brief` as the one output asked for, since the `plan` tool
-    refuses a call that lists none."""
-    return call_part("plan", {"brief": brief, "asks": list(asks or (brief,))})
+    refuses a call that lists none. It says no part of the question is left out."""
+    return call_part("plan", {"brief": brief, "asks": list(asks or (brief,)), "left_out": []})
 
 
 def ask_user_call(question: str, *options: str) -> types.Part:

@@ -671,7 +671,7 @@ def _signed_by(model_name: str) -> list[Any]:
 async def _replayed_call(model: Model, scripted: ScriptedGenai) -> types.Part:
     """The call of a response another model made, as `model` sends it."""
     messages = [
-        *_signed_by("gemini-4-hydrogen"),
+        *_signed_by("gemini-helium"),
         ModelRequest(parts=[UserPromptPart("Go on.")], instructions=INSTRUCTION),
     ]
     async with model.request_stream(

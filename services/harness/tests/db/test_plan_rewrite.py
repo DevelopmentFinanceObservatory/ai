@@ -24,7 +24,7 @@ from unittest.mock import ANY
 import pydantic
 import pytest
 import rfc8785
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest

@@ -1240,6 +1240,35 @@ async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
     assert "Caveats:" not in "\n".join(rest)
 
 
+@pytest.mark.parametrize("reader_states", [True, False], ids=["reader-states", "reader-silent"])
+async def test_a_step_line_leaves_the_one_year_statement_to_the_step_that_reads_it(
+    catalogue: Catalogue, reader_states: bool
+) -> None:
+    async def growth(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        step = arguments["note"]
+        own = [{"code": "one_year_members", "severity": "warn", "message": "It rests on Gavi."}]
+        stated = own if step == "a" or reader_states else []
+        text = "\n".join(["growth: 1 row", *(one["message"] for one in stated)])
+        return op_result(
+            "filter",
+            ToolResult(
+                content=[TextContent(type="text", text=text)],
+                structured_content={**_frame_of(step), "warnings": stated},
+            ),
+        )
+
+    result = await run_steps(
+        {"steps": [_step("a", PAIR), _step("b", "a")], "return": ["b"]},
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": growth},
+        executor=_NoExecutor(),
+    )
+
+    said = "" if reader_states else " Caveats: It rests on Gavi."
+    assert _text(result).splitlines()[0] == f"- a (filter): growth: 1 row.{said} {_frame_line('a')}"
+    assert _text(result).count("It rests on Gavi.") == 1
+
+
 async def _ranking(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
     step = arguments["note"]
     digest = f"Top 2 of 141 recipients, 2022 ({step}):\n  1. India: US$3.0 billion\n  2. Kenya: US$2.0 billion"

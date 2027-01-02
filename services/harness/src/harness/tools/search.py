@@ -16,6 +16,7 @@ from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
+from harness.tools.early import StartEarlyLoad
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
 
@@ -88,8 +89,11 @@ def _search_context(state: SessionState) -> SearchContext:
     )
 
 
-def build_search(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `search` tool over `ctx`."""
+def build_search(
+    ctx: ToolContext, *, start_early_load: StartEarlyLoad | None = None
+) -> FunctionType:
+    """The orchestrator's `search` tool over `ctx`. `start_early_load` is called with
+    the parts of each result as `search` returns it (`harness.tools.early`)."""
     resolver = ctx.resolver
 
     async def search(
@@ -129,20 +133,21 @@ def build_search(ctx: ToolContext) -> FunctionType:
         creditor" or "which donors" question leaves that flow side open in
         `open_roles`. A total across a side leaves it out of `open_roles` and
         names the population the user asked for: "aid to Ethiopia from all
-        donors" names "all donors" as a `from` entity, which covers official
-        and private donors, and a donor side left unnamed on DAC2a covers
-        official donors only. For a named population, search binds the
-        source's published total. Where the source publishes none, search
-        departs `whole_total_unpublished` and returns the members, whose sum
-        is the total. A party whose members several reporting organisations
-        file comes back as those members, to be summed from the fetched
-        frame. Where the source holds no series of that total, such as
-        "official donors" on the CRS, search finds no data. Search
-        lists "official donors" member by member only where the dataset holds
-        no private donors, and otherwise refuses `entity_role_not_admitted`:
-        open the donor side and keep the parties whose
-        `financingProvider_party_kind` is `party` and
-        `financingProvider_party_class` is `official`. "Who are Kenya's top 5
+        donors" names "all donors" as a `from` entity. On official-finance
+        measures (DAC2a, CRS flows 10 and 60), "all donors" and a donor side
+        left unnamed read the official donors only, which search states as
+        `official_donors_read`, and "official donors" is the whole donor side.
+        A private donor named on ODA gets no data. On other measures "all
+        donors" covers official and private donors, and where they list
+        private donors search refuses "official donors"
+        (`entity_role_not_admitted`): open the donor side and keep the parties
+        whose `financingProvider_party_kind` is `party` and
+        `financingProvider_party_class` is `official`. For a named population,
+        search binds the source's published total. Where the source publishes
+        none, search departs `whole_total_unpublished` and returns the
+        members, whose sum is the total. A party whose members several
+        reporting organisations file comes back as those members, to be
+        summed from the fetched frame. "Who are Kenya's top 5
         creditors?" is `{"variable": "external debt", "entities": [{"text":
         "Kenya", "role": "debtor"}], "open_roles": ["creditor"]}`. A flow role
         may contain countries and organisations, so opening it does not
@@ -226,6 +231,8 @@ def build_search(ctx: ToolContext) -> FunctionType:
             found["skills_note"] = SKILLS_NOTE
             if len(skills) > _SKILLS_SHOWN:
                 found["more_skills"] = len(skills) - _SKILLS_SHOWN
+        if start_early_load is not None:
+            start_early_load(call, found["parts"])
         return found
 
     return search

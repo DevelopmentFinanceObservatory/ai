@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 
 MEMBER_NOUNS = ("member", "members")
 
 # Used where dfo-apis states no noun on the coverage dimension: a role's own nouns,
-# else the nouns of its flow axis (`dfo_analysis_engine.place_type.IDENTITY_KEY_AXES`).
+# else the nouns of its flow axis (`dfo_analysis_engine.vocabulary.place_type.IDENTITY_KEY_AXES`).
 _ROLE_NOUNS: dict[str, tuple[str, str]] = {
     "creditor": ("creditor", "creditors"),
     "debtor": ("debtor", "debtors"),
