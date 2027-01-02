@@ -322,6 +322,23 @@ def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str,
     return page
 
 
+async def test_an_options_page_has_a_longer_read_deadline_than_a_lookup() -> None:
+    def deadline(request: httpx2.Request) -> httpx2.Response:
+        if request.extensions["timeout"]["read"] < 8:
+            raise httpx2.ReadTimeout("slow", request=request)
+        return ok(_option_page("currency", {"id": "EUR", "label": "euros", "edits": []}))
+
+    async with LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(deadline, apis="http://apis.test"),
+        max_attempts=1,
+        read_timeout_s=3.0,
+    ) as client:
+        items = await client.read_currency_options(dataset_id=SPEC)
+
+    assert [item["id"] for item in items] == ["EUR"]
+
+
 async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:
     # The edit names a dataset id of the contract's form; `SPEC` is a short stand-in.
     edit = {
