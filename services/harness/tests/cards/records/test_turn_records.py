@@ -42,12 +42,19 @@ from harness.cards.units.prices import (
 from harness.pipeline.contracts import SENTENCE_KEY, reading_facts
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
 from harness.plan.model.plan import Plan, plan_revision
-from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    AskAnswer,
+    DatasetRequirement,
+    Decline,
+    UnsupportedOperation,
+)
 from harness.plan.model.text import CUT_MARKER
 from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.state.plan_slots import RefusedSpec
+from harness.plan.terms.records import Breakdown, BreakdownDimension, LeftOut
 from harness.wire.units import UnitChoice, UnitPrices
 from testkit.harness.data_mcp_definitions import price_edit
 
@@ -1101,6 +1108,50 @@ def test_a_plan_reading_a_windowed_copy_uses_the_reading_it_was_copied_from() ->
 
 
 _HEALTH_ALL = "health (CRS 120) and population and reproductive health (CRS 130)"
+
+
+@pytest.mark.parametrize(
+    "counted_too", [False, True], ids=["left-out", "counted-by-another-output"]
+)
+def test_the_basis_line_names_the_sector_a_plans_sums_leave_out(counted_too: bool) -> None:
+    """A plan reads health with population aid and sums it without population: the line
+    says so, unless another output counts population."""
+    plan = named_plan("guatemala_top_donors")
+    assert plan.workflow is not None
+    (dataset,) = (r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
+    (output,) = (r for r in plan.evidence_requirements if r.id != dataset.id)
+    rest = AggregateRequirement(
+        kind="aggregate",
+        id=output.id,
+        input_id=dataset.id,
+        reduction="sum",
+        group_by=("period",),
+        without=(LeftOut(name="population", role="sector"),),
+    )
+    dataset = dataset.model_copy(
+        update={"breakdown": Breakdown(dimension=BreakdownDimension.SECTOR, level=0)}
+    )
+    terminal = [*plan.workflow.terminal_steps]
+    if counted_too:
+        terminal += [s.id for s in plan.workflow.steps if s.id not in terminal]
+    summed = plan.model_copy(
+        update={
+            "evidence_requirements": (dataset, rest),
+            "workflow": plan.workflow.model_copy(update={"terminal_steps": tuple(terminal)}),
+        }
+    )
+    (copy_id,) = (source.spec_id for source in PlanRecord.from_plan(plan).sources)
+    origin = example_part()["spec_id"]
+
+    record = PlanRecord.from_plan(summed, windowed_from={copy_id: origin})
+
+    line = basis_line(
+        [SearchReading.from_part(example_part()).model_dump(mode="json")],
+        specs={},
+        plans=[record.model_dump(mode="json")],
+    )
+    without = "" if counted_too else ", without population"
+    assert line == EXAMPLE_LINE.replace(_HEALTH_ALL, f"{_HEALTH_ALL}{without}")
 
 
 def _named_part(variable: str, **active: str) -> dict[str, Any]:

@@ -23,7 +23,7 @@ still over budget after the last level is cut with
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
@@ -55,7 +55,14 @@ from harness.pipeline.contracts import requested_range
 from harness.pipeline.execution.ledger import RunStatus
 from harness.plan.model.decisions import PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
-from harness.plan.model.requirements import DatasetRequirement, Decline, UnsupportedOperation
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Decline,
+    EvidenceRequirement,
+    UnsupportedOperation,
+    inputs_of,
+)
 from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.families import stat_var_count
@@ -65,6 +72,9 @@ from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
 # How many characters of a decision rationale or warning detail, a reading's
 # sentence, or a candidate's label the first shortening level keeps.
 _RATIONALE_CUT = 80
+
+# The side a sum names a sector it leaves out on (`harness.plan.terms.records.LeftOut.role`).
+_SECTOR = "sector"
 
 # A revision is a SHA-256 hex digest; this many characters name it in text.
 _REVISION_CHARS = 12
@@ -109,7 +119,8 @@ class PlanSource(StrictModel):
     block carries no scope choices. `series_of` is the spec_id of the part the source
     serves in the unit the conversation reads it in (`PlanSeries`), and `series_options`
     the scope alternatives the source's own block states, whose labels name that unit;
-    left out for a source read as search found it.
+    left out for a source read as search found it. `sectors_left_out` names the sectors
+    every output of the plan leaves out of the source's figures (`_sectors_left_out`).
 
     A record ignores keys it does not declare, so ledger records that carry a
     `stat_vars` list still load.
@@ -143,6 +154,7 @@ class PlanSource(StrictModel):
     series_options: PartAlternatives | None = Field(
         default=None, exclude_if=lambda options: options is None
     )
+    sectors_left_out: tuple[str, ...] = Field(default=(), exclude_if=lambda names: not names)
 
 
 class PlanSeries(NamedTuple):
@@ -559,6 +571,7 @@ def _sources(
         for requirement in plan.evidence_requirements
         if isinstance(requirement, DatasetRequirement)
     }
+    left_out = _sectors_left_out(plan)
     seen: dict[str, PlanSource] = {}
     for binding in plan.workflow.evidence_bindings:
         source = plan.workflow.source_of(binding.step_id)
@@ -602,8 +615,45 @@ def _sources(
             aligned_basis=basis,
             series_of=served.part if served is not None else None,
             series_options=served.options if served is not None else None,
+            sectors_left_out=left_out.get(binding.requirement_id, ()),
         )
     return tuple(seen.values())
+
+
+def _sectors_left_out(plan: Plan) -> dict[str, tuple[str, ...]]:
+    """The sectors every output of `plan` leaves out of a dataset it reads, by the dataset's
+    requirement id. One that an output counts anywhere, as in the whole of a share whose
+    part leaves it out, is not among them."""
+    assert plan.workflow is not None and plan.translation is not None
+
+    def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[str, ...]]:
+        if isinstance(requirement, DatasetRequirement):
+            return {requirement.id: ()}
+        own = (
+            tuple(one.name for one in requirement.without if one.role == _SECTOR)
+            if isinstance(requirement, AggregateRequirement)
+            else ()
+        )
+        return {
+            read: tuple(dict.fromkeys((*names, *own)))
+            for read, names in shared(inputs_of(requirement)).items()
+        }
+
+    def shared(ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
+        found: dict[str, tuple[str, ...]] = {}
+        for one in ids:
+            for read, names in beneath(plan.requirement(one)).items():
+                held = found.get(read, names)
+                found[read] = tuple(name for name in held if name in names)
+        return found
+
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    terminal = set(plan.workflow.terminal_steps)
+    return shared(
+        operations[step.operation_id].requirement_id
+        for step in plan.workflow.steps
+        if step.id in terminal
+    )
 
 
 def _source_text(source: PlanSource, *, measure: bool) -> str:

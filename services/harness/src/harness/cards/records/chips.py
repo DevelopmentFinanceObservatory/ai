@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from itertools import zip_longest
 from typing import Any, NamedTuple, cast
 
+from common.reading.lists import joined
 from data_mcp.search.scope import REASON_COPY
 from pydantic import ValidationError
 
@@ -77,7 +79,9 @@ def basis_line(
     parts: dict[tuple[str, ...], list[str]] = {}
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
-        clauses = _alternative_clauses(_read_axes(reading, plans), served)
+        clauses = _alternative_clauses(
+            _read_axes(reading, plans), served, sectors_left_out=_sectors_left_out(reading, plans)
+        )
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
         ):
@@ -369,6 +373,23 @@ def _read_axes(
     return _served_axes(reading)
 
 
+def _sectors_left_out(
+    reading: SearchReading, plans: Sequence[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    """The sectors the newest of `plans` reading `reading`'s part leaves out of its figures
+    (`PlanSource.sectors_left_out`)."""
+    for plan in reversed(plans):
+        failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
+        for source in plan.get("sources") or ():
+            if source["spec_id"] not in failed and reading.spec_id in (
+                source["spec_id"],
+                source.get("windowed_from"),
+                source.get("series_of"),
+            ):
+                return tuple(source.get("sectors_left_out") or ())
+    return ()
+
+
 def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[AxisAlternatives]:
     """The axes of `reading`'s scope choices as `served` states each, else its own."""
     return [
@@ -386,13 +407,17 @@ def _served_axes(reading: SearchReading) -> list[AxisAlternatives]:
 
 
 def _alternative_clauses(
-    axes: Sequence[AxisAlternatives], served: ServedScope | None
+    axes: Sequence[AxisAlternatives],
+    served: ServedScope | None,
+    *,
+    sectors_left_out: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """The basis line's clauses for a used `/v2` part's scope `axes`: one per axis that
     names its active option (`_alternative_clause`). A composite frame's `served`
     components state what its figures count (`ServedScope.composite_clause`) in place
     of the axis that clause speaks for, or after the axes when the part lists none on
-    it."""
+    it. The sector clause names the sectors a plan's sums then leave out
+    (`sectors_left_out`)."""
     composite = served.composite_clause() if served is not None else None
     clauses = [
         composite[1]
@@ -402,6 +427,14 @@ def _alternative_clauses(
     ]
     if composite is not None and all(axis.axis != composite[0] for axis in axes):
         clauses.append(composite[1])
+    if sectors_left_out:
+        without = f", without {joined(sectors_left_out, oxford=False)}"
+        clauses = [
+            f"{clause}{without}"
+            if axis is not None and axis.axis == "sector" and clause
+            else clause
+            for axis, clause in zip_longest(axes, clauses)
+        ]
     return tuple(dict.fromkeys(clause for clause in clauses if clause is not None))
 
 
