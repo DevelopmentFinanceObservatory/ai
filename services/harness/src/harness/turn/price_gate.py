@@ -223,10 +223,15 @@ class _SeriesFailed:
     unsent: bool = False
 
     @property
+    def again(self) -> bool:
+        """Whether the same read may serve if made again: `retryable`, or a stale series."""
+        return self.retryable or self.code in RESOLVE_AGAIN
+
+    @property
     def passing(self) -> bool:
-        """Whether the series may serve later, so nothing says the data lacks its unit: the same
-        call may succeed, the turn had no time for it, or the series was stale."""
-        return self.retryable or self.unsent or self.code in RESOLVE_AGAIN
+        """Whether nothing says that the data lacks the unit: the read may serve `again`, or the
+        turn had no time for it."""
+        return self.again or self.unsent
 
 
 @dataclass(frozen=True)
@@ -3123,9 +3128,10 @@ async def serve_part(
       one decided `default_refused` over one period and `default` over several; another
       unit whose series serves decides `default`, an answer with no observations
       included, and one whose series fails `default_refused`, the part then
-      read as asked within what is left of the turn. Figures the reader last saw in that
-      unit do not move for less: a passing fault of the series refuses the read, and so does
-      a scope naming other prices that the user did not (`kept_from`). A read that loses the
+      read as asked within what is left of the turn. Figures do not
+      leave the prices the reader last saw for less: a passing fault of the series refuses
+      the read, and so does a scope naming other prices that the user did not
+      (`kept_from`). A read that loses the
       write to another (`decide_price` returns the decision held) is read by
       that decision. Any other read is as asked.
 
@@ -3290,7 +3296,7 @@ async def serve_part(
                     block,
                     unit,
                     attempt.reason,
-                    retryable=attempt.retryable,
+                    retryable=attempt.again,
                     currencies=currencies,
                 ),
             )
@@ -3298,21 +3304,24 @@ async def serve_part(
             attempt.args, None, entry, attempt.served, attempt.data, replayed=attempt.replayed
         )
 
-    def shown(unit: UnitChoice) -> bool:
-        """Whether the last money the reader saw is in `unit`."""
-        return any(each.unit == unit for each in last_seen(state))
+    def shown(prices: UnitPrices) -> bool:
+        """Whether the last money the reader saw is in `prices`, whatever its currency."""
+        return any(each.unit.prices is prices for each in last_seen(state))
 
     def kept_from(asked: UnitChoice) -> UnitChoice | None:
-        """The unit last shown that a fetch naming no unit reads the part in, where the scope
-        names `asked`, other prices that no words of the user's do; `None` for none."""
+        """The unit a fetch naming no unit reads the part in, in the prices last shown, where the
+        scope names `asked`, other prices that no words of the user's do. `None` for none, and
+        where the user names another currency, which that unit would not show."""
         named = prices_for_data()
         if named is not None and _named(named, asked):
             return None
         unnamed = part_unit(state, replace(read, scope=_without_unit(scope)), readable=readable)
         unit = _fetch_unit(state, unnamed, prices_asked(state))
-        if unit is None or unit == asked or unit.currency != asked.currency:
+        if unit is None or unit == asked:
             return None
-        return unit if shown(unit) else None
+        if unit.currency != asked.currency and _in_other_money(current_user_message.get(), unit):
+            return None
+        return unit if shown(unit.prices) else None
 
     async def first(  # noqa: PLR0911 -- one read per way the first fetch of a part is settled
         verdict: AsSearched | Open,
@@ -3356,7 +3365,7 @@ async def serve_part(
         )
         if isinstance(attempt, _SeriesFailed):
             withdraw()
-            if attempt.passing and shown(unit):
+            if attempt.passing and shown(unit.prices):
                 return Gated(
                     args,
                     block,
@@ -3365,7 +3374,7 @@ async def serve_part(
                         block,
                         unit,
                         attempt.reason,
-                        retryable=attempt.retryable,
+                        retryable=attempt.again,
                         currencies=currencies,
                     ),
                 )
