@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from common.mcp.search_gap import GAPS, Gap
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
@@ -121,10 +122,12 @@ class Served:
 @dataclass(frozen=True)
 class Refused:
     """No series serves the part in the unit: `reason`, one sentence, and
-    `retryable`, whether the same resolve can succeed if made again."""
+    `retryable`, whether the same resolve can succeed if made again; `unsent` where the turn
+    had no time left to make it."""
 
     reason: str
     retryable: bool
+    unsent: bool = False
 
 
 def series_scope(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -320,7 +323,8 @@ async def resolve_series(
 
     Returns:
         `Served` when Search describes one dataset for the edit; else `Refused`,
-        `retryable` when Search or data-mcp could not be reached. A call the turn
+        `retryable` when Search or data-mcp could not be reached, or could not read the
+        part this time. A call the turn
         had no time left to make (`not_issued`) is not retryable.
     """
     facets = scope.get("facets") if scope is not None else None
@@ -335,10 +339,14 @@ async def resolve_series(
         # A call the turn had no time left to make is not retried.
         if exc.retryable and not exc.not_issued:
             return Refused("Search could not be reached just now.", retryable=True)
-        return Refused(unserved_cause(exc), retryable=False)
+        stale = exc.code in RESOLVE_AGAIN
+        return Refused(unserved_cause(exc), retryable=stale, unsent=exc.not_issued)
     except PartNotResolvedError as exc:
         logger.info("series in unit not answered as one dataset: %s: %s", part, exc)
-        return Refused(engine_refusal(exc) or PART_FAULTS[exc.fault], retryable=False)
+        # A part Search ran out of time for, or could not read, says nothing of its unit.
+        gap = GAPS.get(str(mapping(exc.part.get("refusal")).get("code")))
+        unread = gap in (Gap.TIMED_OUT, Gap.UNREAD)
+        return Refused(engine_refusal(exc) or PART_FAULTS[exc.fault], retryable=unread)
     link = {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),

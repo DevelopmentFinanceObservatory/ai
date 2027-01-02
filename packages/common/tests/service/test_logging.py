@@ -4,6 +4,7 @@ import sys
 from datetime import UTC, datetime
 
 import common.service.logging as common_logging
+import httpx2
 import pytest
 from common.service.logging import JSON_FIELDS, _CloudRunFormatter, configure_logging
 
@@ -58,6 +59,18 @@ def test_log_format_override_forces_text_on_cloud_run(monkeypatch):
     configure_logging()
 
     assert not isinstance(logging.root.handlers[0].formatter, _CloudRunFormatter)
+
+
+async def test_the_address_of_a_request_is_not_logged(capsys):
+    """An address can be a signed storage link, which opens the file to any reader."""
+    configure_logging()
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200))
+    ) as client:
+        await client.get("https://storage.test/file?X-Goog-Signature=secret")
+
+    assert "secret" not in capsys.readouterr().err
 
 
 def test_cloud_run_formatter_embeds_traceback():

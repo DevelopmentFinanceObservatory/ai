@@ -10152,6 +10152,103 @@ async def test_a_trend_fetched_after_a_year_in_current_prices_says_they_changed(
     assert "constant 2024" in now and "current" in before
 
 
+_CONSTANT_SHOWN = {"money_shown": [{"unit": _CONSTANT_2024}]}
+_EUROS_SHOWN = {"money_shown": [{"unit": {**_CONSTANT_2024, "currency": "EUR"}}]}
+
+
+@pytest.mark.parametrize(
+    ("words", "last", "ref", "kept"),
+    [
+        ("Add Italy", _CONSTANT_SHOWN, "CurrencyUSD", True),
+        ("Add Italy", _EUROS_SHOWN, "CurrencyUSD", True),
+        ("Add Italy", _CONSTANT_SHOWN, "CurrencyEUR", True),
+        ("Add Italy", _EUROS_SHOWN, "ConstantEUR_2024", False),
+        ("Add Italy, in euros", _CONSTANT_SHOWN, "CurrencyEUR", False),
+        ("Add Italy, in current prices", _CONSTANT_SHOWN, "CurrencyUSD", False),
+        ("Aid from Italy", {}, "CurrencyUSD", False),
+    ],
+    ids=[
+        "the-model-alone",
+        "after-euros",
+        "another-currency",
+        "the-euros-shown",
+        "the-user-s-currency",
+        "the-user-s-prices",
+        "nothing-shown",
+    ],
+)
+async def test_current_prices_only_the_model_names_replace_none_the_reader_saw(
+    words: str, last: dict[str, Any], ref: str, kept: bool
+) -> None:
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = last
+    scope = {**_TREND, "facets": {"unit": {"ref": ref}}}
+    token = current_user_message.set(words)
+    try:
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
+        again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    finally:
+        current_user_message.reset(token)
+
+    if kept:
+        assert found["code"] == "unit_not_served"
+        assert again["unit_served"]["unit"] == _CONSTANT_2024
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert found["frames"]
+        assert set(_fetched_ids(executor, search)) == {_US_TOTAL_ID}
+
+
+@pytest.mark.parametrize("last", [_CONSTANT_SHOWN, _EUROS_SHOWN], ids=["dollars", "euros"])
+@pytest.mark.parametrize(
+    ("code", "retry_mode", "moves"),
+    [
+        ("upstream_error", "retry_after_delay", False),
+        ("frame_unavailable", "refresh_then_retry", False),
+        ("spec_not_exportable", "do_not_retry", True),
+    ],
+)
+async def test_a_passing_fault_moves_no_prices_the_reader_saw(
+    code: str, retry_mode: str, moves: bool, last: dict[str, Any]
+) -> None:
+    """The reader saw constant prices, and the series in them fails. Only data that has none
+    is read in current ones. After a passing fault the next fetch reads the series again."""
+    search = _UnitSearch()
+    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = last
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert (_US_TOTAL_ID in _fetched_ids(executor, search)) is moves
+    if moves:
+        assert found["unit_served"]["source"] == "default_refused"
+        return
+    assert _stated(found) == ("unit_not_served", "retry_after_delay")
+    executor.served = stored_copies(search)[0]
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    assert again["unit_served"]["unit"] == _CONSTANT_2024
+
+
+async def test_a_series_search_ran_out_of_time_for_moves_no_prices_the_reader_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = _CONSTANT_SHOWN
+
+    async def timed_out(*_args: object) -> dict[str, Any]:
+        return {"status": "no_data", "refusal": {"code": "timed_out"}}
+
+    with monkeypatch.context() as patched:
+        patched.setattr("harness.cards.units.series.edited_part", timed_out)
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert _stated(found) == ("unit_not_served", "retry_after_delay")
+    assert _fetched_ids(executor, search) == []
+
+
 async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     """A fetch served US total ODA in constant prices by default, through a
     series whose summary and frame view name it. Every surface the model

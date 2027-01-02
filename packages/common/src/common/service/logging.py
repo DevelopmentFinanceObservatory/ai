@@ -128,3 +128,6 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     # Known issue: noisy "Failed to detach context" errors from OTel's async
     # context propagation on Python 3.11+.
     logging.getLogger("opentelemetry.context").setLevel(logging.CRITICAL)
+
+    # The HTTP client logs each request's full address, which can be a signed storage link.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

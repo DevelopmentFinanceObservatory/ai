@@ -102,6 +102,8 @@ _DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
 _DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
 # The most options route 7 lists a page.
 _OPTIONS_PAGE_SIZE = 500
+# The least read deadline of an options page: dfo-apis can take 8 seconds over the first one.
+_OPTIONS_READ_TIMEOUT_S = 15.0
 # The route 7 axes that list nothing while the withdrawal check cannot be made.
 _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
@@ -500,13 +502,16 @@ class LiveApisClient:
         that warning lists every place, and one that warns `observations_withdrawn` lists
         what there is."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
+        timeout = max(self._read_timeout_s, _OPTIONS_READ_TIMEOUT_S)
         token: str | None = None
         seen: set[str] = set()
         while True:
             params: dict[str, Any] = {**query, "page_size": _OPTIONS_PAGE_SIZE}
             if token is not None:
                 params["page_token"] = token
-            response = await self._send("GET", path, params=params, redirects=True)
+            response = await self._send(
+                "GET", path, params=params, read_timeout_s=timeout, redirects=True
+            )
             if response.is_redirect:
                 canonical = redirected_dataset(
                     response.request.url, response.headers.get("location"), dataset_id, options=True
@@ -515,7 +520,7 @@ class LiveApisClient:
                     raise invalid(response, "options redirect")
                 dataset_id = canonical
                 path = _DATASET_OPTIONS_PATH.format(dataset_id=canonical)
-                response = await self._send("GET", path, params=params)
+                response = await self._send("GET", path, params=params, read_timeout_s=timeout)
             page = json_object(response, "options page")
             listed = page.get("items")
             if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
