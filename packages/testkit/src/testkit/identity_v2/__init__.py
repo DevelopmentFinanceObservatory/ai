@@ -25,7 +25,7 @@ import jsonschema
 from common.apis.identity_view import without_window
 
 # The dfo-apis revision the files are copied from, and `engine.json` written at.
-SOURCE_REV = "09c3e6ca7b75e5c2acc7775f3b239b5bc38cdb83"
+SOURCE_REV = "431b4f375690a609a7f23766c21e535ec3af580e"
 
 _HERE = Path(__file__).parent
 
