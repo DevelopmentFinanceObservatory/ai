@@ -18,12 +18,11 @@
  "x-request-checks": {
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
   "content-type": "Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
-  "origin": "A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
+  "origin": "A request to POST /v2/search/resolve, a version request or a component write whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
   "query": "A query parameter the operation does not list answers 400 request_invalid, where parameter names it and detail lists the ones the operation takes. So does a parameter that is not an array and is stated twice. Like a value of the wrong form, it is refused before the caller is counted, and after the credential of an operation under /internal. The parameters that sites add to a link to track it (such as utm_source, fbclid and gclid) are ignored everywhere, and the citation links under /v/ ignore every parameter they do not list.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows Prefer, If-None-Match and traceparent. POST /v2/search/resolve and the writes answer only the first-party allow-list. A preflight for a version request allows Prefer, and one for a component write Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
-  "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.",
-  "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
+  "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold."
  },
  "x-input-bounds": {
   "description": "Request checks. parts is the most parts of a request, and code_parts the most when every part has a code. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
@@ -1073,15 +1072,6 @@
    "in_answer": true
   }
  },
- "x-tool-descriptions": {
-  "search": "For the figures behind a question in one call, use get_data with the question. Ask DFO a data question in the user's words, or pass parts you have split. Returns what DFO understood: a sentence per part to check against the question, each dataset's id, assumptions you can change, candidates to choose from, and refusals. Use get_data next.",
-  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `clear` with the paths to return to unstated. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
-  "get_data": "Get the facts of data: coverage, unit, source, assumptions, and for each series its first, latest, lowest and highest value and change, with file links. Pass a question, a dataset id (add `version` for one fixed version), or a job id to rejoin a build. If the question is unclear, you get the answer to choose from instead. State figures from these facts and never compute them by hand. For a question across more series than a page shows (highest, largest rise, top N), use run_steps.",
-  "run_steps": "Rank, total, share, growth, compare, join or filter datasets. Pass every step of a plan at once and name each step to refer to it later. Returns a new dataset with its facts, usable like any other.",
-  "chart": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. A citation component, on a fixed version, from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
-  "describe": "Explain any id a result printed: a place, indicator or source, a dataset, a version, a job, a component, or a problem code.",
-  "get_skill": "Load a guide. Start with `dfo`. Answers list the source guides that apply. Pass `page` for more and `path` for a reference file."
- },
  "tags": [
   {
    "name": "service"
@@ -1103,9 +1093,6 @@
   },
   {
    "name": "components"
-  },
-  {
-   "name": "mcp"
   },
   {
    "name": "internal"
@@ -2569,12 +2556,16 @@
       "when": "a file (the 302)"
      },
      {
+      "class": "no-store",
+      "when": "columns= (the 200 of text/csv)"
+     },
+     {
       "class": "short",
       "when": "format=json"
      }
     ],
     "x-caller": "any",
-    "x-metered": "file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
+    "x-metered": "file_redirects by UTC day, one for each 302, and each 200 with columns=, that an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
     "x-reads-headers": [
      "Authorization",
      "If-None-Match"
@@ -2603,10 +2594,32 @@
       }
      },
      {
+      "name": "columns",
+      "in": "query",
+      "description": "With format=csv, the columns to keep, a comma-separated list of names as the file's header states them. A column can be left out if it repeats another as a label, code, code system or party class (its name and _label, _code, _code_system or _party_class), or is part_value or whole_value. A column with a label of its own stays. Every other column is always in the answer, asked for or not, since a value cannot be read right without its unit, currency, prices, period and source, or without what tells a group's total from its members. A name the version does not have answers 400 request_invalid listing its columns.",
+      "schema": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     {
       "$ref": "#/components/parameters/PageSize"
      },
      {
       "$ref": "#/components/parameters/PageToken"
+     },
+     {
+      "name": "order",
+      "in": "query",
+      "description": "With format=json, the order of the rows. file is the order of the version's files. newest puts the time_period that ends last first and, within one, the largest value first, with a row without a value last. Every page of it sorts the whole version, so read the top of a version with it and download a file for all the rows. A large version may answer 503 capacity_exhausted with Retry-After while others are sorted. A page_token continues the order it was given in, so send the same order with it. order=newest with another format answers 400 request_invalid.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "file",
+        "newest"
+       ],
+       "default": "file"
+      }
      },
      {
       "$ref": "#/components/parameters/IfNoneMatch"
@@ -2632,10 +2645,18 @@
     ],
     "responses": {
      "200": {
-      "description": "format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes.",
+      "description": "format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes. With columns=, the version's CSV without the columns left out, streamed in the file's order with its cells as they are. It is a view of the version, with no id, ETag or stored file. A connection that ends before the body does has sent part of the file.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "required": true,
+        "description": "The short class for format=json, and no-store with columns=.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2648,12 +2669,24 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ETag"
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        },
+        "description": "The file name of the CSV, which has the version's id."
        }
       },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RowPage"
+        }
+       },
+       "text/csv": {
+        "description": "The CSV with the chosen columns (columns=).",
+        "schema": {
+         "type": "string"
         }
        }
       }
@@ -4265,190 +4298,6 @@
     }
    }
   },
-  "/v2/mcp": {
-   "post": {
-    "operationId": "mcp",
-    "tags": [
-     "mcp"
-    ],
-    "summary": "MCP over Streamable HTTP",
-    "description": "JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405 method_not_allowed with Allow POST, so the server opens no standing stream.",
-    "x-cache-class": "no-store",
-    "x-caller": "any",
-    "x-mcp-rules": "One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.",
-    "x-reads-headers": [
-     "Accept",
-     "Authorization",
-     "Content-Type",
-     "Origin"
-    ],
-    "x-mcp-tools": [
-     {
-      "name": "search",
-      "routes": [
-       "4"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      }
-     },
-     {
-      "name": "refine",
-      "routes": [
-       "7 when asked for choices",
-       "5 for set or clear"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "get_data",
-      "routes": [
-       "a question: 4, then 8 when one definite part",
-       "a dataset: 8",
-       "a dataset and a version: 10, and 8 with rebuild in the body when the version has expired",
-       "a job: 12, then once it has succeeded 10 for the job's result",
-       "after a 202 from 8: 12 for the rest of 45 s, then once the job has succeeded 10 for the job's result. Never 8 again"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "run_steps",
-      "routes": [
-       "5 (derive)",
-       "8"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "chart",
-      "routes": [
-       "16, then 18 for a new component",
-       "18, 19 or 21 for fix, then 18 for a revision"
-      ],
-      "hints": {
-       "idempotentHint": false,
-       "destructiveHint": false
-      },
-      "x-idempotency-rule": "A create needs an Idempotency-Key. The adapter makes one for each tool call and repeats it when it retries the request, so two calls make two components. The key is not in the tool's input schema or its result."
-     },
-     {
-      "name": "describe",
-      "routes": [
-       "14 or 13",
-       "6",
-       "10 or 12",
-       "18 for a component",
-       "code registry in process"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      }
-     },
-     {
-      "name": "get_skill",
-      "routes": [
-       "none",
-       "reads a guide file in the image"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      },
-      "x-path-rule": "path is looked up in the list of files built into the image. Any other path prints request_invalid."
-     }
-    ],
-    "x-mcp-text-rules": "Inside a fence the adapter removes the fence characters, their lookalikes and newlines.",
-    "x-mcp-structured-content": {
-     "description": "For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are those of GET /v2/datasets/{id}/versions/{cv}. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.",
-     "answer": "The MCP page of the answer. See McpAnswer.",
-     "get_data": {
-      "$ref": "#/components/schemas/McpGetDataResult"
-     },
-     "chart": {
-      "$ref": "#/components/schemas/Component"
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/McpRequest"
-       }
-      }
-     }
-    },
-    "x-problem-codes": [
-     "request_invalid",
-     "payload_too_large",
-     "forbidden",
-     "rate_limited",
-     "internal_error",
-     "service_unavailable",
-     "unsupported_media_type"
-    ],
-    "responses": {
-     "200": {
-      "description": "JSON-RPC response, or an SSE stream for that one request.",
-      "headers": {
-       "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
-       },
-       "x-dfo-commit": {
-        "$ref": "#/components/headers/DfoCommit"
-       },
-       "x-dfo-trace-id": {
-        "$ref": "#/components/headers/DfoTraceId"
-       },
-       "Server-Timing": {
-        "$ref": "#/components/headers/ServerTiming"
-       }
-      },
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object"
-        }
-       },
-       "text/event-stream": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
-     },
-     "400": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "403": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
-     },
-     "413": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "429": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "500": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "503": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "default": {
-      "$ref": "#/components/responses/Problem"
-     }
-    }
-   }
-  },
   "/v/{cv}": {
    "get": {
     "operationId": "getCitation",
@@ -4456,7 +4305,7 @@
      "versions"
     ],
     "summary": "The citation link of a version",
-    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
+    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, each as a page where Accept prefers text/html, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "x-reads-headers": [
@@ -4530,7 +4379,36 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
+      "description": "The version was withdrawn or replaced. A page that says so where Accept prefers text/html, else the problem.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "Vary": {
+        "$ref": "#/components/headers/VaryAccept"
+       }
+      },
+      "content": {
+       "text/html": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
      },
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -11024,7 +10902,7 @@
        "call",
        "model_spend"
       ],
-      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files and the downloads of chosen columns. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
      },
      "rows_estimated": {
       "type": "integer",
@@ -22864,7 +22742,7 @@
     "properties": {
      "items": {
       "type": "array",
-      "description": "At most page_size rows, in frame order.",
+      "description": "At most page_size rows, in the order asked for, which is the files' own by default.",
       "items": {
        "$ref": "#/components/schemas/FrameRow"
       }
@@ -23812,338 +23690,6 @@
        "null"
       ]
      }
-    }
-   },
-   "McpRequest": {
-    "type": "object",
-    "required": [
-     "jsonrpc",
-     "method"
-    ],
-    "description": "JSON-RPC 2.0. Only the tool call is modelled, and only to name the tools.",
-    "properties": {
-     "jsonrpc": {
-      "const": "2.0"
-     },
-     "id": {
-      "type": [
-       "string",
-       "integer"
-      ]
-     },
-     "method": {
-      "type": "string"
-     },
-     "params": {
-      "type": "object",
-      "properties": {
-       "name": {
-        "type": "string",
-        "enum": [
-         "search",
-         "refine",
-         "get_data",
-         "run_steps",
-         "chart",
-         "describe",
-         "get_skill"
-        ]
-       },
-       "arguments": {
-        "type": "object"
-       }
-      }
-     }
-    }
-   },
-   "McpGetDataResult": {
-    "description": "structuredContent of get_data. The facts page from a version request, the answer from POST /v2/search/resolve or the job from GET /v2/jobs/{id}. For a dataset and a version, and after a job, the facts from GET /v2/datasets/{id}/versions/{cv}.",
-    "oneOf": [
-     {
-      "$ref": "#/components/schemas/McpFacts"
-     },
-     {
-      "$ref": "#/components/schemas/McpAnswer"
-     },
-     {
-      "$ref": "#/components/schemas/Job"
-     }
-    ]
-   },
-   "McpAnswer": {
-    "description": "The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of POST /v2/search/resolve. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.",
-    "type": "object",
-    "required": [
-     "release",
-     "question",
-     "status",
-     "parts"
-    ],
-    "properties": {
-     "release": {
-      "$ref": "#/components/schemas/Answer/properties/release"
-     },
-     "question": {
-      "$ref": "#/components/schemas/Answer/properties/question"
-     },
-     "status": {
-      "$ref": "#/components/schemas/Answer/properties/status"
-     },
-     "sentence": {
-      "$ref": "#/components/schemas/Answer/properties/sentence"
-     },
-     "parts": {
-      "type": "array",
-      "prefixItems": [
-       {
-        "$ref": "#/components/schemas/McpPart"
-       }
-      ],
-      "items": {
-       "anyOf": [
-        {
-         "$ref": "#/components/schemas/McpPart"
-        },
-        {
-         "$ref": "#/components/schemas/McpReducedPart"
-        }
-       ]
-      }
-     },
-     "refusal": {
-      "$ref": "#/components/schemas/Answer/properties/refusal"
-     },
-     "warnings": {
-      "$ref": "#/components/schemas/Answer/properties/warnings"
-     },
-     "guides": {
-      "$ref": "#/components/schemas/Answer/properties/guides"
-     },
-     "next": {
-      "$ref": "#/components/schemas/Answer/properties/next"
-     },
-     "as_of": {
-      "$ref": "#/components/schemas/Answer/properties/as_of"
-     },
-     "route": {
-      "$ref": "#/components/schemas/Answer/properties/route"
-     }
-    },
-    "allOf": [
-     {
-      "if": {
-       "properties": {
-        "status": {
-         "const": "declined"
-        }
-       },
-       "required": [
-        "status"
-       ]
-      },
-      "then": {
-       "required": [
-        "refusal"
-       ]
-      }
-     }
-    ]
-   },
-   "McpPart": {
-    "description": "A part on the MCP page of an answer, with one alternative of every relation and the active scope option of every axis. A part whose alternatives the cut removed has alternatives_truncated true.",
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/Part"
-     },
-     {
-      "not": {
-       "required": [
-        "open_axes"
-       ]
-      },
-      "properties": {
-       "alternatives": {
-        "allOf": [
-         {
-          "items": {
-           "not": {
-            "anyOf": [
-             {
-              "required": [
-               "about"
-              ]
-             },
-             {
-              "required": [
-               "rows"
-              ]
-             }
-            ]
-           }
-          }
-         },
-         {
-          "items": {
-           "if": {
-            "properties": {
-             "relation": {
-              "const": "scope"
-             }
-            },
-            "required": [
-             "relation"
-            ]
-           },
-           "then": {
-            "required": [
-             "active"
-            ],
-            "properties": {
-             "active": {
-              "const": true
-             }
-            }
-           }
-          }
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "measure"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "related"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "nearest"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "alternate"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "edit"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         }
-        ]
-       }
-      }
-     }
-    ]
-   },
-   "McpReducedPart": {
-    "description": "A later part the cut reduced to status, dataset id and sentence, keeping alternatives_truncated. Never the first part.",
-    "type": "object",
-    "required": [
-     "index",
-     "status"
-    ],
-    "properties": {
-     "index": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "status": {
-      "type": "string",
-      "enum": [
-       "definite",
-       "candidates",
-       "no_data",
-       "unsupported"
-      ]
-     },
-     "dataset": {
-      "type": "object",
-      "required": [
-       "id"
-      ],
-      "properties": {
-       "id": {
-        "$ref": "#/components/schemas/SpecId"
-       }
-      }
-     },
-     "sentence": {
-      "type": "string"
-     },
-     "alternatives_truncated": {
-      "const": true
-     }
-    }
-   },
-   "McpFacts": {
-    "description": "The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. The page fits in 6,000 characters.",
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/VersionFactsBase"
-     }
-    ],
-    "properties": {
-     "files": {
-      "$ref": "#/components/schemas/Files"
-     },
-     "retention": {
-      "$ref": "#/components/schemas/Retention"
-     },
-     "expires_at": {
-      "$ref": "#/components/schemas/RetentionExpiresAt"
-     },
-     "series": {
-      "maxItems": 5
-     },
-     "preview": false,
-     "trace": false
     }
    }
   }
