@@ -18,6 +18,7 @@ from typing import Any
 from common.apis.held_back import HeldBack, within_read
 from common.mcp.search_gap import part_gap
 from common.mcp.warning_audience import WITHHELD_CODES, for_model, split_withheld, warning_code
+from common.mcp.warning_text import model_detail
 
 from data_mcp.search.digest import (
     _DIRECTION_DISCARDED,
@@ -511,7 +512,7 @@ def _warnings(
 
     return tuple(
         WarningEntry(
-            message=str(w.get("detail") or ""),
+            message=model_detail(w) or "",
             code=str(code) if (code := w.get("code")) else None,
             spec_id=named(w),
         )

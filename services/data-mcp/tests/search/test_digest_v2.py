@@ -508,19 +508,29 @@ def test_series_with_their_own_facets_are_said_to_vary_by_unit_source_or_method(
     assert "Unit, source or method varies by series." in text
 
 
+@pytest.mark.parametrize(
+    ("label", "said"),
+    [("France", "Left out: FRA."), ("FRA", "«Left out: FRA.»")],
+    ids=["labelled", "unlabelled"],
+)
 @pytest.mark.parametrize("code", ["members_left_out", "group_total_differs"])
-def test_a_warning_about_the_members_of_a_group_is_said(code: str) -> None:
+def test_a_warning_about_the_members_of_a_group_is_said(code: str, label: str, said: str) -> None:
+    """A detail that repeats an id without a label is fenced, as `get_data` does."""
+    params = {"members": [{"id": "FRA", "label": label}]}
     part = {
         "status": "definite",
         "question": "aid",
         "dataset": {"id": "spec_" + "1" * 32},
         "sentence": "Aid.",
-        "warnings": [{"code": code, "severity": "warn", "detail": "Two members are missing."}],
+        "warnings": [
+            {"code": code, "severity": "warn", "detail": "Left out: FRA.", "params": params}
+        ],
     }
 
     text = render(collect_v2({"status": "definite", "parts": [part]}))
 
-    assert "Two members are missing." in text
+    assert said in text
+    assert ("«" in text) == ("«" in said)
 
 
 @pytest.mark.parametrize(
