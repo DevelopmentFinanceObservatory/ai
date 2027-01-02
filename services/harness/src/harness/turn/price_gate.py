@@ -3310,10 +3310,12 @@ async def serve_part(
 
     def kept_from(asked: UnitChoice) -> UnitChoice | None:
         """The unit a fetch naming no unit reads the part in, in the prices last shown, where the
-        scope names `asked`, other prices that no words of the user's do. `None` for none, and
-        where the user names another currency, which that unit would not show."""
+        scope names `asked`, a unit the reader did not see and no words of the user's name. `None` for
+        none, and where the user names another currency, which that unit would not show."""
         named = prices_for_data()
         if named is not None and _named(named, asked):
+            return None
+        if any(each.unit == asked for each in last_seen(state)):
             return None
         unnamed = part_unit(state, replace(read, scope=_without_unit(scope)), readable=readable)
         unit = _fetch_unit(state, unnamed, prices_asked(state))
