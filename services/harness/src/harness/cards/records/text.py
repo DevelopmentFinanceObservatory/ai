@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
@@ -730,16 +730,26 @@ def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasi
     return AlignedBasis(name=part_name(reading, block), scope_options=reading.scope_options)
 
 
+def shared_names(
+    stated: Iterable[tuple[str, tuple[str, ...]]],
+) -> dict[str, tuple[str, ...]]:
+    """The names every entry `stated` under a key holds, by key, in the first entry's order."""
+    found: dict[str, tuple[str, ...]] = {}
+    for key, names in stated:
+        found[key] = tuple(name for name in found.get(key, names) if name in names)
+    return found
+
+
 def aligned_bases(
     plans: Sequence[Mapping[str, Any]],
     *,
     read: Collection[str | None],
     drawn: Collection[str] | None = None,
-) -> list[AlignedBasis]:
+) -> dict[str, AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
-    `read` names, the newest plan's for each, in the order the plans first
-    name them, and only those `drawn` names where it is given. A windowed copy of
-    a compile is that compile."""
+    `read` names, by the compile's spec_id, the newest plan's for each, in the order
+    the plans first name them, and only those `drawn` names where it is given. A windowed
+    copy of a compile is that compile."""
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():
@@ -752,7 +762,7 @@ def aligned_bases(
             )
             if compiled not in read and source["spec_id"] not in read:
                 bases[compiled] = AlignedBasis.model_validate(source["aligned_basis"])
-    return list(bases.values())
+    return bases
 
 
 # How the basis line opens and joins one part's clauses.

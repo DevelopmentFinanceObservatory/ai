@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
-from itertools import zip_longest
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
 from common.reading.lists import joined
@@ -19,6 +18,7 @@ from harness.cards.records.text import (
     SearchReading,
     aligned_bases,
     part_name,
+    shared_names,
     used_readings,
 )
 from harness.plan.search.alternatives import AxisAlternatives, PartAlternatives
@@ -80,7 +80,11 @@ def basis_line(
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
         clauses = _alternative_clauses(
-            _read_axes(reading, plans), served, sectors_left_out=_sectors_left_out(reading, plans)
+            _read_axes(reading, plans),
+            served,
+            sectors_left_out=()
+            if _fetched(reading)
+            else _sectors_left_out(reading.spec_id, plans, drawn=drawn),
         )
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
@@ -91,9 +95,11 @@ def basis_line(
                 part_name(reading, specs.get(reading.spec_id or ""))
             )
     scoped = {reading.spec_id for reading in used if reading.held_choices}
-    for basis in aligned_bases(plans, read=scoped, drawn=drawn):
+    for spec_id, basis in aligned_bases(plans, read=scoped, drawn=drawn).items():
         axes = basis.scope_options.axes if basis.scope_options is not None else ()
-        clauses = _alternative_clauses(axes, basis.served)
+        clauses = _alternative_clauses(
+            axes, basis.served, sectors_left_out=_sectors_left_out(spec_id, plans, drawn=drawn)
+        )
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
     if not parts:
@@ -358,14 +364,7 @@ def _read_axes(
     as search found it; else, for a part no plan retrieved, as its fetch was served
     (`_served_axes`)."""
     for plan in reversed(plans):
-        failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
-        for source in plan.get("sources") or ():
-            if source["spec_id"] in failed or reading.spec_id not in (
-                source["spec_id"],
-                source.get("windowed_from"),
-                source.get("series_of"),
-            ):
-                continue
+        for source in _reads_of(reading.spec_id, plan):
             if not source.get("series_of"):
                 return [choice.alternatives for choice in reading.held_choices]
             if source.get("series_options"):
@@ -373,21 +372,42 @@ def _read_axes(
     return _served_axes(reading)
 
 
+def _reads_of(spec_id: str | None, plan: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    """The sources of `plan` that read the part `spec_id`, itself or as a windowed copy or
+    a series of it, save one whose every retrieval failed."""
+    steps = plan.get("steps") or ()
+    failed = {step.get("spec_id") for step in steps if step.get("failed")} - {
+        step.get("spec_id") for step in steps if not step.get("failed")
+    }
+    for source in plan.get("sources") or ():
+        if source["spec_id"] not in failed and spec_id in (
+            source["spec_id"],
+            source.get("windowed_from"),
+            source.get("series_of"),
+        ):
+            yield source
+
+
+def _fetched(reading: SearchReading) -> bool:
+    """Whether the turn fetched `reading`'s part itself, whose figures leave nothing out."""
+    fetch = reading.fetch
+    return fetch is not None and fetch.refusal_code is None and not fetch.plan_step
+
+
 def _sectors_left_out(
-    reading: SearchReading, plans: Sequence[Mapping[str, Any]]
+    spec_id: str | None,
+    plans: Sequence[Mapping[str, Any]],
+    *,
+    drawn: Collection[str] | None,
 ) -> tuple[str, ...]:
-    """The sectors the newest of `plans` reading `reading`'s part leaves out of its figures
-    (`PlanSource.sectors_left_out`)."""
-    for plan in reversed(plans):
-        failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
-        for source in plan.get("sources") or ():
-            if source["spec_id"] not in failed and reading.spec_id in (
-                source["spec_id"],
-                source.get("windowed_from"),
-                source.get("series_of"),
-            ):
-                return tuple(source.get("sectors_left_out") or ())
-    return ()
+    """The sectors every read `plans` made of the part `spec_id` leaves out of its figures
+    (`PlanSource.sectors_left_out`), among the reads `drawn` names where it is given."""
+    return shared_names(
+        ("", tuple(source.get("sectors_left_out") or ()))
+        for plan in plans
+        for source in _reads_of(spec_id, plan)
+        if drawn is None or source["spec_id"] in drawn
+    ).get("", ())
 
 
 def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[AxisAlternatives]:
@@ -416,8 +436,8 @@ def _alternative_clauses(
     names its active option (`_alternative_clause`). A composite frame's `served`
     components state what its figures count (`ServedScope.composite_clause`) in place
     of the axis that clause speaks for, or after the axes when the part lists none on
-    it. The sector clause names the sectors a plan's sums then leave out
-    (`sectors_left_out`)."""
+    it. The sector clause names the sectors a plan's sums leave out
+    (`sectors_left_out`), in a clause of its own when the part has none."""
     composite = served.composite_clause() if served is not None else None
     clauses = [
         composite[1]
@@ -428,13 +448,12 @@ def _alternative_clauses(
     if composite is not None and all(axis.axis != composite[0] for axis in axes):
         clauses.append(composite[1])
     if sectors_left_out:
-        without = f", without {joined(sectors_left_out, oxford=False)}"
-        clauses = [
-            f"{clause}{without}"
-            if axis is not None and axis.axis == "sector" and clause
-            else clause
-            for axis, clause in zip_longest(axes, clauses)
-        ]
+        without = f"without {joined(sectors_left_out, oxford=False)}"
+        at = next((i for i, axis in enumerate(axes) if axis.axis == "sector" and clauses[i]), None)
+        if at is None:
+            clauses.append(without)
+        else:
+            clauses[at] = f"{clauses[at]}, {without}"
     return tuple(dict.fromkeys(clause for clause in clauses if clause is not None))
 
 

@@ -48,6 +48,7 @@ from harness.cards.records.text import (
     period_basis,
     periods,
     reading,
+    shared_names,
     step_text,
     str_or_none,
 )
@@ -320,6 +321,7 @@ class PlanRecord(StrictModel):
                 aligned_from=aligned_from or {},
                 aligned_bases=aligned_bases or {},
                 series=series or {},
+                left_out=_sectors_left_out(plan, failed_steps=failed_steps),
             ),
             decisions=tuple(
                 PlanDecision(
@@ -559,11 +561,13 @@ def _sources(
     aligned_from: Mapping[str, Collection[str]],
     aligned_bases: Mapping[str, AlignedBasis],
     series: Mapping[str, PlanSeries],
+    left_out: Mapping[str, tuple[str, ...]],
 ) -> tuple[PlanSource, ...]:
     """One entry per distinct spec_id the workflow retrieves, in binding order.
 
     A windowed copy of a compile, and a series serving one in another unit, takes the
     stated pins and the basis of that compile, the series' own scope alternatives in it.
+    `left_out` names the sectors the outputs leave out, by spec_id (`_sectors_left_out`).
     """
     assert plan.workflow is not None
     measures = {
@@ -571,7 +575,6 @@ def _sources(
         for requirement in plan.evidence_requirements
         if isinstance(requirement, DatasetRequirement)
     }
-    left_out = _sectors_left_out(plan)
     seen: dict[str, PlanSource] = {}
     for binding in plan.workflow.evidence_bindings:
         source = plan.workflow.source_of(binding.step_id)
@@ -615,20 +618,32 @@ def _sources(
             aligned_basis=basis,
             series_of=served.part if served is not None else None,
             series_options=served.options if served is not None else None,
-            sectors_left_out=left_out.get(binding.requirement_id, ()),
+            sectors_left_out=left_out.get(source.spec_id, ()),
         )
     return tuple(seen.values())
 
 
-def _sectors_left_out(plan: Plan) -> dict[str, tuple[str, ...]]:
-    """The sectors every output of `plan` leaves out of a dataset it reads, by the dataset's
-    requirement id. One that an output counts anywhere, as in the whole of a share whose
-    part leaves it out, is not among them."""
+def _sectors_left_out(plan: Plan, *, failed_steps: Collection[str]) -> dict[str, tuple[str, ...]]:
+    """The sectors every output `plan` drew leaves out of a dataset it reads, by the
+    dataset's spec_id. One that an output counts anywhere, as in the whole of a share whose
+    part leaves it out, is not among them. An output that failed, or rests on a step that
+    did, was not drawn."""
     assert plan.workflow is not None and plan.translation is not None
+    steps = {step.id: step for step in plan.workflow.steps}
+    spec_ids = {
+        binding.requirement_id: source.spec_id
+        for binding in plan.workflow.evidence_bindings
+        if (source := plan.workflow.source_of(binding.step_id)) is not None
+    }
+
+    def drew(step_id: str) -> bool:
+        return step_id not in failed_steps and all(
+            drew(binding.from_step) for binding in steps[step_id].bindings.values()
+        )
 
     def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[str, ...]]:
         if isinstance(requirement, DatasetRequirement):
-            return {requirement.id: ()}
+            return {spec_ids[requirement.id]: ()} if requirement.id in spec_ids else {}
         own = (
             tuple(one.name for one in requirement.without if one.role == _SECTOR)
             if isinstance(requirement, AggregateRequirement)
@@ -640,19 +655,13 @@ def _sectors_left_out(plan: Plan) -> dict[str, tuple[str, ...]]:
         }
 
     def shared(ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
-        found: dict[str, tuple[str, ...]] = {}
-        for one in ids:
-            for read, names in beneath(plan.requirement(one)).items():
-                held = found.get(read, names)
-                found[read] = tuple(name for name in held if name in names)
-        return found
+        return shared_names(pair for one in ids for pair in beneath(plan.requirement(one)).items())
 
     operations = {operation.id: operation for operation in plan.translation.operations}
-    terminal = set(plan.workflow.terminal_steps)
     return shared(
-        operations[step.operation_id].requirement_id
-        for step in plan.workflow.steps
-        if step.id in terminal
+        operations[steps[step_id].operation_id].requirement_id
+        for step_id in plan.workflow.terminal_steps
+        if drew(step_id)
     )
 
 

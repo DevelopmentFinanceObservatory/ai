@@ -22,6 +22,7 @@ from harness.cards.records.chips import ScopeChip, basis_line, chip_kept, scope_
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.search import refusals_in_force
 from harness.cards.records.text import (
+    AlignedBasis,
     CandidateReading,
     FetchReading,
     SearchReading,
@@ -1110,16 +1111,16 @@ def test_a_plan_reading_a_windowed_copy_uses_the_reading_it_was_copied_from() ->
 _HEALTH_ALL = "health (CRS 120) and population and reproductive health (CRS 130)"
 
 
-@pytest.mark.parametrize(
-    "counted_too", [False, True], ids=["left-out", "counted-by-another-output"]
-)
-def test_the_basis_line_names_the_sector_a_plans_sums_leave_out(counted_too: bool) -> None:
-    """A plan reads health with population aid and sums it without population: the line
-    says so, unless another output counts population."""
+def _sums_without_population(*, counted_too: bool = False) -> Plan:
+    """A plan that reads health with population aid and sums it without population. With
+    `counted_too`, a second output draws a second read of the same dataset whole."""
     plan = named_plan("guatemala_top_donors")
-    assert plan.workflow is not None
+    assert plan.workflow is not None and plan.translation is not None
     (dataset,) = (r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
     (output,) = (r for r in plan.evidence_requirements if r.id != dataset.id)
+    dataset = dataset.model_copy(
+        update={"breakdown": Breakdown(dimension=BreakdownDimension.SECTOR, level=0)}
+    )
     rest = AggregateRequirement(
         kind="aggregate",
         id=output.id,
@@ -1128,30 +1129,117 @@ def test_the_basis_line_names_the_sector_a_plans_sums_leave_out(counted_too: boo
         group_by=("period",),
         without=(LeftOut(name="population", role="sector"),),
     )
-    dataset = dataset.model_copy(
-        update={"breakdown": Breakdown(dimension=BreakdownDimension.SECTOR, level=0)}
-    )
-    terminal = [*plan.workflow.terminal_steps]
+    requirements: tuple[Any, ...] = (dataset, rest)
+    translation, workflow = plan.translation, plan.workflow
     if counted_too:
-        terminal += [s.id for s in plan.workflow.steps if s.id not in terminal]
-    summed = plan.model_copy(
+        (read,) = (o for o in translation.operations if o.requirement_id == dataset.id)
+        (step,) = (s for s in workflow.steps if s.operation_id == read.id)
+        (binding,) = workflow.evidence_bindings
+        requirements += (dataset.model_copy(update={"id": "whole"}),)
+        translation = translation.model_copy(
+            update={
+                "operations": (
+                    *translation.operations,
+                    read.model_copy(update={"id": "whole", "requirement_id": "whole"}),
+                )
+            }
+        )
+        workflow = workflow.model_copy(
+            update={
+                "steps": (
+                    *workflow.steps,
+                    step.model_copy(update={"id": "whole", "operation_id": "whole"}),
+                ),
+                "sources": workflow.sources * 2,
+                "evidence_bindings": (
+                    binding,
+                    binding.model_copy(update={"step_id": "whole", "requirement_id": "whole"}),
+                ),
+                "terminal_steps": (*workflow.terminal_steps, "whole"),
+            }
+        )
+    return plan.model_copy(
         update={
-            "evidence_requirements": (dataset, rest),
-            "workflow": plan.workflow.model_copy(update={"terminal_steps": tuple(terminal)}),
+            "evidence_requirements": requirements,
+            "translation": translation,
+            "workflow": workflow,
         }
     )
-    (copy_id,) = (source.spec_id for source in PlanRecord.from_plan(plan).sources)
-    origin = example_part()["spec_id"]
 
-    record = PlanRecord.from_plan(summed, windowed_from={copy_id: origin})
+
+@pytest.mark.parametrize(
+    ("counted_too", "failed", "fetched", "without"),
+    [
+        (False, (), False, ", without population"),
+        (True, (), False, ""),
+        (True, ("whole",), False, ", without population"),
+        (False, (), True, ""),
+    ],
+    ids=["left-out", "counted-by-another-output", "other-output-failed", "fetched-whole"],
+)
+def test_the_basis_line_names_the_sector_a_plans_sums_leave_out(
+    counted_too: bool, failed: tuple[str, ...], fetched: bool, without: str
+) -> None:
+    """The line says a plan's sums leave population out, unless some figure the turn drew
+    counts it."""
+    plan = _sums_without_population(counted_too=counted_too)
+    assert plan.workflow is not None
+    origin = example_part()["spec_id"]
+    record = PlanRecord.from_plan(
+        plan, failed_steps=failed, windowed_from={plan.workflow.sources[0].spec_id: origin}
+    )
+    reading = SearchReading.from_part(example_part())
+    if fetched:
+        reading = reading.model_copy(update={"fetch": FetchReading(summary="9 rows")})
 
     line = basis_line(
-        [SearchReading.from_part(example_part()).model_dump(mode="json")],
-        specs={},
-        plans=[record.model_dump(mode="json")],
+        [reading.model_dump(mode="json")], specs={}, plans=[record.model_dump(mode="json")]
     )
-    without = "" if counted_too else ", without population"
+
     assert line == EXAMPLE_LINE.replace(_HEALTH_ALL, f"{_HEALTH_ALL}{without}")
+
+
+def test_a_card_counting_the_sector_keeps_it_in_the_basis_line() -> None:
+    """Two plans read one part and the older one counts population: the line leaves it out
+    only where the turn's cards draw the newer plan's read alone."""
+    origin = example_part()["spec_id"]
+    (copy_id,) = (
+        source.spec_id for source in PlanRecord.from_plan(_sums_without_population()).sources
+    )
+    newer = PlanRecord.from_plan(
+        _sums_without_population(), windowed_from={copy_id: origin}
+    ).model_dump(mode="json")
+    (source,) = newer["sources"]
+    whole = {k: v for k, v in source.items() if k != "sectors_left_out"}
+    older = {**newer, "sources": [{**whole, "spec_id": "spec_older"}]}
+    reading = SearchReading.from_part(example_part()).model_dump(mode="json")
+
+    def line(*drawn: str) -> str | None:
+        return basis_line([reading], specs={}, plans=[older, newer], drawn={origin, *drawn})
+
+    assert line("spec_older", copy_id) == EXAMPLE_LINE
+    assert line(copy_id) == EXAMPLE_LINE.replace(_HEALTH_ALL, f"{_HEALTH_ALL}, without population")
+
+
+def test_an_aligned_basis_names_the_sector_left_out_without_a_sector_choice() -> None:
+    """A compile alignment moved inputs onto states what the sums leave out, in a clause of
+    its own where the compile lists no sector choice."""
+    options = SearchReading.from_part(example_part()).scope_options
+    assert options is not None
+    axes = tuple(axis for axis in options.axes if axis.axis != "sector")
+    basis = AlignedBasis(name="health", scope_options=options.model_copy(update={"axes": axes}))
+    (copy_id,) = (
+        source.spec_id for source in PlanRecord.from_plan(_sums_without_population()).sources
+    )
+
+    record = PlanRecord.from_plan(
+        _sums_without_population(),
+        aligned_from={copy_id: ["spec_stated"]},
+        aligned_bases={copy_id: basis},
+    )
+
+    line = basis_line([], specs={}, plans=[record.model_dump(mode="json")])
+    assert line is not None and line.endswith(" · without population.")
 
 
 def _named_part(variable: str, **active: str) -> dict[str, Any]:
