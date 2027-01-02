@@ -1249,6 +1249,20 @@ async def test_a_stored_change_has_no_percentage(
     assert "%" not in text
 
 
+async def test_a_unit_says_that_the_lines_apply_its_scale(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """The graph's label of the unit has the scale that each printed value states."""
+    label = "Millions of current United States dollars"
+    facts = _facts(series=[_series(place, label, 845.5, 900.0) for place in ("Kenya", "Uganda")])
+
+    text, _ = await _version_digest({**facts, "unit": {"ref": "SDG_CU_USD_M", "label": label}})
+
+    assert "US$845.5 million" in text
+    assert f"The source's unit is {label}. The values below have that scale applied." in text
+    assert "Values in" not in text
+
+
 async def test_a_version_digest_gives_the_title_after_the_sentence(
     frame_store: InMemoryMaterialisationStore,
 ) -> None:
