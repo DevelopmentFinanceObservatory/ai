@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from harness.cards.charts.binding import (
     top_members,
     window_periods,
 )
+from harness.cards.charts.cuts import CardRecord, CutTitle, RankedMembers, Ranking, cut_title
 from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_binding import (
@@ -111,6 +113,134 @@ def test_top_members_anchors_on_the_compared_members_alone(
     # D holds no 2024 value, so it is left out of the ranking and of the count of three.
     assert (top.holding, top.unvalued) == (3, ["D"])
     assert top.other_kinds == (0 if cells is None else 6)
+
+
+_AMOUNTS = {"A": 0.0, "B": 9.0, "C": 4.0, "D": 6.0}
+_CHANGES = {"A": 4.5, "B": -9.0, "C": 5.0, "D": -4.0}
+
+
+@pytest.mark.parametrize(
+    ("values", "asked", "members", "drawn", "words"),
+    [
+        pytest.param(_AMOUNTS, None, ["B", "D"], "descending", "2 largest of 4", id="amounts"),
+        pytest.param(
+            _AMOUNTS, "descending", ["B", "D"], "descending", "2 largest of 4", id="amounts-down"
+        ),
+        pytest.param(
+            _AMOUNTS, "ascending", ["A", "C"], "ascending", "2 smallest of 4", id="amounts-up"
+        ),
+        pytest.param(
+            _CHANGES,
+            None,
+            ["B", "C"],
+            "descending",
+            "2 largest, positive or negative, of 4",
+            id="changes",
+        ),
+        pytest.param(
+            {**_CHANGES, "B": -1.0},
+            None,
+            ["C", "A"],
+            "descending",
+            "2 largest of 4",
+            id="small-falls-left-out",
+        ),
+        pytest.param(
+            _CHANGES, "descending", ["C", "A"], "descending", "2 highest of 4", id="changes-down"
+        ),
+        pytest.param(
+            _CHANGES, "ascending", ["B", "D"], "ascending", "2 lowest of 4", id="changes-up"
+        ),
+    ],
+)
+def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
+    values: dict[str, float],
+    asked: Any,
+    members: list[str],
+    drawn: str,
+    words: str,
+) -> None:
+    """Changes of either sign rank by size unless the request names an order, and a
+    title already stating this cut, or the one its card keeps, states this one in its
+    place."""
+    rows = _provider_rows({member: {"2025": value} for member, value in values.items()})
+
+    top = top_members(
+        rows=rows, select=KENYA, dimension="financingProvider", limit=2, direction=asked
+    )
+
+    assert top is not None
+    assert (top.members, top.ranking.direction) == (members, drawn)
+    stated = f"Aid ({words} in 2025)"
+    assert cut_title("Aid", top.cut).text == cut_title(stated, top.cut).text == stated
+    for ranking in (Ranking.LARGEST, Ranking.LARGEST_OF_EITHER_SIGN):
+        held = CutTitle(subject="Aid", cut=replace(top.cut, ranking=ranking, period="2024"))
+        assert cut_title(held.text, top.cut, held=held).text == stated
+
+
+@pytest.mark.parametrize(
+    ("asked", "ranked", "members", "words"),
+    [
+        pytest.param(None, None, ["B", "D"], "2 lowest of 4", id="by-the-values-drawn"),
+        pytest.param(
+            None, ("A", "D", "Z"), ["A", "D"], "2 of 4", id="by-the-values-another-version-holds"
+        ),
+        pytest.param("descending", ("Z",), ["C", "A"], "2 highest of 4", id="of-other-members"),
+    ],
+)
+def test_a_cut_follows_a_plans_ranking(
+    asked: Any, ranked: tuple[str, ...] | None, members: list[str], words: str
+) -> None:
+    """A member the ranking places comes before one it does not. A cut whose members are
+    out of the order of the values drawn says another measure ranked them."""
+    rows = _provider_rows({member: {"2025": value} for member, value in _CHANGES.items()})
+
+    top = top_members(
+        rows=rows,
+        select=KENYA,
+        dimension="financingProvider",
+        limit=2,
+        direction=asked,
+        ranked=RankedMembers(column="provider", direction="ascending", members=ranked),
+    )
+
+    assert top is not None
+    assert top.members == members
+    other = "" if top.by_own_value else ", ranked by another measure"
+    assert top.cut.words == f" ({words} in 2025{other})"
+    assert top.by_own_value is (words != "2 of 4")
+
+
+@pytest.mark.parametrize(
+    ("title", "chosen", "by_own_value"),
+    [
+        pytest.param({"ranking": "largest"}, "descending", True, id="before-plans-ranked"),
+        pytest.param({"ranking": "lowest", "by_own_value": False}, "unordered", False, id="ranked"),
+        pytest.param({"ranking": "largest_of_either_sign"}, None, True, id="either-sign"),
+    ],
+)
+def test_a_stored_card_record_loads_and_is_kept_as_stored(
+    title: dict[str, Any], chosen: str | None, by_own_value: bool
+) -> None:
+    stored: dict[str, Any] = {
+        "title": {
+            "subject": "Aid",
+            "clause": ", 2020 to 2024",
+            "drawn": 24,
+            "holding": 53,
+            "period": "2024",
+            **title,
+        }
+    }
+    if chosen is not None:
+        stored["chosen_order"] = chosen
+
+    record = CardRecord.from_json(stored)
+
+    assert record.title is not None
+    assert record.title.cut.by_own_value is by_own_value
+    assert record.chosen_order == chosen
+    assert record.as_json() == stored
 
 
 def test_top_members_counts_a_row_with_no_value_as_not_held() -> None:

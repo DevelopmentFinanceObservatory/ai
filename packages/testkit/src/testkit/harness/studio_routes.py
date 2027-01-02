@@ -41,6 +41,7 @@ from harness.turn.conversation.store.live import (
     make_remove_cards,
 )
 from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.withdrawals import IsWithdrawn
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.slots.frames import frame_id_for, frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore
@@ -49,7 +50,7 @@ from harness.wiring import handing_back_planner_failures
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, StubDataset
 from testkit.harness.scripted import (
     SCRIPTED_CV,
     SCRIPTED_SPEC,
@@ -125,7 +126,7 @@ def orchestrator_app(
     store: StudioStore | None = None,
     settings: Settings | None = None,
     edit_model: Any = None,
-    served: Sequence[Mapping[str, Any]] = (),
+    served: Sequence[StubDataset] = (),
     publisher: Any = scripted_publish_result,
     run_ledger: Any = None,
     definition_surface: Any = None,
@@ -136,6 +137,7 @@ def orchestrator_app(
     history: HistorySettings | None = None,
     model_name: str = MODEL,
     write_title: WriteTitle | None = None,
+    is_withdrawn: IsWithdrawn | None = None,
 ) -> tuple[FastAPI, ScriptLlm]:
     """The studio routes on the turn graph, and the agent's model client.
 
@@ -150,9 +152,10 @@ def orchestrator_app(
     (`testkit.harness.scripted.ScriptedExecutor` by default). `planner` drafts
     plans (`ScriptedPlannerModel` by default). `tool_surface` runs an
     approved plan's steps, and with `None` `execute` refuses. `served` are
-    the seeds or Spec blocks data-mcp's definition lookup answers with, and
-    `definition_surface` replaces that lookup whole and is the one the
-    agent's `fetch` resolves a definition on record through, as the
+    the datasets dfo-apis describes to data-mcp's `resolve_definition`
+    (`testkit.harness.data_mcp_definitions.SearchStub`), and
+    `definition_surface` replaces that surface whole and is the one the
+    agent's `fetch` describes a dataset on record through, as the
     server's is.
     `publisher` publishes a run's derived results, all at once by default,
     and `run_ledger` keeps its runs, an in-memory ledger that keeps each
@@ -166,7 +169,8 @@ def orchestrator_app(
     and admission, none by default. Every turn begins under `history`, read
     from the environment as the app is built by default, as the server reads
     it at startup. The orchestrator runs the model `model_name`, `MODEL` by
-    default. `write_title` writes the session's title, none by default.
+    default. `write_title` writes the session's title, none by default. `is_withdrawn`
+    answers whether data an earlier turn used was withdrawn, asked nothing by default.
     """
     if store is None:
         if engine is None:
@@ -232,6 +236,7 @@ def orchestrator_app(
         history=history if history is not None else HistorySettings(),
         model_name=model_name,
         write_title=write_title,
+        is_withdrawn=is_withdrawn,
     )
     app = FastAPI(telemetry={"tracing": False})
     app.state.studio = studio

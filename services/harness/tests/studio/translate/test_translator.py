@@ -42,8 +42,13 @@ from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.plan_card.display import decision_choice_id, decision_option_id
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, DROPPED_REASON
+from harness.cards.plan_card.sentence_tables import (
+    DECLINE_REASONS,
+    DROPPED_REASON,
+    decline_reason,
+)
 from harness.cards.plan_card.sentences import failure_sentence
+from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes.planning import planner_ask_pause
 from harness.graph.seeds import SEED_STEP_TOOL
 from harness.pipeline.contracts import HarnessCode, ResolverError
@@ -85,9 +90,8 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
-from harness.plan.search.scope_choices import PartScope, carried_entries
-from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
-from harness.plan.state.slot import SessionState
+from harness.plan.search.answer import spec_block_view
+from harness.plan.state.plan_slots import DECLINE_REASONS_STATE_KEY, PLAN_STATE_KEY, PinSource
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,
@@ -108,7 +112,7 @@ from harness.studio.translate.details import (
     plan_approved,
 )
 from harness.studio.translate.fatal import _timeout_refusal, stream_fatal
-from harness.studio.translate.questions import planner_question
+from harness.studio.translate.questions import plan_from_payload, planner_question
 from harness.studio.translate.recording import (
     ExecutorRecord,
     RecordingExecutor,
@@ -116,7 +120,6 @@ from harness.studio.translate.recording import (
     _Records,
 )
 from harness.studio.translate.translator import EventRecords, Translator
-from harness.tools.search import _search_context
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
@@ -126,10 +129,10 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store import serialize
 from harness.turn.conversation.store.store import StudioStore
-from harness.turn.events import NodeDone, Paused, TurnFailed
+from harness.turn.events import NodeDone, Paused, TurnFailed, pause_state
 from harness.turn.segment import wire_id
 from harness.turn.slots.frames import PlanStepRef
-from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.units import save_card_unit_offers
 from harness.turn.store import AgentRecord
 from harness.wire.cards import CompositionActor, CompositionManifest
@@ -156,6 +159,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from testkit.harness.scripted_genai import (
     Reply,
@@ -182,8 +186,6 @@ from ...support.cards.turn_records import (
     EXAMPLE_LINE,
     example_part,
     fetched_part,
-    scoped_part,
-    served_identity,
     switchable_scope,
 )
 from ...support.graph.graph_turns import opening_graph
@@ -191,6 +193,7 @@ from ...support.graph.plan_path import (
     describes,
 )
 from ...support.graph.plan_turns import approve_answer, plan_nodes
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
@@ -443,6 +446,42 @@ def test_a_plan_proposed_ask_without_asks_leaves_them_unset() -> None:
 
 _LINE = "Your words name grant equivalents, and no figure in this plan is counted that way."
 
+# What settled a scope choice, as a `/v2` part's active option states it.
+_SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
+
+
+def _scope_part(dataset_id: str, scope: Mapping[str, Any]) -> dict[str, Any]:
+    """The `/v2` part describing `dataset_id`, listing `scope`'s choices as its scope
+    alternatives: each option with its availability's code as `reason`, its detail as
+    `params` and a partial option's `years`, the active one `settled_by` what settled
+    the choice."""
+    part = described_part(dataset_id, "US health aid to Africa")
+    part["alternatives"] = [
+        {
+            "relation": "scope",
+            "axis": choice["axis"],
+            "id": option["option_id"],
+            "label": option["label"],
+            "active": option["option_id"] == choice["active"],
+            "available": option["availability"]["status"] != "unavailable",
+        }
+        | (
+            {"settled_by": _SETTLED_BY[choice["provenance"]]}
+            if option["option_id"] == choice["active"]
+            else {}
+        )
+        | ({"reason": code} if (code := option["availability"].get("code")) else {})
+        | {"params": dict(option["availability"].get("detail") or {})}
+        | (
+            {"years": option["availability"]["years"]}
+            if option["availability"]["status"] == "partial"
+            else {}
+        )
+        for choice in scope["choices"]
+        for option in choice["options"]
+    ]
+    return part
+
 
 @pytest.mark.parametrize(
     ("rationale", "line", "reason"),
@@ -477,8 +516,8 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
         "code": "imputed_coverage",
         "detail": {},
     }
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
-    scoped = scope_choice_decisions({pin: PinSource(block=block, settled=True)})[pin]
+    answer = _scope_part(pin, scope)
+    scoped = scope_choice_decisions({pin: PinSource(answer=answer, settled=True)})[pin]
     if rationale is not None:
         basis_row = scoped[2]
         assert basis_row.scope is not None
@@ -524,7 +563,7 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
         "health (CRS 120)",
         "user",
     )
-    assert sector.reason == "The user's question asked for health (CRS 120)."
+    assert sector.reason == "Counted as health (CRS 120)."
     assert (region.active_option_id, region.resolved_by) == ("region:members_only", "user")
     assert basis.options == [
         PlanDecisionOption(
@@ -809,8 +848,8 @@ def test_a_plan_offered_again_after_a_failed_switch_names_the_option_and_why() -
         "from health aid."
     )
     failed = {
-        "choice_id": "spec_" + "e" * 32 + ":provider",
-        "option_id": "provider:inclusive",
+        "choice_id": "spec_" + "e" * 32 + ":flow_scope",
+        "option_id": "flow_scope:inclusive",
         "code": "operation_unsupported",
         "reason": note,
         "retryable": False,
@@ -928,8 +967,7 @@ _EUR = UnitCurrency(
     code="EUR",
     name="euros",
     prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
-    base_year_min=2015,
-    base_year_max=2023,
+    base_years=[{"from": 2015, "to": 2023}],
 )
 _USD = _EUR.model_copy(update={"code": "USD", "name": "US dollars"})
 _XOF = UnitCurrency(code="XOF", name="CFA francs", prices=[UnitPrices.CURRENT])
@@ -1281,16 +1319,19 @@ def test_a_plan_proposed_card_shows_each_ask_with_its_steps_or_why_it_is_decline
         dropped_asks=[3],
     )
 
-    (frame,) = _translator()._interrupt_frames(_card(payload))
+    kept = {DECLINE_REASONS_STATE_KEY: {"2": "timed_out"}}
+
+    (frame,) = _translator()._interrupt_frames(_card(payload, state=pause_state(kept)))
 
     assert frame.asks is not None
     answered, declined, in_part, dropped = frame.asks
     reason = DECLINE_REASONS[UnsupportedOperation.UNSUPPORTED_ASK]
+    timed_out = decline_reason(UnsupportedOperation.UNSUPPORTED_ASK, "timed_out")
     assert answered == PlanAsk(ask=asks[0], answered_by=[step_id])
     assert step_id in {step.id for step in frame.steps}
     assert declined == PlanAsk(ask=asks[1], declined=reason)
     assert in_part == PlanAsk(
-        ask=asks[2], answered_by=[step_id], declined=reason, not_computed="its rank"
+        ask=asks[2], answered_by=[step_id], declined=timed_out, not_computed="its rank"
     )
     assert dropped == PlanAsk(ask=asks[3], declined=DROPPED_REASON)
 
@@ -1499,8 +1540,15 @@ def _settled(
 
 
 def _step_answer(summary: str) -> ToolCallResult:
-    """A `get_data` answer whose one-line summary is `summary`."""
-    return ToolCallResult(is_error=False, structured_content={"citation": summary}, text="d")
+    """A `get_data` answer whose one-line summary is `summary`: a version of no rows,
+    cited to `summary`."""
+    facts = version_facts(
+        dataset="spec_" + "1" * 32,
+        version="cv_" + "1" * 32,
+        rows=0,
+        citation=[{"source": summary}],
+    )
+    return ToolCallResult(is_error=False, structured_content=version_result(facts), text="d")
 
 
 def _refused_call(code: str, retry_mode: str, fix: dict[str, Any] | None = None) -> ToolCallResult:
@@ -1716,6 +1764,28 @@ async def test_a_started_step_with_no_record_closes_as_failed_at_the_runs_hand_b
     assert steps[1].label == lost.label
     assert steps[1].duration_ms is not None
     assert is_user_sentence(steps[1].detail)
+
+
+async def test_a_stopped_runs_hand_back_with_every_line_closed_words_no_sentence(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stopped run's hand-back states its `failed_step` and no `run`. Once the
+    refused step's ending closed its line, the hand-back closes nothing and words
+    no code-less sentence, which would log as a code missing from the tables."""
+    translator, _ = _progress_translator()
+    await translated(translator, _progress_event("share", "Working out the share"))
+    stop = {"code": "derived_dataset_unavailable", "retry_mode": "do_not_retry"}
+    (closed,) = await translated(translator, _settled("share", failure=stop))
+
+    with caplog.at_level(logging.WARNING, logger="harness.cards.plan_card.sentences"):
+        frames = await translated(
+            translator,
+            NodeDone("execute", "ok", {"frame_refs": [], "failed_step": stop}),
+        )
+
+    assert closed.detail == failure_sentence(stop["code"], stop["retry_mode"])
+    assert [f for f in frames if f.tool is not None] == []
+    assert caplog.records == []
 
 
 _KENYA_SOURCE = "life expectancy at birth in Kenya, 1960 to 2023."
@@ -2585,7 +2655,8 @@ async def _component_frames_of(
 
 
 async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> None:
-    """`land=True`: an append, which also streams both frames."""
+    """`land=True`: an append, which also streams both frames, and a turn line naming the
+    plan step the card draws."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
     translator = Translator(
@@ -2597,11 +2668,21 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
         lambda manifest, _components: next_manifest(None, [], actor=CompositionActor.MODEL),
     )
 
-    frames = await _component_frames_of(translator, _written_component("cmp_two"), land=True)
+    landing = ExecutorRecord(
+        tool="write_component",
+        args={"intent": {}},
+        result={"outcome": "ok", "component": _written_component("cmp_two")},
+        duration_ms=1,
+        conversation="c1",
+        land=True,
+        plan_step=PlanStepRef("rev_a", "sum"),
+    )
+    frames = await translator._record_frames([landing])
 
-    events = [getattr(f, "event", None) for f in frames]
+    events = [f.event for f in frames if f.event != "activity.step"]
     assert events == ["component.created", "composition.updated"]
-    assert translator._conversation.turn.components[-1]["action"] == "created"
+    (card,) = translator._conversation.turn.components
+    assert (card["action"], card["plan_step"]) == ("created", ["rev_a", "sum"])
 
 
 async def test_a_step_that_removes_a_card_and_draws_one_streams_each_write_s_own_manifest(
@@ -3064,11 +3145,13 @@ def test_land_component_stamps_land_on_the_matching_record() -> None:
         )
     )
 
-    recorder.land_component(component, plan_step=PlanStepRef("rev_a", "sum"))
+    recorder.land_component(component, plan_step=PlanStepRef("rev_a", "sum"), part="spec_a")
 
-    assert (recorder._records.items[0].land, recorder._records.items[0].plan_step) == (
+    [record] = recorder._records.items
+    assert (record.land, record.plan_step, record.part) == (
         True,
         PlanStepRef("rev_a", "sum"),
+        "spec_a",
     )
 
 
@@ -3174,6 +3257,21 @@ async def test_a_create_that_returns_no_write_token_is_logged_at_error_level(
     assert "alice/c1" in errors[0].getMessage()
 
 
+async def test_a_v2_create_logs_no_error_for_its_missing_write_token(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A `/v2` component has no write token and is revised in place without one."""
+    component = _written_component("comp_01M6GWWZ42CJ68FDEDEY0VGK0Z")
+    recorder = RecordingExecutor(
+        _returning({"outcome": "ok", "component": component}), store=unconnected_store()
+    )
+
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.recording"):
+        await recorder(tool="write_component", args={"intent": {"title": "x"}})
+
+    assert not [record for record in caplog.records if record.levelno == logging.ERROR]
+
+
 async def test_a_revise_returning_no_write_token_logs_nothing(
     caplog: pytest.LogCaptureFixture, pg_engine: AsyncEngine
 ) -> None:
@@ -3260,7 +3358,7 @@ async def test_a_checked_plan_listing_a_whole_first_is_named_by_its_part() -> No
         decision_ids=part.decision_ids,
         measure="total life expectancy",
         period=part.period,
-        whole_of=WholeOf(part=part.id, axis="provider"),
+        whole_of=WholeOf(part=part.id, axis="flow_scope"),
     )
     share = ShareOfRequirement(
         id="share",
@@ -4733,8 +4831,137 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
     assert isinstance(_chip_label(conversation, pick), str)
 
 
+@pytest.mark.parametrize(
+    ("drawn", "stated"),
+    [
+        pytest.param("fetched", ["Kenya"], id="fetched"),
+        pytest.param("planned", ["Ghana"], id="planned"),
+        pytest.param("scoped", ["Ghana"], id="planned-and-served-under-another-id"),
+        pytest.param("unplaced", ["Kenya", "Ghana"], id="data-of-no-part"),
+        pytest.param("removed", ["Kenya", "Ghana"], id="card-taken-off"),
+        pytest.param(None, ["Kenya", "Ghana"], id="no-card"),
+    ],
+)
+async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
+    drawn: str | None, stated: list[str]
+) -> None:
+    """Aid to Kenya and to Ghana were both read, on different counts, and one card is drawn:
+    on the fetch of Kenya's, or on a plan's copy of Ghana's (`PlanSource.windowed_from`), which `get_data` may serve
+    under a spec_id of its own.
+    With no card, or one whose data no part names, the line speaks for both. It names the
+    sector the drawn plan step leaves out."""
+    bases = {"Kenya": "measure_basis:gross", "Ghana": "measure_basis:net"}
+    parts = {
+        place: {**example_part(place, measure_basis=basis), "spec_id": f"spec_{place}"}
+        for place, basis in bases.items()
+    }
+    current_conversation_id.set("c1")
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn.user_message = "aid to Kenya and Ghana"
+    conversation.turn.readings = [fetched_part(part) for part in parts.values()]
+    conversation.turn.plans = [
+        {
+            "revision": "rev_a",
+            "sources": [{"spec_id": f"spec_{7:032x}", "windowed_from": "spec_Ghana"}],
+            "steps": [],
+            "sectors_left_out": {
+                "sum": {f"spec_{7:032x}": [{"name": "population", "role": "sector"}]}
+            },
+        }
+    ]
+    if drawn is not None:
+        number = 7 if drawn == "planned" else 8
+        lineage = _held_lineage(number, [])
+        if drawn == "scoped":
+            [member] = lineage.lineage
+            asked_for = replace(member, requested_spec_id=f"spec_{7:032x}")
+            lineage = replace(lineage, lineage=(asked_for,))
+        land_component(
+            conversation,
+            _held_card(number, []),
+            lineage=lineage,
+            part="spec_Kenya" if drawn in ("fetched", "removed") else None,
+            plan_step=PlanStepRef("rev_a", "sum") if drawn == "planned" else None,
+        )
+    if drawn == "removed":
+        conversation.composition = None
+    translator._final_text += "Aid rose."
+
+    frames = await translator.finish()
+
+    text = next(f for f in frames if isinstance(f, MessageComplete)).text
+    label = {"Kenya": "gross disbursements", "Ghana": "net disbursements"}
+    assert [place for place in bases if label[place] in text] == stated
+    assert ("without population" in text) is (drawn == "planned")
+    digest = json.dumps(conversation.conversation_digest_state())
+    assert "spec_" not in digest and "rev_a" not in digest
+
+
+@pytest.mark.parametrize(
+    ("ghana", "noted", "described"),
+    [
+        pytest.param("fetched", False, False, id="only-fetched"),
+        pytest.param("charted", True, False, id="chart-refused-or-taken-off"),
+        pytest.param("planned", True, False, id="read-by-a-plan"),
+        pytest.param("read-back", True, True, id="earlier-card-read-back"),
+        pytest.param("read-back-of-a-plan", True, True, id="read-back-of-a-plans-frame"),
+        pytest.param("off-canvas", True, False, id="earlier-card-since-taken-off"),
+        pytest.param("no-card", True, True, id="no-card"),
+    ],
+)
+async def test_every_closing_line_speaks_for_the_data_the_reply_shows_or_states(
+    ghana: str, noted: bool, described: bool
+) -> None:
+    """Aid to Kenya is drawn, and aid to Ghana, a loose match, was fetched beside it. The
+    basis line and the chips take Ghana in where a card on the canvas draws it. Its
+    loose-match note stays too where the reply may state its figures with no card: a chart
+    of it was asked for, or a plan read it."""
+    kenya, other = (
+        {
+            **example_part(place, measure_basis=basis),
+            "spec_id": f"spec_{place}",
+            "choice_base": f"spec_{place}",
+        }
+        for place, basis in (("Kenya", "measure_basis:gross"), ("Ghana", "measure_basis:net"))
+    )
+    current_conversation_id.set("c1")
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn.user_message = "aid to Kenya and Ghana"
+    loose = {"departures": [{"code": "closest_match", "text": "This shows Ghana."}]}
+    conversation.turn.readings = [fetched_part(kenya), {**fetched_part(other), **loose}]
+    if ghana == "planned":
+        conversation.turn.plans = [{"sources": [{"spec_id": "spec_Ghana"}], "steps": []}]
+    held = _held_card(7, [])
+    if ghana.startswith("read-back"):
+        land_component(conversation, held, lineage=_held_lineage(7, []), part="spec_Ghana")
+        conversation.turn.components = []
+    if ghana != "no-card":
+        land_component(
+            conversation, _held_card(8, []), lineage=_held_lineage(8, []), part="spec_Kenya"
+        )
+    asked = {"component_id": None, "reads": ["spec_Ghana"]}
+    conversation.turn.charted = {
+        "charted": [asked],
+        "off-canvas": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back-of-a-plan": [{"component_id": held["component_id"], "reads": []}],
+    }.get(ghana, [])
+    translator._final_text += "Aid rose."
+
+    frames = await translator.finish()
+
+    text = next(f for f in frames if isinstance(f, MessageComplete)).text
+    chips = next(f for f in frames if isinstance(f, Suggestions)).items
+    assert "gross disbursements" in text
+    assert ("is a loose match" in text) is noted
+    assert ("net disbursements" in text) is described
+    assert ("spec_Ghana" in {chip.choice_id.split(":")[0] for chip in chips}) is described
+
+
 async def test_an_answer_using_no_part_with_scope_choices_states_no_basis_line() -> None:
-    unscoped = fetched_part({**example_part(), "scope": None})
+    unscoped = fetched_part({**example_part(), "scope_options": None})
 
     _, frames = await _answered([unscoped])
 
@@ -4756,67 +4983,71 @@ def _held_card(number: int, runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     }
 
 
+# The source each kind of run below comes from: CRS's partly reported years, IDS's
+# projections.
+_RUN_SOURCES = {"partial": "dfo/crs", "projected": "dfo/ids"}
+
+
+def _held_version(number: int, runs: Sequence[Mapping[str, Any]], **years: int) -> dict[str, Any]:
+    """The version result of `spec_{number}`, whose coverage states `runs`, each a
+    `coverage.held_back_runs` entry, over the first and last years `years` gives
+    (`from`, `to`), none by default."""
+    return version_result(
+        version_facts(
+            dataset=f"spec_{number:032x}",
+            version=f"cv_{number:032x}",
+            coverage={"rows": 10, **years, "held_back_runs": list(runs)},
+        )
+    )
+
+
+def _ids_run(*, served: bool, end: int = 2030) -> dict[str, Any]:
+    """IDS's projections for 2026 to `end`, served or left out."""
+    return {
+        "start_year": 2026,
+        "end_year": end,
+        "partial": False,
+        "served": served,
+        "source": "dfo/ids",
+    }
+
+
 def _held_lineage(number: int, runs: Sequence[Mapping[str, Any]]) -> CardLineage:
-    """The lineage of card `number`: one retrieval whose manifest states
-    `runs`, wire `HeldPeriod` dicts, as `coverage.held_back` runs of the
-    source each names, with no window, so the card reaches every one."""
-    held_back = [
+    """The lineage of card `number`: one retrieval whose version states `runs`, wire
+    `HeldPeriod` dicts, as `coverage.held_back_runs` of the source each kind comes
+    from (`_RUN_SOURCES`), with no first or last year, so the card reaches every one."""
+    held_back_runs = [
         {
-            "kind": run["status"],
-            "served": run["served"],
-            "source": run["source_name"],
-            "source_name": run["source_name"],
             "start_year": int(run["start"]),
             "end_year": int(run["end"]),
-            "reported_share": (
-                {"basis": run["basis"], "share": run["share"], "against": int(run["against"])}
-                if run.get("share") is not None
-                else None
-            ),
+            "partial": run["status"] == "partial",
+            "served": run["served"],
+            "source": _RUN_SOURCES[run["status"]],
         }
         for run in runs
     ]
     return CardLineage(
         component_id=f"cmp_held_{number}",
         frame=(f"spec_{number}", "v1"),
-        lineage=(ProvenanceInput(f"spec_{number}", "v1", {"coverage": {"held_back": held_back}}),),
+        lineage=(ProvenanceInput(f"spec_{number}", "v1", _held_version(number, held_back_runs)),),
     )
 
 
 # CRS 2025 partly reported, drawn by the card.
-_PARTIAL_DRAWN = {
-    "status": "partial",
-    "start": "2025",
-    "end": "2025",
-    "served": True,
-    "source_name": "OECD CRS",
-    "share": 0.001,
-    "basis": "value",
-    "against": "2024",
-}
+_PARTIAL_DRAWN = {"status": "partial", "start": "2025", "end": "2025", "served": True}
 # CRS 2025 partly reported, left out of the card.
 _PARTIAL_LEFT = {**_PARTIAL_DRAWN, "served": False}
 # IDS projections for 2026 to 2030, left out of the card.
-_PROJECTED_LEFT = {
-    "status": "projected",
-    "start": "2026",
-    "end": "2030",
-    "served": False,
-    "source_name": "World Bank IDS",
-}
+_PROJECTED_LEFT = {"status": "projected", "start": "2026", "end": "2030", "served": False}
 _PROJECTED_DRAWN = {**_PROJECTED_LEFT, "served": True}
-_PARTIAL_DRAWN_LINE = (
-    "2025 is partly reported: 0.1% of 2024's value so far. The newest complete year is 2024."
-)
-_PARTIAL_LEFT_LINE = (
-    "2025 is partly reported (0.1% of 2024's value so far) and is left out of these"
-    " figures, which end in 2024."
-)
+# A `/v2` run names no source and no reported share, so the lines name neither.
+_PARTIAL_DRAWN_LINE = "2025 is partly reported. The newest complete year is 2024."
+_PARTIAL_LEFT_LINE = "2025 is partly reported and is left out of these figures, which end in 2024."
 _PROJECTED_LEFT_LINE = (
-    "World Bank IDS also publishes projections for 2026 to 2030, which these figures leave out."
+    "The source also publishes projections for 2026 to 2030, which these figures leave out."
 )
 _PROJECTED_DRAWN_LINE = (
-    "Figures for 2026 to 2030 are World Bank IDS projections. The latest reported year is 2025."
+    "Figures for 2026 to 2030 are the source's projections. The latest reported year is 2025."
 )
 
 
@@ -4845,7 +5076,9 @@ async def test_a_two_card_turn_says_each_cards_runs_once_and_offers_one_chip() -
     stored = translator._conversation.turns[-1]
     assert (stored["assistant"], stored["held_line"]) == ("The US gave $7.9bn.", line)
     assert _closed_turn(1, translator._conversation).reply == complete.text
-    assert "World Bank IDS" not in json.dumps(translator._conversation.conversation_digest_state())
+    digest = json.dumps(translator._conversation.conversation_digest_state())
+    assert "partly reported" not in digest
+    assert "projections" not in digest
 
 
 async def test_a_replanned_turn_says_the_runs_of_the_cards_drawn_before_and_after() -> None:
@@ -4873,12 +5106,27 @@ async def test_a_turn_its_cards_answer_says_each_run_whatever_its_narration_says
     assert translator._conversation.turns[-1]["held_line"] == _PROJECTED_LEFT_LINE
 
 
+def _ids_block() -> dict[str, Any]:
+    """The block of `spec_0`, a `/v2` part counting from International Debt Statistics."""
+    part = described_part("spec_0", "external debt service paid by Kenya")
+    part["names"] = [
+        {
+            "about": "source:",
+            "kind": "source",
+            "label": "International Debt Statistics",
+            "node": "dataset/IDS",
+            "origin": "provider_reported",
+        }
+    ]
+    return spec_block_view(part)
+
+
 @pytest.mark.parametrize(
     ("specs", "prompt"),
     [
         pytest.param(
-            {"spec_0": {"resolved": {"concept_label": "external debt service"}}},
-            "Show projected external debt service for 2026 to 2030",
+            {"spec_0": _ids_block()},
+            "Show projected International Debt Statistics for 2026 to 2030",
             id="labelled",
         ),
         pytest.param({}, "Show projections for 2026 to 2030", id="unlabelled"),
@@ -4887,8 +5135,8 @@ async def test_a_turn_its_cards_answer_says_each_run_whatever_its_narration_says
 async def test_a_card_leaving_projections_out_offers_the_chip_named_by_its_part(
     specs: dict[str, Any], prompt: str
 ) -> None:
-    """The chip names the card's part by Search's label for the spec it reads,
-    and by its label alone where no block names it."""
+    """The chip names the card's part by the dataset its spec's part counts from,
+    and by its label alone where no block names one."""
     _, frames = await _answered([], held=[[_PROJECTED_LEFT]], specs=specs)
 
     assert _projection_chips(frames) == [
@@ -4938,36 +5186,9 @@ async def test_the_data_holds_no_projections_only_when_this_turn_asked_and_no_ca
 
 
 # An IDS frame serving projections for 2026 to 2030.
-_IDS_SERVED = {
-    "citation": {"sources": [{"ref": "dfo/ids", "label": "World Bank IDS"}]},
-    "incomplete_after": [{"source": "dfo/ids", "status": "projected", "partial_period": "2026"}],
-    "coverage": {
-        "held_back": [
-            {
-                "kind": "projected",
-                "served": True,
-                "source": "dfo/ids",
-                "source_name": "World Bank IDS",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ]
-    },
-}
+_IDS_SERVED = _held_version(0, [_ids_run(served=True)])
 # An IDS frame leaving its projections for 2026 to 2030 out.
-_IDS_LEFT = {
-    "coverage": {
-        "held_back": [
-            {
-                "kind": "projected",
-                "source": "dfo/ids",
-                "source_name": "World Bank IDS",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ]
-    }
-}
+_IDS_LEFT = _held_version(0, [_ids_run(served=False)])
 
 
 def _land_drawn(
@@ -5031,7 +5252,7 @@ async def test_a_card_drawing_part_of_a_projected_run_names_the_runs_own_reporte
     drawn = conversation.turns[-1]["cards"][0]
     assert [(run["start"], run["end"]) for run in drawn["runs"]] == [years]
     assert text == (
-        f"Debt service rises.\n\nFigures for {years[0]} to {years[1]} are World Bank IDS"
+        f"Debt service rises.\n\nFigures for {years[0]} to {years[1]} are the source's"
         " projections. The latest reported year is 2025."
     )
     assert chips == []
@@ -5039,9 +5260,7 @@ async def test_a_card_drawing_part_of_a_projected_run_names_the_runs_own_reporte
 
 # An IDS frame leaving its projections for 2026 to 2028 out, of an indicator
 # projected over fewer years.
-_IDS_LEFT_TO_2028 = {
-    "coverage": {"held_back": [{**_IDS_LEFT["coverage"]["held_back"][0], "end_year": 2028}]}
-}
+_IDS_LEFT_TO_2028 = _held_version(0, [_ids_run(served=False, end=2028)])
 
 
 @pytest.mark.parametrize(
@@ -5069,28 +5288,16 @@ async def test_the_projection_chip_offers_the_years_the_closing_line_names(
     assert [chip.label for chip in chips] == ["Show projections for 2026 to 2030"]
 
 
-async def test_a_run_one_card_drew_and_another_left_out_is_said_once_whatever_the_citation_names() -> (
-    None
-):
-    """Card A draws IDS's projections from a frame whose citation names no
-    source for the composite component that marks them. Card B leaves the
-    same run out. The reply states the run once, by the catalogue name the
-    run carries, and offers no chip for years already on the canvas."""
-    name = "World Bank International Debt Statistics"
-    run = {**_IDS_SERVED["coverage"]["held_back"][0], "source_name": name}
-    drew = {
-        "citation": {"sources": [{"ref": "dfo/ids", "label": "World Bank IDS"}]},
-        "incomplete_after": [
-            {"source": "dfo/ids/component", "status": "projected", "partial_period": "2026"}
-        ],
-        "coverage": {"held_back": [run]},
-    }
-    left_out = {"coverage": {"held_back": [{**run, "served": False}]}}
+async def test_a_run_one_card_drew_and_another_left_out_is_said_once() -> None:
+    """Card A draws IDS's projections and card B leaves the same run out. The reply
+    states the run once and offers no chip for years already on the canvas."""
+    drew = _held_version(0, [_ids_run(served=True)])
+    left_out = _held_version(1, [_ids_run(served=False)])
 
     text, chips, _ = await _closed_on([(drew, ("2015", "2030")), (left_out, ("2015", "2025"))])
 
     assert text == (
-        f"Debt service rises.\n\nFigures for 2026 to 2030 are {name} projections."
+        "Debt service rises.\n\nFigures for 2026 to 2030 are the source's projections."
         " The latest reported year is 2025."
     )
     assert chips == []
@@ -5132,10 +5339,7 @@ async def test_a_table_whose_reads_stop_short_of_a_run_left_out_says_nothing_of_
     manifest's window. An IDS read of 2000 to 2010 leaving 2026 to 2030 out
     gets no sentence and no chip, while a turn asking about the future is
     still told the projections exist."""
-    manifest = {
-        **_IDS_LEFT,
-        "coverage": {**_IDS_LEFT["coverage"], "window": {"start_year": 2000, "end_year": 2010}},
-    }
+    manifest = _held_version(0, [_ids_run(served=False)], **{"from": 2000, "to": 2010})
 
     async def closed(*, asked: bool) -> tuple[str, list[SuggestionItem]]:
         current_conversation_id.set("c1")
@@ -5187,38 +5391,6 @@ async def test_a_card_read_from_no_manifest_states_no_run_and_no_absence(
     assert _projection_chips(frames) == []
 
 
-async def test_a_later_search_carries_the_stored_scope_choices_and_not_the_basis_line() -> None:
-    """A fetch that left out the regional buckets makes the line say so, but
-    the region choice stored is the declared default, which carries nothing: the next search carries the entries of the stored
-    choices, whatever the stored answer says."""
-    part = scoped_part()
-    region = next(c for c in part["scope"]["choices"] if c["axis"] == "region")
-    region |= {"active": "region:members_and_residuals", "provenance": "default"}
-    reading = fetched_part(part, served_identity(residuals=False))
-    translator, _ = await _answered([reading])
-    conversation = translator._conversation
-    scope = PartScope.model_validate(reading["scope"])
-
-    def carried() -> list[dict[str, Any]]:
-        state = {ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state()}
-        context = _search_context(cast("SessionState", state))
-        return [
-            entry.model_dump(mode="json", exclude_none=True) for entry in context.carried_entries
-        ]
-
-    stated = conversation.turns[-1]["basis_line"]
-    with_line = carried()
-    del conversation.turns[-1]["basis_line"]
-
-    assert "Africa's countries only" in stated
-    assert (
-        with_line
-        == carried()
-        == [entry.model_dump(mode="json", exclude_none=True) for entry in carried_entries([scope])]
-    )
-    assert [entry["option_id"] for entry in with_line] == ["sector:120"]
-
-
 def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() -> None:
     """A health share of US aid, switched to net: the card is titled by the
     ask and summed up in one sentence, its step labels name no basis, one
@@ -5254,6 +5426,42 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
             "The user chose net disbursements, current USD on the plan.",
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("ask", "by_step"),
+    [
+        ("Health share of US ODA in 2023, in constant 2020 euros and in current ones", True),
+        ("Health share of US ODA in 2023, in Saudi riyals", True),
+        ("Health share of US ODA in 2023, in current US dollars", False),
+        ("Health share of ODA from euro area countries", False),
+        ("Health share of US ODA in 2023", False),
+    ],
+)
+def test_an_ask_naming_other_money_than_served_goes_by_its_step_on_the_card_and_to_the_model(
+    ask: str, by_step: bool
+) -> None:
+    """The plan reads current US dollars, whatever prices the brief's words name. Any other ask
+    stands word for word."""
+    recorded = recorded_payload("long")
+    (answered,) = recorded["answered"]
+    other = "And which year had the largest share?"
+    payload = {
+        **recorded,
+        "asks": [ask, other],
+        "answered": [answered, {**answered, "ask": 1}],
+    }
+    label = "Health as a share of official development assistance"
+
+    frame = _translator()._interrupt_frames(_card(payload))[-1]
+
+    assert isinstance(frame, PlanProposed)
+    (answering,) = [step for step in frame.steps if step.gives_answer]
+    assert answering.label == label
+    shown = label if by_step else ask
+    assert [frame.title, *(each.ask for each in frame.asks or ())] == [shown, shown, other]
+    record = PlanRecord.from_plan(plan_from_payload(payload))
+    assert [each.ask for each in record.asks] == [shown, other]
 
 
 async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(

@@ -11,42 +11,45 @@ child's own reading serve a probe server, or the real one, in its place
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import random
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, override
 
 import harness.pipeline.surface.tool_surface as surface_module
-import harness.studio.clients.executor as mcp_client_module
 import httpx2
 import mcp.types as mt
 import pytest
-from analysis_mcp.runner.derived import DerivedUnread
+from common.apis import versions
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import (
     COMPONENT_REPLY_META_KEY,
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_ANSWER_META_KEY,
     SESSION_META_KEY,
     TAGS_META_KEY,
     USER_META_KEY,
 )
 from common.mcp.refusal import RetryMode
-from common.reading.period_note import period_note
 from common.service.caller import (
     conversation_caller,
     current_caller,
     current_mcp_client,
     current_turn,
 )
+from common.service.settings import Readers
 from common.service.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
 from common.telemetry import tracing as telemetry
 from common.telemetry.mcp_middleware import (
@@ -55,25 +58,20 @@ from common.telemetry.mcp_middleware import (
     from_harness,
 )
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.definitions.protocol import DefinitionStoreUnavailable
-from data_mcp.frames import stat_var_list
-from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data.manifest import Manifest
+from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
-from data_mcp.search.answer import render_answer
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.operations import PollUpdate
+from dfo_frame_grammar import Frame
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
-from harness.agents.host.surface import studio_deadlines
+from harness.agents.host.surface import child_executor, studio_deadlines
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -81,15 +79,15 @@ from harness.cards.frames.provenance import (
     CardLineageDecodeError,
     ProvenanceStore,
 )
-from harness.cards.rolling.cards import AdmittedWrite, RollingCards
-from harness.pipeline.contracts import HarnessCode, ResolverError, graph_envelope
+from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP
 from harness.pipeline.surface.context import (
     current_conversation_id,
     current_conversation_key,
     current_turn_id,
 )
-from harness.pipeline.surface.parent import CallDeadlines, CallerTurn
+from harness.pipeline.surface.parent import CallDeadlines, CallerTurn, ParentSurface
+from harness.pipeline.surface.retrieved import RetrievedError
 from harness.pipeline.surface.tool_surface import (
     ProgressReport,
     current_spec_uses,
@@ -99,15 +97,13 @@ from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients import resolver as resolver_
-from harness.studio.clients import resolver as resolver__
 from harness.studio.clients import summaries
-from harness.studio.clients import summaries as summaries_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
 from harness.studio.clients.summaries import (
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_outcome,
+    retrieval_summary,
     withheld_card,
 )
 from harness.turn.conversation.state import ConversationState, land_component
@@ -126,15 +122,14 @@ from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
 from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
+from testkit import v2_contract
 from testkit.clock import FakeClock, until
+from testkit.stub_transport import StubTransport
 
 from ...support.cards.rolling_cards import (
     WindowDefinitions,
 )
-from ...support.cards.turn_records import (
-    served_identity,
-    served_manifest,
-)
+from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
@@ -217,11 +212,31 @@ async def test_a_search_sends_its_parts_alone(
     assert client.arguments == [{"parts": [{"variable": "ODA"}]}]
 
 
-async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The context rides the call's `_meta` to data-mcp's own `search`, which
-    posts it to Search as the parsed input's members."""
+async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
+    """The `_meta` of a `search` for aid that `caller` makes in process: `InProcessCalls`
+    (the Studio resolver) or the Studio surface (discovery and the planner's reads)."""
+    arguments = {"parts": [{"variable": "aid"}]}
+    if caller == "in_process_calls":
+        calls = resolver_.InProcessCalls(
+            "data-mcp", deadlines=studio_deadlines(settings=Settings())
+        )
+        return (await calls.call("search", arguments)).meta
+    surface = ParentSurface(servers=(data_mcp,), executor=child_executor)
+    return (await surface.call_tool(op="search", arguments=arguments)).meta
+
+
+_V2_ANSWER = (
+    Path(__file__).parents[4]
+    / "data-mcp/tests/fixtures-v2/share_of--share-uk-of-dac-total-oda-over-time--recording"
+    ".searches_0_envelope.json"
+)
+
+
+def _serving_v2_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: Mapping[str, Any]
+) -> list[httpx2.Request]:
+    """Answer route 4 with `answer`, the resolve route with an envelope, and every other
+    route with a 404; the requests made, in order."""
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
@@ -229,35 +244,80 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
             / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )
-    posted: list[dict[str, Any]] = []
+    seen: list[httpx2.Request] = []
 
-    def search_api(request: httpx2.Request) -> httpx2.Response:
-        posted.append(json.loads(request.content))
-        return httpx2.Response(200, json=envelope)
+    def dfo_apis(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        if request.url.path == "/v2/search/resolve":
+            return httpx2.Response(200, json=answer)
+        if request.url.path == "/api/search/resolve":
+            return httpx2.Response(200, json=envelope)
+        return httpx2.Response(404, json={})
 
+    client_holder.set_client(
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(dfo_apis, apis=DataMcpSettings().dfo_apis_url),
+        )
+    )
+    _serve(monkeypatch, data_mcp)
+    return seen
+
+
+@pytest.mark.parametrize("caller", ["in_process_calls", "studio_surface"])
+async def test_an_in_process_search_reads_the_answer_route_with_the_v2_answer_on(
+    monkeypatch: pytest.MonkeyPatch, caller: str
+) -> None:
+    """With data-mcp's `search` reading the `/v2` answer route, the harness's own calls of
+    it, the Studio resolver's and the surface discovery calls on, post route 4 and carry
+    its answer."""
+    answer = json.loads(_V2_ANSWER.read_text())
+    seen = _serving_v2_answer(monkeypatch, answer)
+    try:
+        meta = await _in_process_search(caller)
+    finally:
+        client_holder.set_client(None)
+
+    assert [r.url.path for r in seen if "search" in r.url.path] == ["/v2/search/resolve"]
+    assert (meta or {}).get(SEARCH_ANSWER_META_KEY) == answer
+
+
+async def test_the_resolver_digests_the_v2_answer_and_sends_the_context_as_its_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the `/v2` answer on, the Studio resolver posts its context as route 4's
+    `context` and digests the answer: the part's dataset id, sentence and served years."""
+    answer = json.loads(_V2_ANSWER.read_text())
+    seen = _serving_v2_answer(monkeypatch, answer)
     carried = {
         "axis": "region",
         "option_id": "region:members_only",
         "provenance": "carried",
         "origin": {"kind": "choice", "choice_id": "spec_0123:region"},
     }
-    context = SearchContext(
-        user_message="aid to Africa\n(then: now Kenya)", carried_entries=[carried]
-    )
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
-    )
-    _serve(monkeypatch, data_mcp)
+    context = SearchContext(user_message="UK aid\n(then: over time)", carried_entries=[carried])
     resolver = McpResolver(settings=Settings())
     try:
-        digest = await resolver(parts=[{"variable": "aid"}], context=context)
+        digest = await resolver(parts=[{"variable": "ODA"}], context=context)
     finally:
         client_holder.set_client(None)
 
-    (body,) = posted
-    assert body["input"]["user_message"] == "aid to Africa\n(then: now Kenya)"
-    assert body["input"]["carried_entries"] == [carried]
-    assert digest["part_digests"]
+    (post,) = [r for r in seen if r.url.path == "/v2/search/resolve"]
+    assert json.loads(post.content)["context"] == {
+        "user_message": "UK aid\n(then: over time)",
+        "carried_entries": [carried],
+    }
+    (part,) = answer["parts"]
+    (summary,) = digest["part_digests"]
+    assert (digest["status"], digest["spec_id"]) == ("definite", part["dataset"]["id"])
+    assert summary["resolved"] == part["sentence"]
+    assert summary["spec_block"]["spec_id"] == part["dataset"]["id"]
+    assert digest["window"] == {
+        "start": part["coverage"]["from"],
+        "end": part["coverage"]["to"],
+        "source": "coverage",
+    }
+    assert [skill["id"] for skill in digest["skills"]] == answer["guides"]
 
 
 async def test_the_executor_refuses_an_analysis_tool_as_unknown(
@@ -406,9 +466,9 @@ def _serve(monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
 
 
 @pytest.fixture
-def scripted_presentation_client(
+async def scripted_presentation_client(
     monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[list[Any]], _ScriptedMcpClient]:
+) -> AsyncIterator[Callable[[list[Any]], _ScriptedMcpClient]]:
     """Makes every child answer as a `_ScriptedMcpClient` that answers `script`,
     one result per call, and returns it."""
 
@@ -417,7 +477,50 @@ def scripted_presentation_client(
         _answer_with(monkeypatch, client)
         return client
 
-    return _install
+    async with _timing_for_writes(monkeypatch):
+        yield _install
+
+
+@asynccontextmanager
+async def _timing_for_writes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    window: dict[str, Any] | None = None,
+    saved: Mapping[tuple[str, str], FrameRef] | None = None,
+) -> AsyncIterator[list[str]]:
+    """Certify fixed native frame pairs for a card test with a scripted child."""
+    asked: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert dict(request.url.params) == {"expand": "timing"}
+        assert request.headers["x-dfo-principal"] == "refresh"
+        root, dataset, versions, version, resource = request.url.path.rsplit("/", 4)
+        assert (root, versions, resource) == (
+            "/internal/presentation/datasets",
+            "versions",
+            "reference",
+        )
+        asked_ref = FrameRef(spec_id=dataset, content_version=version)
+        canonical = (saved or {}).get((dataset, version), asked_ref)
+        assert canonical.spec_id.startswith("spec_")
+        assert canonical.content_version.startswith("cv_")
+        asked.append(request.url.path)
+        return httpx2.Response(
+            200,
+            json={
+                "dataset": canonical.spec_id,
+                "version": canonical.content_version,
+                "timing": {"periods": [], "window": window},
+            },
+        )
+
+    data = DataMcpSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+    async with UpstreamClient(
+        settings=data, transport=StubTransport(answer, apis=data.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: client)
+        yield asked
 
 
 def _tool_result(body: dict[str, Any], *, meta: dict[str, Any] | None = None) -> SimpleNamespace:
@@ -435,6 +538,14 @@ def _component_result(
         structured_content=None,
         content=[],
         meta={**(meta or {}), COMPONENT_REPLY_META_KEY: body},
+    )
+
+
+def _retrieved(frame_ref: Mapping[str, str]) -> dict[str, Any]:
+    """The version result of a retrieval whose frame is `frame_ref`, the version's own
+    pair."""
+    return version_result(
+        version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
     )
 
 
@@ -459,7 +570,9 @@ async def test_the_executor_puts_the_resolved_revision_in_the_payload_verbatim(
     )
     client = scripted_presentation_client([_write_result(envelope)])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(
@@ -476,55 +589,6 @@ async def test_the_executor_puts_the_resolved_revision_in_the_payload_verbatim(
     assert component["catalog_version"] == envelope["catalog_version"]
     assert component["provenance"]["inputs"][0]["spec_id"] == frame_ref["spec_id"]
     assert result["summary"] == "line_chart: Malaria grant disbursements to Ethiopia"
-
-
-@pytest.mark.parametrize(
-    ("snapshot", "stored_refs"),
-    [
-        (
-            httpx2.Response(
-                200, json={"trace": {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}}
-            ),
-            ["dcid:A", "dcid:B"],
-        ),
-        # A list that cannot be read back leaves the manifest as it came.
-        (httpx2.Response(404, json={"code": "not_found"}), None),
-    ],
-)
-async def test_the_executor_stores_a_retrievals_stat_var_list_the_result_left_out(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-    snapshot: httpx2.Response,
-    stored_refs: list[str] | None,
-) -> None:
-    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    result = {
-        "definition": {"spec_id": frame_ref["spec_id"]},
-        "content_version": frame_ref["content_version"],
-        "trace": {},
-        "frame_ref": frame_ref,
-        STAT_VARS_OMITTED_KEY: 2,
-    }
-    scripted_presentation_client([_tool_result(result)])
-    upstream = UpstreamClient(
-        settings=DataMcpSettings(upstream_max_attempts=1),
-        transport=httpx2.MockTransport(lambda request: snapshot),
-    )
-    monkeypatch.setattr(stat_var_list, "get_client", lambda: upstream)
-    store = ProvenanceStore()
-    executor = McpExecutor(settings=Settings(), provenance=store)
-
-    # A retrieval over a scope is served under another spec than it asked for.
-    asked = "spec_" + "9" * 32
-    outcome = await executor(tool="get_data", args={"spec_id": asked})
-
-    assert outcome["outcome"] == "ok"
-    lineage = store.get(conversation=current_conversation_id.get(), **frame_ref)
-    assert lineage is not None
-    assert lineage[0].requested_spec_id == asked
-    stored = lineage[0].manifest
-    listed = stored["trace"].get("resolved_stat_vars")
-    assert (None if listed is None else [entry["ref"] for entry in listed]) == stored_refs
 
 
 def _period_mode_bar_chart(frame_ref: dict[str, Any]) -> dict[str, Any]:
@@ -599,7 +663,9 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
         written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {"window": platform_window}
     scripted_presentation_client([written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
@@ -611,8 +677,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     """A retrieval read with place types is held under a `content_version` of its own,
-    which the datasets door does not serve. The card lists the pair its manifest was
-    minted as."""
+    which the version routes do not serve. The card lists the version's own pair."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=typed)
@@ -620,10 +685,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={
-            "definition": {"spec_id": minted["spec_id"]},
-            "content_version": minted["content_version"],
-        },
+        manifest=_cited(minted, "World Bank") | {"frame_ref": typed},
         **typed,
     )
     executor = McpExecutor(settings=Settings(), provenance=store)
@@ -638,18 +700,13 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
 async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_dfo_apis_serves(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`get_data` names a retrieval read with place types by its manifest's own pair,
-    beside the pair the store holds it under, and a card drawn on the manifest's
+    """`get_data` names a retrieval read with place types by its version's own pair,
+    beside the pair the store holds it under, and a card drawn on the version's
     pair finds the retrieval's lineage. The turn hears the spec fetched, then
-    drawn."""
+    drawn, and reads the result's note on a breakdown with one group."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
-    manifest = {
-        "definition": {"spec_id": minted["spec_id"]},
-        "content_version": minted["content_version"],
-        "trace": {},
-        "frame_ref": typed,
-    }
+    manifest = _cited(minted, "World Bank") | {"frame_ref": typed, "breakdown_note": "One group."}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=minted)
     scripted_presentation_client([_tool_result(manifest), _write_result(envelope)])
     store = ProvenanceStore()
@@ -666,62 +723,13 @@ async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_df
     assert uses == [("fetched", minted["spec_id"]), ("drawn", minted["spec_id"])]
     assert fetched["frame_refs"] == [minted]
     assert fetched["store_refs"] == [typed]
+    assert fetched["breakdown_note"] == "One group."
     assert drawn["outcome"] == "ok", drawn
     assert drawn["component"]["provenance"]["inputs"] == [minted]
     conversation = current_conversation_id.get()
     assert store.get(conversation=conversation, **typed) == store.get(
         conversation=conversation, **minted
     )
-
-
-async def test_a_fetch_states_how_its_frame_was_counted_from_the_manifest(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """`get_data` hands on the minted definition's entities, measure and
-    netting and the covered window as `served`, for the `fetch` tool to keep."""
-    spec_id = "spec_" + "1" * 32
-    identity = served_identity(residuals=False)
-    manifest = {
-        **served_manifest(identity, spec_id=spec_id),
-        "content_version": "cv_" + "1" * 32,
-        "trace": {},
-    }
-    scripted_presentation_client([_tool_result(manifest)])
-    executor = McpExecutor(settings=Settings(), provenance=ProvenanceStore())
-
-    fetched = await executor(tool="get_data", args={"spec_id": spec_id})
-
-    assert fetched["served"] == {
-        "spec_id": spec_id,
-        "entities": {"origin": ["country/USA"], "destination": ["country/GHA", "country/KEN"]},
-        "measured_property": "amount",
-        "netting_basis": "Gross",
-        "components": [{"role": "whole", "periods": [[2015, 2024]]}],
-    }
-
-
-async def test_a_fetch_that_states_no_frame_ref_logs_which_spec_was_read_by_its_served_pair(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A `get_data` result with no `frame_ref` leaves the store pair unstated, so
-    the frame is opened by the pair apis serves, and the executor warns."""
-    spec_id = "spec_" + "1" * 32
-    manifest = {
-        "definition": {"spec_id": spec_id},
-        "content_version": "cv_" + "1" * 32,
-        "trace": {},
-    }
-    scripted_presentation_client([_tool_result(manifest)])
-    executor = McpExecutor(settings=Settings(), provenance=ProvenanceStore())
-
-    with caplog.at_level(logging.WARNING, logger="harness.studio.clients.executor"):
-        fetched = await executor(tool="get_data", args={"spec_id": spec_id})
-
-    assert fetched["store_refs"] == [{"spec_id": None, "content_version": None}]
-    warned = [r for r in caplog.records if r.name == "harness.studio.clients.executor"]
-    assert [r.levelno for r in warned] == [logging.WARNING]
-    assert spec_id in warned[0].getMessage()
 
 
 async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
@@ -738,7 +746,9 @@ async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
     written.content = [SimpleNamespace(type="text", text="Line chart (`cmp_1`, revision 1).")]
     scripted_presentation_client([written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
@@ -860,7 +870,9 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     )
     scripted_presentation_client([stored, _write_result(envelope)])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
     relative = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
 
@@ -906,7 +918,9 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
     }
     client = scripted_presentation_client([stored, written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(
@@ -919,52 +933,16 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
     assert result["refusal"]["fix"] == {"period": "2023"}
 
 
-class _UnreachableDefinitions:
-    """A definition store whose backend cannot be reached."""
-
-    async def get(self, spec_id: str, *, schema_version: int) -> None:
-        raise DefinitionStoreUnavailable(spec_id)
-
-
-@pytest.mark.parametrize(
-    ("store", "code", "message"),
-    [
-        pytest.param("held", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW, None, id="held"),
-        pytest.param(
-            "missing",
-            "frame_unavailable",
-            resolver__.WINDOW_UNKNOWN_MESSAGE,
-            id="nothing-held",
-        ),
-        pytest.param(
-            "unreachable",
-            "service_unavailable",
-            resolver__.WINDOW_PENDING_MESSAGE,
-            id="store-unreachable",
-        ),
-    ],
-)
-async def test_a_card_after_a_restart_meets_the_closed_window(
+async def test_a_card_after_restart_uses_the_certified_window(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    store: str,
-    code: str,
-    message: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An executor that never saw the frame fetched, as after a restart or on another
-    instance, reads the frame's window from the stored definition. A relative period on a
-    definition ending at 2020 is refused before any write. With no stored object stating
-    the window the card is refused in Studio's words for a window not known, and with a
-    store that cannot be read in its words for one to ask about again shortly."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
     client = scripted_presentation_client([])
-    set_definition_store(
-        _UnreachableDefinitions()
-        if store == "unreachable"
-        else WindowDefinitions(closed, held=store == "held")
-    )
-    try:
-        result = await McpExecutor(settings=Settings())(
+    async with _timing_for_writes(monkeypatch, window={"kind": "range", "to": 2020}) as asked:
+        result = await McpExecutor(
+            settings=Settings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+        )(
             tool="write_component",
             args={
                 "intent": {
@@ -974,17 +952,17 @@ async def test_a_card_after_a_restart_meets_the_closed_window(
                         "start": {"anchor": "latest", "offset": -4},
                         "end": {"anchor": "latest", "offset": 0},
                     },
-                }
+                },
             },
         )
-    finally:
-        set_definition_store(None)
 
-    assert client.calls == []
     assert result["outcome"] == "refusal"
-    assert result["refusal"]["code"] == code
-    if message is not None:
-        assert result["refusal"]["message"] == message
+    assert result["refusal"]["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+    assert client.calls == []
+    assert asked == [
+        f"/internal/presentation/datasets/{frame_ref['spec_id']}/versions/"
+        f"{frame_ref['content_version']}/reference"
+    ]
 
 
 async def test_the_executor_refuses_a_write_whose_result_carries_no_resolved_revision(
@@ -1076,10 +1054,18 @@ class _CardLineages:
         return None
 
 
-_FRAME_F = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
+_FRAME_F = {"spec_id": "spec_" + "6" * 32, "content_version": "cv_" + "6" * 32}
 _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
 # A frame no card was drawn from.
-_FRAME_G = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
+_FRAME_G = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "b" * 32}
+
+
+def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, cited to `source`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
+    )
+    return version_result(facts)
 
 
 def _drawn_on_f() -> ProvenanceStore:
@@ -1089,8 +1075,7 @@ def _drawn_on_f() -> ProvenanceStore:
     sources = []
     for n in (7, 8):
         ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        store.put(conversation=conversation, manifest={"citation": citation}, **ref)
+        store.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
         sources.append((ref["spec_id"], ref["content_version"]))
     assert store.alias(conversation=conversation, **_FRAME_F, sources=sources, stat_var_count=1)
     return store
@@ -1259,7 +1244,7 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
         CardLineage(component_id="cmp_1", frame=_KEY_F, lineage=lineage_f, stat_var_count=1)
     )
     store = ProvenanceStore()
-    store.put(conversation=conversation, manifest={}, **_FRAME_G)
+    store.put(conversation=conversation, manifest=_retrieved(_FRAME_G), **_FRAME_G)
     executor = McpExecutor(settings=Settings(), provenance=store, card_lineages=lineages)
 
     drawn = await executor(
@@ -1278,20 +1263,15 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
 
 async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_raised(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A card drawn on frame F, whose step raised `reporters_summed`, commits
     that warning with its lineage. A second card on F, drawn by an executor
     whose store lacks F, restores the stored lineage and states the warning
-    when the read of F's derived-manifest warnings fails."""
+    even without a saved derivation in the materialisation store."""
     scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     conversation = current_conversation_id.get()
 
-    async def read_warnings(ref: FrameRef) -> list[dict[str, Any]]:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
-
-    monkeypatch.setattr(summaries_, "derived_warnings", read_warnings)
     drawn = _drawn_on_f()
     lineage_f = drawn.get(conversation=conversation, **_FRAME_F)
     assert lineage_f is not None
@@ -1318,6 +1298,34 @@ async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_
         assert [warning["code"] for warning in card["component"]["provenance"]["warnings"]] == [
             "reporters_summed"
         ]
+
+
+async def test_a_derived_dataset_states_the_warnings_of_its_version() -> None:
+    """The warnings come from what the stored frame's version states of how it was made, in
+    the words of their `detail`. One that states none is left out."""
+    ref = FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "6" * 32)
+    stated = {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."}
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={},
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+        derivation={"warnings": [stated, {"code": "group_total_differs", "severity": "info"}]},
+    )
+    store = InMemoryMaterialisationStore()
+    rows = Frame.build(
+        role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+    )
+    await store.put(ref, frame=rows, trace=trace, writer="")
+    set_frame_store(store)
+    try:
+        calculated = await summaries.calculated_frame(ref.model_dump())
+    finally:
+        set_frame_store(None)
+
+    assert calculated.warnings == [{**stated, "message": "Units differ."}]
 
 
 async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
@@ -1412,7 +1420,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
     )
     lineages.delay_s = 0.3
     store = ProvenanceStore()
-    store.put(conversation=conversation, manifest={}, **_FRAME_G)
+    store.put(conversation=conversation, manifest=_retrieved(_FRAME_G), **_FRAME_G)
     clock = FakeClock()
     deadline_s = studio_deadlines(settings=Settings()).call_timeout_s("write_component")
 
@@ -1474,13 +1482,7 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
     pair restores the card's lineage."""
     served = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
     named = {"spec_id": served["spec_id"], "content_version": "cv_" + "a" * 32}
-    citation = {"text": "src:9", "sources": [{"ref": "src:9", "label": "src:9"}]}
-    manifest = {
-        "definition": {"spec_id": served["spec_id"]},
-        "content_version": served["content_version"],
-        "frame_ref": named,
-        "citation": citation,
-    }
+    manifest = _cited(served, "src:9") | {"frame_ref": named}
 
     def written(component_id: str) -> SimpleNamespace:
         return _component_result(
@@ -1527,96 +1529,6 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
         )
 
 
-@pytest.mark.parametrize(
-    "asked",
-    [
-        pytest.param("replayed", id="recreate-on-the-stored-intents-frame"),
-        pytest.param("named", id="redraw-on-the-frame-the-first-create-named"),
-    ],
-)
-async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sources_and_count(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-    asked: str,
-) -> None:
-    """A rolling card asked for on frame N is drawn on N's replay R from a
-    frame resting on two retrievals whose step declared one StatVar. A second
-    executor, its provenance store empty, writes a card asking for R (an Edit
-    Card recreate from the stored intent), which the rolling rules replay onto
-    R2, or for N (a redraw from the canvas), replayed onto R again. It reads the first card's stored
-    lineage before the write, so the new card states the same sources and
-    indicator count."""
-    named = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-    replayed = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    replayed_again = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32}
-    moves = {
-        (named["spec_id"], named["content_version"]): replayed,
-        (replayed["spec_id"], replayed["content_version"]): replayed_again,
-    }
-
-    async def admit(self: RollingCards, args: dict[str, Any], **_: Any) -> AdmittedWrite:
-        intent = args["intent"]
-        frame = intent["frame_ref"]
-        target = moves[(frame["spec_id"], frame["content_version"])]
-        return AdmittedWrite(
-            args={**args, "intent": {**intent, "frame_ref": target}}, replayed_from=dict(frame)
-        )
-
-    monkeypatch.setattr(RollingCards, "admit", admit)
-    redraw_frame = replayed if asked == "replayed" else named
-    written_on = moves[(redraw_frame["spec_id"], redraw_frame["content_version"])]
-    scripted_presentation_client(
-        [
-            _component_result(
-                {"component_id": component_id, "revision": 1, "fact_summary": {}},
-                meta={
-                    RESOLVED_PAYLOAD_META_KEY: resolved_revision(
-                        "line_chart", component_id=component_id, revision=1, frame_ref=frame_ref
-                    )
-                },
-            )
-            for component_id, frame_ref in (("cmp_1", replayed), ("cmp_2", written_on))
-        ]
-    )
-    conversation = current_conversation_id.get()
-    current_conversation_key.set(("principal", conversation))
-    drawn = ProvenanceStore()
-    sources = []
-    for n in (4, 5):
-        ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        drawn.put(conversation=conversation, manifest={"citation": citation}, **ref)
-        sources.append((ref["spec_id"], ref["content_version"]))
-    assert drawn.alias(conversation=conversation, **named, sources=sources, stat_var_count=1)
-    lineages = _CardLineages()
-    first = McpExecutor(settings=Settings(), provenance=drawn, card_lineages=lineages)
-    drawn_card = await first(
-        tool="write_component",
-        args={"intent": {"type": "line_chart", "title": "t", "frame_ref": named}},
-    )
-    lineages.commit(drawn_card.pop(CARD_LINEAGE_KEY))
-
-    second = McpExecutor(settings=Settings(), provenance=ProvenanceStore(), card_lineages=lineages)
-    redrawn = await second(
-        tool="write_component",
-        args={
-            "intent": {
-                "type": "line_chart",
-                "title": "t",
-                "frame_ref": redraw_frame,
-            }
-        },
-    )
-
-    assert redrawn["outcome"] == "ok", redrawn
-    first_card, new_card = drawn_card["component"], redrawn["component"]
-    assert [source["id"] for source in first_card["provenance"]["sources"]] == ["src:4", "src:5"]
-    assert new_card["provenance"]["sources"] == first_card["provenance"]["sources"]
-    assert first_card["fact_summary"]["attribution"]["indicator_count"] == 1
-    assert new_card["fact_summary"]["attribution"] == first_card["fact_summary"]["attribution"]
-    assert new_card["provenance"]["inputs"][0] == written_on
-
-
 async def test_the_executor_relays_a_platform_write_refusal_as_a_service_refusal(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -1642,69 +1554,44 @@ async def test_the_executor_relays_a_platform_write_refusal_as_a_service_refusal
     assert "comparable_units_required" in refusal["advice"]
 
 
-async def test_describe_frame_refuses_a_frame_whose_recipe_read_may_mend_as_transient(
+@pytest.mark.parametrize("code", ["version_withdrawn", "version_expired", "identity_quarantined"])
+async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
+    code: str,
 ) -> None:
-    """Whether a derived frame rolls is unknown while its recipe read fails in a
-    way a retry may mend, so the description is refused as a transient failure of
-    the description, not of a card."""
+    spec, version = "ops_" + "1" * 32, "ocv_" + "2" * 32
+    frame = {"spec_id": spec, "content_version": version}
+    asked: list[str] = []
 
-    async def unread(ref: Any) -> None:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="dfo-apis timed out")
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert request.headers["x-dfo-principal"] == "refresh"
+        assert dict(request.url.params) == {"expand": "timing"}
+        asked.append(request.url.path)
+        return v2_contract.problem_response(code)
 
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", unread)
-    scripted_presentation_client([_tool_result({"columns": []}) for _ in range(5)])
-    # The executor retries a refusal of this mode; the sleeps are not waited.
-    executor = McpExecutor(settings=Settings(), sleep=_Sleeps())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-
-    assert result["outcome"] == "refusal"
-    refusal = result["refusal"]
-    assert (refusal["code"], refusal["retry_mode"]) == (
-        "transient_unavailable",
-        "retry_after_delay",
+    data_settings = DataMcpSettings(
+        api_readers=Readers(native=True), live_refresh_principal="refresh"
     )
-    assert "card" not in refusal["message"]
+    presentation = scripted_presentation_client([_tool_result({"columns": []})])
+    async with UpstreamClient(
+        settings=data_settings, transport=StubTransport(reply, apis=data_settings.dfo_apis_url)
+    ) as data:
+        monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: data)
+        executor = McpExecutor(
+            settings=Settings(
+                api_readers=data_settings.api_readers, live_refresh_principal="refresh"
+            )
+        )
+        described = await executor(tool="describe_frame", args={"frame_ref": frame})
+        written = await executor(tool="write_component", args={"intent": {"frame_ref": frame}})
 
-
-async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_on_it(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A rolling recipe with a null anchor is refused for good to a card written
-    on it (`RollingCards.frame`), and its description meets the same refusal."""
-    spec = "spec_" + "a" * 32
-    root = {"spec_id": spec, "content_version": "cv_" + "1" * 32}
-    recipe = {
-        "tree": {
-            "op_spec": {
-                "verb": "filter",
-                "parameters": {"rolling": {"population": [{"spec_id": spec, "bindings": {}}]}},
-            },
-            "inputs": {"frame_ref": {"root": 0, "frame": root}},
-        },
-        "roots": [{"dataset": root, "frame": root, "options": {}}],
-        "anchor": None,
-    }
-
-    async def anchorless(ref: Any) -> dict[str, Any]:
-        del ref
-        return recipe
-
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", anchorless)
-    scripted_presentation_client([_tool_result({"columns": []})])
-    executor = McpExecutor(settings=Settings())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-
-    assert result["outcome"] == "refusal"
-    assert result["refusal"]["code"] == "rolling_replay_refused"
-    written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
-    assert written["refusal"]["code"] == result["refusal"]["code"]
+    for answer in (described, written):
+        assert answer["outcome"] == "refusal"
+        assert answer["refusal"]["code"] == code
+    assert presentation.calls == ["describe_frame"]
+    assert asked == [f"/internal/presentation/datasets/{spec}/versions/{version}/reference"] * 2
 
 
 class _ScriptedMcpClient:
@@ -1832,7 +1719,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     )
     spec_id = "spec_" + "1" * 32
     scripted_presentation_client(
-        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"})]
+        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"})]
     )
     uses: list[tuple[str, str]] = []
     token = current_spec_uses.set(lambda use, spec: uses.append((use, spec)))
@@ -1843,7 +1730,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     finally:
         current_spec_uses.reset(token)
 
-    assert outcome == "posted"
+    assert outcome == "queued"
     assert events == [
         (
             "dfo.tool_result",
@@ -1856,12 +1743,14 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
 def _assembled_summary(
     *, drawn: int, resolved: int, series_cut: int
 ) -> tuple[ProvenanceStore, dict[str, Any], dict[str, Any]]:
-    """Assemble a card over a manifest of `resolved` StatVars whose chart
-    draws the first `drawn`; returns the store, the envelope and the platform facts."""
+    """Assemble a card over a retrieval whose frame carries `resolved` StatVars and
+    whose chart draws the first `drawn`; returns the store, the envelope and the
+    platform facts."""
     refs = [f"dcid:Count_{i}" for i in range(resolved)]
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
-    manifest = {"trace": {"resolved_stat_vars": [{"ref": ref, "roles": []} for ref in refs]}}
+    facts = version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
+    manifest = version_result(facts, stat_var_count=resolved)
     store.put(conversation=current_conversation_id.get(), manifest=manifest, **frame_ref)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=frame_ref
@@ -1927,115 +1816,89 @@ _LEAVES_OUT_ITALY = {"code": "leave_out_notes", "severity": "info", "message": "
 _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}
 
 
-_READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, raising `warnings`."""
+    facts = version_facts(dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings)
+    return version_result(facts)
 
 
-@pytest.mark.parametrize(
-    ("retrieval_warnings", "recorded", "served", "codes"),
-    [
-        pytest.param([], [], [_REPORTERS_SUMMED], ["reporters_summed"], id="frame-warns"),
-        pytest.param([_COVERAGE_GAP], [], [], ["coverage_gap"], id="frame-warns-none"),
-        pytest.param(
-            [_REPORTERS_SUMMED, _COVERAGE_GAP],
-            [],
-            [_REPORTERS_SUMMED],
-            ["reporters_summed", "coverage_gap"],
-            id="both-raise-the-code",
-        ),
-        pytest.param([_COVERAGE_GAP], [], _READ_FAILS, ["coverage_gap"], id="read-fails"),
-        pytest.param(
-            [_COVERAGE_GAP],
-            [_REPORTERS_SUMMED],
-            _READ_FAILS,
-            ["coverage_gap", "reporters_summed"],
-            id="read-fails-step-raised",
-        ),
-        pytest.param(
-            [],
-            [_REPORTERS_SUMMED],
-            [_REPORTERS_SUMMED],
-            ["reporters_summed"],
-            id="step-and-manifest-raise-the-code",
-        ),
-        pytest.param(
-            [_COVERAGE_GAP],
-            [_REPORTERS_SUMMED, _ONE_YEAR_MEMBERS],
-            [],
-            ["one_year_members", "coverage_gap", "reporters_summed"],
-            id="one-year-members-first",
-        ),
-        pytest.param(
-            [],
-            [_LEAVES_OUT_FRANCE, _LEAVES_OUT_ITALY],
-            [_LEAVES_OUT_FRANCE],
-            ["leave_out_notes", "leave_out_notes"],
-            id="notes-on-two-sums",
-        ),
-    ],
-)
-async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serves(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    retrieval_warnings: list[dict[str, Any]],
-    recorded: list[dict[str, Any]],
-    served: list[dict[str, Any]] | DerivedUnread,
-    codes: list[str],
-) -> None:
-    """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
-    in the frame's derived manifest, then those the step that produced the
-    frame raised, after its retrievals' own, each code once but for the notes on two sums, reading the
-    manifest once. That a change rests on one-year members comes before them all. A failed read still renders the card, with its retrievals'
-    warnings and the step's, and logs the frame."""
+async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_it() -> None:
+    """One code states every reason, so the card keeps each message of it, and takes the
+    step's messages over the ones stored with the frame's version."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    store = ProvenanceStore()
+    derived = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
+    left_out = {"code": "members_left_out", "severity": "warn"}
+    of_retrieval = {**left_out, "message": "One country has no data."}
+    said = [
+        {**left_out, "message": "2 rows of group totals are left out."},
+        {**left_out, "message": "3 countries have no figure for the first year."},
+    ]
+    provenance = ProvenanceStore()
     conversation = current_conversation_id.get()
-    store.put(conversation=conversation, manifest={"warnings": retrieval_warnings}, **retrieval)
-    assert store.alias(
+    provenance.put(
+        conversation=conversation, manifest=_warned(retrieval, [of_retrieval]), **retrieval
+    )
+    assert provenance.alias(
         conversation=conversation,
         sources=[(retrieval["spec_id"], retrieval["content_version"])],
-        warnings=recorded,
+        warnings=said,
         **derived,
     )
-    reads: list[FrameRef] = []
-
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        reads.append(ref)
-        if isinstance(served, DerivedUnread):
-            raise served
-        return {"recipe": None, "warnings": served}
-
-    monkeypatch.setattr("harness.cards.frames.derived.read_derived_manifest", read_manifest)
-    executor = McpExecutor(settings=Settings(), provenance=store)
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=derived["spec_id"],
+        content_version=derived["content_version"],
+        options={},
+        dataset_content_version=derived["content_version"],
+        v2_version=True,
+        derivation={
+            "data_built_at": "2019-05-01T00:00:00Z",
+            "warnings": [
+                {**left_out, "detail": "The step step1 leaves out 3 members of in0."},
+                {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."},
+            ],
+        },
+    )
+    store = InMemoryMaterialisationStore()
+    rows = Frame.build(
+        role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+    )
+    await store.put(FrameRef.model_validate(derived), frame=rows, trace=trace, writer="")
+    set_frame_store(store)
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
-
-    with caplog.at_level(logging.WARNING, logger=summaries.logger.name):
+    try:
         component = await _assembled_component(
-            executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
+            McpExecutor(settings=Settings(), provenance=provenance),
+            reply={"component_id": "cmp_1", "revision": 1},
+            envelope=envelope,
         )
+    finally:
+        set_frame_store(None)
 
     assert component is not None
-    assert [warning["code"] for warning in component["provenance"]["warnings"]] == codes
-    assert reads == [FrameRef.model_validate(derived)]
-    logged = [record for record in caplog.records if derived["spec_id"] in record.getMessage()]
-    assert bool(logged) is isinstance(served, DerivedUnread)
+    assert component["provenance"]["freshness"]["last_refreshed"] == "2019-05-01"
+    assert [warning["message"] for warning in component["provenance"]["warnings"]] == [
+        of_retrieval["message"],
+        "Units differ.",
+        *(warning["message"] for warning in said),
+    ]
 
 
-async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
+async def test_a_card_over_a_retrieval_frame_reads_no_derived_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={"warnings": [_COVERAGE_GAP]},
+        manifest=_warned(retrieval, [_COVERAGE_GAP]),
         **retrieval,
     )
 
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        raise AssertionError(f"read the derived manifest of {ref}")
+    def read_apis() -> None:
+        pytest.fail("a retrieval does not read remote derivation facts")
 
-    monkeypatch.setattr("harness.cards.frames.derived.read_derived_manifest", read_manifest)
+    monkeypatch.setattr(summaries, "data_client", read_apis)
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=retrieval
@@ -2056,12 +1919,12 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
     the turn it drew the retrieval's spec, the one the datasets door serves,
     and not the derived frame's own."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     store = ProvenanceStore()
     conversation = current_conversation_id.get()
     store.put(
         conversation=conversation,
-        manifest={"definition": {"spec_id": retrieval["spec_id"]}, **retrieval},
+        manifest=_retrieved(retrieval),
         **retrieval,
     )
     assert store.alias(
@@ -2088,10 +1951,10 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
 async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> None:
     """A family frame of 461 StatVars filtered to one: the card over the
     derived frame counts the one StatVar its producing step declared, and a
-    card over the retrieval's own frame counts the manifest's 461."""
+    card over the retrieval's own frame counts the 461 its version result states."""
     store, root_envelope, facts = _assembled_summary(drawn=1, resolved=461, series_cut=0)
     root = root_envelope["provenance"]["inputs"][0]
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     linked = store.alias(
         conversation=current_conversation_id.get(),
         sources=[(root["spec_id"], root["content_version"])],
@@ -2117,43 +1980,6 @@ async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> Non
     assert derived_summary["attribution"]["indicator_count"] == 1
     assert derived_summary["attribution"]["label"].endswith(" · 1 indicator(s)")
     assert over_root["fact_summary"]["attribution"]["indicator_count"] == 461
-
-
-async def test_a_card_over_a_summed_family_counts_the_stat_vars_the_sum_added() -> None:
-    """A summed retrieval of 74 StatVars, with the apis service's trace still naming
-    all 80 the definition resolved, and its frame aggregated by period: a
-    card over either frame counts the 74 the sum added, not the one family
-    ref the frame holds or the trace's 80."""
-    store, root_envelope, facts = _assembled_summary(drawn=0, resolved=80, series_cut=0)
-    root = root_envelope["provenance"]["inputs"][0]
-    lineage = store.get(conversation=current_conversation_id.get(), **root)
-    assert lineage is not None
-    lineage[0].manifest["summed_stat_var_count"] = 74
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    root_key = (root["spec_id"], root["content_version"])
-    assert store.alias(
-        conversation=current_conversation_id.get(),
-        sources=[root_key],
-        stat_var_count=1,
-        carried=[root_key],
-        **derived,
-    )
-    executor = McpExecutor(settings=Settings(), provenance=store)
-    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
-
-    over_derived = await _assembled_component(
-        executor,
-        reply=reply,
-        envelope=resolved_revision(
-            "line_chart", component_id="cmp_1", revision=1, frame_ref=derived
-        ),
-    )
-    over_root = await _assembled_component(executor, reply=reply, envelope=root_envelope)
-
-    assert over_derived is not None
-    assert over_root is not None
-    assert over_derived["fact_summary"]["attribution"]["indicator_count"] == 74
-    assert over_root["fact_summary"]["attribution"]["indicator_count"] == 74
 
 
 async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
@@ -2256,6 +2082,57 @@ async def test_the_period_members_reach_the_card_frames_alone(
         [state.components, state.canvas_summary_state(), state.conversation_digest_state()]
     )
     assert not any(f'"{key}"' in held for key in (*_PERIOD_KEYS, STREAM_PERIOD_KEY))
+
+
+@pytest.mark.parametrize(
+    ("stated", "carried"),
+    [
+        (None, False),
+        ([], False),
+        ([{"code": "not_kept", "severity": "warn", "detail": "Not kept."}], True),
+        ({"code": "not_kept"}, False),
+        ([{"code": "not_kept"}, "not_kept"], False),
+    ],
+    ids=["no-member", "empty", "one", "not-a-list", "not-all-objects"],
+)
+async def test_the_component_warnings_ride_the_card_as_the_platform_states_them(
+    stated: object, carried: bool
+) -> None:
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
+    if stated is not None:
+        reply["warnings"] = stated
+
+    component = await _assembled_component(executor, reply=reply, envelope=envelope)
+
+    assert component is not None
+    assert component.get("warnings") == (stated if carried else None)
+
+
+@pytest.mark.parametrize(
+    ("given", "carried"),
+    [
+        ({"description": {"title": "Aid to Kenya", "lead": None}}, True),
+        ({}, False),
+        ({"description": None}, False),
+        ({"description": "Aid to Kenya"}, False),
+    ],
+    ids=["given", "none", "null", "not-an-object"],
+)
+async def test_the_component_description_rides_the_card_as_the_platform_gives_it(
+    given: dict[str, object], carried: bool
+) -> None:
+    """A description that is no object costs the card nothing but the description."""
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **given}
+
+    component = await _assembled_component(executor, reply=reply, envelope=envelope)
+
+    assert component is not None
+    stated = {key: component[key] for key in ("description",) if key in component}
+    assert stated == (given if carried else {})
 
 
 @pytest.mark.parametrize(
@@ -2411,7 +2288,9 @@ def _reporting_data_mcp() -> FastMCP:
         await report(4.0, None, "running")
         return ToolResult(
             content="fetched",
-            structured_content={"definition": {"spec_id": spec_id}, "content_version": "v1"},
+            structured_content=version_result(
+                version_facts(dataset=spec_id, version="cv_" + "1" * 32)
+            ),
         )
 
     return server
@@ -2437,256 +2316,134 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
 
 
 @pytest.mark.parametrize(
-    ("status", "problem", "outcome"),
+    ("answer", "outcome"),
     [
         (
-            503,
-            {"code": "service_unavailable", "constraint_id": "mint_background_declined"},
-            "declined",
+            httpx2.Response(
+                202,
+                json=v2_contract.job("queued"),
+                headers={"location": f"/v2/jobs/{v2_contract.JOB_ID}", "retry-after": "1"},
+            ),
+            "queued",
         ),
-        (503, {"code": "service_unavailable"}, "service_unavailable"),
+        (
+            httpx2.Response(
+                503,
+                json=v2_contract.problem("service_unavailable", detail="busy"),
+                headers={"Content-Type": "application/problem+json", "Retry-After": "1"},
+            ),
+            "service_unavailable",
+        ),
     ],
-    ids=["declined", "unavailable"],
+    ids=["queued", "unavailable"],
 )
-async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
-    monkeypatch: pytest.MonkeyPatch,
-    status: int,
-    problem: dict[str, Any],
-    outcome: str,
+async def test_a_background_get_data_starts_the_build_once_and_waits_for_none(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response, outcome: str
 ) -> None:
-    """Through the real data-mcp to a fake apis: the background call's mint POST
-    carries the admission header and is not retried, apis' decline reads as
-    `declined`, and a run's own `get_data` call sends no header."""
-    posts: list[str | None] = []
+    """Through the real data-mcp to a fake apis: the background call sends the version
+    request once, in the form dfo-apis starts a guest's build on, and a run's own
+    `get_data` call sends the same request and waits for the version."""
+    prefers: list[str | None] = []
+    paths: list[str] = []
 
     def apis(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/datasets", request.url.path
-        posts.append(request.headers.get("X-DFO-Mint-Admission"))
-        body = {"title": "refused", "detail": "busy", "retryable": True, **problem}
-        return httpx2.Response(status, json=body, headers={"Retry-After": "1"})
+        paths.append(request.url.path)
+        prefers.append(request.headers.get("Prefer"))
+        if request.method == "GET":
+            # The run's own call reads the job, which ends failed.
+            failed = v2_contract.problem("not_found")
+            return httpx2.Response(
+                200,
+                json=v2_contract.job("failed", done=True, problem=failed),
+                headers={"Preference-Applied": "wait"},
+            )
+        return answer
 
     _serve(monkeypatch, data_mcp)
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(apis))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(apis, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:
         background = await executor.get_data_in_background({"spec_id": "spec_" + "1" * 32})
-        assert posts == ["background"]
+        assert prefers == [f"wait={versions.GUEST_START_WAIT_S}"]
         await executor(tool="get_data", args={"spec_id": "spec_" + "1" * 32})
     finally:
         client_holder.set_client(None)
 
     assert background == outcome
-    assert set(posts[1:]) == {None}
+    assert paths[:2] == [f"/v2/datasets/spec_{'1' * 32}/versions"] * 2
+    assert prefers[1] != prefers[0]
 
 
 async def _no_sleep(_seconds: float) -> None:
     return None
 
 
-# --- the period note a get_data result carries ------------------------------
-
-_YEAR_COUNTS_MANIFEST = (
-    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
-)
-
-
-@pytest.mark.parametrize("stated", [True, False], ids=["year_counts", "no_year_counts"])
-async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_counts(
-    monkeypatch: pytest.MonkeyPatch, stated: bool
-) -> None:
-    """The mint's `coverage.recent_years` and the noun of its counted
-    dimension pass data-mcp's manifest model, and the executor's result
-    states the note built from them. A mint without the year counts gives a
-    result with no `period_note` key."""
-    minted = json.loads(_YEAR_COUNTS_MANIFEST.read_text())
-    minted["coverage"]["dimensions"][0]["noun"] = {"singular": "provider", "plural": "providers"}
-    if not stated:
-        del minted["coverage"]["recent_years"]
-    server = FastMCP(name="data-mcp")
-
-    @server.tool(name="get_data")
-    async def get_data(spec_id: str) -> ToolResult:
-        return ToolResult(
-            content="fetched",
-            structured_content=Manifest.model_validate(minted).model_dump(mode="json"),
-        )
-
-    _serve(monkeypatch, server)
-    executor = McpExecutor(settings=Settings())
-    outcome = await executor(tool="get_data", args={"spec_id": minted["definition"]["spec_id"]})
-
-    assert outcome["outcome"] == "ok"
-    assert outcome["summary"].startswith("8 observations, 2024")
-    if stated:
-        assert outcome["period_note"] == period_note(minted["coverage"])
-        assert all(
-            stated in outcome["period_note"]
-            for stated in ("2024", "8 providers", "2025", "2 providers")
-        )
-    else:
-        assert "period_note" not in outcome
-
-
 # --- the Activity feed's one-line get_data summary --------------------------
 
-_MINT_MANIFEST = (
-    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_statvar_set_guatemala.json"
-)
+
+def _recorded_result(**coverage: Any) -> dict[str, Any]:
+    """`get_data`'s result over the recorded version (`RECORDED_VERSION`), its coverage
+    changed by `coverage`."""
+    facts = copy.deepcopy(RECORDED_VERSION)
+    facts["coverage"] |= coverage
+    return version_result(facts)
 
 
-def _wire_manifest() -> dict[str, Any]:
-    """The `get_data` structuredContent for the recorded mint response."""
-    return Manifest.model_validate(json.loads(_MINT_MANIFEST.read_text())).model_dump(mode="json")
-
-
-def test_manifest_summary_reads_the_wire_manifests_coverage_and_citation() -> None:
+def test_retrieval_summary_reads_the_versions_coverage_and_citation() -> None:
     assert (
-        manifest_summary(_wire_manifest())
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators"
+        retrieval_summary(_recorded_result()) == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A"
     )
 
 
-def test_manifest_summary_names_the_series_count_when_there_are_several() -> None:
-    manifest = _wire_manifest() | {"series_count": 3}
+def test_retrieval_summary_names_the_series_count_when_there_are_several() -> None:
+    result = _recorded_result()
+    result["version"]["series_total"] = 3
 
     assert (
-        manifest_summary(manifest)
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators \u00b7 3 series"
+        retrieval_summary(result)
+        == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A \u00b7 3 series"
     )
 
 
-def test_manifest_summary_without_a_window_keeps_the_count_and_citation() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {**manifest["coverage"], "window": None}
-
-    assert manifest_summary(manifest) == "15 observations \u00b7 WorldDevelopmentIndicators"
-
-
-def test_manifest_summary_collapses_a_single_year_window() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {
-        **manifest["coverage"],
-        "window": {"kind": "range", "start_year": 2015, "end_year": 2015},
-    }
-
-    assert manifest_summary(manifest).startswith("15 observations, 2015 \u00b7")
+def test_retrieval_summary_without_years_keeps_the_count_and_citation() -> None:
+    assert retrieval_summary(_recorded_result(**{"from": None, "to": None})) == (
+        "3 observations \u00b7 OECD DAC2A"
+    )
 
 
-def test_manifest_summary_without_a_citation_keeps_the_count_and_window() -> None:
-    manifest = _wire_manifest()
-    del manifest["citation"]
+def test_retrieval_summary_collapses_a_single_year() -> None:
+    summary = retrieval_summary(_recorded_result(**{"from": 2021, "to": 2021}))
 
-    assert manifest_summary(manifest) == "15 observations, 2010\u20132024"
-
-
-def test_manifest_summary_is_none_when_the_manifest_carries_nothing_to_say() -> None:
-    assert manifest_summary({}) is None
+    assert summary is not None
+    assert summary.startswith("3 observations, 2021 \u00b7")
 
 
-# --- a `search` success carries its envelope in `_meta`. --------------------------
+def test_retrieval_summary_without_a_citation_keeps_the_count_and_years() -> None:
+    result = _recorded_result()
+    result["version"]["citation"] = []
+
+    assert retrieval_summary(result) == "3 observations, 2020\u20132022"
+
+
+@pytest.mark.parametrize("body", [{}, {"definition": {"spec_id": "spec_" + "1" * 32}}])
+def test_retrieval_summary_refuses_a_body_that_is_not_a_version_result(
+    body: dict[str, Any],
+) -> None:
+    with pytest.raises(RetrievedError):
+        retrieval_summary(body)
+
+
+# --- a `search` success carries route 4's answer in `_meta`. ----------------------
 # `structuredContent` is the small answer a host may show a model, and the
 # resolver never reads it.
 
-_SEARCH_FIXTURES = (
-    "resolve_population_guatemala",
-    "resolve_gdp_per_capita_guatemala",
-    "resolve_health_spending_broad",
-)
-_DATA_MCP_FIXTURES = Path(__file__).parents[4] / "data-mcp" / "tests" / "fixtures"
 
-
-def _search_success(envelope: dict[str, Any]) -> SimpleNamespace:
-    return SimpleNamespace(
-        is_error=False,
-        structured_content=render_answer(envelope),
-        content=[],
-        meta={SEARCH_ENVELOPE_META_KEY: envelope},
-    )
-
-
-@pytest.mark.parametrize("fixture", _SEARCH_FIXTURES)
-async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
-    fixture: str,
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """The digest and the whole `spec` block the planner receives are the ones
-    the envelope alone determines, whatever `structuredContent` holds."""
-    envelope = json.loads((_DATA_MCP_FIXTURES / "definitions" / f"{fixture}.json").read_text())
-    scripted_presentation_client([_search_success(envelope)])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(parts=[{"variable": "x"}])
-
-    expected = graph_envelope(envelope)
-    expected["spec_block"] = envelope["parts"][0]["spec"]
-    for part, summary in zip(envelope["parts"], expected["part_digests"], strict=True):
-        summary["spec_block"] = part.get("spec") if summary["status"] == "definite" else None
-        summary["candidate_blocks"] = {
-            spec["spec_id"]: spec for spec in (part.get("candidates") or {}).get("specs") or []
-        }
-    assert digest == expected
-    assert all("spec_block" in summary for summary in digest["part_digests"])
-
-
-async def test_the_resolver_puts_each_parts_block_and_skills_on_the_digest(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """A three-part envelope: the definite part's own block rides on its
-    digest, a candidates part and a `no_data` part carry none, each carries
-    the blocks of the series it offers (a `no_data` part's nearest real
-    series, which `fetch` and a pin read), and the envelope's `skills` map
-    reaches the digest as `graph_envelope`'s
-    `{"id", "description"}` list."""
-    first = json.loads(
-        (_DATA_MCP_FIXTURES / "definitions" / f"{_SEARCH_FIXTURES[0]}.json").read_text()
-    )
-    definite = first["parts"][0]
-    candidates = {
-        "variable_text": "GDP",
-        "status": "candidates",
-        # A skill reaches the digest only where a spec the result shows names it.
-        "candidates": {
-            "specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {"skills": ["oda-measures"]}}]
-        },
-    }
-    nearest = {"spec_id": "spec_" + "d" * 32, "resolved": {}}
-    no_data = {
-        "variable_text": "net flows",
-        "status": "no_data",
-        "no_data": {"reason": "no_observations", "nearest_real": [nearest]},
-    }
-    envelope = {
-        **first,
-        "kind": "resolution",
-        "parts": [definite, candidates, no_data],
-        "skills": {"oda-measures": {"name": "ODA measures", "description": "What counts."}},
-    }
-    scripted_presentation_client([_search_success(envelope)])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(
-        parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
-    )
-
-    assert [part["status"] for part in digest["part_digests"]] == [
-        "definite",
-        "candidates",
-        "no_data",
-    ]
-    assert digest["part_digests"][0]["spec_block"] == definite["spec"]
-    assert digest["part_digests"][1]["spec_block"] is None
-    assert digest["part_digests"][1]["candidate_blocks"] == {
-        "spec_" + "c" * 32: candidates["candidates"]["specs"][0]
-    }
-    assert digest["part_digests"][2]["spec_block"] is None
-    assert digest["part_digests"][2]["candidate_blocks"] == {nearest["spec_id"]: nearest}
-    assert digest["skills"] == [{"id": "oda-measures", "description": "What counts."}]
-    assert digest["spec_block"] == definite["spec"]
-
-
-async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
+async def test_the_resolver_refuses_a_search_success_that_carries_no_answer(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     only_the_answer = SimpleNamespace(
@@ -2698,7 +2455,7 @@ async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
     scripted_presentation_client([only_the_answer])
     resolver = McpResolver(settings=Settings())
 
-    with pytest.raises(ResolverError, match="no envelope"):
+    with pytest.raises(ResolverError, match="carried no answer"):
         await resolver(parts=[{"variable": "x"}])
 
 
@@ -2746,15 +2503,12 @@ def _presentation_refusal(
 async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    # A frame minted with extra columns is held under a content_version of its own,
-    # which `get_data` states as `frame_ref` beside the manifest. The result names the
-    # manifest's own pair, which apis serves to describe_frame and charts.
-    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_typed"}
-    manifest = {
-        "definition": {"spec_id": "spec_" + "1" * 32},
-        "content_version": "cv_1",
-        "frame_ref": frame_ref,
-    }
+    # A frame read with its places' types is held under a content_version of its own,
+    # which `get_data` states as `frame_ref` beside the version. The result names the
+    # version's own pair, which apis serves to describe_frame and charts.
+    version = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    frame_ref = {"spec_id": version["spec_id"], "content_version": "cv_" + "2" * 32}
+    manifest = _cited(version, "World Bank") | {"frame_ref": frame_ref}
     client = scripted_presentation_client(
         [_data_refusal("retry_after_delay"), _tool_result(manifest)]
     )
@@ -2767,7 +2521,7 @@ async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     )
 
     assert result["outcome"] == "ok"
-    assert result["frame_refs"] == [{"spec_id": "spec_" + "1" * 32, "content_version": "cv_1"}]
+    assert result["frame_refs"] == [version]
     assert client.calls == ["get_data", "get_data"]
     (delay,) = sleeps.delays
     # At least the named 2s, and at most twice it.
@@ -2789,7 +2543,9 @@ async def test_the_executor_retries_a_write_refused_by_the_row_budget(
         ]
     )
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     sleeps = _Sleeps()
     executor = McpExecutor(
         settings=Settings(), provenance=store, sleep=sleeps, jitter=random.Random(7).uniform
@@ -2901,9 +2657,9 @@ async def test_the_executor_retries_only_within_the_tools_own_call_deadline(
     monkeypatch: pytest.MonkeyPatch, call_seconds: float, calls: int
 ) -> None:
     clock = FakeClock()
-    manifest = {"definition": {"spec_id": "spec_" + "1" * 32}, "content_version": "cv_1"}
+    result = version_result(version_facts(dataset="spec_" + "1" * 32, version="cv_" + "1" * 32))
     client = _SlowRefusalClient(
-        [_data_refusal("retry_after_delay"), _tool_result(manifest)],
+        [_data_refusal("retry_after_delay"), _tool_result(result)],
         clock=clock,
         seconds=call_seconds,
     )
@@ -2979,52 +2735,6 @@ async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
     assert events[-1] == ("dfo.tool_result", {"tool": "get_data", "outcome": "timeout"})
 
 
-async def test_a_retry_cut_off_after_its_result_is_recorded_adds_no_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The retry's `ok` is recorded when its result arrives. A deadline that
-    expires while the manifest is still being read discards the outcome but
-    leaves that one observation, so the call adds no `timeout` and the turn
-    hears no fetched spec from it."""
-    events: list[tuple[str, dict[str, Any]]] = []
-    monkeypatch.setattr(
-        surface_module,
-        "record_event",
-        lambda name, *, level, metadata: events.append((name, dict(metadata))),
-    )
-
-    async def hang(_content: Any) -> Any:
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(mcp_client_module, "manifest_with_stat_vars", hang)
-    clock = FakeClock()
-    spec_id = "spec_" + "1" * 32
-    ok = SimpleNamespace(
-        is_error=False, structured_content={"spec_id": spec_id}, content=[], meta=None
-    )
-    client = _ScriptedMcpClient([_data_refusal("retry_after_delay"), ok])
-    _answer_with(monkeypatch, client)
-
-    async def wait(seconds: float) -> None:
-        clock.now = 180.0 - 0.05
-
-    executor = McpExecutor(
-        settings=Settings(), sleep=wait, jitter=random.Random(7).uniform, clock=clock
-    )
-    uses: list[tuple[str, str]] = []
-    token = current_spec_uses.set(lambda use, spec: uses.append((use, spec)))
-    try:
-        result = await asyncio.wait_for(
-            executor(tool="get_data", args={"spec_id": spec_id}), timeout=5
-        )
-    finally:
-        current_spec_uses.reset(token)
-
-    assert result["outcome"] == "refusal"
-    assert [metadata["outcome"] for _, metadata in events] == ["refusal", "ok"]
-    assert uses == []
-
-
 async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not_the_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3058,27 +2768,19 @@ async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not
 async def test_a_retrieval_with_no_observations_reports_its_row_count_and_warnings(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """apis serves a mint whose places or window hold nothing as 200 with zero rows
-    and an `empty_result` warning; the outcome carries both, so a caller can tell it
-    from data."""
-    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    """A version whose rows are none states zero rows and an `empty_result` warning;
+    the outcome carries both, so a caller can tell it from data."""
+    spec_id = "spec_" + "1" * 32
     warning = {
         "code": "empty_result",
         "severity": "warn",
-        "message": "The materialised frame holds zero observations.",
+        "detail": "The version holds zero observations.",
     }
-    result = {
-        "definition": {"spec_id": frame_ref["spec_id"]},
-        "content_version": frame_ref["content_version"],
-        "coverage": {"rows": 0, "dimensions": []},
-        "warnings": [warning],
-        "trace": {},
-        "frame_ref": frame_ref,
-    }
-    scripted_presentation_client([_tool_result(result)])
+    facts = version_facts(dataset=spec_id, version="cv_" + "1" * 32, rows=0, warnings=[warning])
+    scripted_presentation_client([_tool_result(version_result(facts))])
 
     outcome = await McpExecutor(settings=Settings(), provenance=ProvenanceStore())(
-        tool="get_data", args={"spec_id": frame_ref["spec_id"]}
+        tool="get_data", args={"spec_id": spec_id}
     )
 
     assert outcome["outcome"] == "ok"
@@ -3171,7 +2873,7 @@ _PARITY_TOKEN = "parity-token"
 _PARITY_TURN = "tr_" + "4" * 16
 _PARITY_CONVERSATION = "user-1/conv-mcp-client-parity"
 _PARITY_SPEC = "spec_" + "4" * 32
-_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_1"}
+_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_" + "1" * 32}
 _PARITY_WRITE_TOKEN = "wt_" + "4" * 32
 
 
@@ -3203,27 +2905,20 @@ class _ChildSees(Middleware):
             "views": tools._view_support(ctx),
         }
         self.seen.append(seen)
-        if name == "get_data" and seen["admission"] is None:
-            update = PollUpdate(operation_id="op", status="running", elapsed_s=4.0, poll_attempts=1)
-            await get_data_tool._report_progress(ctx)(update)
         return _parity_answer(name, seen)
 
 
 def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
     """What the scripted child answers `tool` with."""
     if tool == "search":
-        envelope = json.loads(
-            (_DATA_MCP_FIXTURES / "definitions" / "resolve_population_guatemala.json").read_text()
-        )
-        return ToolResult(
-            structured_content=render_answer(envelope), meta={SEARCH_ENVELOPE_META_KEY: envelope}
-        )
+        answer = json.loads(_V2_ANSWER.read_text())
+        return ToolResult(structured_content={}, meta={SEARCH_ANSWER_META_KEY: answer})
     if tool == "get_data":
         if seen["admission"] is not None:
-            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
-            return ToolResult(content="posted", structured_content=outcome)
-        manifest = {"definition": {"spec_id": _PARITY_SPEC}, "content_version": "cv_1"}
-        return ToolResult(content="fetched", structured_content=manifest)
+            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"}
+            return ToolResult(content="queued", structured_content=outcome)
+        facts = version_facts(dataset=_PARITY_SPEC, version=_PARITY_FRAME["content_version"])
+        return ToolResult(content="fetched", structured_content=version_result(facts))
     revise = "component_id" in seen["arguments"]
     revision = 2 if revise else 1
     body: dict[str, Any] = {"component_id": "cmp_1", "revision": revision, "fact_summary": {}}
@@ -3276,7 +2971,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     and a card's create and revise, runs on the composed app's real children. Each
     child reads the caller, turn, harness mark, Langfuse session, search context,
     mint admission, writer and view support the call carries, and the caller gets
-    the results and progress."""
+    the results."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
     monkeypatch.setattr(resolver_, "_child_server", _real_child)
     settings = Settings(mcp_api_token=_PARITY_TOKEN)
@@ -3294,7 +2989,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     recorder = _ChildSees()
     heard: list[ProgressReport] = []
 
-    async with running_lifespan(app):
+    async with running_lifespan(app), _timing_for_writes(monkeypatch):
         current_conversation_id.set(_PARITY_CONVERSATION)
         current_turn_id.set(_PARITY_TURN)
         servers = (data_mcp, presentation_mcp_server.mcp)
@@ -3343,9 +3038,9 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     assert (fetch["admission"], mint["admission"]) == (None, "background")
     assert create["writer"] == Caller.FIRST_PARTY
     assert create["arguments"]["include_projection"] == "none"
-    assert [report.message for report in heard] == ["Preparing the dataset (in progress, 4s)"]
+    assert heard == []
     assert fetched["outcome"] == "ok"
-    assert minted == "posted"
+    assert minted == "queued"
     assert created["outcome"] == "ok"
     assert created[WRITE_TOKEN_KEY] == _PARITY_WRITE_TOKEN
     assert revise["arguments"]["write_token"] == _PARITY_WRITE_TOKEN
@@ -3479,7 +3174,7 @@ async def _classified_call(
         )
         added: Middleware | None = None
         if kind == "tool-raises" and child == "data":
-            patch.setattr(search_tool, "get_client", _raising_tool)
+            patch.setattr(answer_route, "get_client", _raising_tool)
         elif kind == "tool-raises":
             # Tests start presentation-mcp with no platform, so it mounts no tools.
             presentation_mcp_server.mcp.tool(name="describe_frame")(_raising_describe_frame)

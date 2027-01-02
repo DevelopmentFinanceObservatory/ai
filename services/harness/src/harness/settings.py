@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
+from common.mcp.refusal import LONGEST_TURN_S
 from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
@@ -90,14 +91,6 @@ DIGEST_HISTORY = HistorySettings.model_construct(
 )
 
 
-# How long after its deadline `harness.studio.refresh` cancels a refresh, and how
-# long the website waits for one. A refresh answers by its deadline plus the
-# grace, so the largest deadline accepted is the caller's timeout less the grace.
-LIVE_REFRESH_HARD_STOP_GRACE_S = 8.0
-LIVE_REFRESH_CALLER_TIMEOUT_S = 60.0
-LIVE_REFRESH_DEADLINE_MAX_S = LIVE_REFRESH_CALLER_TIMEOUT_S - LIVE_REFRESH_HARD_STOP_GRACE_S
-
-
 def normalise_thinking_level(
     cls: type[BaseServiceSettings], value: object, info: ValidationInfo
 ) -> object:
@@ -113,8 +106,10 @@ class Settings(BaseServiceSettings):
     """Config for the harness agentic-loop service.
 
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
-    stated-scope reader (`harness.wiring.build_stated_scope_reader`) and the live
-    refresh (`harness.studio.refresh.build_live_refresh`) call.
+    stated-scope reader (`harness.wiring.build_stated_scope_reader`) calls. The reader
+    uses the publish grant (`DATASETS_FIRST_PARTY_PRINCIPAL`) on
+    `POST /internal/search/stated-scope` with `V2_GRAPH_ENABLED`, and on the public
+    `/api/search/stated-scope-read` route with the switch off.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set
@@ -164,17 +159,14 @@ class Settings(BaseServiceSettings):
     (`harness.public_mcp.server.admission.AdmissionCost`). Initialize,
     `tools/list`, resource reads and pings do not draw on it. It is one bucket
     for every caller, a service-wide ceiling on spend.
-    A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
-    would let one client pass the limit by changing a header. Every caller
-    therefore shares, and can exhaust, one limit. A tool call over it refuses
+    A holder of `MCP_API_TOKEN` can name any caller, so no limit per caller
+    replaces it. The website names each client's own, and one named caller
+    draws at most half of the bucket. A tool call over either refuses
     `rate_limited`. `search` spends a Gemini call in apis on every request,
     which is what the bucket protects. The
     defaults, 20 a second with a burst of 60, are the values production runs,
     where about one outside tool call in 900 refuses `rate_limited`, from this
-    bucket or the in-flight cap. The apis mint slots outside `get_data` calls
-    can hold are capped in data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
-    (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
-    mint until apis has stopped running it. None of these limits applies
+    bucket or the in-flight cap. None of these limits applies
     to Studio's in-process calls.
 
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the
@@ -193,35 +185,10 @@ class Settings(BaseServiceSettings):
     calls in flight wait on dfo-apis, so the cap bounds open upstream connections
     and the work queued on the event loop.
 
-    `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the bearer
-    `POST /api/studio/refresh` takes (`harness.studio.refresh`), and the principal
-    this service presents to apis' frame refresh and render routes. Unset or
-    blank, the route refuses every caller. It must differ from
-    `studio_api_token`: the studio routes refuse it, so one value for both would
-    close them.
-
-    `live_refresh_deadline_s` is how long one refresh has before its replay
-    starts no new mint, verb, or publish. The run is cancelled
-    `LIVE_REFRESH_HARD_STOP_GRACE_S` (8 s) later and answers `pending`, so no
-    request runs past 53 s at the default of 45. The website gives the call
-    `LIVE_REFRESH_CALLER_TIMEOUT_S` (60 s), which leaves it 7 s to receive that
-    answer. A value above `LIVE_REFRESH_DEADLINE_MAX_S` (52, the caller's timeout
-    less the grace) is refused: its hard stop would fall after the website had
-    given up, so the `pending` answer would reach nobody. A root mint needs about
-    25 s of the deadline left to start (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`),
-    and the reads before the replay take a few seconds, so a value under 30 never
-    mints a root and is refused.
-
-    `live_refresh_requests_per_s`, `live_refresh_burst`, and
-    `live_refresh_max_in_flight` are the refresh route's own token bucket and
-    in-flight cap, per instance, apart from the combined server's, so neither
-    kind of traffic uses up the other's allowance. A request over either answers
-    `pending` with a wait. The burst of 20 is one live canvas, which holds at
-    most 20 data cards and asks for all of them as it opens. The rate is 2 a
-    second because the website asks about a card once in 300 s whatever the
-    traffic, so only a `pending` poll repeats sooner. The cap is 8, half the
-    combined server's default of 16, since a refresh that replays holds its slot for up
-    to 53 s against a tool call's 45.
+    `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the
+    principal this service presents to apis' frame refresh and `/internal/` routes. It
+    must differ from `studio_api_token`, which the frontend's proxy holds and which opens
+    the studio routes alone.
 
     The `turn_*`, `model_first_chunk_s` and `studio_fallback_model` fields
     bound one request (one POST
@@ -313,22 +280,18 @@ class Settings(BaseServiceSettings):
     early_load: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
+    # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
+    datasets_first_party_principal: str | None = None
     # The combined server's limits for outside callers; see the class docstring.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)
     combined_mcp_max_in_flight: int = Field(default=16, ge=1)
-    # The refresh route's credential, deadline, and limits; see the class docstring.
+    # The principal of apis' first-party reads; see the class docstring.
     live_refresh_principal: str | None = None
-    live_refresh_deadline_s: float = Field(
-        default=45.0, ge=30.0, le=LIVE_REFRESH_DEADLINE_MAX_S, allow_inf_nan=False
-    )
-    live_refresh_requests_per_s: float = Field(default=2.0, gt=0, allow_inf_nan=False)
-    live_refresh_burst: int = Field(default=20, ge=1)
-    live_refresh_max_in_flight: int = Field(default=8, ge=1)
     # One request's model-call bounds; see the class docstring.
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)
-    turn_wall_s: float = Field(default=600.0, gt=0, allow_inf_nan=False)
+    turn_wall_s: float = Field(default=LONGEST_TURN_S, gt=0, allow_inf_nan=False)
     model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     studio_fallback_model: str | None = "gemini-3.8-flash"
     # The model that writes a session's title (`STUDIO_TITLE_MODEL`). Blank writes
@@ -388,15 +351,15 @@ class Settings(BaseServiceSettings):
         return value
 
     @model_validator(mode="after")
-    def _refuse_one_value_for_both_studio_credentials(self) -> Settings:
+    def _refuse_one_value_for_both_credentials(self) -> Settings:
         if (
             self.live_refresh_principal is not None
             and self.live_refresh_principal == self.studio_api_token
         ):
             raise ValueError(
                 "LIVE_REFRESH_PRINCIPAL and STUDIO_API_TOKEN hold the same value. The "
-                "studio routes refuse the live-refresh principal (harness.studio.auth), so "
-                "they would refuse every caller: set two different secrets."
+                "first opens dfo-apis' internal routes and the second the studio routes: set "
+                "two different secrets."
             )
         return self
 

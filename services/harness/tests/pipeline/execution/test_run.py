@@ -12,35 +12,36 @@ from __future__ import annotations
 
 import asyncio
 import random
-import ssl
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Any, override
 
 import harness.pipeline.execution.run as executor_run
-import httpx2
-import pyarrow as pa
 import pytest
+from analysis_mcp.derive.refusals import refusal_of_problem
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from common.apis.v2_problem import V2Problem, v2_problem
+from common.apis.versions import FileUnread
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
-from data_mcp.frames import stat_var_list
-from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
-from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
-from data_mcp.get_data.manifest import strip_manifest
-from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.errors import UpstreamError
+from common.service.caller import set_supplied_end_caller
+from data_mcp.refusals import refusal as data_refusals
+from data_mcp.upstream.errors import UpstreamError, v2_upstream_error
 from data_mcp.upstream.graph_wire import CodeNode, NotHeldEntry, OrganisationNode, OtherNode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.execute import _replan_refusal
-from harness.graph.nodes.plan_done import StepSummary, _hand_back_text, _user_sentence
+from harness.graph.nodes.plan_done import (
+    StepSummary,
+    _after_stop,
+    _hand_back_text,
+    _user_sentence,
+)
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.artifacts import read_retrieval
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     MAX_ATTEMPTS_PER_STEP,
@@ -79,10 +80,14 @@ from harness.pipeline.execution.records import (
 from harness.pipeline.execution.run import _series_labels
 from harness.pipeline.execution.statistics import (
     StatisticsUnreachableError,
-    StatisticsUnusableError,
     default_fetch_series_stats,
+    default_label_refs,
+)
+from harness.pipeline.execution.statistics import (
+    frame_series_statistics as _frame_series_statistics,
 )
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -126,7 +131,6 @@ from .conftest import (
     ScriptedSurface,
     ok,
     refusal,
-    runner_refused,
     with_raw_schema_pins,
 )
 
@@ -179,11 +183,8 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert isinstance(outcome, Accepted), outcome
     assert outcome.revision == plan_revision(plan)
     (get_data_call, aggregate_call) = surface.calls
-    assert get_data_call == (
-        "get_data",
-        {"spec_id": SPEC_KENYA, "without_party_totals": True},
-    )
-    # The binding resolved to the frame get_data's manifest named.
+    assert get_data_call == ("get_data", {"spec_id": SPEC_KENYA})
+    # The binding resolved to the frame get_data's version result named.
     assert aggregate_call[1]["frame_ref"] == {
         "spec_id": SPEC_KENYA,
         "content_version": "cv_" + "1" * 32,
@@ -191,7 +192,7 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert aggregate_call[1]["aggregation"] == "sum"
     assert [step.step_id for step in outcome.steps] == ["debt", "totals"]
     assert outcome.results["totals"].spec_id == RESULT_FRAME["spec_id"]
-    # `get_data`'s structured result is a `Manifest`, which carries no `rows`
+    # `get_data`'s structured result is a version result, which carries no `rows`
     # field of its own kind; `aggregate`'s does, read off `RESULT_FRAME`.
     assert outcome.steps[0].row_count is None
     assert outcome.steps[1].row_count == RESULT_FRAME["rows"]
@@ -200,8 +201,9 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert evidence.frame_ref.spec_id == SPEC_KENYA
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.citation.startswith("World Bank")
-    # The source's unit states a currency and no price basis, so the run
-    # records that as the one thing it could not confirm.
+    # The version's dataset is the approved one, which proves its membership, and the
+    # source's unit states a currency and no price basis: the run records the basis as
+    # what it could not confirm.
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
 
 
@@ -808,7 +810,6 @@ def short_budget(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolCapability, ...]:
     monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 0.05)
     return tuple(
         c.model_copy(update={"call_timeout_s": 0.05}) if c.tool.name == "get_data" else c
         for c in CAPABILITIES
@@ -872,7 +873,7 @@ async def test_a_slow_attempt_record_spends_none_of_the_step_budget(
         current_spec_uses.reset(token)
 
     assert isinstance(outcome, Accepted), outcome
-    assert uses == [("fetched", manifest()["definition"]["spec_id"])]
+    assert uses == [("fetched", manifest()["version"]["dataset"]["id"])]
 
 
 async def test_a_statistics_fetch_that_never_answers_stops_at_its_step_budget(
@@ -909,52 +910,28 @@ async def test_a_statistics_fetch_that_never_answers_stops_at_its_step_budget(
     assert uses == []
 
 
-async def test_a_slow_statistics_fetch_stops_the_step_as_transient_before_its_budget_runs_out(
-    approved_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    short_budget: tuple[ToolCapability, ...],
-    monkeypatch: pytest.MonkeyPatch,
+async def test_statistics_that_cannot_be_read_this_time_stop_the_step_as_transient(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """`default_fetch_series_stats` gives `fetch_series_statistics_table` a deadline built off
-    what is left of the step budget, capped at `EVIDENCE_ALLOWANCE_S`; a fetch that outlives
-    it raises `TimeoutError` the way the real one does once its own internal
-    `asyncio.timeout` expires. That is a failed transport, which a later try can get past,
-    so the step stops `transport_failed` with the fetch's own detail rather than as a
-    requirement the data does not meet.
+    """A read of the frame's statistics a later try can get past is a failed transport, so
+    the step stops `transport_failed` with the read's own detail rather than as a
+    requirement the data does not meet."""
 
-    `EVIDENCE_DEADLINE_MARGIN_S` is shrunk to fit `short_budget`'s millisecond scale --
-    production's 1s margin would swallow the whole 50ms evidence allowance and refuse before
-    the fetch ever starts, which would not tell `default_fetch_series_stats`'s own deadline
-    apart from a deadline of zero.
-    """
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_DEADLINE_MARGIN_S", 0.01)
-    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_DEADLINE_MARGIN_S", 0.01)
+    async def unreachable(_retrieved: Any) -> None:
+        raise StatisticsUnreachableError("the frame store did not answer")
 
-    async def slow_fetch_series_statistics(*, deadline: Any, **_kwargs: Any) -> None:
-        async with asyncio.timeout(deadline.remaining() if deadline is not None else None):
-            await asyncio.Event().wait()
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table",
-        slow_fetch_series_statistics,
-    )
-
-    outcome = await asyncio.wait_for(
-        _run(
-            approved_plan(),
-            surface=_surface(real_schemas, manifest()),
-            sleep=_Sleeps(),
-            capabilities=short_budget,
-        ),
-        timeout=5,
+    outcome = await _run(
+        approved_plan(),
+        surface=_surface(real_schemas, manifest()),
+        sleep=_Sleeps(),
+        fetch_series_stats=unreachable,
     )
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
     assert stop_cause(outcome) is StopCause.TRANSIENT
     assert outcome.step_id == "debt"
-    assert "statistics artifact" in outcome.detail
+    assert outcome.detail == "the frame store did not answer"
     assert outcome.issues == ()
 
 
@@ -1001,50 +978,129 @@ async def test_a_definition_no_longer_held_sends_the_requirement_back_to_discove
     assert len(surface.calls) == 1
 
 
-async def test_a_runner_upstream_version_change_on_an_analysis_step_is_posted_once_more(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    """The runner answers `upstream_version_changed` when a root read at its newest
-    version met an upstream refresh mid-load. No `EvidenceBinding` names the aggregate
-    step, so there is nothing to rediscover; the same tree posted again reads the
-    refreshed version, so the step is called once more, at once."""
-    refused = await runner_refused(
-        status=503, code="upstream_version_changed", title="Upstream Version Changed"
+def _refused_by(tool: str, body: Mapping[str, Any]) -> ToolCallResult:
+    """What `tool` answers when dfo-apis refuses its call with the `/v2` problem `body`."""
+    problem = v2_problem({"type": "about:blank", **body})
+    assert isinstance(problem, V2Problem)
+    served = (
+        data_refusals.to_tool_result(
+            data_refusals.from_upstream_error(v2_upstream_error(problem, body=b""), tool=tool)
+        )
+        if tool == "get_data"
+        else to_tool_result(refusal_of_problem(problem, words=None))
     )
-    surface = _surface(real_schemas, manifest(), aggregate=[refused, ok(RESULT_FRAME)])
-    sleeps = _Sleeps()
-
-    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
-
-    assert isinstance(outcome, Accepted), outcome
-    first, second = [arguments for tool, arguments in surface.calls if tool == "aggregate"]
-    assert first == second
-    assert sleeps.delays == [0.0]
+    return ToolCallResult(is_error=True, structured_content=served.structured_content)
 
 
-async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+_BUILDS_SPENT = "has used today's allowance of new calculations and data builds"
+_STARTS_AGAIN = "starts again at 00:00 UTC, in about 22 hours."
+
+
+@pytest.mark.parametrize("tool", ["get_data", "aggregate"])
+@pytest.mark.parametrize(
+    ("caller", "allowance", "told", "signs_in"),
+    [
+        ("ip:" + "1" * 32, "build", f"Your network {_BUILDS_SPENT}, which {_STARTS_AGAIN}", True),
+        (
+            "user:" + "1" * 32,
+            "build",
+            f"Your account {_BUILDS_SPENT}, which {_STARTS_AGAIN}",
+            False,
+        ),
+        (
+            None,
+            "build",
+            f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
+            False,
+        ),
+        (
+            "ip:" + "1" * 32,
+            "model_spend",
+            "The amount set for new questions in words is used up, and they can be asked again "
+            "later, in about 22 hours.",
+            True,
+        ),
+        (
+            "ip:" + "1" * 32,
+            "read-heavy",
+            f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
+            True,
+        ),
+    ],
+    ids=["guest", "signed-in", "unnamed", "model-spend", "reads"],
+)
+async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_it_returns(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    tool: str,
+    caller: str | None,
+    allowance: str,
+    told: str,
+    signs_in: bool,
 ) -> None:
-    """dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
-    Retry-After, which only an operator's step outlasts, so no wait comes first."""
-    refused = await runner_refused(
-        status=503, code="recipe_not_migrated", title="Recipe Not Migrated", retry_after=3600
+    set_supplied_end_caller(caller)
+    refused = _refused_by(
+        tool,
+        {
+            "status": 429,
+            "code": "allowance_exhausted",
+            "action": "retry",
+            "retry_after": 76523,
+            "detail": "this caller has used today's build allowance of 200",
+            "params": {"allowance": allowance},
+        },
     )
-    assert (refused.structured_content or {})["retry_after_s"] == 3600
-    surface = _surface(real_schemas, manifest(), aggregate=[refused])
+    # What the agent reads when it makes the call itself.
+    assert told in (refused.structured_content or {})["message"]
+    answers = {"get_data": [ok(manifest())]} | {tool: [refused]}
+    surface = _surface(real_schemas, manifest(), **answers)
     sleeps = _Sleeps()
 
     outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
 
     assert isinstance(outcome, Refused), outcome
-    assert [tool for tool, _ in surface.calls] == ["get_data", "aggregate"]
+    assert [called for called, _ in surface.calls].count(tool) == 1
     assert sleeps.delays == []
-    assert _user_sentence(failed_step(outcome)) == failure_sentence(
-        "recipe_not_migrated", "retry_after_delay"
+    failed = failed_step(outcome)
+    assert failed["code"] == "allowance_exhausted"
+    assert _user_sentence(failed) == told
+    # The agent reads the reader's sentence and starts no other plan or fetch. `ctx` is
+    # read only to give the plan call back.
+    after, given_back = _after_stop(None, failed, None)  # type: ignore[arg-type]
+    assert not given_back
+    assert "No other plan, fetch or calculation" in after
+    assert told in after
+    assert ("Signing in" in after) is signs_in
+
+
+@pytest.mark.parametrize("tool", ["get_data", "aggregate"])
+def test_a_build_too_large_for_a_guest_reads_as_one_to_narrow_or_sign_in_for(tool: str) -> None:
+    refused = _refused_by(
+        tool,
+        {
+            "status": 401,
+            "code": "unauthenticated",
+            "action": "fix",
+            "cause": "build_over_anonymous_cap",
+            "params": {"rows_estimated": 1_200_000, "cap": 300_000},
+            "detail": "The build needs about 1,200,000 rows, over the 300,000 that a caller "
+            "who is not signed in may build. Sign in, or post a narrower definition.",
+            "next": [
+                {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+            ],
+        },
+    ).structured_content
+    assert refused is not None
+
+    assert refused["retry_mode"] == "correct_and_retry"
+    assert failure_sentence(refused["code"], refused["retry_mode"], refused["fix"]) == (
+        "That asks for more data than a visitor without an account can fetch, so sign in, or "
+        "ask about fewer places or years."
     )
 
 
-async def _definition_not_held() -> ToolCallResult:
+def _definition_not_held() -> ToolCallResult:
     return refusal(
         "definition_not_held",
         "correct_and_retry",
@@ -1053,31 +1109,21 @@ async def _definition_not_held() -> ToolCallResult:
     )
 
 
-@pytest.mark.parametrize(
-    ("answer", "calls"),
-    [
-        pytest.param(
-            partial(
-                runner_refused,
-                status=503,
-                code="upstream_version_changed",
-                title="Upstream Version Changed",
-            ),
-            2,
-            id="upstream-version-changed-twice",
-        ),
-        # A code a second call cannot get past stops at the first refusal.
-        pytest.param(_definition_not_held, 1, id="definition-not-held"),
-    ],
-)
 async def test_a_rediscovery_on_a_step_bound_to_no_evidence_stops_with_the_refusals_message(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    await _assert_rediscovery_stops(
+        approved_plan, manifest, real_schemas, _definition_not_held(), 1
+    )
+
+
+async def _assert_rediscovery_stops(
     approved_plan: PlanFactory,
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
-    answer: Callable[[], Awaitable[ToolCallResult]],
+    result: ToolCallResult,
     calls: int,
 ) -> None:
-    result = await answer()
     surface = _surface(real_schemas, manifest(), aggregate=[result])
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
@@ -1218,12 +1264,11 @@ async def test_an_unexpected_exception_in_one_step_waits_for_its_wave_before_pro
 async def test_a_retrieval_reminted_under_another_id_is_still_checked_against_its_source(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    # `get_data` may answer under a new spec_id; the approved source is found
-    # by the id the step was compiled to call with, and its identity check
-    # still runs.
+    # `get_data` may answer with a version of another dataset; the approved source is
+    # found by the id the step was compiled to call with, and the drift check compares
+    # the version's dataset with it.
     reminted = manifest()
-    reminted["definition"]["spec_id"] = "spec_" + "e" * 32
-    reminted["definition"]["identity"] = {"stat_var": "SomethingElse"}
+    reminted["version"]["dataset"] = {"id": "spec_" + "e" * 32}
     surface = _surface(real_schemas, reminted)
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
@@ -1420,7 +1465,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
         decision_ids=["measure"],
         measure="total ODA",
         period=period,
-        whole_of=WholeOf(part="us_bilateral", axis="provider"),
+        whole_of=WholeOf(part="us_bilateral", axis="flow_scope"),
     )
     share = share_of("share", "us_bilateral", "us_total")
     part_source = source(
@@ -1431,7 +1476,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
     whole_source = source(
         spec_id=SPEC_POPULATION,
         entities=(usa.model_copy(update={"label": "United States of America"}),),
-        identity=identity,
+        identity={**identity, "stat_var": "ODATotal"},
     )
     draft = Plan(
         question="What share of US ODA was bilateral?",
@@ -1731,68 +1776,6 @@ async def test_a_retrieval_missing_a_required_entity_is_not_evidence(
     assert [name for name, _ in surface.calls] == ["get_data"]
 
 
-async def test_a_retrieval_whose_identity_drifted_since_approval_is_not_evidence(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    drifted = manifest()
-    drifted["definition"]["identity"] = {"stat_var": "SomethingElse"}
-    surface = _surface(real_schemas, drifted)
-
-    outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
-
-    assert isinstance(outcome, Refused)
-    assert outcome.refusal is RefusalKind.REQUIREMENT_UNMET
-    assert "source_drift" in [issue.code.value for issue in outcome.issues]
-
-
-@pytest.mark.parametrize(
-    ("snapshot", "refused_as"),
-    [
-        # The list read back serves two StatVars for a source approved as one:
-        # membership drift.
-        (
-            httpx2.Response(
-                200,
-                json={
-                    "trace": {
-                        "resolved_stat_vars": [
-                            {"ref": "dcid:DebtServicePaid", "roles": []},
-                            {"ref": "dcid:Other", "roles": []},
-                        ]
-                    }
-                },
-            ),
-            RefusalKind.REQUIREMENT_UNMET,
-        ),
-        # The list cannot be read back: the result is unusable as evidence.
-        (httpx2.Response(404, json={"code": "not_found"}), RefusalKind.STEP_RESULT_UNUSABLE),
-    ],
-)
-async def test_a_stat_var_list_the_result_left_out_is_read_back_for_the_membership_check(
-    approved_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    monkeypatch: pytest.MonkeyPatch,
-    snapshot: httpx2.Response,
-    refused_as: RefusalKind,
-) -> None:
-    left_out = manifest()
-    del left_out["trace"]["resolved_stat_vars"]
-    # The count the result recorded: the read-back list holds as many.
-    left_out[STAT_VARS_OMITTED_KEY] = 2
-    upstream = UpstreamClient(
-        settings=DataMcpSettings(upstream_max_attempts=1),
-        transport=httpx2.MockTransport(lambda request: snapshot),
-    )
-    monkeypatch.setattr(stat_var_list, "get_client", lambda: upstream)
-
-    outcome = await _run(approved_plan(), surface=_surface(real_schemas, left_out), sleep=_Sleeps())
-
-    assert isinstance(outcome, Refused)
-    assert outcome.refusal is refused_as
-    assert outcome.step_id == "debt"
-
-
 async def test_missing_years_are_recorded_or_refused_as_the_requirement_says(
     approved_plan: PlanFactory,
     manifest: ManifestFactory,
@@ -1845,7 +1828,6 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
         {**row, "entities": [*row["entities"], {"role": "donor", "ref": donor}]}
         for donor in ("donor/DEU", "donor/XYZ")
     ]
-    sparse["series_count"] = 2
     asked: list[list[str]] = []
 
     async def describe(dcids: list[str]) -> dict[str, Any]:
@@ -1857,7 +1839,10 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
             "donor/XYZ": NotHeldEntry(ref="donor/XYZ", status="not_held"),
         }
 
-    async def injected(cells: Sequence[tuple[str, str]]) -> Mapping[tuple[str, str], str]:
+    async def injected(
+        retrieved: Retrieved, cells: Sequence[tuple[str, str]]
+    ) -> Mapping[tuple[str, str], str]:
+        del retrieved
         asked.append([dcid for _, dcid in cells])
         if lookup == "raises":
             raise RuntimeError("a lookup's own defect")
@@ -1926,7 +1911,6 @@ async def test_a_series_breakdown_cell_is_named_by_the_graph_only_as_a_code_of_i
         {**row, "entities": [*row["entities"], {"role": role, "ref": ref}]}
         for role, ref in (("donor", "donor/DEU"), ("stat_var_crsPurpose", cell))
     ]
-    sparse["series_count"] = 2
     lookups: list[list[str]] = []
 
     async def describe(dcids: list[str]) -> dict[str, Any]:
@@ -1951,16 +1935,63 @@ async def test_a_series_breakdown_cell_is_named_by_the_graph_only_as_a_code_of_i
     assert named[cell] == label
 
 
-async def test_a_name_lookup_needs_more_step_budget_left_than_its_margin() -> None:
-    called: list[Sequence[str]] = []
+_ITSELF = "peace-building, not split further"
+_WHOLE = "civilian peace-building, conflict prevention and resolution"
 
-    async def names(refs: Sequence[str]) -> Mapping[str, str]:
-        called.append(refs)
-        return {"donor/DEU": "Germany"}
+
+@pytest.mark.parametrize(
+    ("calculation", "readable", "in_graph", "label"),
+    [
+        pytest.param(True, True, True, _ITSELF, id="calculation"),
+        pytest.param(True, False, True, _WHOLE, id="calculation-with-unreadable-rows"),
+        # The code of a stored dataset's row is never read beside the codes below it.
+        pytest.param(False, True, True, _WHOLE, id="stored-dataset"),
+        pytest.param(True, True, False, f"{_ITSELF} (CRS Purpose)", id="code-the-graph-lacks"),
+    ],
+)
+async def test_a_code_is_named_as_the_rows_of_a_calculation_name_it(
+    manifest: ManifestFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    calculation: bool,
+    readable: bool,
+    in_graph: bool,
+    label: str,
+) -> None:
+    async def describe(dcids: list[str]) -> dict[str, Any]:
+        return dict.fromkeys(dcids, _CODE_NODE) if in_graph else {}
+
+    async def row_labels(
+        _version: object, *, columns: Collection[str], **_: Any
+    ) -> dict[tuple[str, str], str]:
+        if not readable:
+            raise FileUnread("no file")
+        return {(column, _CODE_NODE.ref): f"{_ITSELF} (CRS Purpose)" for column in columns}
+
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.read_row_labels", row_labels)
+    body = manifest()
+    if calculation:
+        body["derived"] = {"inputs": [{"dataset_id": SPEC_KENYA}]}
+    cell = ("stat_var_crsPurpose", _CODE_NODE.ref)
+
+    assert await default_label_refs(read_retrieval(body), [cell]) == {cell: label}
+
+
+async def test_a_name_lookup_needs_more_step_budget_left_than_its_margin(
+    manifest: ManifestFactory,
+) -> None:
+    called: list[list[str]] = []
+
+    async def names(
+        retrieved: Retrieved, cells: Sequence[tuple[str, str]]
+    ) -> Mapping[tuple[str, str], str]:
+        del retrieved
+        called.append([dcid for _, dcid in cells])
+        return {("donor", "donor/DEU"): "Germany"}
 
     token = current_step_deadline.set(CallDeadline.after(0.5))
     try:
-        labels = await _series_labels(names, ["donor/DEU"])
+        labels = await _series_labels(names, read_retrieval(manifest()), [("donor", "donor/DEU")])
     finally:
         current_step_deadline.reset(token)
 
@@ -2703,208 +2734,44 @@ async def test_a_wave_wider_than_the_bound_queues_at_the_point_of_call(
     assert surface.peak_in_flight == 2
 
 
-# default_fetch_series_stats: the row-count check
+# default_fetch_series_stats: the per-series statistics of a retrieval
 
 
-async def test_default_fetch_series_stats_passes_the_manifests_series_count_and_continuation(
+async def test_a_version_holding_no_rows_has_no_series_to_read(
     monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
 ) -> None:
-    captured: dict[str, Any] = {}
+    async def unread(_retrieved: Any) -> None:
+        raise AssertionError("a version with no rows has no statistics to read")
 
-    async def fake_fetch(**kwargs: Any) -> list[Any]:
-        captured.update(kwargs)
-        return []
+    monkeypatch.setattr("harness.pipeline.execution.statistics.frame_series_statistics", unread)
+    empty = read_retrieval(manifest(coverage={"rows": 0}, series_total=0))
 
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
-    )
-    stripped = strip_manifest(manifest())
-    stripped = stripped.model_copy(
-        update={
-            "trace": {
-                **stripped.trace,
-                "continuations": [
-                    {
-                        "axis": "measurementMethod",
-                        "method": "Estimated",
-                        "periods": ["2025", "2026"],
-                    }
-                ],
-            }
-        }
-    )
+    table = await default_fetch_series_stats(empty)
 
-    await default_fetch_series_stats(stripped)
-
-    assert (captured["expected_series"], captured["continuing"]) == (
-        stripped.series_count,
-        "Estimated",
-    )
+    assert table is not None
+    assert table.num_rows == 0
 
 
-async def test_default_fetch_series_stats_reads_the_artifact_when_series_count_is_missing(
-    monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
-) -> None:
-    """apis mints an all-years definition with the statistics artifact but no
-    `series_count` (seen live 2026-09-28). The artifact is what the check reads, so it
-    is fetched, with no row count to hold it to, instead of failing the requirement
-    `STATISTICS_UNAVAILABLE`.
-    """
-    captured: dict[str, Any] = {}
-
-    async def fake_fetch(**kwargs: Any) -> pa.Table:
-        captured.update(kwargs)
-        return SERIES_STATISTICS_ARROW_SCHEMA.empty_table()
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
-    )
-    stripped = strip_manifest(manifest(series_count=None))
-
-    result = await default_fetch_series_stats(stripped)
-    assert result is not None
-    assert result.num_rows == 0
-    assert captured["expected_series"] is None
-
-
-async def test_default_fetch_series_stats_answers_none_for_an_old_record(
-    monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
-) -> None:
-    """No `series_count` and no statistics artifact: a record minted before either
-    existed, with nothing to fetch."""
-
-    async def fake_fetch(**kwargs: Any) -> pa.Table:
-        raise AssertionError("an old record has no artifact to fetch")
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
-    )
-    stripped = strip_manifest(manifest(series_count=None, artifacts=[]))
-
-    assert await default_fetch_series_stats(stripped) is None
-
-
-def _raised_from(outer: BaseException, cause: BaseException) -> BaseException:
-    outer.__cause__ = cause
-    return outer
-
-
-@pytest.mark.parametrize(
-    ("raised", "reachable_later"),
-    [
-        (httpx2.ReadTimeout("timed out"), True),
-        (_raised_from(httpx2.ConnectError("reset"), ConnectionResetError()), True),
-        (
-            _raised_from(
-                httpx2.ConnectError("certificate"), ssl.SSLCertVerificationError("expired")
-            ),
-            False,
-        ),
-        (httpx2.UnsupportedProtocol("unsupported protocol 'ftp://'"), False),
-    ],
-    ids=["timeout", "connection-reset", "failed-certificate", "unsupported-protocol"],
-)
-async def test_a_statistics_fetch_failure_is_unreachable_only_when_a_later_try_can_pass(
-    monkeypatch: pytest.MonkeyPatch,
-    manifest: ManifestFactory,
-    raised: Exception,
-    reachable_later: bool,
-) -> None:
-    async def fails(**kwargs: Any) -> pa.Table:
-        raise raised
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fails
-    )
-
-    with pytest.raises(StatisticsUnreachableError if reachable_later else StatisticsUnusableError):
-        await default_fetch_series_stats(strip_manifest(manifest()))
-
-
-async def test_a_manifest_with_statistics_but_no_series_count_is_accepted(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    """The all-years mint end to end: the evidence check reads the artifact's rows and
-    the run is accepted, instead of refusing `statistics_unavailable`."""
-    surface = _surface(real_schemas, manifest(series_count=None))
-
-    outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
-
-    assert isinstance(outcome, Accepted), outcome
-    (evidence,) = outcome.evidence
-    assert evidence.stat_vars == ("DebtServicePaid",)
-
-
-@pytest.mark.parametrize(
-    ("series_count", "kind", "cause", "issue_codes"),
-    [
-        (
-            None,
-            RefusalKind.REQUIREMENT_UNMET,
-            StopCause.DATA,
-            ["statistics_unavailable", "unit_unverified"],
-        ),
-        (1, RefusalKind.STEP_RESULT_UNUSABLE, StopCause.HARNESS, []),
-    ],
-    ids=["old-record", "series-named-without-artifact"],
-)
-async def test_a_manifest_without_a_statistics_artifact_fails_closed(
+async def test_a_version_whose_frame_the_store_does_not_hold_stops_the_step_unusable(
     approved_plan: PlanFactory,
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
-    series_count: int | None,
-    kind: RefusalKind,
-    cause: StopCause,
-    issue_codes: list[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A record minted before statistics existed has none to check; a manifest that names
-    its series but carries no artifact for them breaks the wire contract, which is no fact
-    of the data."""
-    surface = _surface(real_schemas, manifest(series_count=series_count, artifacts=[]))
+    """A version names its series by label alone, so their StatVars and entities are read
+    from the frame data-mcp registered (`frame_series_statistics`). A frame the store does
+    not hold leaves the series unchecked, which is no fact of the data."""
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.frame_series_statistics",
+        _frame_series_statistics,
+    )
 
-    outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
+    outcome = await _run(
+        approved_plan(), surface=_surface(real_schemas, manifest()), sleep=_Sleeps()
+    )
 
     assert isinstance(outcome, Refused), outcome
-    assert (outcome.refusal, stop_cause(outcome)) == (kind, cause)
-    assert [issue.code.value for issue in outcome.issues if issue.severity.value == "error"] == (
-        issue_codes
+    assert (outcome.refusal, stop_cause(outcome)) == (
+        RefusalKind.STEP_RESULT_UNUSABLE,
+        StopCause.HARNESS,
     )
-
-
-async def test_default_fetch_series_stats_bounds_the_deadline_by_the_smaller_of_the_two(
-    monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
-) -> None:
-    """The fetch's own deadline is `current_step_deadline`'s remaining seconds, capped at
-    `EVIDENCE_ALLOWANCE_S`, less `EVIDENCE_DEADLINE_MARGIN_S` -- whichever of the step
-    deadline and the allowance is smaller, never the other one.
-    """
-    captured: dict[str, Any] = {}
-
-    async def fake_fetch(*, deadline: Any, **kwargs: Any) -> list[Any]:
-        captured["deadline"] = deadline
-        return []
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
-    )
-    monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 10.0)
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 10.0)
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_DEADLINE_MARGIN_S", 1.0)
-    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_DEADLINE_MARGIN_S", 1.0)
-    stripped = strip_manifest(manifest())
-
-    # Plenty left on the step deadline: the allowance, minus the margin, wins.
-    token = current_step_deadline.set(CallDeadline.after(100.0))
-    try:
-        await default_fetch_series_stats(stripped)
-    finally:
-        current_step_deadline.reset(token)
-    assert 8.5 < captured["deadline"].remaining() <= 9.0
-
-    # The step deadline is already the tighter bound: it wins instead.
-    token = current_step_deadline.set(CallDeadline.after(3.0))
-    try:
-        await default_fetch_series_stats(stripped)
-    finally:
-        current_step_deadline.reset(token)
-    assert 1.5 < captured["deadline"].remaining() <= 2.0

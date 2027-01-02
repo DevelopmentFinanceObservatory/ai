@@ -33,9 +33,21 @@ class Audience(StrEnum):
     REQUEST = "request"
 
 
-# `search`'s upstream resolve envelope, after its definitions were registered
-# (`data_mcp.search.result`). The public parent renders its digest again from it.
-SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
+# `search`'s `/v2` answer (`data_mcp.search.result`). The public parent renders its
+# digest again from it.
+SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
+
+# The description of each guide `search`'s `/v2` answer names, as the Skills API list
+# serves it, beside `SEARCH_ANSWER_META_KEY` when it names one with a description
+# (`data_mcp.search.answer_route.answer_result`). The public parent renders the digest
+# again from the two.
+SEARCH_SKILL_DESCRIPTIONS_META_KEY = "org.one.dfo/search_skill_descriptions"
+
+# Per part of `search`'s `/v2` request, whether its `time` named a closed range of years,
+# beside `SEARCH_ANSWER_META_KEY`: the digest names the served years of a part that did not
+# (`data_mcp.search.answer_route.years_asked`). The public parent renders the digest
+# again with it.
+SEARCH_YEARS_ASKED_META_KEY = "org.one.dfo/search_years_asked"
 
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
@@ -93,15 +105,21 @@ COMPONENT_META_KEY = "org.one.dfo/component"
 # model copies from it (`harness.public_mcp.server.middleware.shape_result`).
 FRAME_REF_META_KEY = "org.one.dfo/frame_ref"
 
-# `export_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
-# `resource_link` block, the pair the caller passed or a bare `spec_id` resolved to, and
-# the stored version exported (`data_mcp.export.tool`).
+# `download_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
+# `resource_link` block, the pair the caller passed, and the
+# stored version it names (`data_mcp.export.tool`).
 EXPORT_META_KEY = "org.one.dfo/export"
 
 # The caveat lines an analysis verb's digest lists under `warnings:`
 # (`analysis_mcp.digest.shared.result_warnings_block`), which a `run_steps` step line
 # carries for a step whose digest the answer leaves out.
 RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
+
+# The latest year an analysis verb over `/v2` frames counted its relative years from, as
+# `{"period", "rule"}` (`analysis_mcp.runner.pipeline`), beside a result whose call states
+# one. A Studio run reads the year its rolling steps stand on from it
+# (`harness.pipeline.execution.artifacts.declared_latest_year`).
+LATEST_YEAR_META_KEY = "org.one.dfo/latest_year"
 
 # How a Studio verb call asks its digest to print lists,
 # `{lines: "counts", whole_ranking_rows, whole_ranking_chars}`
@@ -111,7 +129,8 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 
 # The list lines of a result's digest, as `[start, end)` pairs of 0-based indices into
 # `text.splitlines()`, each pair one run of list-body lines (`get_data`'s series lines
-# with their estimates sentences, `data_mcp.get_data.statistics_digest.GetDataDigest`).
+# with their estimates sentences, `data_mcp.get_data.statistics_digest.GetDataDigest`, or
+# the rows or series of a `/v2` calculation, `analysis_mcp.derive.answer.DerivedDigest`).
 # A reader cutting the digest to a bound drops whole runs, the last first, and leaves
 # one count in place of runs that touch. The lines outside them (the lead, coverage,
 # unit, held, source, caveat and warning lines) are kept up to the reader's ceiling. An
@@ -119,9 +138,18 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 # reader its own cut.
 DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
 
+# The role columns of a `/v2` calculation's result that tell none of its rows apart, by its
+# definition: a role bound to one member, such as the recipient of a dataset about Kenya, and
+# a role that an earlier step cut to one, such as by a filter. dfo-apis keeps them on the rows
+# of a rank or a growth, whose call need not name them. A Studio run allows them beside the
+# role keys the plan expects (`harness.pipeline.execution.artifacts.holds_the_keys`).
+CARRIED_COLUMNS_META_KEY = "org.one.dfo/carried_columns"
+
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
-        SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
+        SEARCH_ANSWER_META_KEY: Audience.HARNESS,
+        SEARCH_SKILL_DESCRIPTIONS_META_KEY: Audience.HARNESS,
+        SEARCH_YEARS_ASKED_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,
@@ -139,8 +167,10 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         FRAME_REF_META_KEY: Audience.HOST,
         EXPORT_META_KEY: Audience.HOST,
         RESULT_CAVEATS_META_KEY: Audience.HARNESS,
+        LATEST_YEAR_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
         DIGEST_LIST_LINES_META_KEY: Audience.HARNESS,
+        CARRIED_COLUMNS_META_KEY: Audience.HARNESS,
     }
 )
 

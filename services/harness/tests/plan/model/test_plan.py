@@ -7,7 +7,6 @@ import json
 import re
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -25,7 +24,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
-from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.asks import AskBreakdown, ServedYears
 from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
@@ -58,6 +57,7 @@ from harness.plan.model.plan import (
     split_of,
     unstated_result_scopes,
     with_authored_requirements,
+    with_share_copies,
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -82,6 +82,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     HistorySplit,
     JoinRequirement,
+    MoneyShare,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
@@ -98,22 +99,19 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import (
     CUT_MARKER,
+    MAX_HELD_REQUIREMENTS,
     MAX_PLAN_RECORD_CHARS,
     MAX_QUESTION_CHARS,
     authored_text,
     cut_user_text,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import FrameShape, TimeLabel
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
-    FullHistory,
-    full_history,
     period_window,
     retrieves_period,
-    windowed_pin,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -162,7 +160,6 @@ from harness.plan.terms.workflow import (
     ArtifactKind,
     Binding,
     EvidenceBinding,
-    ResolvedGroup,
     SelectedSource,
     ToolId,
     Workflow,
@@ -2948,7 +2945,10 @@ def test_denominator_scope_pooled_with_no_decision_fixing_it_fails(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     numerator = requirement()
-    denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
+    denominator = requirement(
+        id="other_dataset",
+        entities=[Entity(name=name, role="debtor") for name in ("Kenya", "Ghana")],
+    )
     share = share_of(
         "share",
         numerator.id,
@@ -4512,7 +4512,7 @@ def test_one_more_than_a_limit_is_refused_naming_the_field(
     at_the_field = [
         error
         for error in refused.value.errors()
-        if tuple(step for step in error["loc"] if step not in _UNION_TAGS) == path
+        if tuple(step for step in error["loc"] if step not in _UNION_TAGS)[: len(path)] == path
     ]
     assert [error["type"] for error in at_the_field if "too_long" in error["type"]], (
         f"{label}: {limit + 1} was refused, but not as a length error at {path}: "
@@ -5920,61 +5920,6 @@ def test_an_open_period_window_states_its_start_year_alone() -> None:
     assert period_window(period, end_open=True) == {"kind": "range", "start_year": 2015}
 
 
-def _answer(window: dict[str, Any], resolved: dict[str, Any]) -> dict[str, Any]:
-    """A Search spec block over `window` resolving `resolved`."""
-    return {"definition": {"identity": {"requested_window": window}}, "resolved": resolved}
-
-
-_ALL = {"kind": "all"}
-
-
-@pytest.mark.parametrize(
-    ("block", "history"),
-    [
-        (
-            _answer(_ALL, {"download": {"rows": 3120, "window": {"start_year": 1973}}}),
-            FullHistory(first_year=1973, rows=3120),
-        ),
-        # The mint's own window wins over the served members' date range.
-        (
-            _answer(
-                _ALL,
-                {
-                    "download": {"rows": None, "window": {"start_year": 1973, "end_year": 2024}},
-                    "stat_vars": {"data_date_range": {"start": "1990", "end": "2024"}},
-                },
-            ),
-            FullHistory(first_year=1973, rows=None),
-        ),
-        (
-            _answer(_ALL, {"stat_vars": {"data_date_range": {"start": "1990", "end": "2024"}}}),
-            FullHistory(first_year=1990, rows=None),
-        ),
-        (_answer(_ALL, {}), None),
-        # An answer over a window reads the years inside it, not the dataset's first.
-        (
-            _answer(
-                {"kind": "range", "start_year": 2020, "end_year": 2024},
-                {"download": {"rows": 40, "window": {"start_year": 2020, "end_year": 2024}}},
-            ),
-            None,
-        ),
-        (
-            _answer(
-                {"kind": "range", "start_year": 2015},
-                {"download": {"rows": 40, "window": {"start_year": 2015, "end_year": 2024}}},
-            ),
-            None,
-        ),
-        ({"resolved": {"download": {"window": {"start_year": 1973}}}}, None),
-    ],
-)
-def test_only_an_answer_over_no_window_states_a_datasets_first_year(
-    block: dict[str, Any], history: FullHistory | None
-) -> None:
-    assert full_history(block) == history
-
-
 @pytest.mark.parametrize(
     ("window", "end_open", "first_year", "retrieved"),
     [
@@ -6004,6 +5949,23 @@ def test_a_requirement_is_retrieved_over_its_period_or_an_open_range_from_where_
     assert retrieves_period(window, stated, first_year=first_year) is retrieved
 
 
+@pytest.mark.parametrize(
+    ("window", "retrieved"),
+    [
+        ({"kind": "latest"}, True),
+        ({"kind": "range", "start_year": 2024, "end_year": 2024}, False),
+    ],
+)
+def test_a_dataset_of_the_latest_year_is_retrieved_as_it_is(
+    requirement: RequirementFactory, window: object, retrieved: bool
+) -> None:
+    year = Period(start=2024, end=2024)
+    stated = requirement(period=year, period_latest=True)
+
+    assert retrieves_period(window, stated, first_year=None) is retrieved
+    assert retrieves_period(window, requirement(period=year), first_year=None) is not retrieved
+
+
 def test_an_operation_stating_other_rolling_than_its_requirement_is_a_mismatch() -> None:
     growth = _rolling_growth("d")
     carried = GrowthOperation(
@@ -6031,33 +5993,6 @@ def test_an_operation_stating_other_rolling_than_its_requirement_is_a_mismatch()
         id="f", requirement_id="f", input="d", predicates=(PeriodThreshold(op="eq", year=2024),)
     )
     assert mismatches(newest, fixed, {"d": "d"}) == ["predicates"]
-
-
-@dataclass(frozen=True)
-class _Recorded:
-    identity: dict[str, Any]
-    groups: tuple[ResolvedGroup, ...] = ()
-
-
-def test_a_copy_of_a_recorded_dataset_over_another_window_keeps_the_set_its_places_stand_for() -> (
-    None
-):
-    # A recorded dataset over Africa's countries, copied over the
-    # question's own years, still names Africa, so the copy's resubmit asks for it.
-    fixture = (
-        Path(__file__).parent.parent.parent
-        / "fixtures"
-        / "turn"
-        / "search_spec_region_members.json"
-    )
-    africa = source_from_spec_block(json.loads(fixture.read_text())["spec"])
-    assert africa.identity is not None
-    window = {"kind": "range", "start_year": 2010, "end_year": 2020}
-
-    pinned = windowed_pin(africa.spec_id, _Recorded(africa.identity, africa.groups), window)
-
-    assert africa.groups
-    assert pinned.groups == africa.groups
 
 
 # --- The parties an ask breaks down by ---------------------------------------
@@ -6185,6 +6120,7 @@ def test_a_list_two_asks_share_is_a_gap_for_the_one_that_totals_it(
 
 _AFRICA = Entity(name="Africa")
 _AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
+_IDA = Entity(name="IDA", role="creditor")
 
 
 @pytest.mark.parametrize(
@@ -6210,6 +6146,33 @@ _AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
             (GroupBy.PERIOD,),
             ("country",),
             id="places-summed-away",
+        ),
+        pytest.param(
+            ("creditor",),
+            (_IDA,),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="one-creditor-totalled",
+        ),
+        pytest.param(
+            ("creditor",),
+            (_IDA, Entity(name="China", role="creditor")),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="two-creditors-totalled",
+        ),
+        pytest.param(
+            ("creditor",),
+            (Entity(name="DAC members", role="creditor", members=True),),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="a-groups-creditors-totalled",
         ),
         pytest.param(("country",), (), ("donor",), None, None, ("country",), id="donors-alone"),
         pytest.param(
@@ -7148,6 +7111,41 @@ def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
     assert Plan.model_validate_json(plan.model_dump_json()) == plan
 
 
+def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
+    decision: DecisionFactory,
+) -> None:
+    """One ask answered by `MAX_PLAN_REQUIREMENTS` results, each over its own years, and a
+    record of a period for every requirement a plan may hold, are kept whole and load again."""
+    series = [
+        DatasetRequirement(
+            id=f"series_{n}",
+            decision_ids=["measure"],
+            measure="aid",
+            entities=[Entity(name="Kenya", role="recipient")],
+            period=Period(start=1990 + n, end=2020),
+        )
+        for n in range(MAX_PLAN_REQUIREMENTS)
+    ]
+    plan = _plan(
+        decision(),
+        answer_mode=AnswerMode.SERIES,
+        evidence_requirements=series,
+        asks=["Aid to Kenya"],
+        answered=[AskAnswer(ask=0, outputs=[each.id for each in series])],
+    )
+
+    (served,) = plan.amend().first_served or ()
+
+    assert served.periods == tuple(each.period for each in series)
+    every = tuple(
+        Period(start=1950 + n % 70, end=2021 + n // 70) for n in range(MAX_HELD_REQUIREMENTS)
+    )
+    held = plan.amend().model_copy(
+        update={"first_served": (ServedYears(ask="Aid to Kenya", periods=every),)}
+    )
+    assert Plan.model_validate_json(held.model_dump_json()) == held
+
+
 def test_a_plan_at_the_requirement_limit_holds_the_sum_over_its_whole(
     decision: DecisionFactory,
 ) -> None:
@@ -7250,6 +7248,76 @@ def test_requirements_dropping_a_whole_drop_its_sum(decision: DecisionFactory) -
 
     assert rebuilt.whole_sums == ()
     assert rebuilt.evidence_requirements == tuple(restated)
+
+
+def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
+    decision: DecisionFactory,
+) -> None:
+    """G7 aid to Africa by year, beside its share of G7 aid to every recipient. The whole is
+    read for the share alone, so it has no copy, and is the whole of the part's copy."""
+    shown = aggregate_of("by_year", "g7_africa_aid", GroupBy.PERIOD, decision_ids=())
+    plan = _plan(
+        decision(),
+        question="G7 aid to Africa, and its share of its total aid since the earliest year",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[*_g7_africa_share(whole=_G7_WHOLE), shown],
+    )
+
+    settled = MoneyShare(requirement_id="g7_africa_share", in_current=True)
+    split = with_share_copies(plan, ["g7_africa_aid"], [settled])
+
+    ((copy_id, origin_id),) = [(c.copy_id, c.origin_id) for c in split.share_copies]
+    assert origin_id == "g7_africa_aid"
+    share, whole = split.requirement("g7_africa_share"), split.requirement("g7_total_aid")
+    assert isinstance(share, ShareOfRequirement) and share.numerator.input_id == copy_id
+    assert isinstance(whole, DatasetRequirement) and whole.whole_of is not None
+    assert whole.whole_of.part == copy_id
+    assert split.requirement("by_year") == shown
+    # A stored plan loads as it is, and gives back the plan the model wrote.
+    assert Plan.model_validate(split.model_dump(mode="json")) == split
+    assert authored(split) == authored(plan)
+    assert with_authored_requirements(split, authored(split).evidence_requirements) == split
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"money_shares": [{"requirement_id": "by_year", "in_current": True}]}
+        )
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"share_copies": [{"copy_id": copy_id, "origin_id": "g7_total_aid"}]}
+        )
+
+
+def test_a_stored_share_of_a_change_keeps_the_copies_it_was_priced_with(
+    decision: DecisionFactory,
+) -> None:
+    """A plan an earlier release stored, whose share of a change was priced from copies in
+    current prices, loads with them. Priced again, it reads the amounts of the change."""
+    part, whole, share = _g7_africa_share(whole=_G7_WHOLE)
+    grown = [
+        growth_of(f"{read}_change", read, 2020, 2024, change=GrowthChange.ABSOLUTE)
+        for read in (part.id, whole.id)
+    ]
+    plan = _plan(
+        decision(),
+        question="The change in G7 aid to Africa, and its share of the change in its total aid",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[
+            part,
+            whole,
+            *grown,
+            share_of(share.id, *(each.id for each in grown)),
+            aggregate_of("by_year", part.id, GroupBy.PERIOD, decision_ids=()),
+        ],
+    )
+    settled = MoneyShare(requirement_id=share.id, in_current=True)
+
+    stored = with_share_copies(plan, [part.id], [settled])
+
+    assert [copy.origin_id for copy in stored.share_copies] == [part.id]
+    assert Plan.model_validate(stored.model_dump(mode="json")) == stored
+    assert with_share_copies(authored(stored), [part.id]) == authored(plan)
 
 
 def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(

@@ -20,13 +20,18 @@ the cell value (`common.reading.breakdown_labels`).
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 import pyarrow as pa
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
+from common.reading.figures import change_reading, unit_reading
 from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -39,13 +44,7 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 
-from harness.cards.charts.binding import (
-    FrameColumns,
-    TopMembers,
-    series_codes,
-    series_key,
-)
-from harness.cards.charts.cuts import ANOTHER_MEASURE, Ranking
+from harness.cards.charts.binding import FrameColumns, TopMembers, series_codes, series_key
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
@@ -429,6 +428,9 @@ def card_result(
     of the card states no coordinates, since it may be that series. A stated
     series with no value at `state_period`, or with no value to give at all,
     is listed under `no_value`, with the period asked of it.
+
+    `extremes` lists those of each series named, or of the one series the card draws
+    (`series_extremes`).
     """
     result: dict[str, Any] = {"holds": card_holds(series, cut=cut)}
     chosen: list[DrawnSeries] = []
@@ -463,32 +465,19 @@ def card_result(
                 figures.append(figure)
             figure.update(mark=mark, among=among)
     result["reply_figures"] = figures
+    over_time = [
+        {"series": one.label, **found}
+        for one in chosen or (series if len(series) == 1 else ())
+        if (found := series_extremes(one))
+    ]
+    if over_time:
+        result["extremes"] = over_time
     if unmatched:
         placed = all(one.coordinates is not None for one in series)
         result["not_in_card" if placed else "not_matched"] = unmatched
     if no_value:
         result["no_value"] = no_value
     return result
-
-
-def cut_counts(cut: TopMembers) -> dict[str, Any]:
-    """What a card cut to the members of a dimension that rank first states of them: which
-    it kept (`kept`, `lowest` or `ranked by another measure`, left out for the largest),
-    how many it draws, of how many members with a value at which period, and how many it
-    leaves out as group totals, unallocated amounts or members of another level
-    (`other_kinds`) and for having no value at that period (`unvalued`)."""
-    counts: dict[str, Any] = {
-        "drawn": len(cut.members),
-        "with_a_value": cut.holding,
-        "period": cut.period,
-        "other_kinds": cut.other_kinds,
-        "unvalued": len(cut.unvalued),
-    }
-    if not cut.by_own_value:
-        counts["kept"] = ANOTHER_MEASURE
-    elif cut.ranking is not Ranking.LARGEST:
-        counts["kept"] = cut.ranking.value
-    return counts
 
 
 def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) -> dict[str, Any]:
@@ -498,11 +487,15 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
     share, and its series labels in drawn order. Every count and relation is
     taken over every drawn series:
 
-    - `cut`, on a card cut to the members of a dimension that rank first
-      (`cut_counts`).
-    - `direction`, on a card of several series: how many of those holding
-      more than one period end higher than, lower than or level with their
-      own first value by period (`series_ends`), and among how many.
+    - `cut`, on a card cut to the members of a dimension that rank first: how many it
+      draws, of how many members with a value at which period, and how many
+      it leaves out as group totals, unallocated amounts or members of another
+      level (`other_kinds`) and for having no value at that period (`unvalued`), with
+      which members it lists when they are not the largest (`ranking`).
+    - `direction`, on a card of several series over several periods: how many
+      of those holding a value in both its first and its last period end higher
+      than, lower than or level with where they began, among how many such
+      series of how many drawn. Left out where fewer than two hold both.
     - `series_order`, on a card of several series sharing one period and one
       unit: `highest_first` or `lowest_first` when the labels are listed in
       that order of their values, series of one value in either order.
@@ -516,23 +509,88 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
         holds["unit"] = unit
     holds["series"] = [one.label for one in series]
     if cut is not None:
-        holds["cut"] = cut_counts(cut)
-    spans = [
-        ends
-        for one in series
-        if len({period for period, _ in one.points}) > 1 and (ends := series_ends(one))
-    ]
-    if len(series) > 1 and spans:
-        ends = [(first[1], last[1]) for first, last in spans]
-        holds["direction"] = {
-            "higher_at_last": sum(last > first for first, last in ends),
-            "lower_at_last": sum(last < first for first, last in ends),
-            "unchanged": sum(last == first for first, last in ends),
-            "among": _among(len(spans), cut=cut),
-        }
+        holds["cut"] = cut.stated()
+    if periods and (direction := _direction(series, periods[first], periods[last], cut=cut)):
+        holds["direction"] = direction
     if order := _series_order(series):
         holds["series_order"] = order
     return holds
+
+
+def _direction(
+    series: Sequence[DrawnSeries], first: str, last: str, *, cut: TopMembers | None
+) -> dict[str, Any] | None:
+    """`card_holds`' `direction` over a card running from `first` to `last`."""
+    drawn = [dict(one.points) for one in series]
+    ends = [(held[first], held[last]) for held in drawn if first in held and last in held]
+    if first == last or len(ends) < 2:
+        return None
+    return {
+        "higher_at_last": sum(end > start for start, end in ends),
+        "lower_at_last": sum(end < start for start, end in ends),
+        "unchanged": sum(end == start for start, end in ends),
+        "among": {"with_both_periods": len(ends), **_among(len(series), cut=cut)},
+    }
+
+
+def series_extremes(series: DrawnSeries) -> dict[str, Any]:
+    """The highest and the lowest value of `series`, and its largest rise and largest
+    fall from one period to the next, each with the unit it reads in and every period
+    it falls in, a change as `2015 to 2016`. A series that never rises or never falls
+    has no such change. A change over periods with no value is of another length, so it is
+    not ranked and `no_value_between` names it (`_gaps`). Empty for a series of fewer than
+    two values, or whose periods do not order (`_period_key`)."""
+    values = dict(series.points)
+    keys = {period: _period_key(period) for period in values}
+    if len(values) < 2 or len(values) < len(series.points) or None in keys.values():
+        return {}
+    ordered = sorted(values, key=lambda period: keys[period] or ("", ""))
+    levels = {str(period): Decimal(str(values[period])) for period in ordered}
+    gaps = _gaps(list(levels))
+    steps = {
+        f"{before} to {after}": levels[after] - levels[before]
+        for before, after in pairwise(levels)
+        if (before, after) not in gaps
+    }
+    reading = unit_reading(series.unit)
+    moved, factor = change_reading(reading)
+    found: dict[str, tuple[dict[str, Decimal], Decimal, Any]] = {
+        "highest": (levels, max(levels.values()), series.unit),
+        "lowest": (levels, min(levels.values()), series.unit),
+    }
+    step_unit = series.unit if moved is reading else moved.label
+    if (rise := max(steps.values())) > 0:
+        found["largest_rise"] = (steps, rise, step_unit)
+    if (fall := min(steps.values())) < 0:
+        found["largest_fall"] = (steps, fall, step_unit)
+    extremes: dict[str, Any] = {
+        name: {
+            "value": float(extreme * Decimal(str(factor)) if held is steps else extreme),
+            **({"unit": unit} if unit is not None else {}),
+            "periods": [period for period, value in held.items() if value == extreme],
+        }
+        for name, (held, extreme, unit) in found.items()
+    }
+    if gaps:
+        extremes["no_value_between"] = [f"{before} to {after}" for before, after in gaps]
+    return extremes
+
+
+def _gaps(periods: Sequence[str]) -> list[tuple[str, str]]:
+    """The neighbours of `periods`, in time order, with periods of the series' own spacing
+    missing between them. The spacing is the shortest from the end of one period to the end
+    of the next, so data published every five years has none missing."""
+    ends = {period: _last_day(period) for period in periods}
+    apart = {(one, other): (ends[other] - ends[one]).days for one, other in pairwise(periods)}
+    # Months, quarters and years differ in length by less than half.
+    longest = 1.5 * min(apart.values())
+    return [pair for pair, days in apart.items() if days > longest]
+
+
+def _last_day(period: str) -> date:
+    """The last day of `period`, a label `_period_key` orders."""
+    year, month, day = map(int, (_period_key(period) or ("", ""))[0].split("-"))
+    return date(year, month, min(day, monthrange(year, month)[1]))
 
 
 def _named(

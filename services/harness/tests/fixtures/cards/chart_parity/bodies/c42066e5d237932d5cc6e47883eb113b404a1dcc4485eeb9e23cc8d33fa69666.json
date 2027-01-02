@@ -1,0 +1,38 @@
+{
+  "as_input": {
+    "columns": [
+      {
+        "name": "provider",
+        "state": "key"
+      }
+    ],
+    "depth": 1,
+    "kind": "points",
+    "one_period": false,
+    "spans": false,
+    "values": "shares"
+  },
+  "definition": {
+    "identity_version": 2,
+    "inputs": {
+      "in0": "spec_0b64f10a976ac8da64ef99607f42221d"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "by": "provider",
+        "input": "in0",
+        "match": "pooled",
+        "of": "in0",
+        "op": "share",
+        "operation": "share"
+      }
+    ]
+  },
+  "id": "spec_4787550e7cdf05c64099f7f687ecaa3b",
+  "kind": "derived",
+  "latest_version": null,
+  "links": {
+    "versions": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions"
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
@@ -11,7 +12,12 @@ from pydantic import Field
 
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.context import current_user_message
-from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.search.alternatives import (
+    HeldScope,
+    PartAlternatives,
+    carried_entries,
+)
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
@@ -19,6 +25,7 @@ from harness.tools.call import OrchestratorCall
 from harness.tools.early import StartEarlyLoad
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
+from harness.turn.slots.units import held_part_records, prices_in_words
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -38,23 +45,25 @@ def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
     """`reading` as the model reads it: a copy holding only the warnings a model reads
     (`common.mcp.warning_audience.for_model`). The stored reading keeps every
     warning, which harness code reads. A part Search refused, `unsupported` or
-    `no_data` it could not read (`category` `unresolved`), keeps only the warnings
-    that explain a refusal, as data-mcp's search digest shows it; a `no_data` part
-    read as `unsupported` here keeps its `category` `absent` and is no refusal."""
+    `no_data` it could not read (`category` `unresolved`) or that ran out of time, keeps
+    only the warnings that explain a refusal, as data-mcp's search digest shows it; a
+    `no_data` part read as `unsupported` here has a `category` and is no refusal."""
     if not reading.get("warnings"):
         return reading
     status, category = reading.get("status"), reading.get("category")
-    refused = (status == "unsupported" and category != "absent") or (
-        status == "no_data" and category == "unresolved"
+    refused = (status == "unsupported" and category is None) or (
+        status == "no_data" and (category == "unresolved" or reading.get("reason") == "timed_out")
     )
     return {**reading, "warnings": for_model(reading["warnings"], refused=refused)}
 
 
 class Resolver(Protocol):
     """Stands in for data-mcp `search`: the search parts -> the search digest
-    (`harness.pipeline.contracts.resolver_digest`).
+    (`harness.pipeline.answer_digest.answer_digest`).
 
-    `context` is the conversation the search is made in (`_search_context`).
+    `context` is the conversation the search is made in (`_search_context`). `held` is
+    what the conversation already holds of the datasets' records
+    (`harness.turn.slots.units.held_part_records`), which the digest does not read again.
     """
 
     async def __call__(
@@ -62,29 +71,31 @@ class Resolver(Protocol):
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]: ...
 
 
 def _search_context(state: SessionState) -> SearchContext:
     """The conversation a parsed search is made in: the user's message for the
-    turn (`current_user_message`) and the entries carried from the scope
-    choices of every earlier search, the earlier turns' readings
+    turn (`current_user_message`) and the entries carried from how every earlier
+    search counted its part, the earlier turns' readings
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and then this turn's
     (`ORCHESTRATOR_SEARCHES_KEY`), oldest first (`carried_entries`), less
     the axes the planner's own words settled on a reading (`planner_axes`).
+
+    A reading of a `/v2` part holds its scope alternatives (`SearchReading.scope_options`).
     """
-    scoped = [reading for reading in conversation_readings(state) if reading.get("scope")]
-    scopes = [PartScope.model_validate(reading["scope"]) for reading in scoped]
-    planner = {
-        scope.compiled.spec_id: reading["planner_axes"]
-        for scope, reading in zip(scopes, scoped, strict=True)
-        if reading.get("planner_axes")
-    }
+    held: list[tuple[str, HeldScope, Collection[str]]] = []
+    for reading in conversation_readings(state):
+        planner = tuple(reading.get("planner_axes") or ())
+        pin = str(reading.get("spec_id") or "")
+        if reading.get("scope_options"):
+            options = PartAlternatives.model_validate(reading["scope_options"])
+            held.append((pin, HeldScope(alternatives=options, settled={}), planner))
     return SearchContext(
         user_message=current_user_message.get() or None,
         carried_entries=[
-            entry.model_dump(mode="json", exclude_none=True)
-            for entry in carried_entries(scopes, planner=planner)
+            entry.model_dump(mode="json", exclude_none=True) for entry in carried_entries(held)
         ],
     )
 
@@ -141,8 +152,7 @@ def build_search(
         donors" covers official and private donors, and where they list
         private donors search refuses "official donors"
         (`entity_role_not_admitted`): open the donor side and keep the parties
-        whose `financingProvider_party_kind` is `party` and
-        `financingProvider_party_class` is `official`. For a named population,
+        whose `financingProvider_party_class` is `official`. For a named population,
         search binds the source's published total. Where the source publishes
         none, search departs `whole_total_unpublished` and returns the
         members, whose sum is the total. A party whose members several
@@ -163,17 +173,12 @@ def build_search(
         and an `entity_ambiguous` row is resent with the chosen candidate's
         `dcid`, keeping its `text` and `role`.
 
-        A comparison of two categories of one measure ("health versus
-        education aid") is one part per category, each with `separate: true`,
-        and so is any other comparison sent as several parts;
-        search may otherwise merge parts that differ in one category or
-        place into one answer. A total over several categories ("health
-        and education aid") stays one part.
+        The instruction says when several categories or parties share a part.
 
         Returns `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
         label; no_data or unsupported: with warnings and, for no_data, its
-        `category` (unresolved or absent) and a `reason` code saying why; a
+        `category` (unresolved, unread, withheld or absent) and a `reason` code saying why; a
         part refused because an entity's words could mean several places or
         parties lists each such entity under `ambiguous_entities`, with its
         `text`, `role` and the `label` and `dcid` of each candidate; a part
@@ -187,11 +192,11 @@ def build_search(
         window reaches, its `group_readings` when it reads a named group as the
         group's published total, and the window it covers. A definite part
         whose count search chose among others states it as `counted_as`,
-        with other counts under `alternatives` and the same count in other
-        prices under `other_prices`, each with its spec_id and label. A
-        definite part whose prices the user left open over several years
-        lists `open_prices`, the prices the unit question can ask about, the
-        prices search read first. A definite part lists the `source_codes` of the
+        with the other counts it offers under `alternatives`, each with its
+        spec_id and label. A definite part whose prices the user left open
+        over several years lists `open_prices`, the price bases its unit
+        question can ask about, the one search read first; other price bases
+        are units of the same part. A definite part lists the `source_codes` of the
         indicators it found, each with the publisher that issues it when
         search names one. And
         `skills`: background a result calls for, each by id and
@@ -205,6 +210,7 @@ def build_search(
             digest = await resolver(
                 parts=[part.model_dump(exclude_none=True) for part in parts],
                 context=_search_context(call.state),
+                held=held_part_records(call.state),
             )
         except ResolverError as exc:
             # The service's own code and retry mode word the user's line for
@@ -221,9 +227,12 @@ def build_search(
             asked=[asked_roles(part) for part in parts] if tied else [],
             held_open=[open_roles(part) for part in parts] if tied else [],
         )
+        for part in digests:
+            if part.get("spec_id") and part.get("spec_block"):
+                prices_in_words(call.state, part["spec_id"], part["spec_block"])
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
-        # `graph_envelope`'s `skills`: every skill the result names, as
+        # The digest's `skills`: every skill the result names, as
         # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
         if skills:

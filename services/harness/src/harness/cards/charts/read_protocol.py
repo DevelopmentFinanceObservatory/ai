@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from presentation_mcp.assembler.contract import ChartLimits
 
+from harness.cards.charts.cuts import RankedMembers
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -22,7 +23,6 @@ from harness.cards.charts.facts import (
 )
 from harness.cards.charts.intent import decide
 from harness.cards.charts.rows import FrameUnread, PlacementFacts, PlacementQuery
-from harness.cards.frames.derived import PlanRanking
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 logger = logging.getLogger(__name__)
@@ -45,8 +45,8 @@ class RowReader(Protocol):
     """How a surface reads a chart's frame for `decide_with_reads`: its rows under a
     `PlacementQuery` and its members' kind cells, each None when the read fails or
     runs out; whether it rolls, which raises the surface's own refusal when that
-    cannot be known; the ranking of the plan behind it, or why that was not read; and
-    whether its members' kinds can be read
+    cannot be known; how the plan behind it ranks its members, or why that was not read
+    where a later read may pass; and whether its members' kinds can be read
     (`ChartFacts.reads_kinds`), which raises the surface's refusal of a read that
     failed for now."""
 
@@ -56,7 +56,7 @@ class RowReader(Protocol):
 
     async def rolls(self) -> bool: ...
 
-    async def ranking(self) -> PlanRanking | FrameUnread | None: ...
+    async def ranking(self) -> RankedMembers | FrameUnread | None: ...
 
     async def reads_kinds(self) -> bool: ...
 
@@ -83,8 +83,8 @@ async def decide_with_reads(
 
     Whether the frame rolls is read once (`ReadsRolls`), kept on `placement`, and
     counts against no other bound; so is whether its members' kinds can be read
-    (`ReadsKinds`), whose refusal goes up to the caller, and the ranking of the plan behind
-    it (`ReadsRanking`). A rolls read the reader
+    (`ReadsKinds`), whose refusal goes up to the caller, and how the plan behind it ranks
+    its members (`ReadsRanking`). A rolls read the reader
     refuses (`RowReader.refusals`) gives the ask's fallback when it has one, and
     otherwise its refusal goes up to the caller; any other exception is logged as a
     fault and raised. A decision that asks for more than `MOST_READS` row reads, or for

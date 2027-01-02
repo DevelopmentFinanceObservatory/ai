@@ -6,12 +6,15 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal
 
 import pyarrow as pa
+from common.apis.definition_roles import word_of
 from common.reading.lists import joined
 from pydantic import ConfigDict, Field, JsonValue, field_validator
 
 from harness.pipeline.surface.frame_columns import columns_on_axes
+from harness.pipeline.surface.retrieved import SummedDataset
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
 from harness.plan.terms.parties import (
     PARTY_ROLES,
     Party,
@@ -73,22 +76,12 @@ class RetrievalEvidence(StrictModel):
     nothing, which is unverified rather than fine; a manifest always counts
     its rows, so only discovery leaves `has_data` unknown.
 
-    `stat_vars` is coverage: the dcids of the series the fetched statistics
-    actually carried observations for, used only by `series_issues`. `resolved_stat_vars`
-    is the definition's binding at execution -- every stat_var the manifest's
-    `trace` says the spec resolved to, whether or not that stat_var's series
-    holds any observations -- and is what `STAT_VAR_MEMBERSHIP_DRIFT` compares
-    against the binding recorded at approval. It is `None` at discovery
-    origin, where there is no execution trace yet, and `None` at manifest
-    origin when the trace carries no `resolved_stat_vars` at all; either way
-    membership treats that as unverified, never as an empty binding.
+    `summed` is the dataset the retrieval added up, from the definition of the
+    calculation it read (`RetrievedCalculation.summed`), whose own id is `spec_id`.
+    `None` for a stored dataset read as it stands and for any other calculation.
 
-    `family_member_digest` and `family_member_count` are the manifest
-    `trace`'s account of the family the mint admitted before it reduced it
-    to `resolved_stat_vars`: the digest `search` states as
-    `resolved.shape.member_digest`, over the same population. Both are
-    `None` when the trace states none, as an apis service that predates the
-    fields does and as one that cannot state the whole family does.
+    `stat_vars` is coverage: the dcids of the series the fetched statistics
+    actually carried observations for, used only by `series_issues`.
 
     `series` is the manifest's statistics artifact itself, in
     `data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
@@ -143,10 +136,8 @@ class RetrievalEvidence(StrictModel):
     origin: Literal["discovery", "manifest"]
     spec_id: SpecId
     has_data: bool | None
+    summed: SummedDataset | None = None
     stat_vars: tuple[str, ...] = ()
-    resolved_stat_vars: tuple[str, ...] | None = None
-    family_member_digest: str | None = None
-    family_member_count: int | None = None
     entities: tuple[ResolvedEntity, ...] = ()
     open_entity_axes: tuple[OpenEntityAxis, ...] | None = None
     groups: tuple[ResolvedGroup, ...] = ()
@@ -331,12 +322,28 @@ def _binds_group(
     bound: tuple[str, ...], group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
 ) -> bool:
     """Whether the refs `bound` for one entity are `group`: its own ref, total or registry id,
-    or exactly the parties `source` binds on its role column, whole or less the first ref.
+    or exactly the parties `source` binds on its role column (`held_as`), whole or less
+    the first ref.
+    A set read as its published total binds that total alone, so other parties on the
+    column are those of a set beside it.
     """
     if {group.ref, group.total, group.group_id} & set(bound):
         return True
-    parties = {one.ref for one in source.entities if one.role == group.role}
+    if group.total is not None:
+        return False
+    parties = {one.ref for one in held_as(group, source)}
     return bool(parties) and parties in (set(bound), set(bound[1:]))
+
+
+def held_as(
+    group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
+) -> tuple[ResolvedEntity, ...]:
+    """The parties `source` binds on `group`'s role column, less the published totals of
+    the other sets it states there."""
+    others = {
+        one.total for one in source.groups if one.role == group.role and one.total != group.total
+    }
+    return tuple(one for one in parties_on(source, group.role) if one.ref not in others)
 
 
 def named_members(
@@ -347,16 +354,46 @@ def named_members(
     A name matching one of the source's named sets (`resolve_group`) names
     every entity the source resolves on that set's role column, which is the
     set's members or the one party that is its published total
-    (`ResolvedGroup.total`). Any other name names the one entity
-    `resolve_name` finds, by label or by the ref the graph resolved the
-    name to. Callers compare the result by `ref`, so a member is named
+    (`ResolvedGroup.total`), but no other set's total (`held_as`). Any
+    other name names the one entity `resolve_name` finds, by label or by
+    the ref the graph resolved the name to. Callers compare the result by `ref`, so a member is named
     whatever label it carries.
     """
     group = resolve_group(entity, source)
     if group is not None:
-        return tuple(one for one in source.entities if one.role == group.role)
+        return held_as(group, source)
     resolved = resolve_name(entity, source)
     return () if resolved is None else (resolved,)
+
+
+def own_parties(
+    entity: Entity, source: SelectedSource | RetrievalEvidence
+) -> tuple[ResolvedEntity, ...]:
+    """The parties of `source` that `entity` alone names, for a reader that tells them from
+    every other party on their column.
+
+    A set read as its published total is that one party, at the total's node or, on a copy
+    of a dataset (`harness.plan.search.groups.with_sets_of`), the set's own. A set read as
+    its members is the parties the source states as its members (`ResolvedGroup.members`),
+    whoever else is on the column. Any other name is what `named_members` gives, which
+    reads a set as the parties on its column.
+    """
+    group = resolve_group(entity, source)
+    if group is None:
+        return named_members(entity, source)
+    held = parties_on(source, group.role)
+    if group.total is not None:
+        keys = {group.ref, group.total, group.group_id}
+        if total := tuple(one for one in held if one.ref in keys):
+            return total
+    return tuple(one for one in held if one.ref in group.members)
+
+
+def parties_on(
+    source: SelectedSource | RetrievalEvidence, column: str
+) -> tuple[ResolvedEntity, ...]:
+    """The parties `source` binds on the role column `column`."""
+    return tuple(one for one in source.entities if one.role == column)
 
 
 def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | None:
@@ -385,15 +422,23 @@ def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | No
     return LeftOutNode(name=left_out.name, role=left_out.role, ref=party.ref)
 
 
-def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:
-    """The refs of every entity of `source` that one of `entities` names (`named_members`)."""
-    return {one.ref for entity in entities for one in named_members(entity, source)}
+def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
+    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
+    dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
+    return tuple(
+        ref
+        for one in left_out
+        if one.role in dimensions
+        and (node := left_out_node(one, source)) is not None
+        and (ref := node.ref) is not None
+    )
 
 
 def named_by_column(
     requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
 ) -> dict[str, frozenset[str]]:
-    """The refs `requirement`'s entities name on each role column of `source` (`named_members`).
+    """The refs `requirement`'s entities name on each role column of `source`: the parties
+    each names alone (`own_parties`).
 
     `harness.pipeline.compilation.shapes` marks a column binding a party outside them `surplus`
     (`binds_unnamed`), and a column absent here, where the requirement names
@@ -402,7 +447,7 @@ def named_by_column(
     """
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
-        for member in named_members(entity, source):
+        for member in own_parties(entity, source):
             named.setdefault(member.role, set()).add(member.ref)
     return {column: frozenset(refs) for column, refs in named.items()}
 
@@ -543,7 +588,7 @@ def _place_axis(
     flow role, and every member it holds stays in, organisations included.
     A CRS donor axis covered by "country" holds the agencies beside the
     donor countries. The retrieval serves the axis without its group totals
-    (`get_data`'s `without_party_totals`), and the data's residuals stay in.
+    (the definition's `party_totals: left_out`), and the data's residuals stay in.
     Two such flow axes leave the word naming neither, and the
     reason asks for each party to be stated.
     """
@@ -715,20 +760,27 @@ def _named_group(
 
 
 def _group_present(
-    entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
+    entity: Entity,
+    evidence: RetrievalEvidence,
+    approved: SelectedSource | None,
+    group: ResolvedGroup,
 ) -> bool:
-    """Whether the retrieval holds the set `entity` names (`_named_group`), as its members or its published total.
+    """Whether the retrieval holds `group`, the set `entity` names (`_named_group`), as its members or its published total.
 
-    Called once `_named_group` found the set. At discovery naming one of the
-    source's sets is enough. A manifest names only refs, so at run time the
-    retrieval has to hold at least one of the entities the approved source
-    resolved on the set's column (`named_members`).
+    At discovery naming one of the source's sets is enough. A manifest names
+    only refs, so at run time the retrieval has to hold one of the entities
+    the approved source resolved as the set's own (`own_parties`), so a party
+    beside the set is no proof of it, or the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
+    definition binds the total, such as `DACCountriesTotal` for "DAC
+    countries", while an approved source recorded in a stored conversation may
+    state the set's node on the column, or no entity there at all.
     """
     if evidence.origin == "discovery":
         return True
     assert approved is not None  # `_named_group` finds no set without it at run time
-    members = {one.ref for one in named_members(entity, approved)}
-    return any(one.ref in members for one in evidence.entities)
+    refs = {one.ref for one in own_parties(entity, approved)}
+    refs.update(ref for ref in (group.ref, group.total) if ref is not None)
+    return any(one.ref in refs for one in evidence.entities)
 
 
 def _group_reading_issues(
@@ -872,7 +924,9 @@ def _open_axis_issues(
     (`open_axes_for`). A manifest states none, so at run time the approved
     source's answer it, and the retrieval has to hold at least two distinct
     entities under the column it carries each covered axis in
-    (`_retrieved_column`), the fewest a population has. Each axis holding
+    (`_retrieved_column`), the fewest a population has. A sum of the approved
+    dataset names no entity on an axis it adds up, so there the members it
+    adds up have to be two or more (`_added_up_count`). Each axis holding
     fewer is its own finding. The count is not compared with the axis's
     `member_count`: that counts the members (a flow side's parties, a place
     axis's places) `search` found with data in the years the source was
@@ -897,6 +951,23 @@ def _open_axis_issues(
         return []
     issues: list[EvidenceIssue] = []
     for word, axis in zip(across, axes, strict=True):
+        if (count := _added_up_count(axis, evidence, approved)) is not None:
+            if count < _POPULATION_MINIMUM:
+                issues.append(
+                    EvidenceIssue(
+                        code=EvidenceIssueCode.OPEN_AXIS_UNRESOLVED,
+                        severity=Severity.ERROR,
+                        requirement_id=requirement.id,
+                        detail=(
+                            f"the retrieval adds up {count} on the {axis.column!r} axis, which "
+                            f"the plan was approved to read as every {word!r}; a population "
+                            f"holds at least {_POPULATION_MINIMUM}"
+                        ),
+                        found=count,
+                        required=word,
+                    )
+                )
+            continue
         column = _retrieved_column(axis.column, evidence)
         found = sorted({one.ref for one in evidence.entities if one.role == column})
         if len(found) >= _POPULATION_MINIMUM:
@@ -919,6 +990,26 @@ def _open_axis_issues(
             )
         )
     return issues
+
+
+def _added_up_count(
+    axis: OpenEntityAxis, evidence: RetrievalEvidence, approved: SelectedSource | None
+) -> int | None:
+    """How many members of `axis` a sum of the `approved` dataset adds up, or `None` where the
+    retrieval is no such sum or keeps the axis apart, whose members its rows name.
+
+    The count is the one the result states for the version it was summed from
+    (`SummedDataset.added_up`). A result that states none is a sum of the approved dataset all
+    the same, so the count that dataset was approved with stands."""
+    summed, word = evidence.summed, word_of(axis.column)
+    if (
+        summed is None
+        or approved is None
+        or summed.spec_id != approved.spec_id
+        or word in summed.by
+    ):
+        return None
+    return summed.added_up.get(word, axis.member_count)
 
 
 def _retrieved_column(column: str, evidence: RetrievalEvidence) -> str | None:
@@ -1025,7 +1116,7 @@ def _entity_findings(
     missing: list[Entity] = []
     for entity in requirement.entities:
         group = _named_group(entity, evidence, approved)
-        if group is not None and _group_present(entity, evidence, approved):
+        if group is not None and _group_present(entity, evidence, approved, group):
             issues.extend(_group_reading_issues(requirement, entity, group))
             continue
         rows = _search_bound(entity, evidence, approved) if entity.members else ()

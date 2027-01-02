@@ -31,6 +31,7 @@ import json
 import logging
 import ssl
 import time
+import types
 import typing
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
@@ -44,19 +45,21 @@ import pytest
 from common.service.logging import JSON_FIELDS
 from fastapi.responses import JSONResponse
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
-from harness.cards.units.price_decisions import part_identity
+from harness.cards.units.price_decisions import merged_links, part_key
 from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import PLANNED_SPECS_STATE_KEY
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
 from harness.studio.translate.fatal import stream_fatal
@@ -120,8 +123,11 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit import identity_v2
+from testkit.harness.data_mcp_definitions import StubDataset, recorded_import
 
 from ...support import drawn_cards
+from ...support.agents.route5_wholes import described
 from ...support.cards.turn_records import (
     scoped_part,
     top_donors_plan,
@@ -145,8 +151,7 @@ _UNIT_OFFER = UnitOffer.model_validate(
                 "code": "USD",
                 "name": "US dollars",
                 "prices": ["current", "constant"],
-                "base_year_min": 2000,
-                "base_year_max": 2023,
+                "base_years": [{"from": 2000, "to": 2023}],
             }
         ],
         "presets": ["USD"],
@@ -392,9 +397,9 @@ def test_digest_entry_takes_nothing_but_the_title_from_the_resolved_revision() -
     assert "time" not in entry
 
 
-def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> None:
-    """The digest is model context: an entry's size stays capped no matter
-    how many series the frame holds."""
+def test_a_block_stays_bounded_however_many_names_its_entry_holds() -> None:
+    """The digest is model context: a block names a few of the entities its entry
+    holds, each cut, and says out of how many."""
     component = _two_entity_component()
     many = [
         {
@@ -409,7 +414,7 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
 
     entry = digest_entry(component)
 
-    assert len(entry["entities"]) == digest_.DIGEST_SHOW_CAP
+    assert len(entry["entities"]) == 200
     state = _canvas({"cmp_two": entry})
     digest = state.canvas_listing_state()
     assert digest is not None
@@ -487,7 +492,7 @@ def _entry(
 def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     """A stored entry holds the id of every series its card draws, past the
     twelve the platform's fact summary lists. No canvas view, recall or
-    manifest states them, nor the card's plan link or readable arguments,
+    manifest states them, nor the card's plan link, readable arguments or record,
     and a revised card's ids follow its new payload."""
     codes = [f"country/P{number:02d}" for number in range(24)]
     series = {code: {"2024": 1.0} for code in codes}
@@ -498,7 +503,12 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     intent = {"type": "bar_chart", "title": "t", "select": {"observationAbout": codes}}
     plan = PlanLink(plan_version_id="plan_secret", plan_step_id="step_secret")
     land_component(
-        state, card, intent=intent, plan=plan, unit_card={"spec_id": "spec_secret", "args": {}}
+        state,
+        card,
+        intent=intent,
+        plan=plan,
+        unit_card={"spec_id": "spec_secret", "args": {}},
+        record=CardRecord(chosen_order="descending"),
     )
     card_id = card["component_id"]
 
@@ -520,6 +530,7 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     assert "series_ids" not in model_facing
     assert "drawn_card" not in model_facing
+    assert "chosen_order" not in model_facing
     assert "plan_secret" not in model_facing
     assert "spec_secret" not in model_facing
     assert ids[11] in model_facing
@@ -1327,6 +1338,47 @@ def test_every_component_type_fits_the_type_cap_so_a_real_type_is_never_cut():
     assert all(_serialised(kind.value) <= digest_.BLOCK_TYPE_BYTES for kind in ComponentType)
 
 
+@pytest.mark.parametrize("stored_names", [12, 8], ids=["whole", "cut-when-stored"])
+def test_recall_says_how_many_a_card_draws_past_the_names_its_entry_holds(stored_names: int):
+    """The platform's fact summary lists twelve of a card's twenty series. Recall names
+    every one of them and says out of how many, for an entry stored with fewer too."""
+    names = [f"Donor {number}" for number in range(12)]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": name, "label": name, "coordinates": {}} for name in names],
+        "series_truncated": {"showing": 12, "total": 20},
+    }
+    entry = digest_entry(component)
+    entry["entities"] = entry["entities"][:stored_names]
+
+    served = _canvas({"cmp_01": entry}).recall_part(part="canvas", component_id="cmp_01")
+
+    assert served["entities"] == names[:stored_names]
+    assert served["entities_truncated"] == {
+        "showing": stored_names,
+        "total": 20,
+        "rule": "display order",
+    }
+
+
+def test_a_card_of_places_under_several_measures_names_every_place_and_no_more():
+    """The platform counts series. Three places under five measures repeat their labels, so
+    its count of fifteen is none of names."""
+    names = ["Kenya", "Uganda", "Ghana"]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": str(n), "label": names[n % 3], "coordinates": {}} for n in range(12)],
+        "series_truncated": {"showing": 12, "total": 15},
+    }
+
+    served = _canvas({"cmp_01": digest_entry(component)}).recall_part(
+        part="canvas", component_id="cmp_01"
+    )
+
+    assert served["entities"] == names
+    assert "entities_truncated" not in served
+
+
 def test_recall_serves_the_uncut_canvas_entries():
     title, summary = "t" * BIG, {"series": ["x" * BIG]}
     state = _canvas({"cmp_01": _entry(title, summary)})
@@ -1408,11 +1460,10 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     that read "US ODA" again under another spec_id. No decision is read off
     such a record, so the next turn's ledger decides none of these parts,
     nor another window of the plan row's part a later search answers. A
-    record that kept `price_decisions` is read for that alone."""
+    record that kept `price_decisions` is read for that alone, a default keyed
+    through the dataset dfo-apis imports the plan row's part to."""
     part = _FAMILY_BLOCK["spec_id"]
-    window = copy.deepcopy(_FAMILY_BLOCK)
-    window["definition"]["identity"]["requested_window"] = {"kind": "range", "start_year": 2015}
-    window["spec_id"] = window["definition"]["spec_id"] = "spec_" + "9" * 32
+    window = _V1_CONVERSATION_BLOCKS["germany_oda_to_kenya_from_2015"]
     used = _PLAN.sources[0].spec_id
     plan = json.loads(json.dumps(_PLAN_JSON).replace(used, part))
     plan["decisions"].append(
@@ -1454,15 +1505,22 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
 
     specs = [part, window["spec_id"], drawn, searched, read_again]
     assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
-    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
     state.turns[0]["price_decisions"] = {part: user}
-    assert state.price_decision(part) == user
+    assert state.price_decision(part) == {**user, "after": [0, 0]}
+    # A pick stored with no place among the user's words comes after its own turn's.
+    state.turns[0]["user_words"] = "German ODA to Kenya"
+    assert state.price_decision(part) == {**user, "after": [1, 0]}
     # A default under the part's identity yields to the user's pick under
     # its spec_id, as `harness.turn.slots.units.price_decision` reads them.
     default = {**user, "route": "unit_request", "source": "default"}
-    state.turns[0]["price_decisions"] = {part_identity(_FAMILY_BLOCK, part): default, part: user}
-    assert part_identity(_FAMILY_BLOCK, part) != part
-    assert state.price_decision(part) == user
+    imported = recorded_import(_FAMILY_BLOCK["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    state.turns[0]["identities"] = {part: {"identity": dict(imported.definition)}}
+    key = part_key(part, block=_FAMILY_BLOCK, definition_of=state.held_definition)
+    state.turns[0]["price_decisions"] = {key: default, part: user}
+    assert key != part
+    assert state.price_decision(part) == {**user, "after": [1, 0]}
 
 
 _CURRENT_USD = {"currency": "USD", "prices": "current"}
@@ -1538,30 +1596,19 @@ _SPEC_BLOCKS = json.loads(
 )
 _ONE_STAT_VAR_BLOCK = _SPEC_BLOCKS["population_kenya"]["parts"][0]["spec"]
 _FAMILY_BLOCK = _SPEC_BLOCKS["germany_oda_to_kenya"]["parts"][0]["spec"]
+# Version 1 blocks of a conversation stored before turn records kept `price_decisions`.
+_V1_CONVERSATION_BLOCKS = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "v1_price_decisions_conversation.json"
+    ).read_text()
+)
 
 
-@pytest.mark.parametrize("block", [_ONE_STAT_VAR_BLOCK, _FAMILY_BLOCK], ids=["one", "family"])
-def test_a_source_a_turn_only_fetched_keeps_its_identity_and_nothing_else_of_its_block(block):
-    spec_id = block["spec_id"]
-    identity = block["definition"]["identity"]
-    state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.readings = [
-        SearchReading.from_part(
-            {"variable": "x", "status": "definite", "spec_id": spec_id}
-        ).model_dump(mode="json")
-    ]
-    state.turn.specs = {spec_id: block}
-
-    assert state.recorded_identity(spec_id) == RecordedIdentity(identity=identity)
-    state.close_turn(final_text="Done.")
-    state.begin_turn()
-
-    (record,) = state.turns
-    assert "specs" not in record
-    # The bound: the identity, without the block around it.
-    assert record["identities"] == {spec_id: {"identity": identity}}
-    assert state.recorded_identity(spec_id) == RecordedIdentity(identity=identity)
-    assert state.earlier_block(spec_id) is None
+def _v2_block(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
+    recorded version 1 spec block, with (`described`)."""
+    part = described(block)
+    return spec_block_view(part)
 
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
@@ -1595,17 +1642,6 @@ def _gdp_plan_json() -> dict[str, Any]:
     )
 
 
-@pytest.mark.parametrize("block", [_ONE_STAT_VAR_BLOCK, _FAMILY_BLOCK], ids=["one", "family"])
-def test_a_search_block_and_a_plan_source_record_the_same_identity(block):
-    spec_id = block["spec_id"]
-    searched = ConversationState(conversation_id=CONVERSATION)
-    searched.turn.specs = {spec_id: block}
-    planned = ConversationState(conversation_id=CONVERSATION)
-    planned.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
-
-    assert searched.recorded_identity(spec_id) == planned.recorded_identity(spec_id) is not None
-
-
 @pytest.mark.parametrize("plan_json", [_PLAN_JSON, _gdp_plan_json()], ids=["family", "gdp"])
 def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_turn(plan_json):
     (source,) = plan_json["sources"]
@@ -1624,10 +1660,12 @@ def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_tur
 
 def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
     """A plan retrieving a copy of a searched source over another window keeps
-    the searched source's block, so the next turn can pin or fetch it."""
+    the searched source's block, the turn holding its identity, so the next turn can
+    pin or fetch it."""
     origin, copy_spec = _GDP_ALL_YEARS["spec_id"], _GDP_1960_2024["spec_id"]
     origin_block = {"spec_id": origin, "definition": {"identity": _GDP_ALL_YEARS["identity"]}}
     state = ConversationState(conversation_id=CONVERSATION)
+    state.turn.identities = {origin: {"identity": _GDP_ALL_YEARS["identity"]}}
     state.turn.plans = [_gdp_plan_json()]
     state.turn.readings = [
         SearchReading.from_part(
@@ -1646,6 +1684,21 @@ def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
     assert set(record["specs"]) == {origin, copy_spec}
     assert origin in state.prior_ledger_state()["spec_ids"]
     assert state.earlier_block(origin) == origin_block
+
+
+def test_a_windowed_copy_is_matched_to_a_version_1_origin_and_skips_a_version_2_candidate():
+    """`copied_sources` finds the candidate a copy was windowed from. A version 2
+    candidate has no local copy, so it is skipped and never raises."""
+    origin, copy_ = _GDP_ALL_YEARS, _GDP_1960_2024
+    version_2 = identity_v2.vector("no-family")
+    source = types.SimpleNamespace(spec_id=copy_["spec_id"], identity=copy_["identity"])
+    candidates = {
+        "version-2": RecordedIdentity(identity=version_2),
+        origin["spec_id"]: RecordedIdentity(identity=origin["identity"]),
+    }
+
+    assert digest_.copied_sources([source], candidates) == {origin["spec_id"]}
+    assert digest_.copied_sources([source], {"version-2": candidates["version-2"]}) == set()
 
 
 @pytest.mark.parametrize(
@@ -2175,11 +2228,17 @@ def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) ->
     assert bool(restored.card.new_plan) is new_plan
 
 
+# The keys of a pending entry, and of its questions, a release whose `UnitOffer` refuses
+# `base_years` reads an offer under. It fails to load a question that holds one there,
+# and drops such a card, so this release stores none.
+_OLD_OFFER_KEYS = frozenset({"unit", "card_units", "frames_units", "frames_unit_questions"})
+
+
 def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_frames() -> None:
     """A unit row's offer marks the emitted frame. An instance rolled back to a
     model without it cannot load a stored card or frame that holds it, so the
-    card and every frame are stored without it, the offers beside them, and
-    restored on load."""
+    card and every frame are stored without it, the offers beside them under keys
+    such an instance does not read, and restored on load."""
     raw = json.loads(
         (
             Path(__file__).parents[2]
@@ -2197,6 +2256,7 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
 
     stored = [entry["card"], *entry["frames"]]
     assert all("unit" not in d for frame in stored for d in frame.get("decisions") or ())
+    assert _OLD_OFFER_KEYS.isdisjoint(entry)
     assert (restored.card, restored.frames) == (card, (note, card))
 
 
@@ -2528,7 +2588,8 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     (kept,) = entry["questions"]
     assert (kept["input"], kept["native_input"]) == ("single_select", "unit")
     assert list(kept["options"]) == whole
-    assert "frames_units" not in entry
+    assert "frames_unit_offers" not in entry
+    assert _OLD_OFFER_KEYS.isdisjoint([*entry, *kept])
     assert restored.frames == (note, asked)
     assert restored.questions == (question,)
     # A page sent the stored form, as a release with no unit question serves it,
@@ -2672,7 +2733,24 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
     ledger = loaded.prior_ledger_state()
     assert ledger is not None
     (reading,) = (SearchReading.model_validate(stored) for stored in ledger["readings"])
-    assert reading.scope == scoped.scope
+    assert reading.scope_options == scoped.scope_options
+
+
+def test_a_stored_link_naming_a_sibling_reading_is_dropped_and_an_empty_one_loads() -> None:
+    """A turn record's unit defaults may hold links with a `sibling` member: a link
+    naming a constant reading Search offered beside the part is dropped, since its
+    series is no re-read of the part, and an empty `sibling` loads without it."""
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2022}
+    stored = {
+        "spec_series": [
+            {"part": "spec_a", "unit": unit, "sibling": None, "facets": None},
+            {"part": "spec_b", "unit": unit, "sibling": "spec_c", "facets": None},
+        ]
+    }
+
+    assert merged_links(stored) == {
+        "spec_series": [{"part": "spec_a", "unit": unit, "facets": None}]
+    }
 
 
 async def test_round_trip_of_every_durable_field(new_store) -> None:
@@ -2697,11 +2775,9 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn.readings = [_READING_JSON]
     state.turn.skills = {"dac-oda": "How DAC counts ODA."}
     state.turn.price_decisions = {
-        "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
+        "spec_a": {"unit": None, "route": None, "source": "user", "reason": None}
     }
-    state.turn.unit_defaults = {
-        "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
-    }
+    state.turn.unit_defaults = {"spec_b": [{"part": "spec_a", "unit": None, "facets": None}]}
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.title, state.title_turn = "Aid to Kenya", 1
     state.title_questions = [{"turn": 1, "words": "aid to Kenya?"}]
@@ -4978,31 +5054,6 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     assert reloaded.turn.choice_baseline == state.turn.choice_baseline
 
 
-def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
-    """A Spec over Africa's countries is recorded with Africa beside its identity, so
-    a later turn's pin of it asks Search for the set again."""
-    block = json.loads(
-        (
-            Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
-        ).read_text()
-    )["spec"]
-    spec_id = block["spec_id"]
-    state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.readings = [
-        SearchReading.from_part(
-            {"variable": "x", "status": "definite", "spec_id": spec_id}
-        ).model_dump(mode="json")
-    ]
-    state.turn.specs = {spec_id: block}
-
-    recorded = state.recorded_identity(spec_id)
-
-    assert recorded is not None
-    assert [(g.role, g.label, g.ref) for g in recorded.groups] == [
-        ("observationAbout", "Africa", "africa")
-    ]
-
-
 def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     """A plan whose source binds Africa's countries keeps Africa on its plan record
     (`PlanSource.groups`) and on the identity a later turn's pin resolves, through
@@ -5013,9 +5064,20 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
         ).read_text()
     )["spec"]
     spec_id = block["spec_id"]
-    plan_json = _plan_json_retrieving(source_from_spec_block(block))
+    part = described(block)
+    for name in part["names"]:
+        if name["kind"] == "place" and name["node"] != "africa":
+            name["member_of"] = "africa"
+    part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "origin": "asked"})
+    source = source_from_spec_block(
+        spec_block_view(part), definition=block["definition"]["identity"]
+    )
+    plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
-    assert source["groups"] == [{"role": "observationAbout", "label": "Africa", "ref": "africa"}]
+    [group] = source["groups"]
+    assert (group["role"], group["label"], group["ref"]) == ("observationAbout", "Africa", "africa")
+    assert "country/KEN" in group["members"]
+    assert "africa" not in group["members"]
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.plans = [plan_json]
 
@@ -5029,6 +5091,30 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     ]
 
 
+def _offering_sibling(block: dict[str, Any], *, corrupt: bool) -> SelectedSource:
+    """The source of `block`, a recorded version 1 spec block, recording beside its own
+    measure the definition of the first measure the block offers, emptied when
+    `corrupt`, as a plan records it, and the sources the block confirmed."""
+    sibling = block["resolved"]["alternative_measures"][0]["definition"]
+    view = _v2_block(block)
+    if "_resolved_sources" in block:
+        view["_resolved_sources"] = block["_resolved_sources"]
+    source = source_from_spec_block(view, definition=block["definition"]["identity"])
+    alternative = MeasureAlternative(
+        spec_id=sibling["spec_id"],
+        label="net disbursements",
+        axis="what",
+        identity={} if corrupt else sibling["identity"],
+    )
+    return source.model_copy(
+        update={
+            "elected_measure": ElectedMeasure(
+                label="gross disbursements", alternatives=(alternative,)
+            )
+        }
+    )
+
+
 @pytest.mark.parametrize("corrupt", [False, True], ids=["verified", "hash-mismatch"])
 def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bool):
     block = json.loads(
@@ -5037,11 +5123,12 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
             / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )["parts"][0]["spec"]
-    if corrupt:
-        block["resolved"]["alternative_measures"][0]["definition"]["identity"] = {}
+    """A plan source recording the definition of a measure it offers beside its own
+    (`MeasureAlternative.identity`) keeps it into the next turn where it hashes to the
+    alternative's spec_id, and drops it where it does not."""
     sibling = block["resolved"]["alternative_measures"][0]["definition"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
+    state.turn.plans = [_plan_json_retrieving(_offering_sibling(block, corrupt=corrupt))]
 
     assert state.recorded_identity(block["spec_id"]) is not None
     assert (state.recorded_identity(sibling["spec_id"]) is not None) is not corrupt
@@ -5052,8 +5139,7 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
         assert state.recorded_identity(sibling["spec_id"]).identity == sibling["identity"]
 
 
-@pytest.mark.parametrize("origin", ["search", "translator"])
-def test_source_constraints_survive_a_saved_alternative_definition(origin):
+def test_source_constraints_survive_a_saved_alternative_definition():
     block = json.loads(
         (
             Path(__file__).parents[4]
@@ -5061,13 +5147,10 @@ def test_source_constraints_survive_a_saved_alternative_definition(origin):
         ).read_text()
     )["parts"][0]["spec"]
     block["_resolved_sources"] = [{"text": "DAC", "ref": None, "polarity": "include"}]
-    source = source_from_spec_block(block)
+    source = _offering_sibling(block, corrupt=False)
     sibling = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
-    if origin == "search":
-        state.turn.specs = {source.spec_id: block}
-    else:
-        state.turn.plans = [_plan_json_retrieving(source)]
+    state.turn.plans = [_plan_json_retrieving(source)]
     assert state.recorded_identity(sibling).resolved_sources == source.resolved_sources
     state.close_turn(final_text="Done.")
     state.begin_turn()
@@ -5241,15 +5324,17 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         builds.append("built")
         raise RuntimeError("bad plan record")
 
-    monkeypatch.setattr(studio_state, "turn_identities", fail)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
     state.turn.user_message = "aid to kenya"
     state.user_prices(["spec_part", "spec_series"], UnitChoice.model_validate(_CURRENT_USD))
-    link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
+    link = {"part": "spec_part", "unit": _CURRENT_USD, "facets": None}
     state.turn.unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
+    # The record build fails from here; the user's pick above keys its parts through
+    # the same identity read (`ConversationState.held_definition`).
+    monkeypatch.setattr(studio_state, "turn_identities", fail)
 
     with caplog.at_level(logging.INFO):
         if closed_by == "close_turn":
@@ -5277,7 +5362,13 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         "price_decisions",
         "unit_defaults",
     } | ({"error"} if error else set())
-    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    user = {
+        "unit": _CURRENT_USD,
+        "route": None,
+        "source": "user",
+        "reason": None,
+        "after": [0, 0],
+    }
     assert (record["price_decisions"], record["unit_defaults"]) == (
         {"spec_part": user, "spec_series": user},
         {"spec_series": [link]},

@@ -1,0 +1,58 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs",
+    "oda-imputed-multilateral-sectors"
+  ],
+  "parts": [
+    {
+      "departures": [
+        {
+          "about": "how:crsTypeOfFlow",
+          "code": "scope_limited",
+          "detail": "This check covered only ODA and gross."
+        }
+      ],
+      "index": 0,
+      "names": [],
+      "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
+      "refusal": {
+        "action": "fix",
+        "code": "denominator_not_available",
+        "detail": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. No other dataset serves this."
+      },
+      "sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. This check covered only ODA and gross.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This check covered only ODA and gross."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. This check covered only ODA and gross.",
+  "status": "no_data",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The indexes this answer was found with were built from different data updates, so it may miss data added recently.",
+      "severity": "warn"
+    }
+  ]
+}

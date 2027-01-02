@@ -6,6 +6,6 @@ Quote the figures the tools print, and compute any other with `run_steps`. Say w
 
 Draw a chart or table when the user asks to see one, or when it helps them understand the data, such as a trend or a comparison.
 
-Load the skills `search` mentions when helping the user may benefit from a deeper understanding of a domain or a source: how it counts, what a category includes, or which dataset fits. Where a skill and a digest disagree about what DFO holds, the digest is current.
+Load the methodology guides `search` lists when helping the user may benefit from a deeper understanding of a domain or a source: how it counts, what a category includes, or which dataset fits. Where a skill and a digest disagree about what DFO holds, the digest is current.
 
 When a `run_steps` plan of several steps is refused or unclear, [references/operations.md](references/operations.md) has the plan rules and worked plans.

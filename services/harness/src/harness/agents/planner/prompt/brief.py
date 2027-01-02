@@ -6,10 +6,13 @@ Sections, each opened by a one-line header:
 - the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
   totals (`over`) and whether it is one figure across years, and after them the parts of the
   question left out, numbered on (`harness.agents.planner.draft.left_asks`);
-- the readings: one line each, by spec id, with what it holds, its open sides in
+- the readings: one line each, by spec id, with what it holds, the base years on offer
+  where it is served in constant prices and the conversation holds them, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
-  down by sector), its years and its warning codes; a part with no spec of its own
-  lists its candidates, which the user picks among through `ask_user`. This turn's
+  down by sector), its years, why it has no figures if Search left them out, and its
+  other warning codes; a part with no spec of its own lists its candidates with
+  their warnings, and the user picks among them through `ask_user`. A dataset the run
+  refused is named as refused and is no such candidate (`_reading_line`). This turn's
   readings and those naming a spec live state references are listed whole, and
   earlier turns' fill the room left up to `MAX_READINGS`, newest first, the oldest
   counted as held back (`listed_readings`);
@@ -40,9 +43,10 @@ from common.mcp.echoed_text import quoted_value
 from harness.agents.planner.draft.left_asks import EntryAsks
 from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
 from harness.agents.planner.reads.reading_pins import HeldReadings
+from harness.agents.planner.submit.chain import refused_in_force
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
-from harness.cards.records.text import SearchReading
+from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -102,7 +106,8 @@ def render_brief(
         sections.append(asks)
     if left := _left_out(entry_asks):
         sections.append(left)
-    sections.append(_readings(readings, lowered.readings, len(cut)))
+    refused = refused_in_force(state, held.readings)
+    sections.append(_readings(readings, lowered.readings, len(cut), refused))
     skills, offered, held_back = _skills(readings, skill_descriptions)
     if skills:
         sections.append(skills)
@@ -179,8 +184,15 @@ def _left_out(entry: EntryAsks) -> str:
     return "\n".join([_LEFT_OUT, *listed]) if listed else ""
 
 
-def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading], cut: int) -> str:
-    lines = [_reading_line(reading, lowered.get(reading.spec_id or "")) for reading in readings]
+def _readings(
+    readings: Sequence[SearchReading],
+    lowered: Mapping[str, Reading],
+    cut: int,
+    refused: Collection[str],
+) -> str:
+    lines = [
+        _reading_line(reading, lowered.get(reading.spec_id or ""), refused) for reading in readings
+    ]
     total = len(lines) + cut
     header = f"Readings ({total}):" if total else "Readings: none."
     if cut:
@@ -188,28 +200,65 @@ def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading],
     return "\n".join([header, *lines])
 
 
-def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
+# What the brief says of a dataset the run refused and no later search lifted.
+_RUN_REFUSED = "refused by the run, not to be read again"
+
+
+def _reading_line(reading: SearchReading, lowered: Reading | None, refused: Collection[str]) -> str:
+    """One reading. A dataset in `refused`, which admission refuses a read of
+    (`harness.agents.planner.submit.chain.refused_in_force`), is named as refused, and is no
+    candidate to put to the user."""
     if reading.spec_id is None:
         if reading.candidates:
-            offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
+            left = [c for c in reading.candidates if c.spec_id not in refused]
+            if not left:
+                return f"{quoted_value(str(reading.text), cap=False)}: {_RUN_REFUSED}"
+            offered = "; ".join(
+                " | ".join([f"{c.spec_id} ({c.label})", *_warnings(c)]) for c in left
+            )
             return (
                 f"{quoted_value(str(reading.text), cap=False)}: candidates {offered}, "
                 "for ask_user options"
             )
-        refused = f": {reading.refusal_code}" if reading.refusal_code else ""
-        return f"{quoted_value(str(reading.text), cap=False)}: {reading.status}{refused}"
+        why = f": {reading.refusal_code}" if reading.refusal_code else ""
+        return f"{quoted_value(str(reading.text), cap=False)}: {reading.status}{why}"
     fields = [f"{reading.spec_id}: {reading.sentence or reading.text or ''}"]
+    if reading.spec_id in refused:
+        return " | ".join([*fields, _RUN_REFUSED])
+    if lowered is not None and lowered.base_years is not None:
+        fields.append(lowered.base_years)
     sides = list(lowered.across) if lowered is not None else []
     if lowered is not None and lowered.sector:
         sides.append("sector")
     if sides:
         fields.append(f"open {', '.join(sides)}")
     if reading.window is not None:
-        end = "latest" if lowered is not None and lowered.open_end else str(reading.window.end)
-        fields.append(f"years {reading.window.start}-{end}")
-    if reading.warnings:
-        fields.append(f"warnings {', '.join(warning.code for warning in reading.warnings)}")
-    return " | ".join(fields)
+        fields.append(_years(reading.window, lowered))
+    return " | ".join([*fields, *_warnings(reading)])
+
+
+def _years(window: WindowReading, lowered: Reading | None) -> str:
+    """The years a reading holds, `latest` standing for an end that moves with the data."""
+    if lowered is not None and lowered.latest_year:
+        return f"latest year, now {window.end}"
+    end = "latest" if lowered is not None and lowered.open_end else str(window.end)
+    return f"years {window.start}-{end}"
+
+
+# What the planner reads of a dataset whose figures Search left out (`WITHHELD_CODES`).
+_WITHHELD = {
+    "observations_withdrawn": "no figures to show, the data was withdrawn",
+    "withdrawal_check_failed": "no figures to show now, the check for withdrawn data failed",
+}
+
+
+def _warnings(entry: SearchReading | CandidateReading) -> list[str]:
+    """The fields stating the warnings of a reading or a candidate, if it has any: why it has
+    no figures, in words, then the codes of the rest."""
+    codes = [warning.code for warning in entry.warnings]
+    fields = [words for code, words in _WITHHELD.items() if code in codes]
+    rest = ", ".join(code for code in codes if code not in _WITHHELD)
+    return [*fields, f"warnings {rest}"] if rest else fields
 
 
 def _skills(

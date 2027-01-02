@@ -17,12 +17,14 @@ the same. A held call is never replaced.
 
 Each claim on a held call logs an `early load claim` line and a `CLAIM_SPAN` with the
 turn's id as dfo-apis hears it (`x-dfo-turn`). A `get_data` claim that takes its
-answer adds the `served_spec_id` and `served_content_version` that answer states,
-the pair dfo-apis names on its delivery lines.
+answer adds the `served_spec_id` and `served_content_version` of the version that
+answer holds, the pair dfo-apis names on its delivery lines.
 
-Nothing here writes the provenance store or the turn's state. The early `get_data`
-mints under apis' background admission (`data_mcp.get_data.admission.BACKGROUND_LOAD`),
-and each `dfo.tool_result` a load's calls leave is marked early
+Nothing here writes the provenance store or the turn's state. The early `get_data` is
+marked a background load (`data_mcp.get_data.admission.BACKGROUND_LOAD`), which waits for
+no build: where dfo-apis has yet to build the version, the call queues a background job
+and is refused `operation_still_processing`, which ends the load, and the model's own
+call joins that job. Each `dfo.tool_result` a load's calls leave is marked early
 (`harness.pipeline.surface.tool_surface.early_call`).
 
 `harness.studio.routes.segment.set_turn_context` makes a holder current for each

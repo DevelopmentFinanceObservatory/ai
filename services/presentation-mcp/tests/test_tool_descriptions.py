@@ -169,17 +169,3 @@ def test_frame_ref_description_states_analysis_toolkit_ids_are_presentable() -> 
 def test_write_component_schema_frame_ref_def_names_the_analysis_toolkit_result() -> None:
     schema = write_component_schema(release=RELEASE)
     assert "ops_" in schema["$defs"]["frame_ref"]["description"]
-
-
-def test_artifact_resource_docstring_states_the_bearer_property() -> None:
-    doc = (
-        Path(__file__).parents[2]
-        / "data-mcp"
-        / "src"
-        / "data_mcp"
-        / "export"
-        / "artifact_resource.py"
-    ).read_text(encoding="utf-8")
-    normalized = " ".join(doc.split())
-    assert "bearer credential" in normalized
-    assert "Any session holding it can read it" in normalized

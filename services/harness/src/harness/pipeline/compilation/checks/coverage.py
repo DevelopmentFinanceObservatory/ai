@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import (
@@ -10,10 +11,8 @@ from harness.pipeline.compilation.issues import (
     unusable_findings,
 )
 from harness.pipeline.compilation.shapes import (
-    BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
-    breakdown_level,
-    left_out_codes,
+    binds_unsummable_axis,
     operation_inputs,
     shapes_for,
     sum_unstated,
@@ -21,6 +20,7 @@ from harness.pipeline.compilation.shapes import (
 )
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import left_out_codes
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -28,7 +28,18 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     opened_role,
 )
-from harness.plan.search.families import bound_codes, stat_var_reading
+from harness.plan.search.breakdowns import (
+    BREAKDOWN_CODE_SYSTEMS,
+    breakdown_level,
+    leaf_code,
+    unsplit_code,
+)
+from harness.plan.search.families import (
+    UnreadSlotBindingError,
+    bound_codes,
+    stat_var_reading,
+    varies_along,
+)
 from harness.plan.search.groups import open_side_column
 from harness.plan.terms.operations import (
     CompareOperation,
@@ -287,11 +298,10 @@ class CoverageChecks(BuildBase):
         """Report a family read summed over an axis apis may not sum over.
 
         `stat_var_reading` reads a family summed by the rule only when every
-        open axis is summable, but the plan may ask for `sum` over any family;
-        `get_data` would refuse that retrieval `rollup_not_summable`. A family
-        with no open axis is summable only where its source states the mint
-        adds its components (`sum_unstated`), so one stating neither is refused
-        too.
+        axis it varies along is summable, but the plan may ask for `sum` over any
+        family; `get_data` would refuse that retrieval `rollup_not_summable`. A family
+        with no axis is summable only where its source states the mint adds its
+        components (`sum_unstated`), so one stating neither is refused too.
         """
         if source.stat_var_reading is not StatVarReading.SUM:
             return
@@ -310,11 +320,14 @@ class CoverageChecks(BuildBase):
         if not axes:
             return
         one_value = "one value for it" if len(axes) == 1 else "one value for each"
+        narrower = (
+            "" if binds_unsummable_axis(source) else f" or have the question name {one_value}"
+        )
         self._issue(
             CompileIssueCode.FAMILY_UNSUMMABLE,
             f"requirement {requirement.id!r} reads source {source.spec_id}'s family summed "
             f"(stat_vars='sum'), but it cannot be summed over {', '.join(axes)}; read it "
-            f"separately (stat_vars='separate') or have the question name {one_value}",
+            f"separately (stat_vars='separate'){narrower}",
             operation_id=operation.id,
             requirement_id=requirement.id,
         )
@@ -323,36 +336,46 @@ class CoverageChecks(BuildBase):
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
         """Report a breakdown by a code system the source's family does not vary along,
-        or one whose level the named codes' paths do not settle.
+        of a source naming one code with none below it or with all its amounts under
+        one code, or one whose level the named codes' paths do not settle.
 
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
         to break its total down by. The level read is set by the codes the
-        source names (`harness.pipeline.compilation.shapes.breakdown_level`), so a named code
-        the graph holds no path to leaves no level to retrieve at. A read
+        source names (`harness.plan.search.breakdowns.breakdown_level`), so a named code
+        the graph holds no path to, or a definition binding a slot in a form no reader
+        reads, leaves no level to retrieve at. A read
         of the hierarchy that failed never reaches compile:
         `propose_operations` answers it `surface_unavailable`.
         """
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-        left_out = self.left_out.get(requirement.id, ())
-        if not any(axis.property == code_system for axis in source.open_axes):
+        left_out = left_out_codes(source, self.left_out.get(requirement.id, ()))
+        issue = CompileIssueCode.SOURCE_UNUSABLE
+        if (code := leaf_code(requirement.breakdown.dimension, source)) is not None:
+            issue = CompileIssueCode.SECTOR_UNDIVIDED
+            detail = (
+                f"it holds one {requirement.breakdown.dimension.value}, {code}, and the "
+                "code system has none below it"
+            )
+        elif (code := unsplit_code(requirement.breakdown.dimension, source)) is not None:
+            issue = CompileIssueCode.SECTOR_UNSPLIT
+            detail = (
+                f"{code} has {requirement.breakdown.dimension.value}s below it, and all the "
+                "source's amounts sit under one code"
+            )
+        elif not varies_along(source, code_system):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
             )
         elif breakdown_level(requirement.breakdown, source, left_out=left_out) is None:
-            codes = (*bound_codes(source, code_system), *left_out_codes(source, left_out))
-            unread = [code for code in codes if not source.code_paths.get(code)]
-            detail = (
-                f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
-                "so no level of its breakdown is known"
-            )
+            detail = _unknown_level(source, code_system, left_out=left_out)
         else:
             return
         self._issue(
-            CompileIssueCode.SOURCE_UNUSABLE,
+            issue,
             f"source {source.spec_id} cannot serve requirement {requirement.id!r}: {detail}",
             operation_id=operation.id,
             requirement_id=requirement.id,
@@ -440,3 +463,21 @@ class CoverageChecks(BuildBase):
         if all(flow_side(role.column) == "giving" for role in listed):
             return listed[0]
         return next((role for side in inputs if (role := self._givers_alone(side))), None)
+
+
+def _unknown_level(source: SelectedSource, code_system: str, *, left_out: Sequence[str]) -> str:
+    """Why no level of a breakdown of `source` by `code_system` is known: its
+    definition binds a slot in a form no reader reads, or the hierarchy holds no path
+    to a code it names or to one of `left_out`, the codes a sum over it leaves out."""
+    try:
+        codes = bound_codes(source, code_system)
+    except UnreadSlotBindingError as exc:
+        return (
+            f"its definition binds {', '.join(exc.properties)} in a form no reader reads, "
+            "so no level of its breakdown is known"
+        )
+    unread = [code for code in (*codes, *left_out) if not source.code_paths.get(code)]
+    return (
+        f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
+        "so no level of its breakdown is known"
+    )

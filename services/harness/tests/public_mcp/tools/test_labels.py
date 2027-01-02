@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
@@ -19,6 +18,7 @@ from analysis_mcp.runner.derived import (
 )
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import MAX_LABELLED_CELLS, NODE_BATCH_DCIDS, label_cells
+from common.service.settings import Readers
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
@@ -30,6 +30,10 @@ from harness.public_mcp.tools.steps.labels import (
     resolve_labels,
 )
 from mcp.types import TextContent
+from presentation_mcp.assembler.contract import Refusal
+from presentation_mcp.tools import _refusal_result
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem, problem_response
 
 _FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
 _RIGHT = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -51,14 +55,17 @@ def _no_cached_labels() -> Iterator[None]:
     assert dict(labels_module._LABEL_READS) == {}
 
 
-# describe_frame's refusal of a dimension the frame does not declare.
-_UNDECLARED = refused_op(
-    "describe_frame",
-    code="binding_invalid",
-    retry_mode=RetryMode.CORRECT_AND_RETRY,
-    message="No such dimension.",
-    fix={},
-)
+def _undeclared() -> OpResult:
+    """`describe_frame`'s refusal of a dimension the frame does not declare, as
+    presentation-mcp renders dfo-apis' problem."""
+    stated = problem("request_invalid", parameter="dimension")
+    refusal = Refusal(
+        error=stated["code"],
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=stated["detail"],
+        parameter=stated["parameter"],
+    )
+    return op_result("describe_frame", _refusal_result(refusal, tool="describe_frame"))
 
 
 class _Described:
@@ -86,7 +93,7 @@ class _Described:
         if self.refusal is not None:
             return self.refusal
         if self.columns is not None and arguments["dimension"] not in self.columns:
-            return _UNDECLARED
+            return _undeclared()
         view = {
             "dimension": arguments["dimension"],
             "values": list(self.values[spec_id]),
@@ -383,12 +390,34 @@ def _graph(answer: Callable[[httpx2.Request], httpx2.Response]) -> RunnerClient:
         read_timeout_s=1.0,
         caller_principal=None,
         auth=_no_token,
-        transport=httpx2.MockTransport(answer),
+        live_refresh_principal="refresh",
+        api_readers=Readers(native=True),
+        transport=StubTransport(answer, apis="http://apis.test"),
     )
 
 
 def _times_out(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ReadTimeout("no answer", request=request)
+
+
+def _country(ref: str, label: str) -> dict[str, Any]:
+    return {
+        "id": ref,
+        "kind": "place",
+        "label": label,
+        "origin": "base",
+        "detail": {
+            "ref": ref,
+            "kind": "country",
+            "label": label,
+            "types": ["Country"],
+            "description": None,
+            "links": {},
+            "gaps": [],
+            "built_from": {},
+            "country": {"contained_in": [], "membership": None},
+        },
+    }
 
 
 _USA = {"ref": "country/USA", "kind": "country", "label": "United States"}
@@ -397,10 +426,20 @@ _USA = {"ref": "country/USA", "kind": "country", "label": "United States"}
 @pytest.mark.parametrize(
     ("answer", "read"),
     [
-        (lambda _: httpx2.Response(200, json={"nodes": [_USA]}), {"country/USA": "United States"}),
-        (lambda _: httpx2.Response(200, json={"nodes": []}), {}),
-        (lambda _: httpx2.Response(503, json={"code": "upstream_error"}), None),
-        (lambda _: httpx2.Response(429, json={"code": "rate_limited"}), None),
+        (
+            lambda _: httpx2.Response(
+                200, json={"mode": "batch", "items": [_country("country/USA", "United States")]}
+            ),
+            {"country/USA": "United States"},
+        ),
+        (
+            lambda _: httpx2.Response(
+                200, json={"mode": "batch", "items": [{"id": "country/USA", "status": "not_held"}]}
+            ),
+            {},
+        ),
+        (lambda _: problem_response("service_unavailable", retry_after=1), None),
+        (lambda _: problem_response("rate_limited", retry_after=1), None),
         (_times_out, None),
     ],
     ids=["named", "not-in-the-graph", "503", "429", "timeout"],
@@ -430,14 +469,11 @@ def _graph_of(labels: Mapping[str, str], batches: list[list[str]]) -> RunnerClie
     """dfo-apis' graph answering each node read from `labels`, recording each batch."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
-        dcids = json.loads(request.content)["dcids"]
+        assert (request.method, request.url.path) == ("GET", "/internal/graph/nodes")
+        dcids = request.url.params.get_list("id")
         batches.append(dcids)
-        nodes = [
-            {"ref": dcid, "kind": "country", "label": labels[dcid]}
-            for dcid in dcids
-            if dcid in labels
-        ]
-        return httpx2.Response(200, json={"nodes": nodes})
+        nodes = [_country(dcid, labels[dcid]) for dcid in dcids]
+        return httpx2.Response(200, json={"mode": "batch", "items": nodes})
 
     return _graph(answer)
 

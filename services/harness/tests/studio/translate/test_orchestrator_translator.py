@@ -3,16 +3,12 @@ run emits them."""
 
 from __future__ import annotations
 
-import copy
-import json
 import logging
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
 from analysis_mcp.summary.result import VerbResult
-from common.reading.period_note import period_note
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.run.artifact import Observation
 from evals.studio import checks
@@ -30,13 +26,14 @@ from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnsw
 from harness.cards.charts.binding import TopMembers
 from harness.cards.charts.reply_figures import DrawnSeries, card_holds
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.studio.translate.details import (
     MODEL_SWITCH_LABEL,
     MODEL_SWITCH_NOTE,
@@ -75,6 +72,8 @@ from testkit.harness.scripted_plan import scripted_plan
 from testkit.harness.translating import translated
 from testkit.harness.turn_driver import unconnected_store
 
+from ...support.cards.v2_units import v2_block
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
@@ -160,26 +159,14 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
             "text": "climate finance",
             "status": "chosen",
             "spec_id": "spec_c",
+            "sentence": "Climate support worldwide.",
             "departures": [{"code": "closest_match", "text": "This shows the closest."}],
             "asked_roles": ["recipient"],
             "fetch": {"summary": "12 observations"},
         }
     ]
-    conversation.turn.specs = {
-        "spec_c": {
-            "resolved": {
-                "facets": {
-                    "provenance": {
-                        "ref": "provenance/OECDCreditorReportingSystem",
-                        "account": "provider",
-                    }
-                },
-                "sentence_plan": [
-                    {"kind": "slot", "text": "Climate support worldwide.", "segment": "heading"}
-                ],
-            }
-        }
-    }
+    # The `/v2` part Search answered, served in current US dollars.
+    conversation.turn.specs = {"spec_c": v2_block(spec_id="spec_c")}
 
     frames = await _frames(translator, _event(types.Part(text="Climate support grew.")))
     closing = await translator.finish()
@@ -494,6 +481,15 @@ async def test_a_plan_the_planner_refused_shows_its_code_s_sentence_and_none_of_
 
     assert failed.detail == classed_sentence(code)
     assert not [value for value in _FILLED_VALUES if value in failed.detail]
+    assert is_user_sentence(failed.detail)
+
+
+async def test_a_plan_declined_whole_shows_the_cause_its_declines_share():
+    because = decline_reason(UnsupportedOperation.UNSUPPORTED_ASK, "timed_out")
+
+    failed = await _plan_failed_step({"code": "nothing_to_plan", "fix": {"because": because}})
+
+    assert because in failed.detail
     assert is_user_sentence(failed.detail)
 
 
@@ -1215,7 +1211,12 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
                 "resolved": "Life expectancy at birth in Rwanda",
             },
             {"variable": "infant mortality", "status": "definite", "spec_id": "spec_im"},
-            {"variable": "maternal deaths", "status": "no_data", "spec_id": None},
+            {
+                "variable": "maternal deaths",
+                "status": "no_data",
+                "spec_id": None,
+                "reason": "no_observations",
+            },
             {"variable": "aid per person", "status": "unsupported", "spec_id": None},
         ]
     }
@@ -1224,8 +1225,7 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         types.FunctionCall(id="call_3", name="fetch", args={"spec_id": "spec_im"}),
     ]
     summary = "24 observations, 2000-2023 · World Development Indicators"
-    note = "The data is for 2023, which covers 8 donors, while 2024 covers 2 donors so far."
-    answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary, "period_note": note}}
+    answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary}}
     # The search tool's state write, which `studio._keep_turn_records` keeps
     # on the conversation before the translator sees the event.
     translator._conversation.turn.readings = [
@@ -1278,14 +1278,14 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         ("Fetching life expectancy", StepStatus.RUNNING, None),
         ("Fetching infant mortality", StepStatus.RUNNING, None),
         ("Fetching life expectancy", StepStatus.COMPLETE, summary),
-        # A fetch's line states the period note its result carries.
-        ("Fetching infant mortality", StepStatus.COMPLETE, f"{summary} \u00b7 {note}"),
+        ("Fetching infant mortality", StepStatus.COMPLETE, summary),
     ]
 
 
 async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a_resume():
     """A fetch in a resumed segment, or in a later turn, finds the measure in
-    the readings the conversation kept, a chosen candidate included."""
+    the readings the conversation kept, a chosen candidate included. A reading
+    stored under a dataset's id, its own or one a switch copied, names nothing."""
     conversation = ConversationState(conversation_id="c1")
     conversation.turns = [
         {
@@ -1293,6 +1293,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
             "assistant": "a1",
             "readings": [
                 {"text": "GDP", "status": "definite", "spec_id": "spec_gdp"},
+                {"text": "spec_seeded", "status": "definite", "spec_id": "spec_seeded"},
+                {"text": "spec_seeded", "status": "definite", "spec_id": "spec_switched"},
             ],
         },
     ]
@@ -1312,6 +1314,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
         types.FunctionCall(id="call_1", name="fetch", args={"spec_id": "spec_debt_gni"}),
         types.FunctionCall(id="call_2", name="fetch", args={"spec_id": "spec_gdp"}),
         types.FunctionCall(id="call_3", name="fetch", args={"spec_id": "spec_unknown"}),
+        types.FunctionCall(id="call_4", name="fetch", args={"spec_id": "spec_seeded"}),
+        types.FunctionCall(id="call_5", name="fetch", args={"spec_id": "spec_switched"}),
     ]
 
     frames = await _frames(resumed, _event(*(types.Part(function_call=call) for call in calls)))
@@ -1319,6 +1323,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
     assert [f.label for f in frames if f.event == "activity.step"] == [
         "Fetching debt",
         "Fetching GDP",
+        "Fetching data",
+        "Fetching data",
         "Fetching data",
     ]
 
@@ -1582,13 +1588,6 @@ async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
     assert both == f"{detail} {(await _charts_step(plain)).detail}"
 
 
-_YEAR_COUNTS_MANIFEST = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
-    ).read_text()
-)
-
-
 class _PlanSurface:
     """A `ToolSurface` answering each plan step's call with the structured
     content scripted for its tool."""
@@ -1662,27 +1661,12 @@ def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[s
     ).model_dump(mode="json")
 
 
-async def test_a_plan_steps_line_states_the_period_note_and_the_rows_its_result_holds():
-    """A plan's retrieval states the period note of its manifest's coverage
-    after its summary, and the summary alone when the coverage gives none. A
-    ranking and any other analysis step state the rows their result holds."""
-    coverage = _YEAR_COUNTS_MANIFEST["coverage"]
-    note = period_note(coverage)
-    assert note is not None
-    unnoted = copy.deepcopy(_YEAR_COUNTS_MANIFEST)
-    del unnoted["coverage"]["recent_years"]
-
+async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
+    """A ranking and any other analysis step state the rows their result holds."""
     steps = await _plan_steps(
-        {
-            "get_data": _YEAR_COUNTS_MANIFEST,
-            "rank": _verb_result(10, ranked_before_limit=70),
-            "growth": _verb_result(1),
-        }
+        {"rank": _verb_result(10, ranked_before_limit=70), "growth": _verb_result(1)}
     )
-    plain = (await _plan_steps({"get_data": unnoted}))["get_data"].detail
 
-    assert plain and "\u00b7 The data is for" not in plain
-    assert steps["get_data"].detail == f"{plain} \u00b7 {note}"
     assert checks._numbers_in_prose(steps["rank"].detail) == {10, 70}
     unlimited = (await _plan_steps({"rank": _verb_result(10)}))["rank"].detail
     assert checks._numbers_in_prose(unlimited) == {10}
@@ -1690,24 +1674,26 @@ async def test_a_plan_steps_line_states_the_period_note_and_the_rows_its_result_
     assert all(is_user_sentence(steps[tool].detail) for tool in ("rank", "growth"))
 
 
+def _counted_version() -> dict[str, Any]:
+    """The version result of the 2023 to 2025 ODA read the reply below states."""
+    facts = version_facts(
+        dataset="spec_" + "5" * 32,
+        version="cv_" + "5" * 32,
+        rows=170,
+        coverage={"rows": 170, "from": 2023, "to": 2025},
+        citation=[],
+    )
+    return version_result(facts)
+
+
 async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frames():
     """The Studio eval grounds a reply's numbers in the stream alone
-    (`evals/src/evals/studio/checks.py`'s `check_grounding`). The period note's year and
-    count, a cut card's counts and a ranking's row count are grounded by the
-    step frames that state them, and by nothing else in the turn."""
-    manifest = copy.deepcopy(_YEAR_COUNTS_MANIFEST)
-    counts = {2025: 9, 2024: 85, 2023: 84}
-    for dimension in manifest["coverage"]["dimensions"]:
-        if dimension["label"] == "financingProvider":
-            dimension["count"] = 85
-    for year in manifest["coverage"]["recent_years"]:
-        year["role_counts"]["financingProvider"] = counts[year["year"]]
-    note = period_note(manifest["coverage"])
-    assert note is not None
-
+    (`evals/src/evals/studio/checks.py`'s `check_grounding`). A fetch's summary, a cut
+    card's counts and a ranking's row count are grounded by the step frames that state
+    them, and by nothing else in the turn."""
     fetch = types.FunctionCall(id="call_f", name="fetch", args={"spec_id": "spec_oda"})
     fetched = types.FunctionResponse(
-        id="call_f", name="fetch", response={"summary": "170 observations", "period_note": note}
+        id="call_f", name="fetch", response={"summary": "170 observations, 2016\u20132024"}
     )
     steps = [
         *await _frames(
@@ -1716,16 +1702,12 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
             _event(types.Part(function_response=fetched)),
         ),
         await _charts_step(_cut_chart("Aid", drawn=24, holding=70, other_kinds=15, unvalued=31)),
-        *(
-            await _plan_steps(
-                {"get_data": manifest, "rank": _verb_result(25, ranked_before_limit=64)}
-            )
-        ).values(),
+        *(await _plan_steps({"rank": _verb_result(25, ranked_before_limit=64)})).values(),
     ]
     reply = {
         "event": "message.complete",
         "text": (
-            "The data is for 2024, which covers 85 donors, while 2025 covers 9 donors so far. "
+            "The data holds 170 observations from 2016. "
             "The chart shows the 24 largest of 70 donors, excluding 15 group totals and 31 "
             "with no value. The ranking keeps 25 of 64 ranked donors."
         ),
@@ -1736,7 +1718,7 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
     # The same turn with its step details withheld grounds none of them.
     bare = [{**frame, "detail": None} for frame in turn]
     (violation,) = checks.check_grounding([[*bare, reply]])
-    assert all(number in violation for number in ("2025", "85", "70", "15", "31", "25", "64"))
+    assert all(number in violation for number in ("170", "2016", "70", "15", "31", "25", "64"))
 
 
 def _record(tool: str, *, step_id: str | None = None, **result: object) -> ExecutorRecord:
@@ -1859,7 +1841,7 @@ def test_tool_call_labels_come_from_the_arguments():
     )
     assert tool_call_label("sources", {}) == "Checking the datasets DFO holds"
     # A tool with no label is never shown by its machine name.
-    assert tool_call_label("export_data", {}) == "Working on your request"
+    assert tool_call_label("download_data", {}) == "Working on your request"
 
 
 def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail():
@@ -1924,7 +1906,7 @@ async def test_a_search_line_carries_the_limits_its_result_states_in_words():
                 "spec_id": None,
                 "candidates": [{"spec_id": "spec_a"}, {"spec_id": "spec_b"}],
             },
-            {"variable": "maternal deaths", "status": "no_data", "reason": "no_series"},
+            {"variable": "maternal deaths", "status": "no_data", "reason": "no_observations"},
             {"variable": "aid per person", "status": "unsupported"},
             {
                 "variable": "climate finance",

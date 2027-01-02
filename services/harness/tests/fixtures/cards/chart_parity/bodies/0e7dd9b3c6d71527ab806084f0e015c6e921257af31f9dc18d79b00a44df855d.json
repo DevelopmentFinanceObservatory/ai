@@ -1,0 +1,2460 @@
+{
+  "built_at": "2026-12-26T06:53:06Z",
+  "citation": [
+    {
+      "licence": "OECD Terms and Conditions",
+      "source": "OECD DAC2A",
+      "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+    }
+  ],
+  "cite_as": "http://127.0.0.1:3000/v/cv_ffea5c1cf277e598b86922bc6f82d65b",
+  "coverage": {
+    "from": 2015,
+    "gaps_known": true,
+    "places": 1,
+    "rows": 616,
+    "series": 92,
+    "to": 2022
+  },
+  "data_built_at": "2026-12-26T06:53:06Z",
+  "dataset": {
+    "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d",
+    "id": "spec_0b64f10a976ac8da64ef99607f42221d"
+  },
+  "dimensions": [
+    {
+      "axis": "origin",
+      "count": 92,
+      "name": "financingProvider",
+      "noun": {
+        "plural": "providers",
+        "singular": "provider"
+      }
+    },
+    {
+      "axis": "destination",
+      "count": 1,
+      "name": "financingRecipient",
+      "noun": {
+        "plural": "recipients",
+        "singular": "recipient"
+      }
+    },
+    {
+      "count": 8,
+      "name": "years"
+    }
+  ],
+  "expires_at": "2027-01-25T06:28:06Z",
+  "files": {
+    "bundle": {
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=bundle",
+      "ready_in": 3,
+      "state": "pending"
+    },
+    "csv": {
+      "bytes": 211422,
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=csv",
+      "sha256": "70869108b40419a88e02dc79e7afe9c21b05931729bee058dc04e8be32aea778",
+      "state": "stored"
+    },
+    "frame": {
+      "bytes": 8935,
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=frame",
+      "sha256": "6b39f0feeedb74c4f526ee2acda23db0440f6accec29227944edc2f707531cca",
+      "state": "stored"
+    },
+    "parquet": {
+      "bytes": 17516,
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=parquet",
+      "sha256": "c6d0e5bf77cdb33a453f25b3e9f4e1350b89f98eefcddd503723e92f61d6d40d",
+      "state": "stored"
+    },
+    "xlsx": {
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=xlsx",
+      "state": "stored"
+    }
+  },
+  "id": "cv_ffea5c1cf277e598b86922bc6f82d65b",
+  "preview": [
+    {
+      "financingProvider": "Adaptation Fund",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 3954176.0
+    },
+    {
+      "financingProvider": "Adaptation Fund",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 1087220.0
+    },
+    {
+      "financingProvider": "Adaptation Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 1501862.0
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 422103.0
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 809383.0
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 1483758.0
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 272221.0
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 105410.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": 248902640.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2016",
+      "value": 186479330.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 185784390.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 173476125.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 53693359.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 20127751.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 9135586.0
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 3474680.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": 248902640.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2016",
+      "value": 186479330.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 185784390.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 173054022.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 52883976.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 18643993.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 8863365.0
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 3369270.0
+    },
+    {
+      "financingProvider": "Arab Bank for Economic Development in Africa",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": -548945.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 10329268.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 4945510.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 8008589.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 4506000.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 5001000.0
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 10000000.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": 4323040.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2016",
+      "value": 1297490.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 3272986.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 2078458.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 857840.0
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 2612158.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": 1496065501.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2016",
+      "value": 1387936190.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 1502971853.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 1537140973.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 1444306952.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 1416309474.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 1475222773.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 1230760311.0
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2015",
+      "value": 308421000.0
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2016",
+      "value": 249321269.0
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2017",
+      "value": 293147552.0
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2018",
+      "value": 325780253.0
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2019",
+      "value": 286931714.0
+    }
+  ],
+  "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+  "retention": "temporary",
+  "rows_sha256": "9ad57644ad58107f2a801cbe162c444df1dc769a70175a1f19acb1bdf82c45f6",
+  "sentence": "Net disbursements to Kenya for official development assistance",
+  "series": [
+    {
+      "change": -0.62,
+      "change_value": -2452314.0,
+      "first": {
+        "period": "2018",
+        "value": 3954176.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 3954176.0
+      },
+      "label": "Adaptation Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1501862.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 1087220.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.75,
+      "change_value": -316693.0,
+      "first": {
+        "period": "2018",
+        "value": 422103.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1483758.0
+      },
+      "label": "African Development Bank, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 105410.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 105410.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.986,
+      "change_value": -245427960.0,
+      "first": {
+        "period": "2015",
+        "value": 248902640.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 248902640.0
+      },
+      "label": "African Development Bank Group, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 3474680.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 3474680.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.986,
+      "change_value": -245533370.0,
+      "first": {
+        "period": "2015",
+        "value": 248902640.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 248902640.0
+      },
+      "label": "African Development Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 3369270.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 3369270.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "first": {
+        "period": "2015",
+        "value": -548945.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": -548945.0
+      },
+      "label": "Arab Bank for Economic Development in Africa, Kenya",
+      "latest": {
+        "period": "2015",
+        "value": -548945.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -548945.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.032,
+      "change_value": -329268.0,
+      "first": {
+        "period": "2017",
+        "value": 10329268.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 10329268.0
+      },
+      "label": "Central Emergency Response Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 10000000.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 4506000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.396,
+      "change_value": -1710882.0,
+      "first": {
+        "period": "2015",
+        "value": 4323040.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 4323040.0
+      },
+      "label": "Climate Investment Funds, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 2612158.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 857840.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.177,
+      "change_value": -265305190.0,
+      "first": {
+        "period": "2015",
+        "value": 1496065501.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 1537140973.0
+      },
+      "label": "DAC countries, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1230760311.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 1230760311.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.056,
+      "change_value": -17393004.0,
+      "first": {
+        "period": "2015",
+        "value": 308421000.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 399050193.0
+      },
+      "label": "DAC EU members, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 291027996.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 249321269.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.037,
+      "change_value": -15870129.0,
+      "first": {
+        "period": "2015",
+        "value": 432473180.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 541568142.0
+      },
+      "label": "DAC EU members and EU institutions, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 416603051.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 367427617.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.45,
+      "change_value": 434752189.0,
+      "first": {
+        "period": "2015",
+        "value": 966936895.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 2559861791.0
+      },
+      "label": "multilaterals (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1401689084.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 793607712.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 11.434,
+      "change_value": 6359600.0,
+      "first": {
+        "period": "2015",
+        "value": 556189.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 31437154.0
+      },
+      "label": "non-DAC countries (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 6915789.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 556189.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.071,
+      "change_value": 175806599.0,
+      "first": {
+        "period": "2015",
+        "value": 2463558585.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 3990635399.0
+      },
+      "label": "official donors (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 2639365184.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 2188385396.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.392,
+      "change_value": 73163236.0,
+      "first": {
+        "period": "2015",
+        "value": 186647453.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 259810689.0
+      },
+      "label": "other multilateral organisations (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 259810689.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 117648950.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.985,
+      "change_value": -244689118.0,
+      "first": {
+        "period": "2015",
+        "value": 248353695.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 248353695.0
+      },
+      "label": "regional development banks (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 3664577.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 3664577.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.439,
+      "change_value": 22309166.0,
+      "first": {
+        "period": "2015",
+        "value": 50806457.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 76136988.0
+      },
+      "label": "United Nations entities (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 73115623.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 40189192.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.222,
+      "change_value": 516312725.0,
+      "first": {
+        "period": "2015",
+        "value": 422482415.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1570237409.0
+      },
+      "label": "World Bank (DAC), Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 938795140.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 342837966.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.012,
+      "change_value": 1522875.0,
+      "first": {
+        "period": "2015",
+        "value": 124052180.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 159006234.0
+      },
+      "label": "European Union institutions, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 125575055.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 80495903.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.218,
+      "change_value": -165626.0,
+      "first": {
+        "period": "2018",
+        "value": 759818.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1031343.0
+      },
+      "label": "Food and Agriculture Organization of the United Nations, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 594192.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 589160.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.753,
+      "change_value": -52201508.0,
+      "first": {
+        "period": "2015",
+        "value": 69282890.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 69282890.0
+      },
+      "label": "Gavi, the Vaccine Alliance, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 17081382.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 17081382.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.18,
+      "change_value": -753839.0,
+      "first": {
+        "period": "2015",
+        "value": 4180717.0
+      },
+      "highest": {
+        "period": "2016",
+        "value": 5587817.0
+      },
+      "label": "Global Environment Facility, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 3426878.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 1969670.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.037,
+      "change_value": 117159941.0,
+      "first": {
+        "period": "2015",
+        "value": 113002870.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 230162811.0
+      },
+      "label": "Global Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 230162811.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 86845759.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 199.337,
+      "change_value": 6797796.0,
+      "first": {
+        "period": "2015",
+        "value": 34102.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 6831898.0
+      },
+      "label": "Green Climate Fund, Kenya",
+      "latest": {
+        "period": "2021",
+        "value": 6831898.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 34102.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.208,
+      "change_value": -265853407.0,
+      "first": {
+        "period": "2015",
+        "value": 1275587884.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 1316292214.0
+      },
+      "label": "Group of Seven, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1009734477.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 1009734477.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 237633270.0,
+      "first": {
+        "period": "2015",
+        "value": -65954250.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 619965491.0
+      },
+      "label": "IMF Concessional Trust Funds, Kenya",
+      "latest": {
+        "period": "2021",
+        "value": 171679020.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": -146206410.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.373,
+      "change_value": 527466.0,
+      "first": {
+        "period": "2015",
+        "value": 384248.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1040833.0
+      },
+      "label": "International Atomic Energy Agency, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 911714.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 278792.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.19,
+      "change_value": -11039.0,
+      "first": {
+        "period": "2021",
+        "value": 58184.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 58184.0
+      },
+      "label": "International Centre for Genetic Engineering and Biotechnology, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 47145.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 47145.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.222,
+      "change_value": 516312725.0,
+      "first": {
+        "period": "2015",
+        "value": 422482415.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1570237409.0
+      },
+      "label": "International Development Association, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 938795140.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 342837966.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.038,
+      "change_value": 20279886.0,
+      "first": {
+        "period": "2015",
+        "value": 6674474.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 26954360.0
+      },
+      "label": "International Fund for Agricultural Development, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 26954360.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 5889623.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.42,
+      "change_value": 422855.0,
+      "first": {
+        "period": "2015",
+        "value": 297710.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 1670370.0
+      },
+      "label": "International Labour Organization, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 720565.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 297710.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 237633270.0,
+      "first": {
+        "period": "2015",
+        "value": -65954250.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 619965491.0
+      },
+      "label": "International Monetary Fund, Kenya",
+      "latest": {
+        "period": "2021",
+        "value": 171679020.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": -146206410.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.563,
+      "change_value": -123660.0,
+      "first": {
+        "period": "2020",
+        "value": 219492.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 219492.0
+      },
+      "label": "International Trade Centre, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 95832.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 95832.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.581,
+      "change_value": 69797.0,
+      "first": {
+        "period": "2016",
+        "value": 120100.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 543420.0
+      },
+      "label": "Islamic Development Bank, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 189897.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 120100.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.487,
+      "change_value": -584810.0,
+      "first": {
+        "period": "2021",
+        "value": 1200000.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 1200000.0
+      },
+      "label": "Joint SDG Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 615190.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 615190.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.957,
+      "change_value": -1257727.0,
+      "first": {
+        "period": "2015",
+        "value": 1314714.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 1519358.0
+      },
+      "label": "Joint United Nations Programme on HIV/AIDS, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 56987.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 56987.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 632479.0,
+      "first": {
+        "period": "2015",
+        "value": -534498.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 926879.0
+      },
+      "label": "Nordic Development Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 97981.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": -771288.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 7973195.0,
+      "first": {
+        "period": "2015",
+        "value": -3092723.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 4880472.0
+      },
+      "label": "The OPEC Fund for International Development, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 4880472.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": -5946279.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.425,
+      "change_value": 427843.0,
+      "first": {
+        "period": "2021",
+        "value": 300157.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 728000.0
+      },
+      "label": "Private Infrastructure Development Group, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 728000.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 300157.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.094,
+      "change_value": -102887.0,
+      "first": {
+        "period": "2021",
+        "value": 1091570.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 1091570.0
+      },
+      "label": "United Nations Entity for Gender Equality and the Empowerment of Women, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 988683.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 988683.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.028,
+      "change_value": -361375.0,
+      "first": {
+        "period": "2015",
+        "value": 12808375.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 17919486.0
+      },
+      "label": "United Nations Children's Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 12447000.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 12447000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.297,
+      "change_value": 358781.0,
+      "first": {
+        "period": "2019",
+        "value": 1208090.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 1566871.0
+      },
+      "label": "United Nations Development Coordination Office, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1566871.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 1208090.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.494,
+      "change_value": -2388278.0,
+      "first": {
+        "period": "2015",
+        "value": 4832216.0
+      },
+      "highest": {
+        "period": "2016",
+        "value": 4953643.0
+      },
+      "label": "United Nations Development Programme, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 2443938.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 2080392.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.629,
+      "change_value": 2287690.0,
+      "first": {
+        "period": "2017",
+        "value": 3636410.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 15474680.0
+      },
+      "label": "Office of the United Nations High Commissioner for Refugees, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 5924100.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 54303.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.55,
+      "change_value": 21536.0,
+      "first": {
+        "period": "2020",
+        "value": 6067.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 27603.0
+      },
+      "label": "United Nations Industrial Development Organization, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 27603.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 6067.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 1000036.0,
+      "first": {
+        "period": "2015",
+        "value": -36.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 1000000.0
+      },
+      "label": "United Nations Peacebuilding Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1000000.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -36.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.252,
+      "change_value": -1628187.0,
+      "first": {
+        "period": "2015",
+        "value": 6464237.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 6464237.0
+      },
+      "label": "United Nations Population Fund, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 4836050.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 2976060.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.923,
+      "change_value": -647447.0,
+      "first": {
+        "period": "2021",
+        "value": 701600.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 701600.0
+      },
+      "label": "WHO Strategic Preparedness and Response Plan, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 54153.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 54153.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.222,
+      "change_value": 516312725.0,
+      "first": {
+        "period": "2015",
+        "value": 422482415.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1570237409.0
+      },
+      "label": "World Bank Group, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 938795140.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 342837966.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.873,
+      "change_value": -10220472.0,
+      "first": {
+        "period": "2015",
+        "value": 11709751.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 11709751.0
+      },
+      "label": "World Food Programme, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1489279.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 181680.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.622,
+      "change_value": -3931662.0,
+      "first": {
+        "period": "2015",
+        "value": 6320768.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 6320768.0
+      },
+      "label": "World Health Organization, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 2389106.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 1481616.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.93,
+      "change_value": -1984073.0,
+      "first": {
+        "period": "2015",
+        "value": 2132448.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 8328757.0
+      },
+      "label": "United Arab Emirates, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 148375.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 148375.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.085,
+      "change_value": -656353.0,
+      "first": {
+        "period": "2015",
+        "value": 7707108.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 7707108.0
+      },
+      "label": "Australia, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 7050755.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 2012063.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.376,
+      "change_value": -1069888.0,
+      "first": {
+        "period": "2015",
+        "value": 2844691.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 7986389.0
+      },
+      "label": "Austria, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1774803.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 1525245.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.221,
+      "change_value": 2763882.0,
+      "first": {
+        "period": "2015",
+        "value": 12478125.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 24296626.0
+      },
+      "label": "Belgium, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 15242007.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 8791316.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.129,
+      "change_value": 4505150.0,
+      "first": {
+        "period": "2015",
+        "value": 34913940.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 39419090.0
+      },
+      "label": "Canada, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 39419090.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 32051208.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.047,
+      "change_value": -553929.0,
+      "first": {
+        "period": "2015",
+        "value": 11834618.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 13502152.0
+      },
+      "label": "Switzerland, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 11280689.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 9526947.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.485,
+      "change_value": 142380.0,
+      "first": {
+        "period": "2015",
+        "value": 95889.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 267747.0
+      },
+      "label": "Czech Republic, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 238269.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 19607.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.601,
+      "change_value": 28134224.0,
+      "first": {
+        "period": "2015",
+        "value": 46820122.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 88965818.0
+      },
+      "label": "Germany, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 74954346.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 29004058.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.033,
+      "change_value": -1829415.0,
+      "first": {
+        "period": "2015",
+        "value": 55371649.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 60299642.0
+      },
+      "label": "Denmark, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 53542234.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 35183945.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 1653298.0,
+      "first": {
+        "period": "2015",
+        "value": -4070038.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 149417.0
+      },
+      "label": "Spain, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": -2416740.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -4070038.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 30.024,
+      "change_value": 965833.0,
+      "first": {
+        "period": "2015",
+        "value": 32169.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 1262713.0
+      },
+      "label": "Estonia, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 998002.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 12164.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.679,
+      "change_value": -14205790.0,
+      "first": {
+        "period": "2015",
+        "value": 20925278.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 20925278.0
+      },
+      "label": "Finland, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 6719488.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 6719488.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.404,
+      "change_value": -28450282.0,
+      "first": {
+        "period": "2015",
+        "value": 70440078.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 161984925.0
+      },
+      "label": "France, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 41989796.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 34782699.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.767,
+      "change_value": -182311461.0,
+      "first": {
+        "period": "2015",
+        "value": 237699810.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 237699810.0
+      },
+      "label": "United Kingdom, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 55388349.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 55388349.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.53,
+      "change_value": -17872.0,
+      "first": {
+        "period": "2015",
+        "value": 33697.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 3772944.0
+      },
+      "label": "Greece, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 15825.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 6878.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "first": {
+        "period": "2017",
+        "value": 3746.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 3746.0
+      },
+      "label": "Croatia, Kenya",
+      "latest": {
+        "period": "2017",
+        "value": 3746.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 3746.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 126.258,
+      "change_value": 4365004.0,
+      "first": {
+        "period": "2015",
+        "value": 34572.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 4399576.0
+      },
+      "label": "Hungary, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 4399576.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 34572.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.513,
+      "change_value": 4074878.0,
+      "first": {
+        "period": "2015",
+        "value": 7950000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 12024878.0
+      },
+      "label": "Ireland, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 12024878.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 7595147.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 4.416,
+      "change_value": 445951.0,
+      "first": {
+        "period": "2016",
+        "value": 100983.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 546934.0
+      },
+      "label": "Iceland, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 546934.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 74890.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.864,
+      "change_value": 383676.0,
+      "first": {
+        "period": "2015",
+        "value": 443854.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 1366457.0
+      },
+      "label": "Israel, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 827530.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 236040.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.909,
+      "change_value": 10236846.0,
+      "first": {
+        "period": "2015",
+        "value": 11264292.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 21501138.0
+      },
+      "label": "Italy, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 21501138.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 6639144.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.141,
+      "change_value": 22995457.0,
+      "first": {
+        "period": "2015",
+        "value": 162720000.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 228518000.0
+      },
+      "label": "Japan, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 185715457.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 80733821.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 5.255,
+      "change_value": 31129557.0,
+      "first": {
+        "period": "2015",
+        "value": 5923471.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 37053028.0
+      },
+      "label": "South Korea, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 37053028.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 5923471.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change_value": 1411630.0,
+      "first": {
+        "period": "2015",
+        "value": -1691137.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 20176564.0
+      },
+      "label": "Kuwait, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": -279507.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -1691137.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 11.068,
+      "change_value": 4427.0,
+      "first": {
+        "period": "2020",
+        "value": 400.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 4827.0
+      },
+      "label": "Lithuania, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 4827.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 400.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.271,
+      "change_value": -155335.0,
+      "first": {
+        "period": "2015",
+        "value": 573679.0
+      },
+      "highest": {
+        "period": "2016",
+        "value": 597476.0
+      },
+      "label": "Luxembourg, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 418344.0
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 183457.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.989,
+      "change_value": -366751.0,
+      "first": {
+        "period": "2021",
+        "value": 370944.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 370944.0
+      },
+      "label": "Latvia, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 4193.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 4193.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.522,
+      "change_value": -29121.0,
+      "first": {
+        "period": "2015",
+        "value": 55776.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 191734.0
+      },
+      "label": "Malta, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 26655.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 2700.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.481,
+      "change_value": -8589753.0,
+      "first": {
+        "period": "2015",
+        "value": 17874961.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 20756427.0
+      },
+      "label": "Netherlands, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 9285208.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 6226283.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.153,
+      "change_value": -2124884.0,
+      "first": {
+        "period": "2015",
+        "value": 13865912.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 14627111.0
+      },
+      "label": "Norway, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 11741028.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 9779304.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.383,
+      "change_value": -479316.0,
+      "first": {
+        "period": "2015",
+        "value": 1250000.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 1650000.0
+      },
+      "label": "New Zealand, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 770684.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 681890.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.662,
+      "change_value": 1080645.0,
+      "first": {
+        "period": "2015",
+        "value": 650399.0
+      },
+      "highest": {
+        "period": "2016",
+        "value": 8798615.0
+      },
+      "label": "Poland, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1731044.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 650399.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 21.22,
+      "change_value": 113801.0,
+      "first": {
+        "period": "2016",
+        "value": 5363.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 119164.0
+      },
+      "label": "Portugal, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 119164.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 5363.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 85.013,
+      "change_value": 2717000.0,
+      "first": {
+        "period": "2019",
+        "value": 31960.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 9274518.0
+      },
+      "label": "Qatar, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 2748960.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 31960.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.397,
+      "change_value": 12553.0,
+      "first": {
+        "period": "2015",
+        "value": 31580.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 44133.0
+      },
+      "label": "Romania, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 44133.0
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 2606.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 2.0,
+      "change_value": 2000000.0,
+      "first": {
+        "period": "2017",
+        "value": 1000000.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 3000000.0
+      },
+      "label": "Russia, Kenya",
+      "latest": {
+        "period": "2020",
+        "value": 3000000.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 1000000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.129,
+      "change_value": 169676.0,
+      "first": {
+        "period": "2015",
+        "value": 1320000.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 2580190.0
+      },
+      "label": "Slovakia, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 1489676.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 1092090.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 8.451,
+      "change_value": 562441.0,
+      "first": {
+        "period": "2015",
+        "value": 66556.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 628997.0
+      },
+      "label": "Slovenia, Kenya",
+      "latest": {
+        "period": "2021",
+        "value": 628997.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 30436.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.263,
+      "change_value": -16735516.0,
+      "first": {
+        "period": "2015",
+        "value": 63683301.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 63683301.0
+      },
+      "label": "Sweden, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 46947785.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 46947785.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.61,
+      "change_value": 51050.0,
+      "first": {
+        "period": "2015",
+        "value": 83648.0
+      },
+      "highest": {
+        "period": "2018",
+        "value": 174168.0
+      },
+      "label": "Thailand, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 134698.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 15350.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.383,
+      "change_value": 262765.0,
+      "first": {
+        "period": "2015",
+        "value": 190000.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 1970000.0
+      },
+      "label": "Turkey, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 452765.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 190000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.17,
+      "change_value": -120963341.0,
+      "first": {
+        "period": "2015",
+        "value": 711729642.0
+      },
+      "highest": {
+        "period": "2017",
+        "value": 855409660.0
+      },
+      "label": "United States of America, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 590766301.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 590766301.0
+      },
+      "unit": "Current US dollars"
+    }
+  ],
+  "series_total": 92,
+  "trace": {
+    "facets": [
+      {
+        "axis": "provenance",
+        "basis": "bound",
+        "default_policy": null,
+        "default_policy_version": null,
+        "dispatch_facet_id": "provenance/ONEDAC2aBilateral",
+        "ref": "provenance/ONEDAC2aBilateral",
+        "selection_reason": "the composite OECD DAC2a"
+      },
+      {
+        "axis": "measurementMethod",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "1962969911839422253",
+        "ref": null,
+        "selection_reason": "absent_on_selected_facet"
+      },
+      {
+        "axis": "unit",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "1962969911839422253",
+        "ref": "CurrencyUSD",
+        "selection_reason": "sole_candidate"
+      }
+    ],
+    "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+    "sources": [
+      {
+        "known_by": "release",
+        "revision": "sha256:36b49009f1bc146f3d11803f6f2b32d7bdb60d115787e068032c43c7bacdedf1",
+        "source": "provenance/OECDDAC2A"
+      }
+    ],
+    "window_end": {
+      "origin": "query",
+      "window": {
+        "end_year": 2022,
+        "kind": "range",
+        "origin": "query",
+        "start_year": 2015
+      }
+    }
+  },
+  "unit": {
+    "label": "Current US dollars",
+    "ref": "CurrencyUSD"
+  },
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "severity": "info"
+    }
+  ]
+}

@@ -10,8 +10,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from common.apis.components import COMPONENT_ID
 from common.mcp.refusal import RetryMode, refusal_code
-from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.agents.host.events import StepSettled
@@ -20,7 +20,7 @@ from harness.cards.frames.provenance import (
     CARD_LINEAGE_KEY,
     CardLineage,
     ProvenanceStore,
-    manifest_with_stat_vars,
+    SourceName,
     retrieval_frame_ref,
 )
 from harness.cards.plan_card.sentences import failure_sentence
@@ -39,7 +39,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.studio.clients.summaries import manifest_summary
+from harness.studio.clients.summaries import retrieval_summary
 from harness.studio.translate.details import (
     SEED_UNUSED,
     SEEDS_UNUSED,
@@ -109,6 +109,9 @@ class ExecutorRecord:
     # draws was registered as, None for a frame registered outside a plan's
     # hand-back or one two steps gave (`harness.turn.slots.frames.frame_plan_ref`).
     plan_step: PlanStepRef | None = None
+    # Stamped with `land`: the spec_id the model fetched the card's frame by, None for a
+    # frame no `fetch` registered.
+    part: str | None = None
     # Stamped by `RecordingExecutor.supersede_write` on a refused write that
     # `make_charts` sent once more as another card: the second write's record
     # stands for the card, so this one shows no step.
@@ -245,7 +248,11 @@ class RecordingExecutor:
         return self._store
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
         """The synchronous stamping capability `make_charts` calls right after
         `write_component` returns, with no `await` in between. Stamps `land`
@@ -253,13 +260,15 @@ class RecordingExecutor:
         whose result carries this exact `component` object) so
         `_component_frames` can perform the landing later, at drain time.
         `plan_step`, the plan step the card's frame was registered from
-        (`harness.turn.slots.frames.frame_plan_ref`), is stamped beside it.
+        (`harness.turn.slots.frames.frame_plan_ref`), is stamped beside it, as is
+        `part`, the spec_id the model fetched the frame by.
         Never touches the conversation itself; a component with no matching
         record (this capability called directly, not through `__call__`
         first) leaves nothing to stamp and is silently a no-op."""
         if (record := self._record_for(component)) is not None:
             record.land = True
             record.plan_step = plan_step
+            record.part = part
 
     def supersede_write(self, result: dict[str, Any]) -> None:
         """The synchronous capability `make_charts` calls right after a refused
@@ -371,19 +380,22 @@ class RecordingExecutor:
         graph or the Edit Card route can read the result, into the call's
         record (`ExecutorRecord.write_token`). The token is the grant
         `harness.studio.edit` needs to revise that component. The stream's
-        owner keeps it in the conversation with the card. A successful
-        create that returns no token is logged at error level, since that
-        card is rebuilt as a new card on its next edit."""
+        owner keeps it in the conversation with the card. A `/v2` component
+        (`COMPONENT_ID`) has no token and is revised without one. Any other
+        successful create that returns no token is logged at error level,
+        since that card is rebuilt as a new card on its next edit."""
         token = result.pop(WRITE_TOKEN_KEY, None)
         component = result.get("component")
         if not isinstance(component, dict):
             return None
         if not token:
-            if tool == "write_component" and "component_id" not in args:
+            component_id = component.get("component_id")
+            native = isinstance(component_id, str) and COMPONENT_ID.fullmatch(component_id)
+            if tool == "write_component" and "component_id" not in args and not native:
                 logger.error(
                     "write_component created component_id=%r in conversation=%r with no "
                     "write token; its next edit will rebuild it as a new card",
-                    component.get("component_id"),
+                    component_id,
                     current_conversation_id.get(),
                 )
             return None
@@ -424,10 +436,9 @@ class RecordingExecutor:
 def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """A `ToolCallResult` in the outcome grammar `Translator._drain_recorder` reads.
 
-    A successful `get_data` call's summary is its manifest's one line, the
-    one a direct fetch shows (`harness.studio.clients.summaries.manifest_summary`), beside
-    the `period_note` of its coverage (`common.reading.period_note.period_note`)
-    when there is one, as a direct fetch states it. Any other successful
+    A successful `get_data` call's summary is its version's one line, the
+    one a direct fetch shows (`harness.studio.clients.summaries.retrieval_summary`). Any
+    other successful
     call has no summary, since its plan step's label already says what it
     did, and states the `rows` its result holds when its structured content
     counts them, as an analysis verb's does, with the `ranked_before_limit`
@@ -444,13 +455,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """
     body: dict[str, Any] = result.structured_content or {}
     if not result.is_error and tool == "get_data":
-        note = period_note(body.get("coverage") or {})
-        return {
-            "outcome": "ok",
-            "frame_refs": [],
-            "summary": manifest_summary(body),
-            **({"period_note": note} if note else {}),
-        }
+        return {"outcome": "ok", "frame_refs": [], "summary": retrieval_summary(body)}
     if not result.is_error:
         counted: dict[str, int] = {}
         if isinstance(body.get("rows"), int):
@@ -542,9 +547,9 @@ class RecordingSurface:
             )
             raise
         if self._provenance is not None and op == "get_data" and not result.is_error:
-            manifest = await manifest_with_stat_vars(dict(result.structured_content or {}))
-            result = result.model_copy(update={"structured_content": manifest})
-            self._remember_manifest(manifest, requested_spec_id=arguments.get("spec_id"))
+            self._remember_manifest(
+                dict(result.structured_content or {}), requested_spec_id=arguments.get("spec_id")
+            )
         self._record(
             op,
             arguments,
@@ -597,8 +602,7 @@ class RecordingSurface:
 
     async def restore_retrievals(self, results: Sequence[Mapping[str, Any]]) -> None:
         """Write each `get_data` result in `results` into `provenance` as
-        `call_tool` writes a step's own, its long StatVar list read back
-        first. A run carried on from its record (`harness.graph.nodes.resume`)
+        `call_tool` writes a step's own. A run carried on from its record (`harness.graph.nodes.resume`)
         passes the results it sealed its inputs from
         (`harness.pipeline.execution.ledger.RunLedger.retrievals`), so its frames rest on the
         same lineage as a run that never left its turn. A no-op when
@@ -611,7 +615,7 @@ class RecordingSurface:
             held = self._provenance.get(conversation=conversation, **retrieval_frame_ref(result))
             if held is not None:
                 continue
-            self._remember_manifest(await manifest_with_stat_vars(dict(result)))
+            self._remember_manifest(dict(result))
 
     def link_evidence(
         self,
@@ -620,9 +624,9 @@ class RecordingSurface:
         evidence_frame_refs: Sequence[Mapping[str, str | None]],
         stat_var_count: int | None,
         carried_frame_refs: Sequence[Mapping[str, str | None]],
-        summed_frame_refs: Sequence[Sequence[Mapping[str, str | None]]] = (),
         summed_reads: Sequence[Mapping[str, Any]] = (),
         warnings: Sequence[Mapping[str, Any]] = (),
+        source_names: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """Write `frame_ref`'s lineage from the retrieval frames in `evidence_frame_refs`.
 
@@ -635,19 +639,19 @@ class RecordingSurface:
         the lineage written under `frame_ref` holds them all
         (`ProvenanceStore.alias`), beside `stat_var_count`, the distinct
         StatVars the terminal step declared its frame carries (`None` for a
-        retrieval whose `get_data` call did not read the frame), counting a
-        summed family ref from a retrieval in `carried_frame_refs` as the
-        StatVars it sums, and each ref a `sum_of`, `quotient_of` or
-        `share_of` wrote for its own result that the frame carries as the
-        distinct StatVars of its entry in `summed_frame_refs`, the
-        retrievals under that verb's sides. `summed_reads` names each
+        retrieval whose `get_data` call did not read the frame), with
+        `carried_frame_refs` the retrievals whose StatVars the frame carries.
+        `summed_reads` names each
         retrieval in `carried_frame_refs`, by its frame pair, that reaches the
         frame only through an analysis call that added up its StatVars, with
         how many it added (`harness.graph.answer._carried_parts`), and counts
         it as that many. `warnings` are the warnings the terminal step's
         answer raised, held with the lineage so the frame's card states them
         whether or not its derived manifest reads back
-        (`harness.studio.clients.executor.McpExecutor._assemble_component`). Called once
+        (`harness.studio.clients.executor.McpExecutor._assemble_component`).
+        `source_names` names, by a retrieval's frame pair, the source node (`ref`) and
+        `label` the plan's search answer gave it, kept on its lineage member
+        (`ProvenanceInput.source_name`). Called once
         per terminal frame from
         `harness.graph.answer.link_evidence_to_terminal_frames`.
 
@@ -671,14 +675,16 @@ class RecordingSurface:
             carried=[
                 (ref.get("spec_id"), ref.get("content_version")) for ref in carried_frame_refs
             ],
-            summed=[
-                [(ref.get("spec_id"), ref.get("content_version")) for ref in under]
-                for under in summed_frame_refs
-            ],
             summed_reads={
                 (read["spec_id"], read["content_version"]): read["count"] for read in summed_reads
             },
             warnings=warnings,
+            source_names={
+                (named["spec_id"], named["content_version"]): SourceName(
+                    ref=named["ref"], label=named["label"]
+                )
+                for named in source_names
+            },
         )
         if not linked:
             logger.warning(

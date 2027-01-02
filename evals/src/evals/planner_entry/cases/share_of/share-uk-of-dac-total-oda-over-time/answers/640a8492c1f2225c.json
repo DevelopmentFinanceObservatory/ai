@@ -1,0 +1,72 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:51:02Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEOECDHeadlineODA"
+        },
+        "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/GBR"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2025
+        }
+      },
+      "id": "spec_14585991ed36a1eec26cb212a1757c7d",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:51:03Z",
+        "data_built_at": "2026-12-26T06:51:03Z",
+        "expires_at": "2027-01-25T06:26:03Z",
+        "href": "/v2/datasets/spec_14585991ed36a1eec26cb212a1757c7d/versions/cv_e5708832b553212a036a183fb701379f",
+        "id": "cv_e5708832b553212a036a183fb701379f",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_14585991ed36a1eec26cb212a1757c7d/versions"
+      },
+      "sentence": "Net disbursements from United Kingdom for official development assistance",
+      "variables": 2
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_14585991ed36a1eec26cb212a1757c7d {\"body\":null}"
+}

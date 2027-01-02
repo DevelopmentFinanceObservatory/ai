@@ -100,4 +100,4 @@ async def execute_in_savepoint(
     except Exception as exc:
         if transient(exc):
             raise
-        logger.exception(failure())
+        logger.exception("%s", failure())

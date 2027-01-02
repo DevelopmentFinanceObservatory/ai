@@ -1,0 +1,318 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac1",
+    "oda-dataset-selection",
+    "oda-measures"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "asked"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_944230c267a55531ff7f3881fd56b379",
+            "set": {
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "about": "bilateral flows only",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_a15b4156a39f29aa73d1427e08d81d07",
+            "id": "spec_a15b4156a39f29aa73d1427e08d81d07"
+          },
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
+        },
+        {
+          "about": "gross disbursements (bilateral flows)",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_68ecd0c5b17b7da96a6ebb10729a9e0f",
+            "id": "spec_68ecd0c5b17b7da96a6ebb10729a9e0f"
+          },
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "about": "disbursements",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "dataset": {
+            "href": "/v2/datasets/spec_2ac60ea693d13e6ca0f4666a2bc3d30a",
+            "id": "spec_2ac60ea693d13e6ca0f4666a2bc3d30a"
+          },
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2024,
+        "gaps_known": true,
+        "kind": "breadth",
+        "rows": 106,
+        "rows_exact": true,
+        "series": 55,
+        "to": 2025,
+        "years_with_data": {
+          "from": 2015,
+          "gap_years": [],
+          "to": 2025
+        }
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_944230c267a55531ff7f3881fd56b379",
+        "id": "spec_944230c267a55531ff7f3881fd56b379"
+      },
+      "entity_axes": [
+        {
+          "members": 50,
+          "role": "provider"
+        }
+      ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-measures",
+        "oda-dac1"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Grant equivalents",
+          "node": "grantEquivalent",
+          "origin": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "50 providers",
+          "origin": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "origin": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2024 to 2025",
+          "origin": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2024 US dollars, donor prices",
+          "node": "CurrencyUSD",
+          "origin": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported"
+        }
+      ],
+      "question": "ODA",
+      "sentence": "Grant equivalents from 50 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices · OECD DAC1.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "grantEquivalent",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Grant equivalents"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "50 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2024 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Constant 2024 US dollars, donor prices"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No provider was named, so the answer covers all 50 providers with data.",
+          "params": {
+            "axis": "origin"
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "loose_match",
+          "detail": "The question matches grant equivalents only loosely. Check it is the one meant.",
+          "params": {
+            "label": "grant equivalents"
+          },
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "ODA",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Grant equivalents from 50 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices · OECD DAC1.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The indexes this answer was found with were built from different data updates, so it may miss data added recently.",
+      "severity": "warn"
+    }
+  ]
+}

@@ -31,6 +31,7 @@ from presentation_mcp.projection.projection import (
     MAX_PROJECTION_BYTES,
     PROJECTION_CUT_NOTICE,
     delta_projection,
+    describe,
     drawn_text,
     text_projection,
     values_unchanged,
@@ -89,6 +90,28 @@ def test_each_projection_is_stamped_and_cited(member: str) -> None:
 
     assert f"(`{envelope['component_id']}`, revision {envelope['revision']})" in first
     assert last == f"Source: {envelope['provenance']['citation'].rstrip('.')}."
+
+
+@pytest.mark.parametrize("member", ["line_chart", "bar_chart"])
+@pytest.mark.parametrize(
+    ("start", "end", "span"),
+    [
+        ("2020", "2020", "2020"),
+        ("2020", "2022", "2020 to 2022"),
+        ("2020-01", "2020-06", "2020-01 to 2020-06"),
+    ],
+)
+def test_a_charts_description_states_one_period_once(
+    member: str, start: str, end: str, span: str
+) -> None:
+    component = resolved_revision(member)["component"]
+    window = {"start": start, "end": end}
+    if member == "line_chart":
+        component["x_axis"]["window"] = window
+    else:
+        component["category_axis"] = {"mode": "period", "window": window}
+
+    assert describe(component).endswith(f", {span}")
 
 
 def test_every_warning_prints_whole() -> None:
@@ -361,8 +384,8 @@ def test_bars_in_different_price_bases_name_each_basis_on_its_line() -> None:
     assert not any(line.startswith("Values are in") for line in lines)
 
 
-def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
-    """A table's summary says what it holds and names the frame export_data takes for
+def test_a_table_points_to_download_data_with_the_frame_it_draws() -> None:
+    """A table's summary says what it holds and names the frame download_data takes for
     its values; it gives no instruction a caller cannot follow."""
     envelope = resolved_revision("table")
     (frame,) = envelope["provenance"]["inputs"]
@@ -370,9 +393,31 @@ def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
     lines = text_projection(envelope).splitlines()
 
     assert "Values are in constant 2023 prices, US dollars." in lines
-    assert "For the values, call export_data with this frame as frame_ref." in lines
+    assert "For the values, call download_data with this frame as frame_ref." in lines
     assert frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"]) in lines
     assert not any("describe" in line for line in lines[1:])
+
+
+def test_a_table_over_a_computed_frame_names_no_download_data_call() -> None:
+    """download_data holds no file of a computed (`ops_`) frame, so a table drawn on one
+    names no call for its values; a dataset frame beside it is still named alone."""
+    envelope = resolved_revision("table")
+    (frame,) = envelope["provenance"]["inputs"]
+    computed = {"spec_id": "ops_" + "1" * 32, "content_version": frame["content_version"]}
+    envelope["provenance"]["inputs"] = [computed]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert not any("download_data" in line or line.startswith("Frame:") for line in lines)
+
+    envelope["provenance"]["inputs"] = [computed, frame]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "For the values, call download_data with this frame as frame_ref." in lines
+    assert [line for line in lines if line.startswith("Frame:")] == [
+        frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
+    ]
 
 
 def test_a_table_with_one_value_in_every_dimension_column_is_by_period() -> None:
@@ -421,7 +466,7 @@ def test_a_table_with_no_whole_frame_pair_names_no_export() -> None:
 
     projection = text_projection(envelope)
 
-    assert "export_data" not in projection
+    assert "download_data" not in projection
     assert "Frame:" not in projection
 
 
@@ -998,6 +1043,19 @@ def test_the_longest_narration_is_kept_whole_and_bounded() -> None:
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
     assert _wide(2000) in projection
+
+
+def test_a_source_of_unknown_date_is_listed_without_one() -> None:
+    envelope = resolved_revision("source_card")
+    for source in envelope["provenance"]["sources"]:
+        del source["retrieved"]
+
+    projection = text_projection(envelope)
+
+    name = envelope["provenance"]["sources"][0]["name"]
+    listed = [line for line in projection.splitlines() if line.startswith(f"- {name}")]
+    assert len(listed) == 1
+    assert "retrieved" not in listed[0]
 
 
 def test_the_largest_admissible_source_card_is_bounded() -> None:

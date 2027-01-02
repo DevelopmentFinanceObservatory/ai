@@ -10,6 +10,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient
+
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
@@ -22,6 +25,7 @@ from harness.pipeline.stated_scope import (
 )
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.settings import Settings
+from harness.turn.conversation.withdrawals import ApisWithdrawals
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +56,47 @@ def build_planner(
     )
 
 
+async def probe_readers(client: LiveApisClient) -> None:
+    """Make one read under each of the two service grants, one of the graph routes and one
+    of the component routes, so an instance whose principal dfo-apis refuses, or whose
+    dfo-apis lacks one of the four, does not start. The reads name their routes themselves:
+    dfo-apis' public description need not list an internal one."""
+    await client.read_stated_scopes(texts=["total ODA"])
+    await client.check_refresh_grant()
+    await client.check_mounted_routes()
+
+
+async def check_api_readers(settings: Settings) -> None:
+    if settings.api_readers.native:
+        async with LiveApisClient(
+            base_url=settings.dfo_apis_url,
+            auth=apis_auth_provider(base_url=settings.dfo_apis_url),
+            datasets_principal=settings.datasets_first_party_principal,
+            live_refresh_principal=settings.live_refresh_principal,
+            read_timeout_s=5.0,
+            max_attempts=2,
+        ) as client:
+            await probe_readers(client)
+
+
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
-    """The reader of dfo-apis' stated-scope route at `settings.dfo_apis_url`
+    """The reader of dfo-apis' first-party stated-scope route at `settings.dfo_apis_url`
     (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
-    (`ApisStatedScopeReader.aclose`), since it holds a connection pool."""
-    return apis_stated_scope_reader(base_url=settings.dfo_apis_url)
+    (`ApisStatedScopeReader.aclose`), since it holds a connection pool.
+
+    The first-party route needs `DATASETS_FIRST_PARTY_PRINCIPAL`; without it the
+    process refuses to start rather than failing each plan."""
+    principal = settings.datasets_first_party_principal
+    if not principal:
+        raise RuntimeError(
+            "DATASETS_FIRST_PARTY_PRINCIPAL is unset: the planner's first-party "
+            "stated-scope read needs the publish principal"
+        )
+    return apis_stated_scope_reader(
+        base_url=settings.dfo_apis_url,
+        first_party_principal=principal,
+        first_party=True,
+    )
 
 
 def build_place_options_reader(settings: Settings) -> ApisPlaceOptions:
@@ -65,6 +105,13 @@ def build_place_options_reader(settings: Settings) -> ApisPlaceOptions:
     process and close it at shutdown (`ApisPlaceOptions.aclose`), since it holds a
     connection pool."""
     return ApisPlaceOptions(base_url=settings.dfo_apis_url)
+
+
+def build_withdrawals_reader(settings: Settings) -> ApisWithdrawals:
+    """What a Studio follow-up asks dfo-apis at `settings.dfo_apis_url` (`DFO_APIS_URL`)
+    whether data an earlier turn used was withdrawn. Build it once for the process and close it
+    at shutdown (`ApisWithdrawals.aclose`), since it holds a connection pool."""
+    return ApisWithdrawals(base_url=settings.dfo_apis_url)
 
 
 def handing_back_planner_failures(planner: PlannerModel) -> PlannerModel:
@@ -102,4 +149,10 @@ def _handed_back(exc: PlannerAdapterError) -> dict[str, Any]:
     return {"refused": {"text": str(exc), "code": exc.refusal.get("code")}}
 
 
-__all__ = ["build_planner", "build_stated_scope_reader", "handing_back_planner_failures"]
+__all__ = [
+    "build_planner",
+    "build_stated_scope_reader",
+    "check_api_readers",
+    "handing_back_planner_failures",
+    "probe_readers",
+]

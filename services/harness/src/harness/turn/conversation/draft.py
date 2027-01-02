@@ -49,6 +49,10 @@ class TurnDraft:
     # line (`harness.cards.records.text.held_back_line`).
     projection_asked: bool = False
     readings: list[dict[str, Any]] = field(default_factory=list)
+    # The charts the turn asked for on fetched frames and the cards of earlier calls it
+    # read back (`harness.turn.slots.keys.ORCHESTRATOR_CHARTED_KEY`), read only by the
+    # turn's closing lines (`harness.studio.translate.closing`).
+    charted: list[dict[str, Any]] = field(default_factory=list)
     # The description of each skill the turn's searches named, by skill id
     # (`harness.turn.slots.keys.ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`).
     # `ConversationState.close_turn` keeps those its readings name under `skills`.
@@ -62,12 +66,16 @@ class TurnDraft:
     # (`harness.cards.units.price_decisions`,
     # `harness.turn.slots.keys.ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a
     # `fetch` or a card change served a part through by default,
-    # `{"part", "unit", "sibling", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
+    # `{"part", "unit", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
     # `ConversationState.close_turn` keeps them with the turn's record as
     # `price_decisions` and `unit_defaults`, which a later turn reads in its
     # prior ledger (`ConversationState.prior_ledger_state`).
     price_decisions: dict[str, dict[str, Any]] = field(default_factory=dict)
     unit_defaults: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # Each unit of money the turn showed, oldest first
+    # (`harness.turn.slots.keys.ORCHESTRATOR_MONEY_SHOWN_KEY`), kept with the turn's record as
+    # `money_shown` for the prior ledger.
+    money_shown: list[dict[str, Any]] = field(default_factory=list)
     # The `RecordedIdentity` JSON of each retrieval a card change drew, by the
     # spec_id it is served under, as the written card's lineage states it
     # (`harness.studio.edit.change.change_events`). Written with the card, so a turn
@@ -75,6 +83,13 @@ class TurnDraft:
     # keeps each one that resolves under `identities`, and the block of each
     # one Search read again (`specs`).
     identities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The currencies dfo-apis converts each dataset the turn read route 7 for to, route
+    # 7's `axis=currency` items as JSON by dataset id
+    # (`harness.turn.slots.keys.ORCHESTRATOR_CURRENCIES_KEY`), set by `keep_turn_records`.
+    # `ConversationState.close_turn` keeps them with the turn's record as `currencies`,
+    # which a later turn reads in its prior ledger, so the conversation holds one copy
+    # of each dataset's currencies and reads route 7 for it once.
+    currencies: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # The chip the turn was asked to apply, `{"choice_id", "option_id"}`, set
     # by `harness.studio.routes.turn`; once the graph's `seed` node applied it, as that
     # node wrote it, with `from_option_id` and `spec_id`

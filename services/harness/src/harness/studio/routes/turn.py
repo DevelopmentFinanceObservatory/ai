@@ -5,10 +5,12 @@ from __future__ import annotations
 import functools
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import Any
+from typing import Annotated, Any
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import set_supplied_caller, set_supplied_turn
+from common.service.caller import (
+    set_supplied_turn,
+)
 from fastapi import Header
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -17,27 +19,29 @@ from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.cards.units.place_options import places_offered
 from harness.pipeline.surface.context import (
     current_conversation_caller,
-    current_conversation_id,
-    current_conversation_key,
     current_turn_id,
-    ledger_conversation_id,
 )
 from harness.settings import Settings
 from harness.studio.answers import (
+    absent_card_response,
+    canonical_request,
     card_move,
     change_request_line,
     turn_opening,
     turn_refusal_or_chip,
 )
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.edit.change import change_events
 from harness.studio.edit.swap import edit_events
 from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
     close_stopped_turn,
+    name_callers,
+    name_visitor,
     release_claim,
     streaming_conflict_response,
+    studio_caller,
     studio_identity,
     unclaimed,
 )
@@ -58,6 +62,7 @@ from harness.turn.conversation.store.standing import (
 from harness.turn.conversation.store.store import SEQ_BLOCK
 from harness.turn.conversation.store.writes import keep_turn_records, record_closed_turn
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.conversation.withdrawals import withdrawn_since
 from harness.turn.loop import abandon_on, stop_turn_on
 from harness.turn.segment import SegmentBusy, wire_id
 from harness.turn.store import Cursor, open_turn_on
@@ -111,11 +116,17 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         authorization: str | None = Header(default=None),
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
+        x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
+        x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
+        name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
+        end_caller = studio_caller(caller=x_dfo_caller, settings=settings)
         hold = await acquire_or_conflict(studio.store, principal, body.conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
@@ -130,8 +141,16 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         leasing: str | None = None
         begun: ConversationState | None = None
         try:
-            conversation = await studio.store.load(principal, body.conversation_id)
+            name_callers(principal, body.conversation_id, end_caller)
+            conversation = await studio.store.load(
+                principal, body.conversation_id, end_caller=end_caller
+            )
             if conversation is None:
+                if body.component_ref is not None and body.authored is not None:
+                    # `authored` opens a new session with a recap, so what is missing is
+                    # the card, and the message without it is answered.
+                    hold.release()
+                    return absent_card_response()
                 if (
                     body.component_ref is not None
                     or body.apply_choice is not None
@@ -152,7 +171,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     # to the claim below. Its compare-and-swap decides the
                     # race, and a lost claim is the `ConversationStale`
                     # 409, not a bare 500.
-                    conversation = await studio.store.load(principal, body.conversation_id)
+                    conversation = await studio.store.load(
+                        principal, body.conversation_id, end_caller=end_caller
+                    )
                     assert conversation is not None
             elif await studio.store.stop_live(principal, body.conversation_id):
                 # A Stop live for the turn left open, by a stream whose close
@@ -163,8 +184,16 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     return await unclaimed(
                         studio.store, principal, body.conversation_id, hold, refused
                     )
-                conversation = await studio.store.load(principal, body.conversation_id)
+                conversation = await studio.store.load(
+                    principal, body.conversation_id, end_caller=end_caller
+                )
                 assert conversation is not None
+            # Every dataset id the request names enters through `canonical_request`.
+            canonical = canonical_request(conversation, body)
+            if isinstance(canonical, JSONResponse):
+                hold.release()
+                return canonical
+            body = canonical
             # Checked again on the conversation reloaded under the claim
             # below, which is what the turn begins on.
             checked = turn_refusal_or_chip(conversation, body)
@@ -182,16 +211,13 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             user_message = body.message if pick is None else f"count {chip_label}"
             if moved is not None:
                 user_message = change_request_line(moved)
-            # The conversation's identity, set in the request task's context
-            # (`set_turn_context` sets it again with the rest of the turn's)
-            # before the turn begins, so the turn records the caller its MCP
+            # The conversation's identity, named in the request task's context
+            # before the load (`name_callers`; `set_turn_context` sets it again
+            # with the rest of the turn's), so the turn records the caller its MCP
             # clients send. The graph's in-process dfo-apis calls (the
             # executor's statistics and labels, the translator's lookups) run
             # outside any MCP request, so they name the conversation and turn
             # through the supplied ones.
-            current_conversation_id.set(ledger_conversation_id(principal, body.conversation_id))
-            current_conversation_key.set((principal, body.conversation_id))
-            set_supplied_caller(current_conversation_caller())
             usage = TurnUsage(
                 caller=current_conversation_caller(),
                 account=account,
@@ -288,7 +314,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # version. Every change is made on a working copy, which the save
             # swaps into the live state once it commits, with the new turn's
             # frame numbers reserved.
-            await studio.store.load(principal, body.conversation_id)
+            await studio.store.load(principal, body.conversation_id, end_caller=end_caller)
             work = studio.store.draft(principal, body.conversation_id)
             # The card and the chip are checked on the conversation as
             # reloaded: a turn on another instance between the first load
@@ -361,6 +387,11 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 body.component_ref is not None
                 and body.component_ref.intent is ComponentRefIntent.EDIT
             )
+            if not editing and work.turns and studio.is_withdrawn is not None:
+                cited = await studio.store.cited_versions(principal, body.conversation_id)
+                gone = await withdrawn_since(cited, studio.is_withdrawn, known=work.withdrawn)
+                for key, uses in gone.items():
+                    work.note_withdrawn(key, uses)
             opened: list[Cursor] = []
 
             async def begin_turn(conn: AsyncConnection, pk: int) -> None:

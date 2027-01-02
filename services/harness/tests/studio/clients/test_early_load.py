@@ -8,7 +8,7 @@ import asyncio
 import logging
 import random
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, override
 
 import harness.pipeline.surface.tool_surface as surface_module
@@ -32,15 +32,20 @@ from harness.studio.clients.early_load import EarlyLoads, EarlyLoadSurface, curr
 from harness.studio.clients.executor import McpExecutor
 from testkit.clock import FakeClock, until
 
+from ...support.pipeline.version_results import version_facts, version_result
+from .test_executor import _timing_for_writes
+
 _SPEC = "spec_" + "1" * 32
 _OTHER = "spec_" + "2" * 32
+_VERSION = "cv_" + "1" * 32
+_OTHER_VERSION = "cv_" + "2" * 32
 _ARGS = {"spec_id": _SPEC}
-_FRAME = {"frame_ref": {"spec_id": _SPEC, "content_version": "v1"}}
+_FRAME = {"frame_ref": {"spec_id": _SPEC, "content_version": _VERSION}}
 
 
 class _Child:
     """A child server whose `get_data` waits for `answer` and answers. An early one ends
-    as `early` says: `ok`, `declined` or `raises`. With `undescribed`, an early
+    as `early` says: `ok`, `unavailable`, `malformed` (no version result) or `raises`. With `undescribed`, an early
     `describe_frame` fails: its `tool` raises, or the `server` does. The model's own
     calls are refused `busy` times first, each asking for a delay."""
 
@@ -48,7 +53,8 @@ class _Child:
         self.early = early
         self.busy = busy
         self.undescribed = undescribed
-        # What an answer states beside its spec_id's own, such as a rewritten dataset.
+        # The facts an answer's version states in place of its spec_id's own, such as
+        # another dataset.
         self.stated: dict[str, Any] = {}
         self.answer = asyncio.Event()
         self.calls: list[tuple[str, str | None]] = []
@@ -68,16 +74,14 @@ class _Child:
             raise
         if admission is not None and self.early == "raises":
             raise RuntimeError("the child failed")
-        if admission is not None and self.early == "declined":
+        if admission is not None and self.early == "unavailable":
             return ToolResult(
-                content="declined",
-                structured_content={
-                    "code": "service_unavailable",
-                    "retry_mode": "do_not_retry",
-                    "fix": {"constraint_id": "mint_background_declined"},
-                },
+                content="unavailable",
+                structured_content={"code": "service_unavailable", "retry_mode": "do_not_retry"},
                 is_error=True,
             )
+        if admission is not None and self.early == "malformed":
+            return ToolResult(content="fetched", structured_content={"version": {}})
         if admission is None and self.busy:
             self.busy -= 1
             return ToolResult(
@@ -92,13 +96,10 @@ class _Child:
             )
         return ToolResult(
             content="fetched",
-            structured_content={
-                "definition": {"spec_id": spec_id},
-                "content_version": "v1",
-                "frame_ref": {"spec_id": spec_id, "content_version": "v1"},
-                "coverage": {"rows": 3},
-                **self.stated,
-            },
+            structured_content=version_result(
+                version_facts(dataset=spec_id, version=_VERSION, rows=3) | self.stated,
+                frame_ref={"spec_id": spec_id, "content_version": _VERSION},
+            ),
         )
 
     async def describe_frame(self, frame_ref: dict[str, Any]) -> ToolResult:
@@ -151,19 +152,25 @@ class _Turn:
 
     def lineage(self) -> Any:
         return self.provenance.get(
-            conversation="principal/conversation", spec_id=_SPEC, content_version="v1"
+            conversation="principal/conversation", spec_id=_SPEC, content_version=_VERSION
         )
 
 
 @pytest.fixture(autouse=True)
-def _segment() -> Iterator[None]:
+async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    # FastMCP draws a failed tool's traceback on the event loop, which can hold it for longer
+    # than a wait here allows. `caplog` still records the failure.
+    monkeypatch.setattr(logging.getLogger("fastmcp"), "handlers", [])
     tokens = [
         (current_conversation_id, current_conversation_id.set("principal/conversation")),
         (current_early_loads, current_early_loads.set(None)),
     ]
-    yield
-    for variable, token in tokens:
-        variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
+    try:
+        async with _timing_for_writes(monkeypatch):
+            yield
+    finally:
+        for variable, token in tokens:
+            variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
 
 
 async def _today(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], Any]:
@@ -204,7 +211,7 @@ async def test_a_matching_get_data_takes_the_early_answer_as_its_own(
 
 
 @pytest.mark.parametrize("claimed_while", ["running", "finished"])
-@pytest.mark.parametrize("early", ["declined", "raises"])
+@pytest.mark.parametrize("early", ["unavailable", "malformed", "raises"])
 async def test_a_load_that_fails_stops_and_the_model_makes_one_call(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -245,7 +252,7 @@ async def test_a_load_that_fails_stops_and_the_model_makes_one_call(
     assert f"state={claimed_while}" in claim
     assert f"refetch_after_wait={claimed_while == 'running'}" in claim
     # The load says which call ended it and why, and nothing of what was said.
-    outcome = {"declined": "declined", "raises": "unspecified"}[early]
+    outcome = "service_unavailable" if early == "unavailable" else "unspecified"
     (ended,) = [line for line in caplog.messages if line.startswith("early load: ")]
     assert f"spec_id={_SPEC} outcome={outcome} ended_by=get_data " in ended
 
@@ -261,7 +268,7 @@ async def test_a_failed_wait_takes_nothing_from_the_models_own_deadline_and_retr
     async def sleep(seconds: float) -> None:
         delays.append(seconds)
 
-    child = _Child("declined", busy=1)
+    child = _Child("unavailable", busy=1)
     turn = _Turn(monkeypatch, child, clock=clock, sleep=sleep, jitter=random.Random(7).uniform)
     turn.load()
     await until(lambda: bool(child.calls), timeout=1.0)
@@ -338,24 +345,19 @@ async def test_a_fault_in_the_early_fetch_is_logged_without_its_message(
     [
         (
             "get_data",
-            {"definition": {"spec_id": _OTHER}, "content_version": "v0"},
-            {"served_spec_id": _OTHER, "served_content_version": "v0"},
-        ),
-        (
-            "get_data",
-            {"definition": None, "content_version": None},
-            {"served_spec_id": None, "served_content_version": None},
+            {"id": _OTHER_VERSION, "dataset": {"id": _OTHER, "href": f"/v2/datasets/{_OTHER}"}},
+            {"served_spec_id": _OTHER, "served_content_version": _OTHER_VERSION},
         ),
         ("describe_frame", {}, {}),
     ],
-    ids=["get_data", "get_data-states-neither", "describe_frame"],
+    ids=["get_data", "describe_frame"],
 )
 async def test_the_records_name_the_dataset_the_load_and_the_trace(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     tool: str,
     stated: dict[str, Any],
-    served: dict[str, str | None],
+    served: dict[str, str],
 ) -> None:
     """A claim names the dataset its call asks for, which can differ from the one the
     load fetches (a part is served through a price series), the turn, and for a
@@ -371,10 +373,14 @@ async def test_the_records_name_the_dataset_the_load_and_the_trace(
     turn = _Turn(monkeypatch, child)
     args = {"get_data": _ARGS, "describe_frame": _FRAME}[tool]
     turn.loads.start(_OTHER, lambda: turn.executor.early(tool=tool, args=args))
-    await until(lambda: bool(caplog.messages), timeout=1.0)
+
+    def load_messages() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == early_load_.__name__]
+
+    await until(lambda: bool(load_messages()), timeout=1.0)
     await turn.executor(tool=tool, args=args)
 
-    load, claim = caplog.messages
+    load, claim = load_messages()
     assert re.fullmatch(
         rf"early load: spec_id={_OTHER} outcome=ok ended_by=none elapsed_s=\S+ "
         rf"trace_id={'t' * 32}",

@@ -5,7 +5,7 @@ to answer for the plan afterwards: the question, the period and whether the
 planner assumed it, each source by name and spec_id with its coverage and
 where it came from, each decision with who settled it and why, the
 revision, the outputs, and one line per step. `SearchReading` is one part of
-a `search` result as `harness.pipeline.contracts._part_summary` builds it, plus
+a `search` result as `harness.pipeline.answer_digest.answer_digest` builds it, plus
 the facts a later `fetch` of its spec_id adds.
 
 A family of StatVars appears as a count, and no rendering of either record
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 
 from common.mcp.echoed_text import quoted_value
 from pydantic import ConfigDict, Field
@@ -39,14 +39,13 @@ from harness.cards.records.text import (
     Origin,
     PlanPeriod,
     PlanStep,
-    RoleNarrowing,
     SearchReading,
     WindowReading,
     YearSpan,
     args,
     cut,
     first_line,
-    narrowed,
+    left_out_of_all,
     period_basis,
     periods,
     reading,
@@ -56,11 +55,24 @@ from harness.cards.records.text import (
 from harness.pipeline.contracts import requested_range
 from harness.pipeline.execution.ledger import RunStatus
 from harness.plan.model.decisions import PlanStatus, ResolvedBy
-from harness.plan.model.plan import Plan, plan_revision
-from harness.plan.model.requirements import DatasetRequirement, Decline, UnsupportedOperation
+from harness.plan.model.plan import Plan, plan_origins, plan_revision
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Decline,
+    EvidenceRequirement,
+    UnsupportedOperation,
+    inputs_of,
+)
 from harness.plan.model.text import cut_user_text
+from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.families import stat_var_count
-from harness.plan.terms.records import ResolvedSourceMention, StrictModel
+from harness.plan.terms.records import (
+    BreakdownDimension,
+    LeftOut,
+    ResolvedSourceMention,
+    StrictModel,
+)
 from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
 
 # How many characters of a decision rationale or warning detail, a reading's
@@ -74,7 +86,9 @@ _REVISION_CHARS = 12
 class PlanSource(StrictModel):
     """One source the compiled plan retrieves.
 
-    `name` is the provenance label. `members` counts the StatVars a family
+    `name` is the provenance label. `measure` is the planner's wording, and `concept`
+    what the source counts in Search's words (`SelectedSource.concept_label`), which may
+    cover more than that wording; left out when the source states none. `members` counts the StatVars a family
     reads (`harness.plan.search.families.stat_var_count`). `None` for a source that binds
     one StatVar.
 
@@ -105,11 +119,10 @@ class PlanSource(StrictModel):
     out when alignment moved none onto it. `aligned_basis` is how the source
     counts those inputs, which `basis_line` states, since the turn holds no
     reading of a compile; left out when alignment moved none onto it or its
-    block carries no scope choices. `narrowed` is the level of place each filter
-    reading the source's rows keeps on a role (`RoleNarrowing`), so the basis
-    line states a stated scope entry Search dropped on that role's axis as
-    read through the filter (`basis_line`); left out when no filter keeps a
-    level on a role.
+    block carries no scope choices. `series_of` is the spec_id of the part the source
+    serves in the unit the conversation reads it in (`PlanSeries`), and `series_options`
+    the scope alternatives the source's own block states, whose labels name that unit;
+    left out for a source read as search found it.
 
     A record ignores keys it does not declare, so ledger records that carry a
     `stat_vars` list still load.
@@ -120,6 +133,7 @@ class PlanSource(StrictModel):
     spec_id: str
     name: str | None
     measure: str | None
+    concept: str | None = Field(default=None, exclude_if=lambda concept: concept is None)
     coverage_kind: str | None
     coverage: YearSpan | None
     coverage_source: Literal["requested", "coverage"] | None
@@ -138,7 +152,19 @@ class PlanSource(StrictModel):
     windowed_from: str | None = Field(default=None, exclude_if=lambda origin: origin is None)
     aligned_from: tuple[str, ...] = Field(default=(), exclude_if=lambda stated: not stated)
     aligned_basis: AlignedBasis | None = Field(default=None, exclude_if=lambda basis: basis is None)
-    narrowed: tuple[RoleNarrowing, ...] = Field(default=(), exclude_if=lambda kept: not kept)
+    series_of: str | None = Field(default=None, exclude_if=lambda part: part is None)
+    series_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
+
+
+class PlanSeries(NamedTuple):
+    """What a series a plan reads a part through states: `part`, the spec_id search gave the
+    part, and `options`, the scope alternatives of the series' own block, `None` when the
+    block states none."""
+
+    part: str
+    options: PartAlternatives | None
 
 
 class RecordedIdentity(StrictModel):
@@ -215,7 +241,10 @@ class PlanRecord(StrictModel):
     question the plan does not compute. `run_id` is the run of the run
     ledger the plan executed as, left out when the plan admitted none, so a
     later turn reads an `EXECUTING` record's status from that run
-    (`with_run_status`).
+    (`with_run_status`). `sectors_left_out` holds, by step id and then by the spec_id of each
+    dataset the step reads, the sectors its figures leave out of that dataset; it is empty
+    for a plan that leaves none out, and the basis line reads it
+    (`harness.cards.records.chips.basis_line`).
 
     A record ignores keys it does not declare, so a ledger record written by
     a release that adds a field still loads in one that does not.
@@ -235,6 +264,9 @@ class PlanRecord(StrictModel):
     warnings: tuple[PlanWarning, ...]
     outputs: tuple[str, ...]
     steps: tuple[PlanStep, ...]
+    sectors_left_out: dict[str, dict[str, tuple[LeftOut, ...]]] = Field(
+        default_factory=dict, exclude_if=lambda left_out: not left_out
+    )
     run_id: str | None = Field(default=None, exclude_if=lambda run_id: run_id is None)
 
     @classmethod
@@ -248,6 +280,7 @@ class PlanRecord(StrictModel):
         windowed_from: Mapping[str, str] | None = None,
         aligned_from: Mapping[str, Collection[str]] | None = None,
         aligned_bases: Mapping[str, AlignedBasis] | None = None,
+        series: Mapping[str, PlanSeries] | None = None,
     ) -> PlanRecord:
         """Build the record of compiled `plan`.
 
@@ -262,6 +295,8 @@ class PlanRecord(StrictModel):
                 state, by the compile's spec_id (`aligned_from`).
             aligned_bases: How each of those compiles counts the inputs moved
                 onto it, by the compile's spec_id (`aligned_basis`).
+            series: The part each source serves in the conversation's unit for it, by
+                the source's spec_id (`PlanSeries`).
 
         A source's origin is `search` when `searched` names it, else
         `translator`.
@@ -291,7 +326,9 @@ class PlanRecord(StrictModel):
                 windowed_from=windowed_from or {},
                 aligned_from=aligned_from or {},
                 aligned_bases=aligned_bases or {},
+                series=series or {},
             ),
+            sectors_left_out=_sectors_left_out(plan),
             decisions=tuple(
                 PlanDecision(
                     slot=decision.slot,
@@ -367,8 +404,7 @@ class PlanRecord(StrictModel):
         reading carries no spec block, so a later pin of it is confirmed by
         a fresh search. The reading states the source's measure, spec_id,
         coverage kind, origin, how it is counted, the other counts it
-        offers (`ElectedMeasure.other_counts`) and the other prices it offers
-        (its alternatives on axis `unit`) and, when the record states
+        offers (`ElectedMeasure.other_counts`) and, when the record states
         coverage, its window.
         """
         return tuple(
@@ -380,13 +416,6 @@ class PlanRecord(StrictModel):
                 alternatives=tuple(
                     CandidateReading(spec_id=other.spec_id, label=other.label)
                     for other in source.elected_measure.other_counts()
-                )
-                if source.elected_measure
-                else (),
-                other_prices=tuple(
-                    CandidateReading(spec_id=other.spec_id, label=other.label)
-                    for other in source.elected_measure.alternatives
-                    if other.axis == "unit"
                 )
                 if source.elected_measure
                 else (),
@@ -537,11 +566,12 @@ def _sources(
     windowed_from: Mapping[str, str],
     aligned_from: Mapping[str, Collection[str]],
     aligned_bases: Mapping[str, AlignedBasis],
+    series: Mapping[str, PlanSeries],
 ) -> tuple[PlanSource, ...]:
     """One entry per distinct spec_id the workflow retrieves, in binding order.
 
-    A windowed copy of a compile takes the stated pins and the basis of the
-    compile it copies.
+    A windowed copy of a compile, and a series serving one in another unit, takes the
+    stated pins and the basis of that compile, the series' own scope alternatives in it.
     """
     assert plan.workflow is not None
     measures = {
@@ -558,14 +588,21 @@ def _sources(
         window = source.coverage_window
         asked = requested_range(source.identity or {})
         origin: Origin = "search" if source.spec_id in searched else "translator"
-        compiled = windowed_from.get(source.spec_id, source.spec_id)
+        served = series.get(source.spec_id)
+        compiled = windowed_from.get(
+            source.spec_id, served.part if served is not None else source.spec_id
+        )
+        basis = aligned_bases.get(compiled) if compiled in aligned_from else None
+        if basis is not None and served is not None and served.options is not None:
+            basis = basis.model_copy(update={"scope_options": served.options})
         seen[source.spec_id] = PlanSource(
             spec_id=source.spec_id,
-            name=source.provenance_label,
+            name=source.provenance_label or source.published_tables,
             provenance_ref=source.provenance_ref,
             provenance_account=source.provenance_account,
             resolved_sources=source.resolved_sources,
             measure=measures.get(binding.requirement_id),
+            concept=source.concept_label,
             coverage_kind=source.coverage_kind,
             coverage=YearSpan(start=window.start, end=window.end) if window else None,
             coverage_source=(
@@ -582,10 +619,49 @@ def _sources(
             elected_measure=source.elected_measure,
             windowed_from=windowed_from.get(source.spec_id),
             aligned_from=tuple(sorted(aligned_from.get(compiled, ()))),
-            aligned_basis=aligned_bases.get(compiled) if compiled in aligned_from else None,
-            narrowed=narrowed(plan, source.spec_id),
+            aligned_basis=basis,
+            series_of=served.part if served is not None else None,
+            series_options=served.options if served is not None else None,
         )
     return tuple(seen.values())
+
+
+def _sectors_left_out(plan: Plan) -> dict[str, dict[str, tuple[LeftOut, ...]]]:
+    """`PlanRecord.sectors_left_out` of `plan`. A sector a step counts anywhere, as in the
+    whole of a share whose part leaves it out, is not among those it leaves out."""
+    assert plan.workflow is not None and plan.translation is not None
+    origins = plan_origins(plan)
+    read_from = {
+        binding.requirement_id: source.spec_id
+        for binding in plan.workflow.evidence_bindings
+        if (source := plan.workflow.source_of(binding.step_id)) is not None
+    }
+
+    # A copy the split added reads for the dataset the model wrote, the one `sources` names.
+    spec_ids = {
+        read: read_from.get(origins.get(read, read), spec_id) for read, spec_id in read_from.items()
+    }
+
+    def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[LeftOut, ...]]:
+        if isinstance(requirement, DatasetRequirement):
+            return {spec_ids[requirement.id]: ()} if requirement.id in spec_ids else {}
+        own = (
+            tuple(one for one in requirement.without if one.role == BreakdownDimension.SECTOR)
+            if isinstance(requirement, AggregateRequirement)
+            else ()
+        )
+        reads: dict[str, list[tuple[LeftOut, ...]]] = {}
+        for one in inputs_of(requirement):
+            for spec_id, names in beneath(plan.requirement(one)).items():
+                reads.setdefault(spec_id, []).append((*names, *own))
+        return {spec_id: left_out_of_all(names) for spec_id, names in reads.items()}
+
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    found = {
+        step.id: beneath(plan.requirement(operations[step.operation_id].requirement_id))
+        for step in plan.workflow.steps
+    }
+    return found if any(names for reads in found.values() for names in reads.values()) else {}
 
 
 def _source_text(source: PlanSource, *, measure: bool) -> str:
@@ -595,6 +671,8 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
     if measure and source.measure:
         text += f" for {source.measure}"
     facts = []
+    if measure and source.concept:
+        facts.append(f"covers {source.concept}")
     if source.coverage is not None:
         kind = f" ({source.coverage_kind})" if source.coverage_kind else ""
         if source.coverage_source == "requested":
@@ -610,15 +688,16 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
 
 
 def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
-    """Each ask `plan` carries, with the steps answering it or its decline
+    """Each ask `plan` carries, in the words its card shows
+    (`harness.cards.plan_card.display.shown_asks`), with the steps answering it or its decline
     (`harness.cards.plan_card.steps`)."""
     return tuple(
         PlanAsk(
-            ask=str(row["ask"]),
+            ask=ask,
             outputs=tuple(cast("list[str]", row["answered_by"])),
             declined=cast("UnsupportedOperation | None", row["declined"]),
             not_computed=cast("str | None", row["not_computed"]),
             dropped=bool(row["dropped"]),
         )
-        for row in steps_.ask_rows(plan)
+        for ask, row in zip(plan_display.shown_asks(plan), steps_.ask_rows(plan), strict=True)
     )

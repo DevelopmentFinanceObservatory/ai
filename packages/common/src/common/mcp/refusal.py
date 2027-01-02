@@ -26,8 +26,8 @@ a bucket path, a URL or a service account, so the reply carries none of it:
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache, reduce
 from operator import or_
@@ -38,6 +38,9 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
+from common.apis.v2_problem import Action, V2Problem
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED
+from common.mcp.echoed_text import MAX_DETAIL_CHARS, fenced_value
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
@@ -52,6 +55,74 @@ class RetryMode(StrEnum):
     REFRESH_THEN_RETRY = "refresh_then_retry"
     RETRY_AFTER_DELAY = "retry_after_delay"
     DO_NOT_RETRY = "do_not_retry"
+
+
+# How a caller reacts to a `/v2` problem, by the `action` it is relayed with
+# (`relayed_problem`).
+RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
+    "retry": RetryMode.RETRY_AFTER_DELAY,
+    "fix": RetryMode.CORRECT_AND_RETRY,
+    "stop": RetryMode.DO_NOT_RETRY,
+}
+
+
+# The codes of a refused service credential. The contract's action for them is `fix`, but the
+# credential is the calling service's own, and no argument of a tool call mends it. dfo-apis
+# also answers `unauthenticated` to a build too large for an anonymous caller, which a narrower
+# definition mends, and names that request in the problem's `next`.
+_CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
+
+
+# The longest a Studio turn runs, in seconds (`harness.settings.Settings.turn_wall_s`).
+LONGEST_TURN_S = 600.0
+
+
+def _outlasts_the_turn(problem: V2Problem) -> bool:
+    """Whether the call `problem` refused cannot pass within the turn that made it: the wait
+    it names is longer than a turn runs, or a day's allowance is used up."""
+    wait = problem.retry_after_s
+    return problem.code == ALLOWANCE_EXHAUSTED or (wait is not None and wait > LONGEST_TURN_S)
+
+
+def _relayed_action(problem: V2Problem) -> Action:
+    """What a tool's refusal tells its caller to do about `problem`: its own `action`, or
+    `stop` for a refused credential, which no corrected call mends, unless its `next` names
+    a request, and for a retry that cannot pass this turn (`_outlasts_the_turn`)."""
+    refused_credential = problem.code in _CREDENTIAL_CODES and not problem.next
+    hopeless_retry = problem.action == "retry" and _outlasts_the_turn(problem)
+    return "stop" if refused_credential or hopeless_retry else problem.action
+
+
+def fenced_detail(detail: str) -> str:
+    """A `/v2` problem's `detail`, fenced and capped to `MAX_DETAIL_CHARS`
+    (`common.mcp.echoed_text.fenced_value`): a model reads it, and a publisher's catalogue
+    can word it."""
+    return fenced_value(detail, limit=MAX_DETAIL_CHARS)
+
+
+def fenced_alternatives(
+    alternatives: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """A `/v2` problem's `alternatives`, each with its `label` fenced and capped to
+    `MAX_LABEL_CHARS` (`common.mcp.echoed_text.fenced_value`) and the rest as answered."""
+    return tuple(
+        {**entry, "label": fenced_value(label)}
+        if isinstance(label := entry.get("label"), str)
+        else dict(entry)
+        for entry in alternatives
+    )
+
+
+def relayed_problem(problem: V2Problem) -> V2Problem:
+    """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
+    `fenced_alternatives`), and its action the one that helps the caller
+    (`_relayed_action`). `document` stays as answered."""
+    return replace(
+        problem,
+        action=_relayed_action(problem),
+        detail=None if problem.detail is None else fenced_detail(problem.detail),
+        alternatives=fenced_alternatives(problem.alternatives),
+    )
 
 
 _RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in RetryMode}
@@ -138,13 +209,20 @@ def is_upstream_error_without_wait(code: str, retry_after_s: float | None) -> bo
 # itself (a 5xx, an answer with no problem document, no answer, or an unusable
 # response); without it the server refused the request under a code it does not map.
 SERVICE_FAILURE = "service_failure"
-# On `upstream_error`: data-mcp refused a definition dfo-apis would not register, and
+# On `upstream_error`: a definition dfo-apis' importer refuses to a `/v2` dataset, and
 # another definition gets past it.
 SPEC_NOT_REGISTERED = "spec_not_registered"
 # On `frame_integrity_failed`: the frame data-mcp minted under one content version reads
 # back wrong, and a narrower scope mints another. Any other stored frame that fails its
 # check is the store's fault.
 MINTED_FRAME = "minted_frame"
+# On `rollup_not_summable`: two of the series share amounts, so their total surely counts
+# those twice. It is the cause dfo-apis states for any calculation that does.
+SERIES_COUNTED_TWICE = "series_counted_twice"
+
+# On a ceiling refusal: the build is over what dfo-apis makes for a caller who is not signed
+# in. It is the cause dfo-apis states for one.
+BUILD_OVER_ANONYMOUS_CAP = "build_over_anonymous_cap"
 
 # The codes a request sent once more, unchanged, can get past.
 # `upstream_version_changed` comes from a read of a source's newest version whose upstream
@@ -266,7 +344,7 @@ def _probe(probed: tuple[Any, ...]) -> tuple[str, ...]:
     return tuple(str(error["loc"][0]) for error in errors[:-1])
 
 
-def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
+def _location(model: object, loc: tuple[int | str, ...]) -> str:
     """`loc` as dotted text. A part renders as it is only when the model's
     annotations name it: a field or alias of a model on the path, the tag pydantic
     gives a union member (`_union_tags`), a list or tuple index, or the exact
@@ -363,11 +441,11 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
 
 def render_validation_errors_without_input(
     exc: ValidationError,
-    model: type[BaseModel],
+    model: object,
     *,
     cap: int | None = _MAX_RENDERED_VALIDATION_ERRORS,
 ) -> str:
-    """Render `exc`'s errors, raised validating `model`, as `location: type` pairs.
+    """Render `exc`'s errors, raised validating `model`, a model or a union of them, as `location: type` pairs.
 
     `location` is `_location`, with each key of the caller's payload as `<key>`.
     `type` is the error's type code (`missing`, `int_parsing`, `value_error`), which
@@ -439,7 +517,7 @@ def detail_sentence(detail: str) -> str:
 def refusal_meta(*, code: str, upstream_code: str | None = None) -> dict[str, Any]:
     """The `_meta` of a refusal with `code`: `{"code": code}` under
     `REFUSAL_META_KEY`, with `upstream_code` added when the refusal names the
-    upstream service's own code."""
+    code behind it, an upstream service's or a child tool's own."""
     refusal = {"code": code}
     if upstream_code is not None:
         refusal["upstream_code"] = upstream_code

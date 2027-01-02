@@ -1,0 +1,56 @@
+{
+  "derive": {
+    "inputs": {
+      "aid": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+    },
+    "steps": [
+      {
+        "as": "sectors",
+        "op": "aggregate",
+        "input": "aid",
+        "by": "crsPurpose"
+      }
+    ]
+  },
+  "read": {},
+  "dataset_id": null,
+  "version_id": null,
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "aid": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+          },
+          "steps": [
+            {
+              "as": "sectors",
+              "op": "aggregate",
+              "input": "aid",
+              "by": "crsPurpose"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "body": {
+          "type": "https://docs.developmentfinance.org/codes/derive_step_invalid",
+          "title": "Derive step invalid",
+          "status": 422,
+          "detail": "aid has no column crsPurpose. Its columns: provider, recipient.",
+          "code": "derive_step_invalid",
+          "action": "fix",
+          "cause": "role_ambiguous",
+          "pointer": "/derive/steps/0/by"
+        }
+      }
+    }
+  ],
+  "files": {}
+}

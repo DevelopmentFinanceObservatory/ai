@@ -3,53 +3,27 @@
 from __future__ import annotations
 
 import inspect
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import httpx2
 import pytest
+from common.apis import versions
 from common.apis.auth import AuthProvider
-from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
+from common.service.settings import Readers
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import mint
-from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .upstream_client import Handler, _client
-
-
-def mint_pair(manifest: Manifest) -> FrameRef:
-    """The manifest's own pair, which a frame minted with the default columns is
-    held under. Built unvalidated, since most manifests here carry a short
-    `content_version` like `"cv_1"`."""
-    return FrameRef.model_construct(
-        spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-    )
-
-
-@pytest.fixture(autouse=True)
-def stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub `materialise_and_register` to a registered outcome under the manifest's own
-    pair. A module imports this for its autouse effect when its manifests carry a
-    `content_version` like `"cv_1"`, which the real function refuses; a test drives the
-    real fetch-parse-register path by calling `monkeypatch.undo()` first."""
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
+from .node_fixtures import typed_nodes_handler
+from .upstream_client import Handler, _client, _settings
 
 
 class _StubStore:
@@ -136,17 +110,10 @@ def _manifest_response(
     }
 
 
-# The graph's node route, which `get_data` reads the labels of the refs its digest names
-# through (`data_mcp.get_data.mint._fetch_labels`).
-NODES_PATH = "/api/graph/nodes"
-
-
-def not_held_nodes(request: httpx2.Request) -> httpx2.Response:
-    """The node route's answer to `request`: every dcid it asks for, not held."""
-    dcids = json.loads(request.content)["dcids"]
-    return httpx2.Response(
-        200, json={"nodes": [{"ref": dcid, "status": "not_held"} for dcid in dcids]}
-    )
+# The graph's node route, which a handler answers every dcid not held on
+# (`answering_nodes`).
+NODES_PATH = "/internal/graph/nodes"
+not_held_nodes = typed_nodes_handler(lambda dcid: {"ref": dcid, "status": "not_held"})
 
 
 def answering_nodes(handler: Handler) -> Handler:
@@ -175,7 +142,13 @@ async def _call_get_data(
     """One `get_data` call against `handler`, whose node route `answering_nodes` answers
     unless `routes_nodes` says `handler` routes it."""
     routed = handler if routes_nodes else answering_nodes(handler)
-    async with _client(routed, auth=auth) as upstream:
+    async with _client(
+        routed,
+        auth=auth,
+        settings=_settings(
+            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
+        ),
+    ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             # server.py's lifespan already built its own store on entering
@@ -190,69 +163,12 @@ _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
 
 @contextmanager
-def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
+def _as_the_harness(*, harness: bool = True, account: bool = True) -> Iterator[None]:
     """Make the in-memory client's calls read as the harness's in-process calls
     (`common.service.supplied_call.in_process_call`) when `harness`, their `_meta` the
-    request's, or as an outside client's otherwise."""
+    request's, or as an outside client's otherwise. They serve an `account`, or a guest."""
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(mint_admission, "in_process_call", lambda: harness)
+        patch.setattr(versions, "signed_in", lambda _path: account)
         yield
-
-
-_SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
-
-
-def _summed_manifest_response(
-    *,
-    spec_id: str,
-    content_version: str,
-    artifact_digest: str = "sha256:" + "1" * 64,
-    contributing_member_count: int | None = None,
-    stat_var_label: str | None = None,
-) -> dict[str, Any]:
-    """A summed mint's manifest: the groupby rendering, a trace listing two StatVars with
-    rows and one without, and, for a version stored before descriptions
-    (`contributing_member_count` set), apis' `stat_vars_summed` warning."""
-    response = _manifest_response(
-        spec_id=spec_id, content_version=content_version, artifact_digest=artifact_digest
-    )
-    response["trace"] = {
-        "resolved_stat_vars": [
-            {"ref": "dcid:Grants_Primary", "observation_count": 4},
-            {"ref": "dcid:Grants_Secondary", "observation_count": 3},
-            {"ref": "dcid:Grants_Tertiary", "observation_count": 0},
-        ]
-    }
-    response["artifacts"][0]["rendering"] = {
-        "bundle": False,
-        "format": "parquet",
-        "layout": "frame",
-        "groupby": _SUM_GROUPBY,
-    }
-    if contributing_member_count is not None:
-        response["warnings"] = [
-            {
-                "code": "stat_vars_summed",
-                "severity": "info",
-                "message": (
-                    "The series sums observations from more than one StatVar in the requested "
-                    f"family. {contributing_member_count} StatVars were summed into "
-                    f"dcid:{spec_id}."
-                ),
-                "contributing_member_count": contributing_member_count,
-                "stat_var_label": stat_var_label,
-            }
-        ]
-    return response
-
-
-_SECTOR_BREAKDOWN = {"code_system": "crsPurpose", "level": 0}
-
-
-# The `options.groupby` `_SECTOR_BREAKDOWN` mints with.
-_SECTOR_BREAKDOWN_GROUPBY = {
-    "by": ["crsPurpose", "time_period"],
-    "op": "sum",
-    "levels": {"crsPurpose": 0},
-}

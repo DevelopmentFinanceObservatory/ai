@@ -161,7 +161,7 @@ _LeftOutValues = Annotated[
     Field(
         min_length=1,
         max_length=MAX_LEFT_OUT_VALUES,
-        description="The members: dcids, or a sector's code or label.",
+        description="The members, by dcid: country/USA, or CRSPurposeCode120 for a sector.",
     ),
 ]
 

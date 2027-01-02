@@ -1,0 +1,80 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:43:03Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/GBR"
+          ],
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_e34bc9f818c6deb494783d42c48ec3a3",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:43:05Z",
+        "data_built_at": "2026-12-26T06:43:05Z",
+        "expires_at": "2027-01-25T06:18:04Z",
+        "href": "/v2/datasets/spec_e34bc9f818c6deb494783d42c48ec3a3/versions/cv_eec7ba59df7d29bc7ce727aee964a450",
+        "id": "cv_eec7ba59df7d29bc7ce727aee964a450",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_e34bc9f818c6deb494783d42c48ec3a3/versions"
+      },
+      "sentence": "Net disbursements from United Kingdom to Kenya for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_e34bc9f818c6deb494783d42c48ec3a3 {\"body\":null}"
+}

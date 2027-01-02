@@ -1,0 +1,197 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "where:",
+                "code": "place_scope",
+                "detail": "every place"
+              }
+            ],
+            "coverage": {
+              "from": 1960,
+              "gaps_known": false,
+              "kind": "exact",
+              "rows": 11812,
+              "rows_exact": true,
+              "series": 215,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_a4d16f50d25187dc79d35313c7818aea",
+              "id": "spec_a4d16f50d25187dc79d35313c7818aea"
+            },
+            "entity_axes": [
+              {
+                "members": 215,
+                "role": "place"
+              }
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "GDP",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "across 215 places",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "USDollar",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              }
+            ],
+            "question": "spec_a4d16f50d25187dc79d35313c7818aea",
+            "sentence": "GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "GDP"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "across 215 places"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "USDollar",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every place."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "place_scope_defaulted",
+                "detail": "no place was named; the answer covers every place with data, at every level.",
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_a4d16f50d25187dc79d35313c7818aea",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place.",
+      "spec_id": "spec_a4d16f50d25187dc79d35313c7818aea",
+      "status": "definite"
+    },
+    "text": "spec_a4d16f50d25187dc79d35313c7818aea: GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_09e2d8a9553f35db9b6f09f7b8e4888c\"}"
+}

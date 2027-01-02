@@ -1,8 +1,7 @@
 """A small, committed corpus of every verb's digest-rendering scenarios for
-the budget test (`test_digest_budget.py`), mirroring the data-mcp
-`tests/support/digest_corpus.py`'s own shape: named cases, a size ceiling, and named pairs
-proving specific size-regression properties -- scaled down to what nine
-digest shapes (one tool per verb, no status discriminator) actually need.
+the budget test (`test_digest_budget.py`): named cases, a size ceiling, and named pairs
+proving specific size-regression properties, for nine digest shapes (one tool per
+verb, no status discriminator).
 """
 
 from __future__ import annotations

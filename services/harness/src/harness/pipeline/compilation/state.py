@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
+from common.apis.definition_roles import kept_apart, word_of
+from common.apis.identity_view import is_version_2
 from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import SINGLE_INPUT, Parties, Upstream, canonical_key
-from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
+from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape, operation_inputs
 from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import Plan, entities_named, split_of
+from harness.plan.model.plan import Plan, entities_named, requirements_as_read, split_of
 from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
@@ -21,8 +23,10 @@ from harness.plan.model.requirements import (
     whole_on_source,
     whole_side,
 )
+from harness.plan.search.breakdowns import breakdown_system
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.rules import role_named
+from harness.plan.state.plan_slots import series_key
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -43,8 +47,22 @@ from harness.plan.terms.records import (
     LeftOut,
     MemberIn,
     Reduction,
+    StatVarReading,
 )
 from harness.plan.terms.workflow import LeftOutNode, SelectedSource, ToolId, WorkflowStep
+
+
+def _sums_away(source: SelectedSource, column: str, *, broken_down: bool) -> bool:
+    """Whether the frame read from `source`, a `/v2` dataset, drops the role `column` its rows
+    are listed by. `get_data` adds the dataset's variables up where the source is read summed
+    or `broken_down`, and that sum keeps apart only the roles the definition binds or opens
+    (`kept_apart`), or the place where it states none."""
+    definition = source.identity
+    if definition is None or not is_version_2(definition):
+        return False
+    if source.stat_var_reading is not StatVarReading.SUM and not broken_down:
+        return False
+    return word_of(column) not in (kept_apart(definition) or ("place",))
 
 
 def _wholes_and_parts(
@@ -128,14 +146,15 @@ class BuildBase:
         # The requirements as the plan states them, before each whole reads its part's
         # coverage (`_check_whole_sum`).
         self.plan_requirements = stated
-        self.requirements: dict[str, EvidenceRequirement] = stated | wholes_on_their_sources(
-            stated, discovered, summed=self.summed
+        read = requirements_as_read(plan)
+        self.requirements: dict[str, EvidenceRequirement] = read | wholes_on_their_sources(
+            read, discovered, summed=self.summed
         )
         # The sources the requirements' names are read on: a whole's viewed with its
         # part's name facts (`sources_named_by_parts`), stored as discovered (`workflow`).
         self.named = sources_named_by_parts(stated, discovered)
         # The members the plan's sums leave out of each retrieval beneath them.
-        self.left_out = left_out_beneath(plan.evidence_requirements)
+        self.left_out = left_out_beneath(self.requirements.values())
         self.whole_history = split.whole_history
         self.issues: list[CompileIssue] = []
         self.warnings: list[EvidenceIssue] = []
@@ -285,9 +304,9 @@ class BuildBase:
         filter, whose names `_kept_names` reads, or a sum grouped by period
         over a frame of one series (every role holding one value, one
         measure), each year of which is one row its sum is. Two retrievals
-        read one series where discovery selected one dataset definition for
-        both (`SelectedSource.spec_id`), read its StatVars one way and their
-        requirements ask for one unit and one breakdown, however differently
+        read one series where discovery selected one dataset for both, whatever years its
+        searches covered (`series_key`), read its StatVars one way and their
+        requirements ask for one period, one unit and one breakdown, however differently
         those requirements word their measures: "ODA gross disbursements" and
         "total ODA gross disbursements" that Search resolves to one definition
         are one series.
@@ -317,7 +336,9 @@ class BuildBase:
         if source is None or not isinstance(requirement, DatasetRequirement):
             return None
         return (
-            source.spec_id,
+            series_key(source.identity, dataset=source.spec_id),
+            requirement.period,
+            requirement.period_end_open,
             source.stat_var_reading,
             None if requirement.unit is None else requirement.unit.model_dump_json(),
             None if requirement.breakdown is None else requirement.breakdown.model_dump_json(),
@@ -433,6 +454,20 @@ class BuildBase:
                 break
         return frozenset(gone)
 
+    def _drops(self, role: ResolvedRole) -> bool:
+        """Whether the frame read for `role`'s requirement carries no column for it
+        (`_sums_away`). The codes of a breakdown are the ones its sum keeps apart."""
+        if breakdown_system(role.column) is not None:
+            return False
+        source = self._source_of(role.requirement_id)
+        requirement = self.requirements.get(role.requirement_id)
+        return source is not None and _sums_away(
+            source,
+            role.column,
+            broken_down=isinstance(requirement, DatasetRequirement)
+            and requirement.breakdown is not None,
+        )
+
     def _member_nodes(
         self,
         operation: AggregateOperation | FilterOperation,
@@ -444,8 +479,9 @@ class BuildBase:
         """The graph nodes of `members`, which `operation` names, by the column of its input
         they sit on, or `None` where one has no column there or no node. With `report`, each
         of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
-        side the sources do not hold member by member or a member a sum beneath left out
-        already, `UNKNOWN_ENTITY` for a name the graph ties to no one member."""
+        side the sources do not hold member by member, one the sum read for them drops
+        (`_drops`), or a member a sum beneath left out already, `MEMBER_UNKNOWN` for a name
+        the graph ties to no one member."""
         resolved = self.shapes.get(operation.input)
         sources = [
             source
@@ -477,12 +513,21 @@ class BuildBase:
                         f"each {one.role} apart; read that side member by member",
                     )
                 )
+            elif self._drops(role):
+                faults.append(
+                    (
+                        CompileIssueCode.MEMBERS_NOT_READ,
+                        f"cannot {cannot} {one.name!r}: the sum read for {role.requirement_id!r} "
+                        f"adds every {one.role} together, since its source's definition does not "
+                        "open that side; read that side member by member",
+                    )
+                )
             elif node is None or node.ref is None:
                 near = list(dict.fromkeys(name for node in nodes for name in node.near))
                 close = f"; close names it holds: {', '.join(map(repr, near))}" if near else ""
                 faults.append(
                     (
-                        CompileIssueCode.UNKNOWN_ENTITY,
+                        CompileIssueCode.MEMBER_UNKNOWN,
                         f"cannot {cannot} {one.name!r}: it names no one {one.role} the graph "
                         f"holds{close}",
                     )

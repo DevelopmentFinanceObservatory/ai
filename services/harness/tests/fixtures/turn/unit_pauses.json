@@ -1,0 +1,645 @@
+{
+  "unit_question": {
+    "turn_index": 0,
+    "trace_id": "",
+    "pending": {
+      "int_1": {
+        "adk_id": "ask",
+        "kind": "elicitation",
+        "plan_version": null,
+        "plan_revision": null,
+        "questions": [
+          {
+            "id": "q1",
+            "question": "Which unit should Kenya's debt service be shown in?",
+            "options": {
+              "USD-constant-2023": "Constant 2023 US dollars",
+              "USD-current": "Current US dollars"
+            },
+            "skippable": true,
+            "input": "single_select",
+            "unit": {
+              "currencies": [
+                {
+                  "code": "USD",
+                  "name": "US dollars",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "EUR",
+                  "name": "Euros",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "KES",
+                  "name": "Kenyan shillings",
+                  "prices": [
+                    "current"
+                  ],
+                  "base_year_min": null,
+                  "base_year_max": null
+                }
+              ],
+              "presets": [
+                "USD",
+                "EUR",
+                "KES"
+              ],
+              "start": {
+                "currency": "USD",
+                "prices": "constant",
+                "base_year": 2023
+              }
+            },
+            "native_input": "unit",
+            "own_input": "unit"
+          }
+        ],
+        "skippable": true,
+        "legacy": false,
+        "step_order": [],
+        "step_labels": {},
+        "card_steps": {},
+        "resuming_segment": null,
+        "answer": null,
+        "choices": {},
+        "card": null,
+        "card_new_plan": false,
+        "frames": [
+          {
+            "event": "elicitation.request",
+            "seq": 5,
+            "interrupt_id": "elc_9b2d4f61a8c34e07",
+            "questions": [
+              {
+                "id": "q1",
+                "question": "Which unit should Kenya's debt service be shown in?",
+                "input": "single_select",
+                "allow_free_text": false,
+                "skippable": true,
+                "options": [
+                  {
+                    "id": "USD-constant-2023",
+                    "label": "Constant 2023 US dollars"
+                  },
+                  {
+                    "id": "USD-current",
+                    "label": "Current US dollars"
+                  }
+                ]
+              }
+            ],
+            "skippable": true
+          }
+        ],
+        "frames_unit_questions": {
+          "0": {
+            "q1": {
+              "currencies": [
+                {
+                  "code": "USD",
+                  "name": "US dollars",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "EUR",
+                  "name": "Euros",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "KES",
+                  "name": "Kenyan shillings",
+                  "prices": [
+                    "current"
+                  ]
+                }
+              ],
+              "presets": [
+                "USD",
+                "EUR",
+                "KES"
+              ],
+              "start": {
+                "currency": "USD",
+                "prices": "constant",
+                "base_year": 2023
+              }
+            }
+          }
+        }
+      }
+    },
+    "plan_version_ids": {},
+    "latest_plan_version": null,
+    "auto_add": true,
+    "client_features": [],
+    "timed_out_calls": [],
+    "licence": null,
+    "title": null,
+    "title_turn": null,
+    "title_questions": [],
+    "carried_history": null,
+    "history_assignment": null,
+    "turn_user_message": "Which donors give the most to Malawi?",
+    "turn_user_words": "",
+    "turn_final_text": "",
+    "turn_components": [],
+    "turn_recorded": false,
+    "turn_plans": [],
+    "turn_projection_asked": false,
+    "turn_readings": [
+      {
+        "alternatives": [
+          {
+            "label": "net disbursements",
+            "spec_id": "spec_3a8fb3f3d5464fc7a891644287ccc83a"
+          }
+        ],
+        "asked_roles": [
+          "recipient",
+          "donor"
+        ],
+        "candidates": [],
+        "counted_as": "gross disbursements",
+        "coverage_kind": "exact",
+        "departures": [],
+        "fetch": null,
+        "flagged_match": null,
+        "observed_at": "2026-12-04T00:12:36.399905Z",
+        "open_axes": [
+          {
+            "column": "origin",
+            "members": 122
+          }
+        ],
+        "open_roles": [
+          "donor"
+        ],
+        "origin": "search",
+        "recent_years": [],
+        "refusal_code": null,
+        "requested_window_kind": "all",
+        "roles": [
+          "destination"
+        ],
+        "sentence": "Gross disbursements to Malawi from 122 providers for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+        "skills": [
+          "oda-dac2a"
+        ],
+        "spec_id": "spec_5620a71d7e0ecac900dda6ef6fb85124",
+        "status": "definite",
+        "text": "official development assistance",
+        "unbound_qualifiers": [],
+        "warnings": [
+          {
+            "code": "retrieval_score_weak",
+            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+            "severity": "info"
+          },
+          {
+            "code": "role_scope_defaulted",
+            "message": "no provider was named; the answer was resolved across every provider with data.",
+            "severity": "warn"
+          },
+          {
+            "code": "whole_total_available",
+            "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+            "severity": "info"
+          },
+          {
+            "code": "time_window_defaulted",
+            "message": "no time_text was given; the answer was resolved across every period with data.",
+            "severity": "warn"
+          }
+        ],
+        "wide": false,
+        "window": {
+          "end": 2024,
+          "source": "coverage",
+          "start": 1960
+        }
+      }
+    ],
+    "turn_skills": {},
+    "turn_price_decisions": {},
+    "turn_unit_defaults": {},
+    "turn_applied_choice": null,
+    "turn_card_change": null,
+    "turn_identities": null,
+    "turn_choice_baseline": {},
+    "turn_usage": {
+      "trace_id": null,
+      "started_at": null,
+      "caller": null,
+      "account": null,
+      "visitor": null,
+      "surface": null,
+      "prompt_source": null,
+      "fetched_specs": [],
+      "drawn_specs": [],
+      "turn": null,
+      "history": null,
+      "history_mode": null,
+      "history_arm": null,
+      "history_assigned_turn": null,
+      "history_chain": null,
+      "carried_tokens": null,
+      "stop": null,
+      "fallback": null
+    },
+    "turn_approved": [],
+    "turn_approved_added": {},
+    "turn_approved_added_kind": {}
+  },
+  "plan_card_with_a_unit_row": {
+    "turn_index": 0,
+    "trace_id": "",
+    "pending": {
+      "int_1": {
+        "adk_id": "plan",
+        "kind": "plan",
+        "plan_version": 1,
+        "plan_revision": "rev_01j9ze2k7d",
+        "questions": [],
+        "skippable": false,
+        "legacy": false,
+        "step_order": [],
+        "step_labels": {},
+        "card_steps": {},
+        "resuming_segment": null,
+        "answer": null,
+        "choices": {},
+        "card": {
+          "event": "plan.proposed",
+          "seq": 9,
+          "interrupt_id": "approve",
+          "plan_version_id": "plan_01j9ze2k7d",
+          "version": 1,
+          "title": "Debt service paid by Kenya",
+          "steps": [
+            {
+              "id": "s1",
+              "label": "Fetch external debt service paid for Kenya",
+              "description": "Fetch it in constant 2020 euros, 2010–2014 and 2018–2023.",
+              "gives_answer": true
+            }
+          ],
+          "actions": [
+            "approve",
+            "amend",
+            "reject",
+            "switch"
+          ],
+          "decisions": [
+            {
+              "id": "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162",
+              "question": "Which prices the figures are in.",
+              "chosen": "Constant 2020 Euros",
+              "reason": "The user chose constant 2020 prices in EUR.",
+              "resolved_by": "user",
+              "alternatives": [
+                "Constant 2020 Euros",
+                "Current Euros"
+              ],
+              "choice_id": "decision/user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162",
+              "active_option_id": "EUR-constant-2020",
+              "options": [
+                {
+                  "option_id": "EUR-constant-2020",
+                  "label": "Constant 2020 Euros",
+                  "status": "available"
+                },
+                {
+                  "option_id": "EUR-current",
+                  "label": "Current Euros",
+                  "status": "available"
+                }
+              ]
+            }
+          ],
+          "revision": "rev_01j9ze2k7d",
+          "requirements": [
+            {
+              "id": "debt_to_2014",
+              "kind": "dataset",
+              "sentence": "External debt service paid by Kenya, 2010–2014, in constant 2020 euros.",
+              "decision_ids": [
+                "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
+              ]
+            },
+            {
+              "id": "debt_since_2018",
+              "kind": "dataset",
+              "sentence": "External debt service paid by Kenya, 2018–2023, in constant 2020 euros.",
+              "decision_ids": [
+                "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
+              ]
+            }
+          ],
+          "caveats": []
+        },
+        "card_units": {
+          "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162": {
+            "currencies": [
+              {
+                "code": "USD",
+                "name": "US dollars",
+                "prices": [
+                  "current",
+                  "constant"
+                ],
+                "base_year_min": 1970,
+                "base_year_max": 2024
+              },
+              {
+                "code": "EUR",
+                "name": "Euros",
+                "prices": [
+                  "current",
+                  "constant"
+                ],
+                "base_year_min": 1970,
+                "base_year_max": 2024
+              },
+              {
+                "code": "KES",
+                "name": "Kenyan shillings",
+                "prices": [
+                  "current"
+                ]
+              }
+            ],
+            "presets": [
+              "USD",
+              "EUR",
+              "KES"
+            ],
+            "start": {
+              "currency": "EUR",
+              "prices": "constant",
+              "base_year": 2020
+            }
+          }
+        },
+        "card_new_plan": false,
+        "frames": [
+          {
+            "event": "plan.proposed",
+            "seq": 9,
+            "interrupt_id": "approve",
+            "plan_version_id": "plan_01j9ze2k7d",
+            "version": 1,
+            "title": "Debt service paid by Kenya",
+            "steps": [
+              {
+                "id": "s1",
+                "label": "Fetch external debt service paid for Kenya",
+                "description": "Fetch it in constant 2020 euros, 2010–2014 and 2018–2023.",
+                "gives_answer": true
+              }
+            ],
+            "actions": [
+              "approve",
+              "amend",
+              "reject",
+              "switch"
+            ],
+            "decisions": [
+              {
+                "id": "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162",
+                "question": "Which prices the figures are in.",
+                "chosen": "Constant 2020 Euros",
+                "reason": "The user chose constant 2020 prices in EUR.",
+                "resolved_by": "user",
+                "alternatives": [
+                  "Constant 2020 Euros",
+                  "Current Euros"
+                ],
+                "choice_id": "decision/user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162",
+                "active_option_id": "EUR-constant-2020",
+                "options": [
+                  {
+                    "option_id": "EUR-constant-2020",
+                    "label": "Constant 2020 Euros",
+                    "status": "available"
+                  },
+                  {
+                    "option_id": "EUR-current",
+                    "label": "Current Euros",
+                    "status": "available"
+                  }
+                ]
+              }
+            ],
+            "revision": "rev_01j9ze2k7d",
+            "requirements": [
+              {
+                "id": "debt_to_2014",
+                "kind": "dataset",
+                "sentence": "External debt service paid by Kenya, 2010–2014, in constant 2020 euros.",
+                "decision_ids": [
+                  "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
+                ]
+              },
+              {
+                "id": "debt_since_2018",
+                "kind": "dataset",
+                "sentence": "External debt service paid by Kenya, 2018–2023, in constant 2020 euros.",
+                "decision_ids": [
+                  "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
+                ]
+              }
+            ],
+            "caveats": []
+          }
+        ],
+        "frames_units": {
+          "0": {
+            "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162": {
+              "currencies": [
+                {
+                  "code": "USD",
+                  "name": "US dollars",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "EUR",
+                  "name": "Euros",
+                  "prices": [
+                    "current",
+                    "constant"
+                  ],
+                  "base_year_min": 1970,
+                  "base_year_max": 2024
+                },
+                {
+                  "code": "KES",
+                  "name": "Kenyan shillings",
+                  "prices": [
+                    "current"
+                  ]
+                }
+              ],
+              "presets": [
+                "USD",
+                "EUR",
+                "KES"
+              ],
+              "start": {
+                "currency": "EUR",
+                "prices": "constant",
+                "base_year": 2020
+              }
+            }
+          }
+        }
+      }
+    },
+    "plan_version_ids": {},
+    "latest_plan_version": null,
+    "auto_add": true,
+    "client_features": [],
+    "timed_out_calls": [],
+    "licence": null,
+    "title": null,
+    "title_turn": null,
+    "title_questions": [],
+    "carried_history": null,
+    "history_assignment": null,
+    "turn_user_message": "Which donors give the most to Malawi?",
+    "turn_user_words": "",
+    "turn_final_text": "",
+    "turn_components": [],
+    "turn_recorded": false,
+    "turn_plans": [],
+    "turn_projection_asked": false,
+    "turn_readings": [
+      {
+        "alternatives": [
+          {
+            "label": "net disbursements",
+            "spec_id": "spec_3a8fb3f3d5464fc7a891644287ccc83a"
+          }
+        ],
+        "asked_roles": [
+          "recipient",
+          "donor"
+        ],
+        "candidates": [],
+        "counted_as": "gross disbursements",
+        "coverage_kind": "exact",
+        "departures": [],
+        "fetch": null,
+        "flagged_match": null,
+        "observed_at": "2026-12-04T00:12:36.399905Z",
+        "open_axes": [
+          {
+            "column": "origin",
+            "members": 122
+          }
+        ],
+        "open_roles": [
+          "donor"
+        ],
+        "origin": "search",
+        "recent_years": [],
+        "refusal_code": null,
+        "requested_window_kind": "all",
+        "roles": [
+          "destination"
+        ],
+        "sentence": "Gross disbursements to Malawi from 122 providers for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+        "skills": [
+          "oda-dac2a"
+        ],
+        "spec_id": "spec_5620a71d7e0ecac900dda6ef6fb85124",
+        "status": "definite",
+        "text": "official development assistance",
+        "unbound_qualifiers": [],
+        "warnings": [
+          {
+            "code": "retrieval_score_weak",
+            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+            "severity": "info"
+          },
+          {
+            "code": "role_scope_defaulted",
+            "message": "no provider was named; the answer was resolved across every provider with data.",
+            "severity": "warn"
+          },
+          {
+            "code": "whole_total_available",
+            "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+            "severity": "info"
+          },
+          {
+            "code": "time_window_defaulted",
+            "message": "no time_text was given; the answer was resolved across every period with data.",
+            "severity": "warn"
+          }
+        ],
+        "wide": false,
+        "window": {
+          "end": 2024,
+          "source": "coverage",
+          "start": 1960
+        }
+      }
+    ],
+    "turn_skills": {},
+    "turn_price_decisions": {},
+    "turn_unit_defaults": {},
+    "turn_applied_choice": null,
+    "turn_card_change": null,
+    "turn_identities": null,
+    "turn_choice_baseline": {},
+    "turn_usage": {
+      "trace_id": null,
+      "started_at": null,
+      "caller": null,
+      "account": null,
+      "visitor": null,
+      "surface": null,
+      "prompt_source": null,
+      "fetched_specs": [],
+      "drawn_specs": [],
+      "turn": null,
+      "history": null,
+      "history_mode": null,
+      "history_arm": null,
+      "history_assigned_turn": null,
+      "history_chain": null,
+      "carried_tokens": null,
+      "stop": null,
+      "fallback": null
+    },
+    "turn_approved": [],
+    "turn_approved_added": {},
+    "turn_approved_added_kind": {}
+  }
+}

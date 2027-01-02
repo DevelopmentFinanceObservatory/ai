@@ -1,0 +1,425 @@
+{
+  "derive": {
+    "inputs": {
+      "aid": "spec_ea104fa976f805a5fb8f464a054dccdf"
+    },
+    "steps": [
+      {
+        "as": "sectors",
+        "op": "aggregate",
+        "input": "aid",
+        "by": [
+          {
+            "role": "crsPurpose",
+            "level": 2
+          },
+          "recipient"
+        ]
+      }
+    ]
+  },
+  "read": {
+    "aid": "cv_2cafcd7d8c0b39f557005647b0573f85"
+  },
+  "dataset_id": "spec_fe2412415e8abdd77b603b838406dc29",
+  "version_id": "cv_ca4e12cc5b31c91e754cff70ec90929d",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "aid": "spec_ea104fa976f805a5fb8f464a054dccdf"
+          },
+          "steps": [
+            {
+              "as": "sectors",
+              "op": "aggregate",
+              "input": "aid",
+              "by": [
+                {
+                  "role": "crsPurpose",
+                  "level": 2
+                },
+                "recipient"
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29"
+        },
+        "body": {
+          "id": "spec_fe2412415e8abdd77b603b838406dc29",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "aid": "spec_ea104fa976f805a5fb8f464a054dccdf"
+            },
+            "steps": [
+              {
+                "as": "sectors",
+                "by": [
+                  {
+                    "level": 2,
+                    "role": "crsPurpose"
+                  },
+                  "recipient"
+                ],
+                "input": "aid",
+                "op": "aggregate",
+                "operation": "sum"
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [
+              {
+                "name": "crsPurpose",
+                "state": "key"
+              },
+              {
+                "name": "recipient",
+                "state": "key",
+                "one_member": true
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": true,
+            "values": "figures",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_ca4e12cc5b31c91e754cff70ec90929d",
+          "dataset": {
+            "id": "spec_fe2412415e8abdd77b603b838406dc29",
+            "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29"
+          },
+          "built_at": "2026-12-26T05:03:05Z",
+          "data_built_at": "2026-12-26T05:03:05Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series": [
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "label": "Kenya, unspecified-level education (CRS Purpose)",
+              "latest": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 12366.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 357120.0,
+                "period": "2022"
+              },
+              "label": "Kenya, basic education (CRS Purpose)",
+              "latest": {
+                "value": 357120.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 357120.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 357120.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 644775.0,
+                "period": "2022"
+              },
+              "label": "Kenya, upper secondary education (CRS Purpose)",
+              "latest": {
+                "value": 644775.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 644775.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 644775.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "label": "Kenya, post-secondary education (CRS Purpose)",
+              "latest": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 1404161.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "label": "Kenya, general health (CRS Purpose)",
+              "latest": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 19822.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 23081638.0,
+                "period": "2022"
+              },
+              "label": "Kenya, basic health (CRS Purpose)",
+              "latest": {
+                "value": 23081638.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 23081638.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 23081638.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "label": "Kenya, noncommunicable disease (CRS Purpose)",
+              "latest": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 786266.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 942539.0,
+                "period": "2022"
+              },
+              "label": "Kenya, agriculture (CRS Purpose)",
+              "latest": {
+                "value": 942539.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 942539.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 942539.0,
+                "period": "2022"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": 12366.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "unspecified-level education (CRS Purpose)"
+            },
+            {
+              "value": 357120.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "basic education (CRS Purpose)"
+            },
+            {
+              "value": 644775.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "upper secondary education (CRS Purpose)"
+            },
+            {
+              "value": 1404161.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "post-secondary education (CRS Purpose)"
+            },
+            {
+              "value": 19822.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "general health (CRS Purpose)"
+            },
+            {
+              "value": 23081638.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "basic health (CRS Purpose)"
+            },
+            {
+              "value": 786266.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "noncommunicable disease (CRS Purpose)"
+            },
+            {
+              "value": 942539.0,
+              "period": "2022",
+              "financingRecipient": "Kenya",
+              "stat_var_crsPurpose": "agriculture (CRS Purpose)"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=crs&pg=0&snb=30&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_CRS%40DF_CRS&df[ag]=OECD.DCD.FSD&df[vs]=1.6&isAvailabilityDisabled=false&page=0",
+              "source": "OECD Creditor Reporting System (CRS)",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2022,
+            "rows": 8,
+            "series": 8
+          },
+          "sentence": "Took the total of gross disbursements from France to Kenya for ODA for education, health, population policy, programme, and reproductive health and agriculture for each period, skipping absent values.",
+          "dimensions": [
+            {
+              "axis": "destination",
+              "name": "financingRecipient",
+              "noun": {
+                "plural": "recipients",
+                "singular": "recipient"
+              }
+            },
+            {
+              "name": "stat_var_crsPurpose"
+            }
+          ],
+          "rows_sha256": "adb40f230c0d23e1f9312c1ad0cf5667ad300e8e51b495dfd79d37ae7be6e937",
+          "series_total": 8,
+          "party_totals_left_out": [],
+          "inputs": {
+            "aid": "cv_2cafcd7d8c0b39f557005647b0573f85"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=csv",
+              "bytes": 3934,
+              "sha256": "966c2e0a0428c304b0de1d614be814a4759711e1acbaba2abad0294db80060ff",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=frame",
+              "bytes": 4179,
+              "sha256": "ff89669e34d8d24b31ba9ba16a126f914ac3af4c299885742e8b2c5af226787f",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=parquet",
+              "bytes": 8376,
+              "sha256": "0181669869e22f6e932e46e7a743a6e9ae25c065a584b0b944380e9f415207fd",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:38:05Z",
+          "cite_as": "https://data.example/v/cv_ca4e12cc5b31c91e754cff70ec90929d"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_fe2412415e8abdd77b603b838406dc29/versions/cv_ca4e12cc5b31c91e754cff70ec90929d/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_ca4e12cc5b31c91e754cff70ec90929d.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_ca4e12cc5b31c91e754cff70ec90929d.frame": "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bWVhc3VyZW1lbnRNZXRob2QVDBYQFlQWeCbuECbAEBw2EAAZLBUEFQAVAgAVABUQFQIAPBYAGQYZJhAAAAAAJgAcFQwZNQAGEBkYCnByb3ZlbmFuY2UVDBYQFtACFvQCJroSJrgRHDYAKCZwcm92ZW5hbmNlL09FQ0RDcmVkaXRvclJlcG9ydGluZ1N5c3RlbRgmcHJvdmVuYW5jZS9PRUNEQ3JlZGl0b3JSZXBvcnRpbmdTeXN0ZW0REQAZLBUEFQAVAgAVABUQFQIAPBbgBBkGGSYAEAAAACYAHBUCGTUABhAZGAZzdGF0dXMVDBYQFlAWdCbaFCasFCksFQQVABUCABUAFRAVAgA8KQYZJhAAAAAAFr4TFhAmCBaYFQAZHBgMQVJST1c6c2NoZW1hGMAILy8vLy95Z0RBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWtBQUFESUFnQUFnQUlBQUVnQ0FBQVlBZ0FBNUFFQUFKZ0FBQUJnQUFBQU1BQUFBQVFBQUFCcy9mLy9BQUFCQVJBQUFBQVlBQUFBQkFBQUFBQUFBQUFHQUFBQWMzUmhkSFZ6QUFCWS9mLy9sUDMvL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUNnQUFBSEJ5YjNabGJtRnVZMlVBQUlUOS8vL0EvZi8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBUkFBQUFiV1ZoYzNWeVpXMWxiblJOWlhSb2IyUUFBQUM0L2YvLzlQMy8vd0FBQVEwY0FBQUFKQUFBQUFRQUFBQURBQUFBREFFQUFFUUFBQUFVQUFBQUJBQUFBSFZ1YVhRQUFBQUE3UDMvL3lqKy8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQWdBQUFCamIyMXdiM05sWkFBQUFBQVkvdi8vVlA3Ly93QUFBUTBjQUFBQUpBQUFBQVFBQUFBREFBQUFnQUFBQUZRQUFBQVVBQUFBQndBQUFISmxjWFZsYzNRQVRQNy8vNGorLy84QUFBRUNFQUFBQUNRQUFBQUVBQUFBQUFBQUFBa0FBQUJpWVhObFgzbGxZWElBQUFBSUFBd0FDQUFIQUFnQUFBQUFBQUFCUUFBQUFNVCsvLzhBQUFFRkVBQUFBQmdBQUFBRUFBQUFBQUFBQUFZQUFBQndjbWxqWlhNQUFMRCsvLy9zL3YvL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUlBQUFBWTNWeWNtVnVZM2tBQUFBQTNQNy8veGovLy84QUFBRUZFQUFBQUJRQUFBQUVBQUFBQUFBQUFBTUFBQUJ5WldZQUFQLy8venovLy84QUFBRURFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBVUFBQUIyWVd4MVpRQUdBQWdBQmdBR0FBQUFBQUFDQUd6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQXNBQUFCMGFXMWxYM0JsY21sdlpBQmMvLy8vbVAvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFd0FBQUhOMFlYUmZkbUZ5WDJOeWMxQjFjbkJ2YzJVQWtQLy8vOHovLy84QUFBRUZFQUFBQUNRQUFBQUVBQUFBQUFBQUFCSUFBQUJtYVc1aGJtTnBibWRTWldOcGNHbGxiblFBQU1ULy8vOFFBQlFBQ0FBR0FBY0FEQUFBQUJBQUVBQUFBQUFBQVFVUUFBQUFJQUFBQUFRQUFBQUFBQUFBQ0FBQUFITjBZWFJmZG1GeUFBQUFBQVFBQkFBRUFBQUEAGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI2LjAuMRncHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAAPsKAABQQVIx"
+  }
+}

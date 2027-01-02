@@ -1,0 +1,52 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "place",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/KEN",
+            "country/NGA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2025
+        }
+      },
+      "id": "spec_32d6c37328dc04da68e93e05609fb076",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_32d6c37328dc04da68e93e05609fb076/versions"
+      }
+    },
+    "location": "/v2/datasets/spec_32d6c37328dc04da68e93e05609fb076",
+    "status": 201
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_84036e610b621079b97cdb301c07f793\",\"set\":{\"window\":{\"from\":1960,\"kind\":\"range\",\"to\":2025}}}}"
+}

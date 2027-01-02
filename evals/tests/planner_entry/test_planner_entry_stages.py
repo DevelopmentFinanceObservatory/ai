@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 import pytest
+from common.apis.errors import LiveApisError
+from common.materialisation.records.record_lookup import record_lookup_client
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from evals.planner_entry import (
     attribution,
@@ -28,16 +30,21 @@ from evals.planner_entry import (
 )
 from evals.planner_entry import live_surface as live
 from evals.planner_entry import score_result as score
+from evals.planner_entry.entry import apis_key
 from google.genai import errors as genai_errors
 from harness.agents.models.gemini_agent import EmptyResponseError
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
+from testkit.v2_contract import dataset_created, search_answer
 
 TASK = "share-health-oda-kenya"
-# Its draft reads a skill, and its translation makes a call, so each stage reads dev.
-PLAIN = "aggregate-total-aid-kenya-all-years"
+# Its draft reads a skill and its translation makes calls, so each stage reads dev.
+PLAIN = "series-oda-germany-kenya"
+# The calls one translation of it makes: the search for its one dataset, and, since the plan
+# covers several years, the edit reading that dataset in constant prices.
+TRANSLATION_CALLS = 2
 # The spec id the fake dev registers, which no recording holds.
 DEFINED = "spec_" + "1" * 8
 
@@ -171,15 +178,18 @@ async def _cells(
     args = argparse.Namespace(
         out=tmp_path, run_timeout=timeout, concurrency=1, reps=1, passes=passes
     )
-    await run._run_all(
-        args,
-        [task],
-        list(arms or ["baseline"]),
-        broken_arm=None,
-        scorer=scorer or _matches_when_compiled,
-        live=dev,
-        recorded=run.RecordingSet(),
-    )
+    # The process's dfo-apis client, which a run on dev reads route 5 and route 6 through,
+    # answers from the recording.
+    async with dev.planner.apis():
+        await run._run_all(
+            args,
+            [task],
+            list(arms or ["baseline"]),
+            broken_arm=None,
+            scorer=scorer or _matches_when_compiled,
+            live=dev,
+            recorded=run.RecordingSet(),
+        )
     records = [json.loads(line) for line in (tmp_path / "records.jsonl").read_text().splitlines()]
     return records, len(model.requests)
 
@@ -202,10 +212,11 @@ async def test_a_cell_whose_translation_always_faults_is_unscored_and_a_later_pa
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, once = await _cells(tmp_path / "clean", monkeypatch, degrade={}, passes=2)
-    # One translation call a run: the first pass spends its three attempts on the three
-    # faults, and the second pass finds dev well.
+    # Every call of each attempt of the first pass is a fault, and the second pass finds dev
+    # well.
+    faults = run.STAGE_ATTEMPTS * TRANSLATION_CALLS
     records, asked = await _cells(
-        tmp_path / "faulted", monkeypatch, degrade={"translate": 3}, passes=2
+        tmp_path / "faulted", monkeypatch, degrade={"translate": faults}, passes=2
     )
 
     first, second = records
@@ -563,8 +574,11 @@ async def test_an_unscored_run_stage_is_run_again_with_no_translation_and_keeps_
     assert first["result_match"]["faulted_stage"] == "execute"
     assert first["translation_snapshot"] is None
     assert second["result_match"]["verdict"] == "match"
-    # The one translation, and a registration of each definition the entry held.
-    assert devs[0].translate_calls == 1 + len(first["definitions"])
+    # The one translation, whose price edit is the one definition the entry held, and the
+    # second pass's registration of that definition, which a new process does not hold.
+    [definition] = first["definitions"]
+    assert definition["set"]["unit"]["prices"] == "constant"
+    assert devs[0].translate_calls == TRANSLATION_CALLS + 1
 
 
 def test_a_snapshot_is_kept_only_for_an_unscored_translation() -> None:
@@ -1077,3 +1091,47 @@ async def test_a_dev_that_stops_answering_during_a_translation_retry_is_read_bef
         )
 
     assert scored == []
+
+
+async def test_a_recording_answers_the_dfo_apis_exchanges_it_holds_and_makes_the_rest_live() -> (
+    None
+):
+    """The planner's dfo-apis client answers route 5 and route 4 from the recording's
+    `tools`, under `apis_key`. Recording, an exchange the recording lacks is made live and
+    kept; replaying, it misses and answers as an apis that did not answer, so the planner
+    retries no edit it cannot see. The client installed before the block stands after it."""
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
+    created = dataset_created(
+        "spec_" + "b" * 32,
+        whole={
+            "axis": "donor",
+            "kind": "sum_of_members",
+            "option": {"id": "donor:every", "label": "every donor"},
+        },
+    )
+    minted = created.json()
+    described = search_answer(question="the dataset")
+    exchange = {"status": 201, "location": created.headers["location"], "body": minted}
+    tools = {apis_key("POST", "/v2/datasets", whole): exchange}
+    asked: list[tuple[str, str, Any]] = []
+
+    async def live(method: str, path: str, body: Any) -> dict[str, Any]:
+        asked.append((method, path, body))
+        return {"status": 200, "body": described}
+
+    recording = entry.RecordedSurface(tools, live_apis=live)
+    async with recording.apis() as client:
+        assert record_lookup_client() is client
+        assert await client.post_dataset_whole(base=whole["base"], whole=whole["whole"]) == minted
+        assert await client.describe_dataset(dataset_id=minted["id"]) == described
+    assert asked == [("POST", "/v2/search/resolve", {"base": minted["id"]})]
+    describe = apis_key("POST", "/v2/search/resolve", {"base": minted["id"]})
+    assert recording.added == {describe: {"status": 200, "body": described}}
+    assert record_lookup_client() is None
+
+    replay = entry.RecordedSurface(tools)
+    async with replay.apis() as client:
+        with pytest.raises(LiveApisError) as refused:
+            await client.describe_dataset(dataset_id=minted["id"])
+    assert refused.value.retryable
+    assert replay.misses == [describe]

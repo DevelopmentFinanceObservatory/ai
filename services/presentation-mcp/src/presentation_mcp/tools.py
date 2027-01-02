@@ -9,6 +9,8 @@ from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
+from common.apis.components import COMPONENT_ID
+from common.mcp.echoed_text import fenced_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
     COMPONENT_META_KEY,
@@ -43,6 +45,7 @@ from presentation_mcp.assembler.contract import (
     period_members,
 )
 from presentation_mcp.assembler.holder import get_assembler
+from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
 from presentation_mcp.charts.chart_worker import ChartWorker
 from presentation_mcp.projection.frame_words import frame_words
 from presentation_mcp.projection.projection import (
@@ -54,6 +57,12 @@ from presentation_mcp.settings import settings
 from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_chart, view_state
 
 logger = logging.getLogger(__name__)
+
+# The `write_component` argument that keys a create's write token on the body it
+# posts (`PlatformAssembler.create_component`), so an identical create returns the
+# component the first one stored. The public form forces it on
+# (`presentation_mcp.server.PUBLIC_SHAPES`); Studio's calls leave it off.
+CONTENT_KEYED = "content_keyed"
 
 
 def _transport_caller() -> Caller:
@@ -131,8 +140,9 @@ def _refusal_result(
     followed by `refusal.fix` when that is display text. `fix` holds only
     what a corrected call can use. For `request_invalid` that is `tool`, one
     `field: problem` line and the arguments `tool` accepts, as the combined
-    server's validation refusal does. Otherwise it is `refusal.fix` when that
-    is a mapping, and `{}`, with `pointer` beside it when the refusal names one.
+    server's validation refusal does, with the `parameter` the refusal names. Otherwise it is `refusal.fix` when that
+    is a mapping, and `{}`, with `pointer` or `parameter` beside it when the refusal
+    names one, a parameter as the tool argument it carries (`ARGUMENT_OF_PARAMETER`).
 
     `_meta` is `refusal_meta` of the code, beside `detail`, `advice` and
     `values`. These are the refusal's detail, display-text fix and mapping fix
@@ -149,7 +159,12 @@ def _refusal_result(
     if refusal.error == "request_invalid":
         fix: dict[str, Any] = _request_invalid_fix(refusal, tool=tool)
     else:
-        fix = {**(values or {}), **({"pointer": refusal.pointer} if refusal.pointer else {})}
+        named = {
+            key: value
+            for key, value in (("pointer", refusal.pointer), ("parameter", _argument(refusal)))
+            if value
+        }
+        fix = {**(values or {}), **named}
     ceiling = (
         None
         if refusal.ceiling is None
@@ -175,19 +190,32 @@ def _refusal_result(
 
 def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
     """The fix of a `request_invalid` refusal, holding `tool`, its accepted
-    arguments, and one problem.
+    arguments, one problem, and as `parameter` the argument `refusal.parameter` carries.
 
     The problem names the field `refusal.pointer` points at when the pointer
-    starts at one of `tool`'s arguments. A pointer elsewhere, such as into a
-    publish body the caller never wrote, leaves the detail alone.
+    starts at one of `tool`'s arguments. With no pointer it names the argument the query
+    parameter `refusal.parameter` carries (`ARGUMENT_OF_PARAMETER`), or the parameter
+    itself when the table has no row for it. A pointer elsewhere, such as into a publish
+    body the caller never wrote, leaves the detail alone.
     """
     accepted = accepted_arguments.get(tool, ())
-    segments = (refusal.pointer or "").strip("/").split("/")
-    if segments[0] in accepted:
+    argument = _argument(refusal)
+    if refusal.pointer is None and argument is not None:
+        problem = f"{argument}: {refusal.detail}"
+    elif (segments := (refusal.pointer or "").strip("/").split("/"))[0] in accepted:
         problem = f"{'.'.join(segments)}: {refusal.detail}"
     else:
         problem = refusal.detail
-    return {"tool": tool, "problems": [problem], "accepted": list(accepted)}
+    fix: dict[str, Any] = {"tool": tool, "problems": [problem], "accepted": list(accepted)}
+    return fix if argument is None else {**fix, "parameter": argument}
+
+
+def _argument(refusal: Refusal) -> str | None:
+    """The tool argument the query parameter `refusal` names carries, the wire name when
+    `ARGUMENT_OF_PARAMETER` has no row for it, `None` when it names none."""
+    if refusal.parameter is None:
+        return None
+    return ARGUMENT_OF_PARAMETER.get(refusal.parameter, refusal.parameter)
 
 
 def _refusal_message(refusal: Refusal) -> str:
@@ -249,6 +277,7 @@ def _write_result(
     image: ImageContent | None = None,
     view: dict[str, Any] | None = None,
     meta: dict[str, Any] | None = None,
+    structured: dict[str, Any] | None = None,
 ) -> ToolResult:
     """A successful write_component or describe_component result.
 
@@ -275,7 +304,7 @@ def _write_result(
     shell = {} if view is None else {VIEW_SHELL_META_KEY: view}
     return ToolResult(
         content=content,
-        structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
+        structured_content=structured or (view if SHELL_IN_STRUCTURED_CONTENT else None),
         meta={
             **(meta or {}),
             **shell,
@@ -324,6 +353,12 @@ async def _component_reply(
             view=_notice(app, f"The request was refused: {_refusal_message(reply)}"),
         )
     payload = _payload(reply)
+    structured = _caller_content(payload)
+    if isinstance(payload.get("native_component"), dict):
+        return _native_component_result(
+            payload, structured=structured, include_projection=include_projection
+        )
+    _drop_unread_description(payload)
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
     # A write reply's period members leave the component payload for their own `_meta`
@@ -341,12 +376,13 @@ async def _component_reply(
             write_token=write_token,
             view=_notice(app, "The platform returned no revision of this component to draw."),
             meta=period_meta or None,
+            structured=structured,
         )
     meta = {RESOLVED_PAYLOAD_META_KEY: envelope, **period_meta}
     try:
         lead = _projection(
             envelope,
-            payload.get("changed", ()),
+            _fenced_changes(payload, structured),
             include_projection=include_projection,
             revise=revise,
         )
@@ -357,7 +393,12 @@ async def _component_reply(
                     envelope, include_projection=include_projection, component_id=component_id
                 )
             return _write_result(
-                payload, write_token=write_token, lead=lead, image=image, meta=meta
+                payload,
+                write_token=write_token,
+                lead=lead,
+                image=image,
+                meta=meta,
+                structured=structured,
             )
         return _write_result(
             payload,
@@ -365,6 +406,7 @@ async def _component_reply(
             lead=lead,
             view=app_shell(envelope, base_url=settings().presentation_public_url),
             meta={**meta, VIEW_STATE_META_KEY: view_state(envelope)},
+            structured=structured,
         )
     except Exception:
         log_unexpected_error(
@@ -375,7 +417,74 @@ async def _component_reply(
             write_token=write_token,
             view=_notice(app, "This revision of the component could not be drawn."),
             meta=meta,
+            structured=structured,
         )
+
+
+def _drop_unread_description(payload: dict[str, Any]) -> None:
+    """Take a `description` that is no object off `payload`, so the card goes out without
+    one. The log names the component and the type, and none of the value. A null is a
+    component without a description, so it is taken off and not logged."""
+    description = payload.get("description")
+    if isinstance(description, dict):
+        return
+    payload.pop("description", None)
+    if description is not None:
+        logger.warning(
+            "component %s, revision %s: the platform's description is no object but %s; "
+            "the card goes out without it",
+            payload.get("component_id"),
+            payload.get("revision"),
+            type(description).__name__,
+        )
+
+
+def _caller_content(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    text = payload.get("caller_text")
+    if not isinstance(text, dict) or not text:
+        return None
+    return {
+        "component_id": payload["component_id"],
+        "revision": payload["revision"],
+        **text,
+    }
+
+
+def _fenced_changes(payload: Mapping[str, Any], structured: Mapping[str, Any] | None) -> Any:
+    changed = payload.get("changed", ())
+    if structured is None:
+        return changed
+    return [
+        {
+            key: fenced_value(value)
+            if key in {"prior", "new"} and isinstance(value, str)
+            else value
+            for key, value in item.items()
+        }
+        if item.get("field") in {"title", "text"}
+        else item
+        for item in changed
+    ]
+
+
+def _native_component_result(
+    payload: dict[str, Any],
+    *,
+    structured: dict[str, Any] | None,
+    include_projection: IncludeProjection,
+) -> ToolResult:
+    lead = None
+    if include_projection != "none":
+        lead = f"Component {payload['component_id']}, revision {payload['revision']}."
+        if structured:
+            text = [
+                fenced_value(value["text"])
+                for value in structured.values()
+                if isinstance(value, dict)
+            ]
+            if text:
+                lead += " Caller-provided text " + " ".join(text)
+    return _write_result(payload, write_token=None, lead=lead, structured=structured)
 
 
 async def _chart_image(
@@ -479,6 +588,7 @@ async def write_component(
     write_token: str | None = None,
     include_projection: IncludeProjection = "auto",
     rebuild_lost_frames: bool = False,
+    content_keyed: bool = False,
 ) -> ToolResult:
     """Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.
 
@@ -521,15 +631,23 @@ async def write_component(
     if component_id is None:
         reply = await _safely(
             assembler.create_component(
-                intent=intent, caller=caller, rebuild_lost_frames=rebuild_lost_frames
+                intent=intent,
+                caller=caller,
+                rebuild_lost_frames=rebuild_lost_frames,
+                content_keyed=content_keyed,
             )
         )
-    elif write_token is None:
+    elif write_token is None and not (
+        settings().api_readers.native and COMPONENT_ID.fullmatch(component_id)
+    ):
         reply = _missing_write_token(component_id)
     else:
         reply = await _safely(
             assembler.revise_component(
-                component_id=component_id, patch=intent, write_token=write_token, caller=caller
+                component_id=component_id,
+                patch=intent,
+                write_token=write_token or "",
+                caller=caller,
             )
         )
     return await _component_reply(

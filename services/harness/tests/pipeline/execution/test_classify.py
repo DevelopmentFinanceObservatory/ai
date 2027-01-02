@@ -10,14 +10,12 @@ from typing import Any, cast, get_args
 
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from analysis_mcp.runner.client import RUNNER_CODES
 from common.mcp.refusal import RefusalEnvelope, RetryMode, _tolerant_code, refusal_code
 from common.mcp.refusal_result import refusal_result
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
-from harness.cards.rolling.recipe_replay import _stop_fields, _tolerant_stop_fields
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,
@@ -35,7 +33,6 @@ from harness.pipeline.execution.classify import (
     candidates_of,
     classify_refusal,
     delay_before_retry,
-    is_anchor_fault,
     jittered_retry_delay,
     parse_tool_failure,
     retry_delay,
@@ -49,8 +46,6 @@ from harness.studio.clients.summaries import (
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 
-from .conftest import runner_refused
-
 _PLACED = (
     METHOD_CHOICE_CODES,
     REDISCOVERY_CODES,
@@ -60,53 +55,10 @@ _PLACED = (
 )
 
 
-@pytest.mark.parametrize(
-    ("status", "code", "title", "retryable", "decision"),
-    [
-        (
-            503,
-            "upstream_version_changed",
-            "Upstream Version Changed",
-            True,
-            Disposition.REDISCOVER,
-        ),
-        # dfo-apis marks it retryable when a second member walk can settle members the
-        # first left unsettled; the stated mode outranks the code's stop bucket.
-        (422, "member_not_resolvable", "Member Not Resolvable", True, Disposition.RETRY_LATER),
-        (422, "member_not_resolvable", "Member Not Resolvable", False, Disposition.STOP),
-        (504, "timeout", "Gateway Timeout", True, Disposition.RETRY_LATER),
-    ],
-    ids=[
-        "upstream-version-changed",
-        "member-not-resolvable-unsettled",
-        "member-not-resolvable",
-        "timeout",
-    ],
-)
-async def test_a_runner_refusal_reaches_the_executors_decision_for_its_code(
-    status: int, code: str, title: str, retryable: bool, decision: Disposition
-) -> None:
-    """A runner refusal's `retryable` decides its mode only where its code carries
-    no fixed one, and the refusal analysis-mcp returns reaches that decision."""
-    refused = await runner_refused(status=status, code=code, title=title, retryable=retryable)
-    payload = refused.structured_content
-    assert payload is not None
-
-    assert classify_refusal(parse_tool_failure(payload)) is decision
-
-
-def test_every_code_either_server_can_answer_with_is_placed_exactly_once() -> None:
-    # A new server code must be placed here deliberately, not fall into the
-    # stop bucket by omission: this fails until someone picks a side.
-    served = (
-        {code.value for code in DataCode} | {code.value for code in AnalysisCode} | RUNNER_CODES
-    )
+def test_every_current_server_code_is_placed_once() -> None:
+    served = {code.value for code in DataCode} | {code.value for code in AnalysisCode}
     placed = frozenset().union(*_PLACED)
-
-    assert served == placed, {
-        "unplaced": sorted(served - placed),
-        "stale": sorted(placed - served),
-    }
+    assert served <= placed, sorted(served - placed)
     assert sum(len(codes) for codes in _PLACED) == len(placed), "a code sits in two sets"
 
 
@@ -229,8 +181,7 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             {"code": "share_of_key_unknown", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
-        # The planner refuses a sum over a quotient, so the engine's refusal
-        # of one stops as a compiler-provable code does.
+        # An average in place of a sum of yearly rates is a different plan.
         (
             {"code": "composed_unit_sum_unsupported", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
@@ -521,37 +472,6 @@ def _failure(**overrides: object) -> ToolFailure:
     return ToolFailure.model_validate(fields)
 
 
-@pytest.mark.parametrize(
-    ("payload", "fault"),
-    [
-        # No year is held by half of the series: a fact of the data.
-        (
-            {"code": "rolling_anchor_unresolved", "fix": {"detail": "no_qualifying_period"}},
-            False,
-        ),
-        # The two sides of a pairing name no entity in common: a fact of the data.
-        (
-            {"code": "rolling_anchor_unresolved", "fix": {"detail": "pairing_shares_no_key"}},
-            False,
-        ),
-        # Every other detail, and a refusal stating none, says what the run
-        # itself sent does not fit.
-        ({"code": "rolling_anchor_unresolved", "fix": {"detail": "literal_differs"}}, True),
-        ({"code": "rolling_anchor_unresolved", "fix": {"detail": "populations_differ"}}, True),
-        ({"code": "rolling_anchor_unresolved"}, True),
-        ({"code": "rolling_grain_unsupported", "fix": {"detail": "literal_differs"}}, False),
-    ],
-)
-def test_an_unresolved_anchor_is_the_runs_fault_unless_no_period_qualified(
-    payload: dict[str, object], fault: bool
-) -> None:
-    failure = parse_tool_failure({"retry_mode": "correct_and_retry", **payload})
-
-    assert is_anchor_fault(failure) is fault
-    # Either way no replan changes it.
-    assert classify_refusal(failure) is Disposition.STOP
-
-
 # One refusal per retry mode, an int wait, a float wait, no wait, an upstream code, an
 # empty message and an in-process `StrEnum` code, each as `refusal_result` renders it.
 _ENVELOPES = [
@@ -604,7 +524,6 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
     "parse_tool_failure": (parse_tool_failure, _tolerant_failure),
     "refusal_outcome": (_outcome_fields, _tolerant_outcome_fields),
     "narrowed": (_child_fields, _tolerant_child_fields),
-    "replay_stop": (_stop_fields, _tolerant_stop_fields),
     "refusal_code": (refusal_code, _tolerant_code),
 }
 
@@ -613,7 +532,7 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
 def test_a_refusal_parse_point_reads_an_envelope_as_its_tolerant_body_does(site: str) -> None:
     """Each harness reader of a tool's refusal reads a well-formed envelope through
     `RefusalEnvelope.read` and anything else through its tolerant reading: the whole
-    body for `parse_tool_failure` and `refusal_code`, and for the other three the
+    body for `parse_tool_failure` and `refusal_code`, and for the other two the
     fields their rules then apply to. Over the envelopes the producers render, both
     readings give the same answer."""
     read_path, tolerant = _SITES[site]

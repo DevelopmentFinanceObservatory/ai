@@ -10,20 +10,20 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
 from pydantic import JsonValue
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
-from harness.pipeline.compilation.readings import Arguments, axis_column, keyed_axes
+from harness.pipeline.compilation.readings import Arguments, axis_column
 from harness.pipeline.compilation.rolling import rolling_ref, window_overlay
 from harness.pipeline.compilation.shapes import (
-    BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
-    breakdown_level,
+    log_shape_refused,
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import left_out_codes, own_parties
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import cuts_party_totals
+from harness.plan.search.breakdowns import breakdown_read
 from harness.plan.shapes.roles import level_roles
 from harness.plan.shapes.rules import join_key_pairs, role_named, sides_kept
 from harness.plan.terms.operations import (
@@ -83,7 +83,7 @@ class ArgumentWriter(BuildBase):
         re-mints nothing.
 
         `breakdown` is the requirement's code system at the level
-        `harness.pipeline.compilation.shapes.breakdown_level` sets from the codes the source
+        `harness.plan.search.breakdowns.breakdown_level` sets from the codes the source
         names: apis sums the family within each code rolled up to that level,
         so the frame carries one series per code under the family's own ref.
 
@@ -95,12 +95,12 @@ class ArgumentWriter(BuildBase):
         type columns and their kinds. Rendering only, so it re-mints nothing
         either.
 
-        `without_party_totals` is written for every flow retrieval (a source
-        with a flow role column among its stated or open entity axes). A flow
-        side its source leaves open holds single parties and group totals of
-        them, so the frame of a flow retrieval holds each open side's parties
-        without their group totals, for every verb that reads it. It names a
-        frame of its own, and re-mints no definition.
+        No party-totals option is written. A `/v2` definition with an open
+        party role leaves its group totals out (`party_totals`), and dfo-apis'
+        version build cuts them. Admission moves a pin whose definition keeps
+        them to a copy that leaves them out wherever a step ranks, aggregates,
+        or divides by a total of the retrieval
+        (`harness.agents.planner.submit.chain._window_pins`).
 
         No `scope` is written, even when the source resolves more entities
         than the requirement names. `get_data`'s contract is that any scope
@@ -119,18 +119,11 @@ class ArgumentWriter(BuildBase):
             args["stat_vars"] = source.stat_var_reading.value
         requirement = self.requirements.get(operation.requirement_id)
         if isinstance(requirement, DatasetRequirement) and requirement.breakdown is not None:
-            # `_check_breakdown` refuses a source whose level is unknown.
-            level = breakdown_level(
-                requirement.breakdown, source, left_out=self.left_out.get(requirement.id, ())
-            )
-            args["breakdown"] = {
-                "code_system": BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension],
-                "level": requirement.breakdown.level if level is None else level,
-            }
+            left_out = left_out_codes(source, self.left_out.get(requirement.id, ()))
+            code_system, level = breakdown_read(requirement.breakdown, source, left_out=left_out)
+            args["breakdown"] = {"code_system": code_system, "level": level}
         if self._read_by_level_filter(operation.id) or self._places_left_out(operation):
             args["place_types"] = True
-        if cuts_party_totals(source):
-            args["without_party_totals"] = True
         return args, {}
 
     def _read_by_level_filter(self, retrieve_id: str) -> bool:
@@ -315,18 +308,18 @@ class ArgumentWriter(BuildBase):
         whole writes no `denominator_by`, so every key divides by its one
         total, the engine's own default.
         """
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        if numerator_axis is None:
-            return {}
-        numerator_role = self._key_column(operation.numerator, numerator_axis)
-        if numerator_role is None:
+        sides = (operation.numerator, operation.denominator)
+        keys, paired = (
+            [self._key_column(side, axis) for axis in axes]
+            for side, axes in zip(sides, keyed_axes(operation), strict=True)
+        )
+        columns = [role.column for role in keys if role is not None]
+        paired_columns = [role.column for role in paired if role is not None]
+        if len(columns) < len(keys) or len(paired_columns) < len(paired):
             return None
-        keyed: dict[str, JsonValue] = {"numerator_by": [numerator_role.column]}
-        if denominator_axis is not None:
-            denominator_role = self._key_column(operation.denominator, denominator_axis)
-            if denominator_role is None:
-                return None
-            keyed["denominator_by"] = {numerator_role.column: denominator_role.column}
+        keyed: dict[str, JsonValue] = {"numerator_by": [*columns]} if columns else {}
+        if paired:
+            keyed["denominator_by"] = dict(zip(columns, paired_columns, strict=True))
         return keyed
 
     def _key_column(self, side: Side, axis: str) -> ResolvedRole | None:
@@ -491,6 +484,7 @@ class ArgumentWriter(BuildBase):
         candidates = level_roles(predicate, resolved.columns)
         if len(candidates) != 1:
             named = predicate.role or "an omitted role"
+            log_shape_refused(operation, "place_level_names_no_single_role")
             self._issue(
                 CompileIssueCode.INPUT_SHAPE_UNSUPPORTED,
                 f"operation {operation.id!r} has a place_level filter for {named!r}, which "
@@ -589,9 +583,10 @@ class ArgumentWriter(BuildBase):
     ) -> tuple[ResolvedEntity, ...] | CompileIssue | None:
         """The entities of `source` that the entity `requirement` states as `name` names, for `_frame_entity`.
 
-        One entity, or a named set's members on its role column
-        (`harness.pipeline.evidence.entities.named_members`). `None` when `requirement`
-        states no such entity, under `role` when one is given.
+        One entity, a named set's published total, or the set's own members
+        (`harness.pipeline.evidence.entities.own_parties`), so no other party on the
+        column is kept under the set's name. `None` when `requirement` states no such
+        entity, under `role` when one is given.
         """
         candidates = entities_named(requirement, name, role)
         if not candidates:
@@ -605,7 +600,7 @@ class ArgumentWriter(BuildBase):
                 operation_id=op_id,
                 requirement_id=requirement.id,
             )
-        members = named_members(candidates[0], source)
+        members = own_parties(candidates[0], source)
         if not members:
             return CompileIssue(
                 code=CompileIssueCode.ENTITY_UNRESOLVED,

@@ -133,15 +133,10 @@ The server answers `/turn`, `/interrupt` and `/resume` with Server-Sent Events. 
 A "... in Studio" action on the Search page sends the question with one
 seed for each definite part of the result the user saw. `seed_spec` is a
 list of one to six seeds, or `null`, or absent. A seed is
-`{spec, operations}`:
+`{dataset_id, operations}`:
 
-- `spec` is the part's Spec block as the Search API returned it. The
-  harness keeps `spec_id`, `definition` (`{schema_version, spec_id, identity}`)
-  and `resolved.entity_groups`, the sets the part's places were asked for
-  as ("African countries"), and ignores every other member, so a client
-  may leave `resolved` out.
-  `definition.spec_id` must equal `spec_id`. The block may run to 1,048,576 bytes of compact
-  JSON; a CRS block is about 400 KB.
+- `dataset_id` is the part's dataset id as the Search API's `/v2` part
+  names it (`dataset.id`): `spec_` and 32 lowercase hex digits.
 - `operations` lists what the question asked of that data that Search
   does not compute, as the Search API's `Operation`:
   `{verb, phrase, over, target_year}`. `verb` is one of `rank`,
@@ -153,14 +148,16 @@ list of one to six seeds, or `null`, or absent. A seed is
   operations and may be empty, a `phrase` runs to 200 characters, and an
   operation with any other member is refused.
 
+A seed with any other member, a Spec block among them, is refused.
+
 `seed_spec` also accepts one `{spec_id, content_version}` object, the
 shape this member was reserved with before it carried seeds. A reference
-carries no Spec block, so it seeds nothing: the turn runs from the
+seeds nothing: the turn runs from the
 question, as it did while the member was reserved, and the "Receive the
 datasets from Search" step shows `failed` with code
 `seed_reference_unused`.
 
-Some requests are refused whole. A body past 6,356,992 bytes gets a 413
+Some requests are refused whole. A body past 6,356,992 bytes (six seeds of 1,048,576 bytes each, and 65,536 bytes for the rest) gets a 413
 `resource_exhausted` before it is parsed. A `seed_spec` gets a 422 when
 it is an empty list, holds more than six items, holds an item that is
 not a JSON object, or is a list that comes with an `edit`
@@ -171,37 +168,21 @@ Each seed is checked inside the turn, so one bad seed fails alone, with
 a failed step `seed-<n>` (`n` is its position in the list, from 0) that
 states a code and the reason, and the other seeds go on:
 
-- `identity_mismatch`: the identity does not hash to the `spec_id`.
-- `seed_duplicate`: an earlier usable seed names the same `spec_id`. The
-  first stands, whatever the repeat's block says.
-- `seed_invalid`: anything else. The identity must fit in 65,536 bytes
-  of compact JSON, each member the harness keeps must have the type the
-  Search API gives it, and each is within its bound.
-- `seed_dropped`: the Search API refuses the seed's identity, no longer
-  resolves it to a definite part, or resolves it to another `spec_id`.
+- `seed_duplicate`: an earlier usable seed names the same `dataset_id`.
+  The first stands, whatever operations the repeat carries.
+- `seed_invalid`: the seed does not read as `{dataset_id, operations}`
+  within the bounds above.
+- `seed_dropped`: the Search API refuses the dataset id, no longer
+  describes it as a definite part, or describes it as another dataset.
   The step states Search's reason and asks the user to search again.
-- `service_unavailable`: data-mcp, the Search API or the definition
-  store could not be reached for the seed.
+- `service_unavailable`: data-mcp or the Search API could not be reached
+  for the seed.
 
-The bounds are what the Search API can serve. They hold for the members
-a seed carries and for Search's answer for its identity, which supplies
-the rest. A seed or an answer past one is refused whole; nothing is cut
-to fit.
-
-| Member of `spec` or of Search's answer                       | Bound                     |
-| ------------------------------------------------------------ | ------------------------- |
-| `resolved.rendered_sentence`                                 | 2,000 characters          |
-| `resolved.entities`                                          | 1,024 items               |
-| the roles of `definition.identity.entities`                  | 16                        |
-| `resolved.slots`, `coverage.dimensions`, `role_axis_facts`   | 64 items each             |
-| any other string the harness reads (a dcid, a role, a label) | 256 characters            |
-| any count or year the harness reads                          | a whole number, 12 digits |
-
-**What a seeded turn shows.** The harness resolves each usable seed's
-identity again through the Search API, all seeds at once, stores the
-definition Search answers with in data-mcp's definition store, and
-retrieves nothing yet. Every label, sentence, count and headline the turn
-shows comes from that answer, never from the block the client posted. The
+**What a seeded turn shows.** The harness describes each usable seed's
+dataset by its id through the Search API, all seeds at once, reads the
+definition the Search API stores for it, and retrieves nothing yet. Every
+label, sentence, count and headline the turn shows comes from that
+description. The
 Activity feed shows one "Receive the datasets from Search" step counting
 the seeds kept. A seed dropped or not reached shows its own failed
 `seed-<n>` step. The agent then starts from the kept seeds as definite
@@ -295,7 +276,7 @@ Set `after_turn` to the `turn.index` the page last read (0 before the first turn
 
 #### 4.1.4 `apply_unit`
 
-A card whose `component.created` frame carries `unit_change` can change its unit. `unit_change` is `{spec_id, offer}`; `offer` is `{currencies[], presets[], start}`, where each currency is `{code, name, prices[], base_year_min?, base_year_max?}` and `start` is the card's current unit `{currency, prices, base_year?}`. `prices` is `"current"` or `"constant"`; `base_year` is set exactly when `prices` is `"constant"`.
+A card whose `component.created` frame carries `unit_change` can change its unit. `unit_change` is `{spec_id, offer}`; `offer` is `{currencies[], presets[], start}`, where each currency is `{code, name, prices[], base_years?}` and `start` is the card's current unit `{currency, prices, base_year?}`. `prices` is `"current"` or `"constant"`; `base_year` is set exactly when `prices` is `"constant"`. `base_years` lists the base years the currency offers as spans `{from, to}`, both years included, earliest first; a year between two spans has no exchange rate or deflator and is refused.
 
 Send `turn.request` with `apply_unit: {component_id, spec_id, turn, unit}`: the card, the `spec_id` from `unit_change`, the turn that drew the card, and the new unit `{currency, prices, base_year?}`. It carries no `message`, `seed_spec`, `component_ref` or `apply_choice`; one beside any of them gets a 422.
 
@@ -483,7 +464,7 @@ The server carries on the turn on a new stream, which you read as any other. Sen
 Query: `conversation_id`, and `since`, the number of the last turn the page holds (0 for none). The answer is JSON. The call takes no lease, so it answers while a turn streams, and it changes nothing. An unknown `conversation_id` answers 404 `not_found`. A member with no value is left out.
 
 - `turn`: `{index, status, trace_id, user_message, approved?, card_change?, lease_live, retry_after_seconds?}`, absent before the first turn. `user_message` is the turn's prompt. Show it above a resumed reply when the page lacks the prompt. `approved` holds the `plan.approved` frame of each plan the open turn approved, one per `revision`. Attach any the page lacks to the turn's message. `status` is `running`, `paused`, `done`, `failed`, `cancelled` or `abandoned`. `retry_after_seconds` is set while `lease_live` is true. `card_change` is set on a turn that asks a change of a card in place (4.1.7), whether or not it lands.
-- `closed_since`: the closed turns after `since`, oldest first, at most 3, each `{turn_index, user_message, reply, component_ids, cards, approved?, error?, new_question?, card_change?}`. `approved` holds the `plan.approved` frame of each plan the turn approved, one per `revision`. `cards` holds each card the turn made, in `component_ids` order, at its current revision, `{component_id, type, title, revision, fact_summary?, unit_change?, card_changes?, replaces?, plan_version_id?, plan_step_id?}`, so a card a later turn revised shows that revision. `unit_change`, `card_changes` and `replaces` take `component.created`'s names and shapes (4.1.4, 4.1.7), so the page applies one replacement and Change unit rule to a card from a state read and a card from a stream. `unit_change` and `card_changes` are the card's offers now, set while the card is on the canvas. `replaces` comes on the closed turn that swapped the card in, and a card an earlier release stored has none. `plan_version_id` and `plan_step_id` are the plan and plan step its `component.created` named in `created_from`, both or neither, so a page that missed the stream links the card to the plan in `approved`. It holds no `payload` or `provenance`. Read the resolved revision from the presentation platform by `component_id`. `reply` is the text `message.complete` sent, empty when the turn closed with none. `error` is the code of a turn that did not end cleanly. `new_question` is set on a turn ended by a new question (§6), which the page sends as the next turn when it holds none after it. `card_change` is set on a turn that asked a change of a card in place (4.1.7); its `reply` or `error` says how it ended.
+- `closed_since`: the closed turns after `since`, oldest first, at most 3, each `{turn_index, user_message, reply, component_ids, cards, approved?, error?, new_question?, card_change?}`. `approved` holds the `plan.approved` frame of each plan the turn approved, one per `revision`. `cards` holds each card the turn made, in `component_ids` order, at its current revision, `{component_id, type, title, revision, fact_summary?, warnings?, unit_change?, card_changes?, replaces?, plan_version_id?, plan_step_id?}`, so a card a later turn revised shows that revision. `warnings` is the card's latest `warnings` member (section 5). `unit_change`, `card_changes` and `replaces` take `component.created`'s names and shapes (4.1.4, 4.1.7), so the page applies one replacement and Change unit rule to a card from a state read and a card from a stream. `unit_change` and `card_changes` are the card's offers now, set while the card is on the canvas. `replaces` comes on the closed turn that swapped the card in, and a card an earlier release stored has none. `plan_version_id` and `plan_step_id` are the plan and plan step its `component.created` named in `created_from`, both or neither, so a page that missed the stream links the card to the plan in `approved`. It holds no `payload` or `provenance`. Read the resolved revision from the presentation platform by `component_id`. `reply` is the text `message.complete` sent, empty when the turn closed with none. `error` is the code of a turn that did not end cleanly. `new_question` is set on a turn ended by a new question (§6), which the page sends as the next turn when it holds none after it. `card_change` is set on a turn that asked a change of a card in place (4.1.7); its `reply` or `error` says how it ended.
 - `closed_total`: how many closed turns the conversation holds, the index of the last one. While the page holds fewer, read again with `since` set to the last `turn_index` returned.
 - `pause`: on a paused turn, `{interrupt_id, kind, frames}`. `kind` is `plan` or `elicitation`. `frames` are the frames the pause was sent as, its `plan.proposed` or `elicitation.request` last. Feed them to the same handlers as live frames.
 - `manifest`: the composition manifest, absent when there is no canvas.
@@ -514,8 +495,8 @@ Every frame has `event` and `seq`. The other fields per type:
 | `plan.versioned`      | `plan_version_id`, `version`, `supersedes`, `changed[]?`                                                                                                                                                           | A new plan replaces the card `supersedes` names; a new `plan.proposed` follows, except that a new plan in the same turn (`plan.proposed.new_plan`) has no `plan.versioned` before it. `version` rises after an amend and is 1, which can be lower than the superseded version, when the plan was drafted again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `plan.approved`       | `plan_version_id`, `version`, `revision?`, `title`, `summary?`, `steps[]`, `choices[]`, `caveats[]`                                                                                                                | The plan the user approved. Sent once the run has accepted the `approve` answer. A retried answer whose approval the run already took, and a `turn.resume`, send it again as their first frame. Key it by `revision`, ignore one the page holds, and attach it to the message that stream produces.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `activity.step`       | `step_id`, `label`, `status`, `detail?`, `tool?`, `duration_ms?`, `produced?`, `progress?`, `coming[]?`, `expected_cards[]?`, `plan_version_id?`, `plan_step_id?`                                                  | One execution step for the Activity feed. `step_id` is `s` plus the `seq` of the step's first frame, unique across the turn's segments; match a step's later frames by it, not by position. On the stream after an approval the plan steps run first; each plan step's final frame arrives in plan order, though steps that run at the same time may send their `running` frames in another order. Each plan step's `label` is that step's `label` on the plan card, its `plan_version_id` is that card's, and its `plan_step_id` is that step's `id` there, both or neither. A step the card shows no row for (a rolling copy folded into another row) names the row it is folded into; key a line's step by the two together, since a replan can reuse step ids. The agent's own lines have neither. |
-| `component.created`   | `component_id`, `revision`, `type`, `catalog_version`, `min_catalog_version`, `payload`, `fact_summary`, `provenance`, `created_from?`, `unit_change?`, `card_changes?`, `replaces?`                               | A new card exists; `unit_change` (4.1.4) when its unit can change; `card_changes` (4.1.7) when its years or places can change; `replaces` names the card whose slot it took. `created_from` is `{step_id, message_seq?, plan_version_id?, plan_step_id?, placeholder_id?}`: `step_id` the `activity.step` line that wrote the card, and, on a card drawn from a plan step's result, the plan's `plan_version_id` and the step's `id` on its card, both or neither. A card on a frame the agent fetched again itself, or one two plan steps both returned, has neither. A card that takes another's slot keeps that card's plan.                                                                                                                                                                        |
-| `component.revised`   | `component_id`, `revision`, `changed[]`, `fact_summary`, `payload?`, `card_changes?`                                                                                                                               | An existing card has a new revision. When `payload` is absent, keep your cached payload and apply the `changed` fields from the new `fact_summary`/frame. A `card_changes` member replaces the card's years and places offers, `null` meaning none; without one, keep them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `component.created`   | `component_id`, `revision`, `type`, `catalog_version`, `min_catalog_version`, `payload`, `fact_summary`, `warnings?`, `description?`, `provenance`, `created_from?`, `unit_change?`, `card_changes?`, `replaces?`  | A new card exists; `unit_change` (4.1.4) when its unit can change; `card_changes` (4.1.7) when its years or places can change; `replaces` names the card whose slot it took. `created_from` is `{step_id, message_seq?, plan_version_id?, plan_step_id?, placeholder_id?}`: `step_id` the `activity.step` line that wrote the card, and, on a card drawn from a plan step's result, the plan's `plan_version_id` and the step's `id` on its card, both or neither. A card on a frame the agent fetched again itself, or one two plan steps both returned, has neither. A card that takes another's slot keeps that card's plan.                                                                                                                                                                        |
+| `component.revised`   | `component_id`, `revision`, `changed[]`, `fact_summary`, `warnings?`, `description?`, `payload?`, `card_changes?`                                                                                                  | An existing card has a new revision. When `payload` is absent, keep your cached payload and apply the `changed` fields from the new `fact_summary`/frame. A `card_changes` member replaces the card's years and places offers, `null` meaning none; without one, keep them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `composition.updated` | `manifest`                                                                                                                                                                                                         | The canvas changed. Re-render from this manifest.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `elicitation.request` | `interrupt_id`, `questions[]` (1 to 3), `skippable`                                                                                                                                                                | One to three questions for the user. **Pauses the turn and ends the stream.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `suggestions`         | `items[]`                                                                                                                                                                                                          | Follow-up chips: `apply_choice` chips (4.1.2), or none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -672,6 +653,8 @@ it, so its raw frame is not served. The card's own points are in `payload.compon
 - `fact_summary.unit` is the unit slot of the card's payload, in the payload's shape, so one reader serves both: a stat card's `unit`, a chart's first series' `unit`, and a table's row `unit` when every row has the same one. It is absent when the platform states none, as for a table whose rows differ in unit, a note, and a source card. Otherwise it is one of two shapes:
   - a string of 1 to 200 characters, the unit's name, or its reference where the graph names none: `"US Dollar"`.
   - the platform's unit object, forwarded with every member it states and read by no check here: `{"currency": "USD", "prices": "constant", "base_year": 2023}`. The Presentation contract owns the object's members, so a reader takes the ones it knows and ignores the rest, and the object may be empty.
+- `warnings` on `component.created` and `component.revised`, beside `payload` and `fact_summary`, holds the component's own warnings as the platform states them, `[{code, severity, detail, params?}]` in its order, such as `places_or_donors_overlap` for a figure that counts a place or a donor twice, or takes one away twice. It is separate from `provenance.warnings`. It is absent when the platform states none. A `component.revised` carries an empty list when the revision has none and the card held some before, and leaves the member out only when neither has any, so replace the card's warnings on every revision, an absent member meaning none. A state read's stored card carries the same member.
+- `description` on `component.created` and `component.revised`, beside `payload`, is what the platform says the card shows and how its figures were made: the `Description` of dfo-apis' `/v2` contract, passed on unchanged, its nulls included. It is separate from the `description` of a block's `meta`, which the user writes. It is absent when the platform gives none, and never null. On a `component.revised` it describes the new revision, so replace the card's description on every revision, an absent member meaning none. This holds also when `payload` is absent. A state read's stored card carries no `description`: the read of the component from the platform does.
 - `provenance` holds `inputs[]`, `sources[]`, `freshness`, `warnings[]`,
   `generated_at`, `citation`, `execution_ref?`, `refreshed_from?`. It is
   complete on the frame; no second fetch is needed to show source
@@ -679,14 +662,12 @@ it, so its raw frame is not served. The card's own points are in `payload.compon
   one input. A card built from several (a join, a compare, a share of two
   datasets) lists its frame first, then each retrieval it rests on.
   `sources[]` then holds one entry per distinct source, `citation` joins
-  the distinct citations with "; ", `freshness.last_refreshed` is the
-  oldest input's date, `freshness.data_through` is the earliest input's end
-  year, and each warning carries the `spec_id` of the retrieval it came
-  from. `last_refreshed` is `""` when any input's creation date is missing
-  or unreadable, and `data_through` is `""` when any input's end year is
-  missing or not a whole number. A card built from one retrieval with no
-  creation date gets today's date (`YYYY-MM-DD`) as `last_refreshed`, and
-  its `data_through` is `""` when that retrieval has no end year. A card
+  the distinct citations with "; ", `freshness.last_refreshed` is the date
+  of the oldest stored data the card rests on, through any calculation,
+  `freshness.data_through` is the earliest input's end year, and each
+  warning carries the `spec_id` of the retrieval it came from.
+  `last_refreshed` is `""` when that date is not known, and `data_through`
+  is `""` when any input's end year is missing or not a whole number. A card
   whose retrievals cannot all be identified is withheld.
 - `elicitation.request.questions[]` holds one to three questions, each
   `{id, question, input, options[]?, allow_free_text, skippable, rationale?}`.
@@ -781,11 +762,23 @@ schema validation gets a 422 with `{"detail": [...]}` (FastAPI's format).
 - `detail` is text you can show. The `done` frame carries the turn's
   `trace_id`; error `detail` text names the trace id when the failure is
   server-side. Show it so users can report it.
+- A conversation stored before Studio read `/v2` datasets converts on its
+  first request (`docs/studio-contract-v1.md`, "A conversation stored before
+  `/v2` datasets"). While it cannot, every route answers 503
+  `transient_unavailable` with `constraint_id: "conversation_converting"`,
+  to retry after `retry_after_seconds`, or 503 `capability_unavailable` with
+  `constraint_id: "conversation_unconvertible"`, after which the page starts
+  a new conversation. A chip, unit change or card change naming a dataset
+  the conversation holds as history only answers 422 `constraint_violation`
+  with `constraint_id: "dataset_history_only"`; search again.
 - `not_found` with `pointer: "/conversation_id"` is what `/interrupt` and
   `/composition` answer for a `conversation_id` the server has never seen,
   and what `/turn` answers when its body carries `component_ref` for one
   (a card to edit or follow up on needs a conversation the server already
-  holds). A plain `/turn` with no `component_ref` starts a new
+  holds). With `authored` beside `component_ref`, which opens a session with a
+  recap, `/turn` answers `not_found` with `pointer:
+  "/component_ref/component_id"` instead: send the message again without the
+  card. A plain `/turn` with no `component_ref` starts a new
   conversation when the `conversation_id` is one the server has not seen.
   `/cancel` on an unknown or idle conversation is a no-op 204.
 - A second `/turn` sent while one is already streaming on the same

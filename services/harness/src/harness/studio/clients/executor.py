@@ -25,9 +25,9 @@ dfo-apis. presentation-mcp ignores both: a component id grants reads, and the
 (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
 
 Context discipline: what these return into session state and node payloads
-is digest-sized. The resolver maps the search envelope down to its digest
-(`harness.pipeline.contracts.resolver_digest`); the full envelope, with its
-dozens of unbound definition slots, never leaves this module. The executor
+is digest-sized. The resolver maps the search answer down to its digest
+(`harness.pipeline.answer_digest.answer_digest`); the full answer never leaves
+this module. The executor
 returns frame REFERENCES; rows stay in the materialisation store.
 
 Refusal grammar: every service refusal arrives as an MCP tool error whose
@@ -84,7 +84,7 @@ from common.mcp.meta_keys import (
     RESOLVED_PAYLOAD_META_KEY,
 )
 from common.mcp.refusal import RetryMode as WireRetryMode
-from common.reading.period_note import period_note
+from common.mcp.warning_audience import stated_warnings
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.get_data.admission import (
     BACKGROUND_ADMISSION,
@@ -96,25 +96,24 @@ from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
-from harness.cards.frames.derived import derived_recipe
+from harness.cards.charts.rows import VERSION_TYPES_TOOL
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
     CardLineage,
     CardLineages,
     Lineage,
-    ProvenanceInput,
     ProvenanceStore,
-    manifest_with_stat_vars,
     merged_manifest,
-    retrieval_frame_ref,
-    summed_stat_var_count,
+    retrieval_stat_var_count,
 )
+from harness.cards.frames.readers import derived_recipe
 from harness.cards.rolling.cards import (
     AdmittedWrite,
     CardWithheld,
     DrawnPeriods,
     RollingCards,
+    SavedFrameWithheld,
     axis_window,
     drawn_period_window,
     resolved_basis,
@@ -124,6 +123,7 @@ from harness.pipeline.contracts import PRESENTATION_TOOLS, HarnessCode, harness_
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from harness.pipeline.execution.completion import FramePublished, PublishFault
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -131,9 +131,7 @@ from harness.pipeline.surface.tool_surface import (
     note_spec_use,
     record_tool_failure,
     record_tool_result,
-    stated_spec_id,
 )
-from harness.plan.search.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio.clients.early_load import EARLY_LOAD_SPAN, claim_early, keep_early
 from harness.studio.clients.resolver import (
@@ -149,19 +147,18 @@ from harness.studio.clients.resolver import (
 )
 from harness.studio.clients.summaries import (
     Written,
+    calculated_frame,
     card_withheld_words,
     complete_frame,
-    derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
-    manifest_stat_vars,
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_of,
     refusal_outcome,
     requested_spec,
     resolved_frame,
     result_text,
+    retrieval_summary,
     safe_to_repeat,
     served_spec_ids,
     wire_fact_summary,
@@ -195,7 +192,7 @@ _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "ar
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
     """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.derived.derived_recipe`), or why it holds
+    stored beside it (`harness.cards.frames.readers.derived_recipe`), or why it holds
     none: no such frame (`replay_unavailable`), a frame stored without a recipe
     (`recipe_unbuildable`), and any other failed read under its own code,
     retryable when dfo-apis says so."""
@@ -216,12 +213,33 @@ async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
 
 def _refused_load(result: Any) -> str | None:
     """Why an early load's `get_data` was refused, as one word
-    (`data_mcp.get_data.admission.background_outcome`: `declined`, or the refusal's
-    code, `unspecified` when it states none), `None` for a result that is no refusal."""
-    if not result.is_error:
-        return None
-    outcome = background_outcome(result.structured_content)
-    return HarnessCode.UNSPECIFIED.value if outcome == "answered" else outcome
+    (`data_mcp.get_data.admission.background_outcome`: the refusal's code, `unspecified`
+    when it states none), `unspecified` for an answer that is not a version result, and
+    `None` for a version result."""
+    if result.is_error:
+        outcome = background_outcome(result.structured_content)
+        return HarnessCode.UNSPECIFIED.value if outcome == "answered" else outcome
+    try:
+        parse_retrieved(result.structured_content or {})
+    except RetrievedError:
+        return HarnessCode.UNSPECIFIED.value
+    return None
+
+
+def _retrieved_outcome(
+    manifest: Mapping[str, Any], retrieved: Retrieved, *, ref: Mapping[str, str | None]
+) -> dict[str, Any]:
+    """The outcome of a `get_data` that answered `manifest`, read as `retrieved`, whose
+    frame dfo-apis serves under `ref`."""
+    return {
+        "outcome": "ok",
+        "frame_refs": [dict(ref)],
+        "store_refs": [retrieved.frame_ref.model_dump(mode="json")],
+        "summary": retrieval_summary(manifest),
+        "rows": retrieved.version.coverage.rows,
+        "warnings": [dict(warning) for warning in retrieved.version.warnings],
+        **({"breakdown_note": note} if (note := retrieved.breakdown_note) is not None else {}),
+    }
 
 
 def _replay_unavailable(frame: FrameRef, why: str) -> PublishFault:
@@ -319,12 +337,12 @@ class McpExecutor:
         # collected while they do.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
         # The rules for a card whose period follows the latest data, with the
-        # frames and replays they have found, shared by every conversation. Cards
-        # passed in are closed by the refresh that built them
-        # (`harness.studio.refresh.LiveRefresh.rolling_cards`); cards built here
-        # replay nothing.
+        # frames they have found, shared by every conversation. A caller
+        # that passes its own closes them.
         self._rolling_cards = (
-            rolling_cards if rolling_cards is not None else RollingCards(replay=None, clock=clock)
+            rolling_cards
+            if rolling_cards is not None
+            else RollingCards(clock=clock, native=settings.api_readers.native)
         )
         self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
@@ -363,7 +381,6 @@ class McpExecutor:
             named = restored.named
 
             async def send(admitted: AdmittedWrite) -> dict[str, Any]:
-                self._share_provenance(admitted)
                 sent = await self._retried(
                     tool, admitted.args, on_progress=on_progress, call=self._write
                 )
@@ -414,7 +431,7 @@ class McpExecutor:
         if result is None:
             return None
         record_tool_result(tool, is_error=False, structured_content=result.structured_content)
-        return await self._accepted(args, result.structured_content)
+        return self._accepted(args, result.structured_content)
 
     async def _retried[T: Mapping[str, Any] | Written](
         self,
@@ -488,25 +505,20 @@ class McpExecutor:
         return outcome
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
-        """One `get_data` call with `args`, its mint marked background, and the
-        outcome as a word (`data_mcp.get_data.admission.background_outcome`):
-        data-mcp's `"minted"`, `"queued"`, `"posted"` or `"joined"` (a POST of
-        the same request was already open), `"declined"` when apis had no room
-        for it, or another refusal's code. data-mcp answers `"posted"` as soon as the mint POST is
-        written out, so apis' own answer, a decline included, mostly arrives
-        after this returns; data-mcp logs it (`background mint answered`).
+        """One `get_data` call with `args`, marked background, and the outcome as a
+        word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
+        when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
+        it, or a refusal's code. data-mcp sends the version request, waits for
+        no build and answers once dfo-apis has answered it
+        (`data_mcp.get_data.version_path.request_in_background`).
 
-        The mark rides the request `_meta` (`data_mcp.get_data.admission`), so apis
-        admits the mint only while it has room and declines it at once
-        otherwise, and data-mcp answers once the mint POST has been written
-        out, keeping the POST itself open until apis answers. Sent
-        once, without `_retried`, and nothing is
-        written to the provenance store: the call only warms the frame
-        execution will ask for (`harness.pipeline.early_mint`). It adds one
-        `dfo.tool_result` marked background, inside a `turn.early_mint` root
+        The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent
+        once, without `_retried`, and nothing is written to the provenance store: the
+        call only starts the build execution will read (`harness.pipeline.early_mint`).
+        It adds one `dfo.tool_result` marked background, inside a `turn.early_mint` root
         on the turn's trace when it ends after the segment that offered it
-        (`record_get_data`), and the turn hears no fetched spec from it. A
-        failed call raises, as `InProcessCalls.call` does.
+        (`record_get_data`), and the turn hears no fetched spec from it. A failed call
+        raises, as `InProcessCalls.call` does.
         """
         result = await self._recorded_get_data(args, admission=BACKGROUND_ADMISSION)
         return background_outcome(result.structured_content)
@@ -518,11 +530,12 @@ class McpExecutor:
         (`harness.studio.clients.early_load`), its answer kept for the model's own call,
         in the outcome `__call__` gives. The executor an early fetch runs on.
 
-        Sent once, without `_retried`. `get_data` mints under apis' background
-        admission and waits for its frame. Nothing is written to the provenance store
-        and the turn hears no fetched spec: the model's own `get_data` does both, from
-        the answer it claims. A call that does not succeed cancels the load
-        (`EarlyLoads.keep`).
+        Sent once, without `_retried`. `get_data` is marked `BACKGROUND_LOAD`
+        (`data_mcp.get_data.admission`), so it waits for no build: a version
+        dfo-apis has yet to build is refused, which ends the load. Nothing is written to
+        the provenance store and the turn hears no fetched spec: the model's own
+        `get_data` does both, from the answer it claims. A call that does not succeed
+        cancels the load (`EarlyLoads.keep`).
         """
         if tool != "get_data":
             return await keep_early(
@@ -543,10 +556,9 @@ class McpExecutor:
             ),
             refused=_refused_load,
         )
-        manifest = await manifest_with_stat_vars(result.structured_content or {})
-        frame = retrieval_frame_ref(manifest)
-        retrieval = ProvenanceInput(frame["spec_id"], frame["content_version"], manifest)
-        return self._retrieved(manifest, ref=retrieval.served_ref)
+        manifest = dict(result.structured_content or {})
+        retrieved = parse_retrieved(manifest)
+        return _retrieved_outcome(manifest, retrieved, ref=retrieved.version_ref.model_dump())
 
     async def _restore_card_lineage(
         self, args: Mapping[str, Any], *, hint: tuple[str, str] | None
@@ -679,32 +691,6 @@ class McpExecutor:
         )
         return outcome
 
-    def _share_provenance(self, admitted: AdmittedWrite) -> None:
-        """Give the frame a write was moved to, a replay of the frame the intent named
-        for the card's own series, the lineage of that frame, because the replay
-        computes the same recipe and so rests on the same retrievals and carries the
-        same StatVars."""
-        if admitted.replayed_from is None:
-            return
-        conversation = current_conversation_id.get()
-        source = (
-            admitted.replayed_from.get("spec_id"),
-            admitted.replayed_from.get("content_version"),
-        )
-        target = admitted.args["intent"]["frame_ref"]
-        self._provenance.alias(
-            conversation=conversation,
-            spec_id=target["spec_id"],
-            content_version=target["content_version"],
-            sources=[source],
-            stat_var_count=self._provenance.stat_var_count(
-                conversation=conversation, spec_id=source[0], content_version=source[1]
-            ),
-            warnings=self._provenance.warnings(
-                conversation=conversation, spec_id=source[0], content_version=source[1]
-            ),
-        )
-
     async def _frame_view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any] | None:
         """The view of `frame_ref`, or `None` when presentation-mcp refuses it."""
         described = await self._presentation("describe_frame", {"frame_ref": dict(frame_ref)})
@@ -726,6 +712,8 @@ class McpExecutor:
         """One call of `tool`, in the outcome grammar."""
         if tool == "get_data":
             return await self._get_data(args, on_progress=on_progress)
+        if tool == VERSION_TYPES_TOOL:
+            return await self._version_types(args, on_progress=on_progress)
         if tool in PRESENTATION_TOOLS and tool != "write_component":
             return await self._presentation(tool, args, on_progress=on_progress)
         return {
@@ -795,20 +783,35 @@ class McpExecutor:
         attempt_recorded.set(True)
         return result
 
+    async def _version_types(
+        self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
+    ) -> dict[str, Any]:
+        """A kinds read of one stored version (`VERSION_TYPES_TOOL`): the pair data-mcp
+        registered the typed frame under, as both its frame and store ref."""
+        result = await self._data_calls.call(VERSION_TYPES_TOOL, args, on_progress=on_progress)
+        if result.is_error:
+            return refusal_outcome(result.structured_content, fallback_text=result_text(result))
+        pair = (result.structured_content or {}).get("frame_ref")
+        if not isinstance(pair, Mapping):
+            return refusal_outcome(None, fallback_text=f"{VERSION_TYPES_TOOL} named no frame")
+        return {"outcome": "ok", "frame_refs": [dict(pair)], "store_refs": [dict(pair)]}
+
     async def _get_data(
         self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
         result = await self._recorded_get_data(args, on_progress=on_progress)
         if result.is_error:
             return refusal_outcome(result.structured_content, fallback_text=result_text(result))
-        return await self._accepted(args, result.structured_content)
+        return self._accepted(args, result.structured_content)
 
-    async def _accepted(
-        self, args: dict[str, Any], answer: dict[str, Any] | None
-    ) -> dict[str, Any]:
+    def _accepted(self, args: dict[str, Any], answer: Mapping[str, Any] | None) -> dict[str, Any]:
         """The outcome of a `get_data` with `args` that gave `answer`, its lineage stored
         and its spec noted as fetched."""
-        manifest = await manifest_with_stat_vars(answer or {})
+        manifest = dict(answer or {})
+        try:
+            retrieved = parse_retrieved(manifest)
+        except RetrievedError as exc:
+            return refusal_outcome(None, fallback_text=f"get_data answered {exc}")
         # The frame goes straight to describe_frame and charts, which read it from
         # apis under the pair `put_retrieval` returns. The materialisation
         # store holds it under the pair the result states as its `frame_ref`.
@@ -817,35 +820,11 @@ class McpExecutor:
             manifest=manifest,
             requested_spec_id=requested_spec(args),
         )
-        outcome = self._retrieved(manifest, ref=ref)
+        outcome = _retrieved_outcome(manifest, retrieved, ref=ref)
         # Only a built outcome counts as the attempt's result: a retry the
         # budget cancels before this tells the turn of no fetched spec.
-        note_spec_use("fetched", stated_spec_id(manifest))
+        note_spec_use("fetched", retrieved.version.dataset.id)
         return outcome
-
-    def _retrieved(self, manifest: dict[str, Any], *, ref: dict[str, str | None]) -> dict[str, Any]:
-        """The outcome of a `get_data` that answered `manifest`, whose frame dfo-apis
-        serves under `ref`."""
-        store_ref = retrieval_frame_ref(manifest)
-        coverage = manifest.get("coverage") or {}
-        if None in store_ref.values():
-            logger.warning(
-                "get_data for spec_id=%r states no complete frame_ref; the frame will be "
-                "opened in the materialisation store by the pair dfo-apis serves it under",
-                (manifest.get("definition") or {}).get("spec_id"),
-            )
-        # `served` is how the frame was counted (`served_facts`), which the
-        # `fetch` tool keeps on the readings of the spec_id; no model reads it.
-        return {
-            "outcome": "ok",
-            "frame_refs": [ref],
-            "store_refs": [store_ref],
-            "summary": manifest_summary(manifest),
-            "rows": coverage.get("rows"),
-            "warnings": manifest.get("warnings") or [],
-            **({"period_note": note} if (note := period_note(coverage)) else {}),
-            **({"served": served} if (served := served_facts(manifest)) is not None else {}),
-        }
 
     async def _described_frame(
         self, args: Mapping[str, Any], body: dict[str, Any]
@@ -860,6 +839,8 @@ class McpExecutor:
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
         except CardWithheld as withheld:
+            if isinstance(withheld, SavedFrameWithheld):
+                return {"outcome": "refusal", "refusal": withheld.refusal}
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
                 refusal = harness_refusal(
                     code=HarnessCode.ROLLING_REPLAY_REFUSED, message=DESCRIBE_REFUSED_MESSAGE
@@ -980,13 +961,15 @@ class McpExecutor:
         frame reference (`provenance.inputs[0]`, the frame the stored intent
         names, which a revise patch does not carry). The wire fact summary is
         mapped from the platform's, and the wire provenance is assembled
-        from the cached mint manifest(s) of that frame. A card drawn from a
-        derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`derived_frame_warnings`), then those the
-        step that produced the frame raised (`ProvenanceStore.warnings`),
-        after the retrievals' own and each code once, so a failed manifest
-        read still states what the step raised. `period`, the period members
-        the result carries in `_meta` (`Written.period`), rides under
+        from the cached mint manifest(s) of that frame. The component's own
+        `warnings` and its `description`, where `reply` states any, ride as
+        given. A card drawn from a derived (`ops_`) frame also states the
+        warnings dfo-apis serves in that frame's manifest (`calculated_frame`)
+        under codes the step that produced the frame did not raise, then those
+        the step raised (`ProvenanceStore.warnings`), after the retrievals'
+        own and each code and message once, so a failed manifest read still
+        states what the step raised. `period`, the period members the result
+        carries in `_meta` (`Written.period`), rides under
         `STREAM_PERIOD_KEY`, which only the stream frames read.
 
         A frame resting on several retrievals (a join, a compare) has a
@@ -996,9 +979,8 @@ class McpExecutor:
 
         `indicator_count` counts the StatVars of the frame the card draws
         from, which is the count the step that produced the frame declared
-        (`ProvenanceStore.stat_var_count`), or, for a
-        retrieval's frame held without one, the StatVars its manifest
-        summed or, for an unsummed one, resolved.
+        (`ProvenanceStore.stat_var_count`), or, for a retrieval's frame, the
+        StatVars its version result states (`retrieval_stat_var_count`).
 
         Returns `None`, refusing to assemble, when the frame has no lineage.
         It was never linked
@@ -1041,7 +1023,12 @@ class McpExecutor:
             spec_id=frame_ref.get("spec_id"),
             content_version=frame_ref.get("content_version"),
         )
-        frame_warnings = [*await derived_frame_warnings(frame_ref), *step_warnings]
+        raised = {warning.get("code") for warning in step_warnings}
+        calculated = await calculated_frame(frame_ref)
+        frame_warnings = [
+            *(warning for warning in calculated.warnings if warning.get("code") not in raised),
+            *step_warnings,
+        ]
         component = {
             "component_id": component_id,
             "revision": revision,
@@ -1058,7 +1045,7 @@ class McpExecutor:
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
-                    else summed_stat_var_count(manifest) or len(manifest_stat_vars(manifest))
+                    else retrieval_stat_var_count(lineage) or 0
                 ),
             ),
             "provenance": wire_provenance(
@@ -1069,8 +1056,13 @@ class McpExecutor:
                 partial_period=envelope_partial_period(envelope),
                 drawn=platform_facts.get("window") or axis_window(envelope["component"]),
                 frame_warnings=frame_warnings,
+                data_date=calculated.data_date,
             ),
         }
+        if warnings := stated_warnings(reply.get("warnings")):
+            component["warnings"] = warnings
+        if isinstance(description := reply.get("description"), dict):
+            component["description"] = description
         if period:
             component[STREAM_PERIOD_KEY] = dict(period)
         return _Assembled(

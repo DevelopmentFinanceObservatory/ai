@@ -1,0 +1,63 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEOECDHeadlineODA"
+        },
+        "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/GBR"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "kind": "all"
+        }
+      },
+      "id": "spec_b794925003903fa2c65bbe52aa795e84",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_b794925003903fa2c65bbe52aa795e84/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_b794925003903fa2c65bbe52aa795e84 {\"body\":null}"
+}

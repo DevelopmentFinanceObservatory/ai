@@ -18,15 +18,9 @@ carries when the step that produced it declared one. A derived frame can
 carry fewer StatVars than its retrievals resolved (a family frame filtered
 to one member), so a card counts its indicators from that figure
 (`ProvenanceStore.stat_var_count`). A frame can also carry more than its
-declared count says: a summed retrieval's frame holds one family ref that
-stands for every StatVar the sum added up, and so does any frame derived
-from it, so that ref counts as those StatVars, each counted once however
-many carried retrievals hold it (`_carried_stat_var_count`). The frame of a
-verb that writes its own StatVar (`BOTH_SIDES_VERBS`: `compare`, `sum_of`,
-`quotient_of`, `share_of`) holds that one ref, which counts as the distinct
-StatVars of the retrievals under its sides. Both writers store a manifest
-with its whole `trace.resolved_stat_vars`, read back first when the
-`get_data` result left a long one out (`manifest_with_stat_vars`).
+declared count says: an analysis call that added up a retrieval's StatVars
+leaves one ref standing for all of them, so that retrieval counts as the
+StatVars the call added (`_carried_stat_var_count`).
 
 Scoped per conversation (`harness.pipeline.surface.context.current_conversation_id`),
 like `McpExecutor`'s other per-conversation state. Bounded two ways: an LRU
@@ -63,8 +57,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Protocol
 
-from data_mcp.frames.stat_var_list import with_stat_var_list
-from fastmcp.exceptions import ResourceError
+from harness.pipeline.surface.retrieved import parse_retrieved, with_dataset_ref
 
 logger = logging.getLogger(__name__)
 
@@ -105,31 +98,43 @@ BOTH_SIDES_VERBS: Mapping[str, BothSidesVerb] = {
 
 
 @dataclass(frozen=True, slots=True)
+class SourceName:
+    """The source a search answer named for a retrieval (`names[kind=source]`): its
+    provenance node `ref` and the `label` the answer gives it."""
+
+    ref: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProvenanceInput:
     """One retrieval a frame rests on: its frame key, its mint manifest, and
     the spec_id its `get_data` call asked for (`requested_spec_id`), which a
     retrieval over a `scope` is served under another spec than; `None` when
     unknown, as for a retrieval restored from a run's record or stored
-    before it was kept."""
+    before it was kept. `source_name` is the source the plan's search answer
+    named for the retrieval, which `merged_manifest` names its source by; `None`
+    for a retrieval no answer named and for a lineage stored before it was kept."""
 
     spec_id: str | None
     content_version: str | None
     manifest: dict[str, Any]
     requested_spec_id: str | None = None
+    source_name: SourceName | None = None
 
     @property
     def served_ref(self) -> dict[str, str | None]:
-        """The `{spec_id, content_version}` the apis datasets door serves this
-        retrieval under: the manifest's `definition.spec_id` and `content_version`.
+        """The `{spec_id, content_version}` dfo-apis serves this retrieval's version
+        under (`served_frame_ref`).
 
-        The frame key can differ. A frame minted with extra columns is held under a
-        `content_version` of its own (`retrieval_frame_ref`), which the datasets door
-        does not serve. A manifest that states no pair gives the frame key.
+        The frame key can differ. A frame read with its places' types is held under a
+        `content_version` of its own (`retrieval_frame_ref`), which the version routes
+        do not serve.
+
+        Raises:
+            RetrievedError: If the manifest is not a version result.
         """
-        served = served_frame_ref(self.manifest)
-        if served["spec_id"] and served["content_version"]:
-            return served
-        return {"spec_id": self.spec_id, "content_version": self.content_version}
+        return served_frame_ref(self.manifest)
 
 
 # The retrievals a frame rests on, in workflow order. Never empty.
@@ -201,6 +206,16 @@ def lineage_json(lineage: Lineage) -> list[dict[str, Any]]:
                 if member.requested_spec_id is not None
                 else {}
             ),
+            **(
+                {
+                    "source_name": {
+                        "ref": member.source_name.ref,
+                        "label": member.source_name.label,
+                    }
+                }
+                if member.source_name is not None
+                else {}
+            ),
         }
         for member in lineage
     ]
@@ -210,7 +225,9 @@ def warnings_from_json(stored: Any) -> tuple[Mapping[str, Any], ...]:
     """The warnings a stored lineage row holds beside its members: each JSON
     object of `stored`, a list. Anything else reads as no warnings, logged."""
     if not isinstance(stored, list):
-        logger.error("stored lineage warnings %r are not a list; read as none", stored)
+        logger.error(
+            "stored lineage warnings are a %s, not a list; read as none", type(stored).__name__
+        )
         return ()
     return tuple(dict(entry) for entry in stored if isinstance(entry, Mapping))
 
@@ -221,7 +238,9 @@ class CardLineageDecodeError(ValueError):
 
 
 def lineage_from_json(members: Any) -> Lineage:
-    """The `Lineage` `CardLineage.members_json` wrote.
+    """The `Lineage` `CardLineage.members_json` wrote, each version result restated in the
+    shape `parse_retrieved` reads (`with_dataset_ref`). A card's and a turn's stored
+    lineage both decode here, whether or not their conversation's load converted it.
 
     Raises:
         CardLineageDecodeError: `members` is not that shape.
@@ -233,15 +252,36 @@ def lineage_from_json(members: Any) -> Lineage:
             ProvenanceInput(
                 member["spec_id"],
                 member["content_version"],
-                dict(member["manifest"]),
+                _stored_manifest(member["manifest"]),
                 requested
                 if isinstance(requested := member.get("requested_spec_id"), str)
                 else None,
+                _stored_source_name(member.get("source_name")),
             )
             for member in members
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CardLineageDecodeError(f"stored lineage members do not decode: {exc!r}") from exc
+
+
+def _stored_manifest(stored: object) -> dict[str, Any]:
+    """The `get_data` result a stored lineage member holds (`with_dataset_ref`).
+
+    Raises:
+        TypeError: `stored` is not a mapping.
+    """
+    if not isinstance(stored, Mapping):
+        raise TypeError(f"the manifest is a {type(stored).__name__}, not a mapping")
+    return with_dataset_ref(stored)
+
+
+def _stored_source_name(stored: object) -> SourceName | None:
+    """The `SourceName` a stored lineage member holds, `None` for a member stored
+    without one."""
+    match stored:
+        case {"ref": str(ref), "label": str(label)} if ref and label:
+            return SourceName(ref=ref, label=label)
+    return None
 
 
 class CardLineages(Protocol):
@@ -338,9 +378,9 @@ class ProvenanceStore:
         sources: Sequence[_FrameKey],
         stat_var_count: int | None = None,
         carried: Sequence[_FrameKey] = (),
-        summed: Sequence[Sequence[_FrameKey]] = (),
         summed_reads: Mapping[_FrameKey, int] | None = None,
         warnings: Sequence[Mapping[str, Any]] = (),
+        source_names: Mapping[_FrameKey, SourceName] | None = None,
     ) -> bool:
         """Write the lineage of the frame `(spec_id, content_version)` from the frames in `sources`.
 
@@ -348,22 +388,17 @@ class ProvenanceStore:
         step that produced it declared them (
         `analysis_mcp.summary.result.VerbResult.stat_var_count`, or `get_data`'s `stat_var_count`
         for a retrieval's own frame), or `None` when it declared none. `carried` names the
-        retrievals among `sources` whose StatVars the frame carries. A summed
-        one carries a single family ref standing for the StatVars it sums
-        (`summed_stat_var_count`), so the count held with the lineage, and
-        read back by `stat_var_count`, counts that ref as those StatVars
-        (`_carried_stat_var_count`). `summed` holds one entry per ref a verb
-        wrote for its own result (a `sum_of`'s, a `quotient_of`'s, a
-        `share_of`'s) that the frame carries, the retrievals among `sources`
-        under that verb's sides, and the count takes that ref as their
-        distinct StatVars. `summed_reads` maps a retrieval among `carried` that
-        reaches the frame only through an analysis call that added up its
-        StatVars to how many that call added
-        (`harness.graph.answer._carried_parts`), so the count takes that
-        retrieval as a summed family of that size. `warnings` are the
+        retrievals among `sources` whose StatVars the frame carries, and `summed_reads`
+        maps each of them that reaches the frame only through an analysis call that
+        added up its StatVars to how many that call added
+        (`harness.graph.answer._carried_parts`), so the count held with the lineage,
+        and read back by `stat_var_count`, takes that retrieval's one ref as those
+        StatVars (`_carried_stat_var_count`). `warnings` are the
         warnings the producing step's answer raised for the whole frame
         (`harness.pipeline.execution.outcomes.StepRecord.warnings`, such as `reporters_summed`),
-        held with the lineage and read back by `warnings`.
+        held with the lineage and read back by `warnings`. `source_names` names the source
+        the search answer gave each retrieval in `sources`, kept on its member
+        (`ProvenanceInput.source_name`).
 
         The lineage is every `sources` lineage flattened in order, with a
         retrieval that appears twice kept once. All-or-nothing: when any
@@ -381,6 +416,9 @@ class ProvenanceStore:
             )
             if lineage is None:
                 return False
+            named = (source_names or {}).get((source_spec_id, source_content_version))
+            if named is not None and len(lineage) == 1:
+                lineage = (replace(lineage[0], source_name=named),)
             for member in lineage:
                 members.setdefault((member.spec_id, member.content_version), member)
         if not members:
@@ -389,10 +427,6 @@ class ProvenanceStore:
             stat_var_count = _carried_stat_var_count(
                 stat_var_count,
                 [members[key] for key in dict.fromkeys(carried) if key in members],
-                summed=[
-                    [members[key] for key in dict.fromkeys(under) if key in members]
-                    for under in summed
-                ],
                 summed_reads=summed_reads or {},
             )
         self._store(
@@ -615,256 +649,141 @@ def retrieval_frame_ref(result: Mapping[str, Any]) -> dict[str, str | None]:
 
 
 def served_frame_ref(manifest: Mapping[str, Any]) -> dict[str, str | None]:
-    """The manifest's own `{spec_id, content_version}`: its `definition.spec_id` and
-    `content_version`, the pair apis mints and serves the frame under. A member
-    the manifest does not state is `None`."""
-    definition = manifest.get("definition")
-    spec_id = definition.get("spec_id") if isinstance(definition, Mapping) else None
-    return {"spec_id": spec_id, "content_version": manifest.get("content_version")}
+    """The `{spec_id, content_version}` dfo-apis serves a retrieval's version under:
+    the version's dataset and id (`Retrieved.version_ref`).
+
+    Raises:
+        RetrievedError: If `manifest` is not a version result. Every stored lineage
+            holds version results once its conversation loads
+            (`harness.turn.conversation.store.convert`).
+    """
+    served = parse_retrieved(manifest).version_ref
+    return {"spec_id": served.spec_id, "content_version": served.content_version}
 
 
 def merged_manifest(lineage: Lineage) -> dict[str, Any]:
-    """Fold a lineage into one manifest-shaped dict.
+    """Fold the version results of a lineage into the one dict the card's wire shapes
+    read (`harness.studio.clients.summaries`), claiming only what a version states:
 
-    A one-input lineage returns that input's manifest object itself, so a
-    frame resting on one retrieval reads exactly as that retrieval's
-    manifest. A longer lineage returns a new dict carrying the fields
-    `harness.studio.clients.executor` reads, combined so the result claims only what an
-    input claims:
-
-    - `citation.sources`: the inputs' sources, one per `ref` (`label` when a
-      source has no `ref`), in lineage order. A source with neither is left
-      out.
-    - `citation.text`: the distinct citation texts, in lineage order, joined
+    - `citation.sources`: each version's sources, one per ref, in lineage order. A
+      retrieval whose search answer named its source (`ProvenanceInput.source_name`),
+      and whose version was built from that one source alone (`version.trace.sources`)
+      and cites one source, names it by the answer: its node as `ref` and the answer's
+      `label`, with the citation's licence. Any other version names its cited sources
+      (`version.citation`), each with its name as `label` and `ref`. Each source's
+      `licence` is its `license`.
+    - `citation.text`: the distinct citation texts (`Retrieved.citation_text`, or the
+      answer's `label` for a source named by the answer), in lineage order, joined
       with "; ".
-    - `artifacts`: one entry whose `created_at` is the oldest input date,
-      since a derived result is only as fresh as its stalest input. Absent
-      when any input has no readable `created_at`.
-    - `coverage.window.end_year`: the earliest input end year, since a
-      derived result cannot extend past the least-covered input. Absent when
-      any input has no readable end year.
-    - `trace.resolved_stat_vars`: the inputs' entries, one per `ref`. An entry
-      with no `ref` is left out.
-    - `warnings`: every input's warnings, each tagged with the `spec_id` of
-      the retrieval it came from.
+    - `coverage.window.end_year`: the earliest last year a version covers, since a
+      derived result cannot extend past the least-covered input. Absent when any
+      version states none.
+    - `warnings`: every version's warnings, each tagged, when the lineage holds more
+      than one retrieval, with the `spec_id` of the retrieval it came from.
+
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
     """
-    if len(lineage) == 1:
-        return lineage[0].manifest
     citation_texts: list[str] = []
     sources: dict[str, dict[str, Any]] = {}
-    stat_vars: dict[str, dict[str, Any]] = {}
     warnings: list[dict[str, Any]] = []
-    created: list[date | None] = []
     end_years: list[int | None] = []
     for member in lineage:
-        manifest = member.manifest
-        citation = manifest.get("citation") or {}
-        text = citation.get("text")
+        retrieved = parse_retrieved(member.manifest)
+        version = retrieved.version
+        named = member.source_name
+        built = [one.source for one in version.trace.sources]
+        if named is not None and built == [named.ref] and len(version.citation) == 1:
+            text = named.label
+        else:
+            named, text = None, retrieved.citation_text
         if text and text not in citation_texts:
-            citation_texts.append(str(text))
-        for source in citation.get("sources") or []:
-            source_key = source.get("ref") or source.get("label")
-            if source_key:
-                sources.setdefault(str(source_key), source)
-        for stat_var in (manifest.get("trace") or {}).get("resolved_stat_vars") or []:
-            if stat_var.get("ref"):
-                stat_vars.setdefault(str(stat_var["ref"]), stat_var)
-        for warning in manifest.get("warnings") or []:
+            citation_texts.append(text)
+        if named is not None:
+            sources.setdefault(
+                named.ref,
+                {"ref": named.ref, "label": named.label, "license": version.citation[0].licence},
+            )
+        else:
+            for cited in version.citation:
+                if cited.source:
+                    sources.setdefault(
+                        cited.source,
+                        {"ref": cited.source, "label": cited.source, "license": cited.licence},
+                    )
+        for warning in version.warnings:
             tagged = dict(warning)
-            if member.spec_id is not None:
+            if len(lineage) > 1 and member.spec_id is not None:
                 tagged["spec_id"] = member.spec_id
             if tagged not in warnings:
                 warnings.append(tagged)
-        created.append(_iso_date(data_artifact(manifest.get("artifacts") or []).get("created_at")))
-        window = (manifest.get("coverage") or {}).get("window") or {}
-        end_years.append(_year(window.get("end_year")))
+        end_years.append(version.coverage.end)
     merged: dict[str, Any] = {
         "citation": {"text": "; ".join(citation_texts), "sources": list(sources.values())},
-        "trace": {"resolved_stat_vars": list(stat_vars.values())},
         "warnings": warnings,
     }
-    known_dates = [when for when in created if when is not None]
-    if len(known_dates) == len(created):
-        merged["artifacts"] = [{"created_at": min(known_dates).isoformat()}]
     known_years = [year for year in end_years if year is not None]
-    if len(known_years) == len(end_years):
+    if known_years and len(known_years) == len(end_years):
         merged["coverage"] = {"window": {"end_year": min(known_years)}}
     return merged
-
-
-async def manifest_with_stat_vars(manifest: dict[str, Any]) -> dict[str, Any]:
-    """`manifest`, a `get_data` result, with the `trace.resolved_stat_vars` the
-    result left out read back (`data_mcp.frames.stat_var_list.with_stat_var_list`).
-
-    A read that fails is logged and `manifest` kept as it is, since a trace
-    that lists no refs leaves `_carried_stat_var_count` the count that never
-    overstates.
-    """
-    try:
-        return await with_stat_var_list(manifest)
-    except ResourceError as exc:
-        logger.warning("provenance: keeping a manifest without its StatVar list: %s", exc)
-        return manifest
-
-
-def summed_stat_var_count(manifest: dict[str, Any]) -> int | None:
-    """The StatVars a summed retrieval added into its family total, from
-    `get_data`'s `summed_stat_var_count`, or `None` when nothing was summed."""
-    count = manifest.get("summed_stat_var_count")
-    return count if isinstance(count, int) and not isinstance(count, bool) else None
-
-
-def _family_size(member: ProvenanceInput, summed_reads: Mapping[_FrameKey, int]) -> int | None:
-    """The StatVars a carried retrieval was added up over: apis'
-    `summed_stat_var_count` for a summed retrieval, else how many an analysis
-    call on the way to the frame added up (`summed_reads`), or `None` for a
-    retrieval carried as retrieved."""
-    count = summed_stat_var_count(member.manifest)
-    if count is not None:
-        return count
-    return summed_reads.get((member.spec_id, member.content_version))
 
 
 def _carried_stat_var_count(
     declared: int,
     carried: Sequence[ProvenanceInput],
     *,
-    summed: Sequence[Sequence[ProvenanceInput]] = (),
     summed_reads: Mapping[_FrameKey, int],
 ) -> int:
-    """The distinct StatVars a frame carries, a summed family's ref and a
-    verb's own ref (a `sum_of`'s, a `quotient_of`'s, a `share_of`'s) each
-    counted as the StatVars it stands for. "Sum" below reads as any of the
-    three verbs.
-
-    `declared` counts the frame's distinct refs, one per summed family and
-    one per sum, and is the answer when no retrieval in `carried` is summed
-    and `summed` is empty. A summed retrieval's contributors are the
-    StatVars its trace lists with rows (`_refs_with_rows`), which apis
-    counts as `summed_stat_var_count`. A sum's are the distinct StatVars of
-    the retrievals under it, one of its `summed` entries, each named the
-    same way (`_named_stat_vars`). The frame's other refs, `declared` less
-    one per family and per sum, come from its unsummed retrievals. When
-    every family and every sum names its members and the other refs number
-    the refs with rows its unsummed retrievals list, the frame carries all
-    of them, and the count is their union, so two families sharing members,
-    a family beside one of its own members, or one StatVar summed across two
-    places, count each StatVar once.
-
-    Otherwise the members cannot be named, and the count never overstates:
-    each family counts as its summed count, each sum as the largest count
-    under it, and the other refs as one more part, added when every part's
-    trace lists refs and no two parts share one, else the largest part
-    alone. Each ref stands for at least one StatVar, so that count is never
-    below `declared`.
-    """
-    families = [
-        (member, count)
-        for member in carried
-        if (count := _family_size(member, summed_reads)) is not None
-    ]
-    if not families and not summed:
-        return declared
-    unsummed = [member for member in carried if _family_size(member, summed_reads) is None]
-    others = max(0, declared - len({member.spec_id for member, _ in families}) - len(summed))
-    other_refs = frozenset[str]().union(*(_refs_with_rows(member.manifest) for member in unsummed))
-    named = [_named_stat_vars(member, count) for member, count in families] + [
-        _named_union(under) for under in summed
-    ]
-    if others == len(other_refs) and all(refs is not None for refs in named):
-        return len(other_refs.union(*(refs for refs in named if refs is not None)))
-    parts = [(count, _trace_refs(member.manifest)) for member, count in families]
-    parts += [
+    """The distinct StatVars a frame carries, a retrieval an analysis call added up
+    (`summed_reads`) counted as the StatVars the call added. A version result names
+    none of the StatVars under a ref, so two such retrievals cannot be shown disjoint:
+    the count is `declared` or the largest of them, whichever is greater, and never
+    overstates."""
+    return max(
         (
-            max((summed_stat_var_count(member.manifest) or 1 for member in under), default=1),
-            frozenset[str]().union(*(_trace_refs(member.manifest) for member in under)),
+            declared,
+            *(
+                count
+                for member in carried
+                if (count := summed_reads.get((member.spec_id, member.content_version))) is not None
+            ),
         )
-        for under in summed
-    ]
-    if others:
-        parts.append(
-            (others, frozenset[str]().union(*(_trace_refs(member.manifest) for member in unsummed)))
-        )
-    listed = [refs for _, refs in parts]
-    if all(listed) and len(frozenset[str]().union(*listed)) == sum(len(refs) for refs in listed):
-        return max(declared, sum(count for count, _ in parts))
-    return max(declared, *(count for count, _ in parts))
+    )
 
 
-def _named_stat_vars(member: ProvenanceInput, count: int | None) -> frozenset[str] | None:
-    """The StatVars a retrieval's frame carries, named from its trace: a
-    summed family's contributors when they number `count`, the StatVars it
-    was added up over, an unsummed retrieval's refs with rows when it lists
-    any; else `None`."""
-    refs = _refs_with_rows(member.manifest)
-    if count is not None:
-        return refs if len(refs) == count else None
-    return refs or None
+def retrieval_date(result: Mapping[str, Any]) -> date | None:
+    """The date the data of a `get_data` result was retrieved, `None` where it is not known
+    (`harness.pipeline.surface.retrieved.Retrieved.data_date`).
 
-
-def _named_union(under: Sequence[ProvenanceInput]) -> frozenset[str] | None:
-    """The distinct StatVars under a sum, or `None` when a retrieval under it
-    cannot be named (`_named_stat_vars`)."""
-    named = [_named_stat_vars(member, summed_stat_var_count(member.manifest)) for member in under]
-    if not named or any(refs is None for refs in named):
-        return None
-    return frozenset[str]().union(*(refs for refs in named if refs is not None))
-
-
-def _trace_entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    """The manifest's `trace.resolved_stat_vars` entries that carry a `ref`."""
-    entries = (manifest.get("trace") or {}).get("resolved_stat_vars") or []
-    return [entry for entry in entries if isinstance(entry, dict) and entry.get("ref")]
-
-
-def _trace_refs(manifest: dict[str, Any]) -> frozenset[str]:
-    """Every StatVar ref the manifest's trace lists."""
-    return frozenset(str(entry["ref"]) for entry in _trace_entries(manifest))
-
-
-def _refs_with_rows(manifest: dict[str, Any]) -> frozenset[str]:
-    """The refs the manifest's trace lists with rows in the frame.
-
-    apis counts each member's rows after filtering as
-    `observation_count`, and sums exactly the members with rows. An entry
-    stating no count is kept, since it may have rows.
+    Raises:
+        RetrievedError: If `result` is not a version result.
     """
-    kept: set[str] = set()
-    for entry in _trace_entries(manifest):
-        rows = entry.get("observation_count")
-        if not isinstance(rows, int) or isinstance(rows, bool) or rows > 0:
-            kept.add(str(entry["ref"]))
-    return frozenset(kept)
+    return parse_retrieved(result).data_date
 
 
-def data_artifact(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
-    """The first entry in `artifacts` that is not the statistics artifact, or `{}`.
+def retrieval_stat_var_count(lineage: Lineage) -> int | None:
+    """The StatVars the frame of a one-retrieval `lineage` carries, as its version result
+    states (`Retrieved.stat_var_count`). `None` for a lineage of several retrievals.
 
-    A manifest with `series_count` not `None` carries one `rendering: {"statistics": "series"}`
-    entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
-    alongside its data artifact, in no wire-guaranteed order -- reading `artifacts[0]`
-    blindly for a `created_at` would read the statistics artifact's own, unrelated to the
-    data itself, whenever it happens to sort first. `harness.studio.clients.executor`'s
-    single-manifest freshness reading uses this too.
+    Raises:
+        RetrievedError: If the one member's manifest is not a version result.
     """
-    return next((a for a in artifacts if "statistics" not in (a.get("rendering") or {})), {})
-
-
-def _iso_date(created_at: object) -> date | None:
-    """The date part of an ISO-8601 timestamp, or `None` when there is none to read."""
-    if not created_at:
+    if len(lineage) != 1:
         return None
-    try:
-        return date.fromisoformat(str(created_at).split("T", maxsplit=1)[0])
-    except ValueError:
-        return None
+    return parse_retrieved(lineage[0].manifest).stat_var_count
 
 
-def _year(value: object) -> int | None:
-    try:
-        return int(str(value))
-    except ValueError:
-        return None
+def lineage_retrieval_date(lineage: Lineage) -> date | None:
+    """The oldest `retrieval_date` of the retrievals `lineage` rests on, since a frame
+    derived from several is only as fresh as its stalest input. `None` where that of any
+    of them is not known.
+
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
+    """
+    dates = [retrieval_date(member.manifest) for member in lineage]
+    known = [day for day in dates if day is not None]
+    return min(known) if len(known) == len(dates) else None
 
 
 __all__ = [
@@ -877,6 +796,7 @@ __all__ = [
     "ProvenanceInput",
     "ProvenanceStore",
     "lineage_from_json",
+    "lineage_retrieval_date",
     "merged_manifest",
-    "summed_stat_var_count",
+    "retrieval_stat_var_count",
 ]

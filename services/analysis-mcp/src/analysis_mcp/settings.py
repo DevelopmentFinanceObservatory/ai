@@ -16,8 +16,8 @@ class Settings(FrameServiceSettings):
     local development or an eval run against a live analysis-mcp instance.
 
     `max_frame_rows` (`common.service.settings.FrameServiceSettings`, shared with
-    data-mcp and presentation-mcp) is unused here: dfo-apis' analysis runner
-    computes every verb.
+    data-mcp and presentation-mcp) is the most rows read of a `/v2` dataset version
+    (`analysis_mcp.derive.sources`). dfo-apis' analysis runner reads its own frames.
 
     `frame_store_bucket` names the GCS bucket the materialisation store
     persists to; `None` (the default) selects the in-process store, which
@@ -34,7 +34,7 @@ class Settings(FrameServiceSettings):
 
     `dfo_apis_url` is the base URL of dfo-apis, whose analysis runner
     (`POST /api/datasets/analysis`) computes every verb and `resolve_anchor`
-    (`analysis_mcp.runner.client`). `analysis_runner_timeout_s` bounds one
+    (`analysis_mcp.runner.legacy.client`). `analysis_runner_timeout_s` bounds one
     runner call; it sits above the runner's own 120 s run limit, so the
     runner's `timeout` refusal arrives first. `derived_read_timeout_s` bounds
     one read of a frame the runner stored (`read_derived_manifest`,
@@ -47,6 +47,12 @@ class Settings(FrameServiceSettings):
     (`common.service.caller.vouched_caller_headers`). dfo-apis counts an `ip:` or
     `user:` caller. A `conversation:` caller is logged as Studio and counted
     against this service's address. Unset or blank, no caller is sent.
+
+    `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
+    holding the `refresh` grant, the one the harness process presents to apis' refresh and
+    render routes. Every `/internal/` call carries it, the typed node read among them
+    (`common.apis.client.live_refresh_headers`). `api_readers.native` turns that read on, so
+    with it on an unset or blank value fails Settings construction, and so startup.
     """
 
     seed_fixture_frames: bool = False

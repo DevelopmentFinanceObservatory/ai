@@ -76,7 +76,7 @@
       {
         "kind": "dataset",
         "measure": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022",
-        "source_spec_id": "spec_856888809da766c19ebd844dfd9a654a",
+        "source_spec_id": "spec_d7a6e66d5e7dd32834d13314c43a23de",
         "source": "OECD DAC1",
         "id": "oda_saudi",
         "period": {

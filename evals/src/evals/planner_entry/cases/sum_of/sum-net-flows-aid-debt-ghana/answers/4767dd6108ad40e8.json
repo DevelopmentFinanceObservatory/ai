@@ -1,0 +1,68 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "DACOfficialDonors"
+          ],
+          "recipient": [
+            "country/GHA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_8b63fa62d2916443476e03538b685470",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_8b63fa62d2916443476e03538b685470/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_8b63fa62d2916443476e03538b685470 {\"body\":null}"
+}

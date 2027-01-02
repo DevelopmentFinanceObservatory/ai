@@ -12,6 +12,7 @@ from typing import Any, cast
 from harness.agents.host import switch_outcome
 from harness.agents.host.events import GraphEvent, PlannerStarted
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import switch as switch_module
@@ -303,6 +304,10 @@ async def _draft(
         # The card says which step stopped and why it needs approving again.
         notes.append(str(retry))
         ORCHESTRATOR_RETRY_NOTE_SLOT.write(ctx.state, None)
+    if pick is None:
+        # The user reads what the plan could not put in the prices they asked for before
+        # approving it. The row of a share on the card says its prices, and the answer why.
+        notes += prices_not_as_asked(cast(SessionState, ctx.state), planner_plan)
     return Next(
         "ok",
         plan_card(
@@ -365,13 +370,15 @@ def _refused_entry(
     if unreadable:
         lead = STALE_WHOLE_UNPLANNED_NOTE if stale_whole else UNREADABLE_PLAN_UNPLANNED_NOTE
         text = f"{lead} {text}".rstrip()
-    asks = refused.get("asks_planned")
+    asks, last = refused.get("asks_planned"), refused.get("last_refusal")
     return Next(
         "refused",
         {
             "text": text,
             "final": bool(refused.get("final")),
             "code": refused.get("code"),
+            **({"last_refusal": last} if isinstance(last, str) else {}),
+            **({"because": refused["because"]} if refused.get("because") else {}),
             **({"asks_planned": asks} if asks else {}),
         },
     )

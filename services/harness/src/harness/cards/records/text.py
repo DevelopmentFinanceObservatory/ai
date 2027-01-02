@@ -20,21 +20,25 @@ from data_mcp.search.scope import ScopeAxis
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from pydantic import Field, model_validator
 
-from harness.cards.plan_card import titles
-from harness.pipeline.contracts import reading_facts, series_description
+from harness.pipeline.contracts import SENTENCE_KEY, reading_facts
 from harness.pipeline.evidence.units import read_unit_currency
 from harness.pipeline.translation.discovery.pins import NARROWING_WARNING_CODES
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, inputs_of
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.model.text import cut_user_text
-from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
-from harness.plan.search.groups import block_concept_label
-from harness.plan.search.scope_choices import PartScope, ScopeChoice, ServedScope, block_dataset
+from harness.plan.search.alternatives import (
+    AxisAlternatives,
+    PartAlternatives,
+    answered_part,
+)
+from harness.plan.search.answer import named_facet
+from harness.plan.search.envelope import warning_code
+from harness.plan.search.scope_choices import ServedScope, block_dataset
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles
 from harness.plan.terms.records import (
     AmbiguousSourceReading,
-    PlaceLevel,
+    LeftOut,
     StatVarReading,
     StrictModel,
 )
@@ -83,27 +87,20 @@ class PlanPeriod(StrictModel):
 class AlignedBasis(StrictModel):
     """How a compile alignment moved inputs onto counts them, for the basis line.
 
-    `scope` is the compile's own scope (`SearchReading.scope` of its block),
-    and `name` the part's name in a basis line naming several parts
+    `scope_options` are the compile's scope alternatives (`SearchReading.scope_options`).
+    `name` is the part's name in a basis line naming several parts
     (`part_name`), read off the compile's block under the words of the
     stated input's reading (`aligned_basis`). `served` is how the plan's
     retrieval of the compile was counted, as a search reading's fetch keeps
-    it (`FetchReading.served`); `None` when no retrieval of it was recorded.
-    Only `basis_line` reads it: a later turn takes no block, pin or marks
-    from it.
+    it (`FetchReading.served`); `None` when no retrieval of it was recorded. Only `basis_line` reads it: a later turn takes no
+    block, pin or marks from it.
     """
 
     name: str
-    scope: PartScope
+    scope_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
     served: ServedScope | None = Field(default=None, exclude_if=lambda served: served is None)
-
-
-class RoleNarrowing(StrictModel):
-    """The level of place a filter keeps on one `role` of a source's rows,
-    in a decision option's words (`harness.cards.plan_card.titles.place_level_words`)."""
-
-    role: str
-    words: str
 
 
 class PlanStep(StrictModel):
@@ -145,25 +142,32 @@ class DepartureReading(StrictModel):
     text: str
 
 
+# Search's reason for a candidate that is one meaning of a name in the question.
+NAME_AMBIGUOUS = "name_ambiguous"
+
+
 class CandidateReading(StrictModel):
-    """One spec a `candidates` part offers."""
+    """One spec a `candidates` part offers. `reason` is Search's code for why it offers it, and
+    `warnings` are those about it alone: that its figures are withheld."""
 
     spec_id: str
     label: str
+    reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
+    warnings: tuple[WarningReading, ...] = Field(
+        default=(), exclude_if=lambda warnings: not warnings
+    )
 
 
 class SiblingReading(StrictModel):
-    """The reading that offered a reading's spec_id as another reading of its flow.
+    """The reading that offered a reading's spec_id as another count of its flow.
 
-    `spec_id` is the offering reading's own. `axis` is `what` for another
-    count (`SearchReading.alternatives`) and `unit` for the same count in
-    other prices (`SearchReading.other_prices`). `label` is the offer's own
-    label ("net disbursements", "constant prices"), `None` when the
-    stored reading carries no label.
+    `spec_id` is the offering reading's own. `axis` is `what`: the spec_id is one
+    of its other counts (`SearchReading.alternatives`). `label` is the offer's own
+    label ("net disbursements"), `None` when the stored reading carries no label.
     """
 
     spec_id: str
-    axis: Literal["what", "unit"]
+    axis: Literal["what"]
     label: str | None = None
 
 
@@ -189,23 +193,49 @@ class FetchReading(StrictModel):
     the figures served were counted, kept for a reading with scope choices
     whose retrieval stated it. `args` holds, for each distinct `fetch` of the
     reading that returned data, oldest first, the arguments that shaped its
-    frame (`scope`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
+    frame (`edit`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
     switched reading, or the other count it moves to, each of those ways
-    (`harness.graph.nodes.switch.apply_stored_choice`)."""
+    (`harness.graph.nodes.switch.apply_stored_choice`). `series_options` are the
+    scope alternatives of the series a price default served the newest fetch through
+    (`harness.turn.price_gate`), as its block states them in the unit the figures
+    are served in (`harness.plan.search.alternatives.settled_alternatives`), and name
+    no series; `None` for a fetch of the reading's own dataset."""
 
     summary: str | None = None
     refusal_code: str | None = None
     plan_step: bool = Field(default=False, exclude_if=lambda plan_step: not plan_step)
     served: ServedScope | None = Field(default=None, exclude_if=lambda served: served is None)
     args: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda args: not args)
+    series_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
+
+
+class HeldChoice(NamedTuple):
+    """One rule axis a reading's part was counted on (`SearchReading.held_choices`): `id` is
+    the choice's id (`"<base>:<axis>"`), which a chip names and a switch keeps, and
+    `alternatives` the options on the axis, the active one among them."""
+
+    id: str
+    alternatives: AxisAlternatives
+
+    @property
+    def axis(self) -> str:
+        return self.alternatives.axis
+
+    @property
+    def active(self) -> str | None:
+        """The id of the option the part is counted on; `None` when it lists none active."""
+        active = self.alternatives.active
+        return active.id if active is not None else None
 
 
 class SearchReading(StrictModel):
     """One search part as the turn read it.
 
     `text` is the part's variable text and `sentence` the resolved sentence
-    of a `definite` part. `separate` preserves the part's comparison intent
-    when search keeps it independent of other parts. `departures` are the ways search says the answer
+    of a `definite` part, or what a `candidates` part leaves open. `separate`
+    preserves the part's comparison intent when search keeps it independent of other parts. `departures` are the ways search says the answer
     differs from what was asked. `skills` are the ids of the skills the search
     result named. `coverage_kind` (`exact`, `breadth`, `bare`),
     `requested_window_kind` (`range`, `all`, `latest`), `roles` and
@@ -219,22 +249,22 @@ class SearchReading(StrictModel):
     (`origin`, `destination`) for a word that names a side of the flow
     alone (`harness.plan.terms.parties.open_party`). `refusal_code` is the
     reason code a `no_data` part gave, and `category` its category: `unresolved` when search
-    could not read the words, `absent` when it read them and found nothing.
+    could not read the words, `unread` when it ran out of time or could not read a source,
+    `withheld` when the figures are left out, `absent` when it read them and found nothing.
     `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
     search left unused. `fetch` is what a later `fetch` of `spec_id` returned.
-    `counted_as` is the measure the part's block names, `alternatives`
-    each other way of counting the flow it offers and `other_prices` the
-    same count in each other prices it offers, each with its spec_id
-    (`harness.pipeline.contracts.measure_choice`); all empty when it offers
+    `counted_as` is the measure the part's block names and `alternatives`
+    each other way of counting the flow it offers, each with its spec_id
+    (`harness.pipeline.contracts.measure_choice`); both empty when it offers
     none. `sibling_of` names the reading that offered this one's spec_id
-    among its `alternatives` or `other_prices`, set on the reading a `fetch`
+    among its `alternatives`, set on the reading a `fetch`
     of such a spec_id gains (`harness.tools.fetch`), whose
-    `counted_as` is then the count it reads: the offered count, or the
-    offering reading's own in other prices. `scope` is how search counted
-    the part (`harness.plan.search.scope_choices.PartScope`), its scope choices with
-    their options and the entries that settled them; `None` when the part's
-    block carries none. `planner_axes` are the scope axes the planner's own
+    `counted_as` is then the offered count. `scope_options` are the part's scope
+    alternatives, `None` when its block keeps no `/v2` part, and `choice_base` the
+    dataset their choice ids name (`held_choices`): the one a switch moved this
+    reading from, so a choice keeps its id through a switch; `None`
+    for a part no switch stored. `planner_axes` are the scope axes the planner's own
     words settled on the part (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`,
     copied from its block): their entries are the planner's.
     `entity_groups` are the named sets the part's places were asked for as
@@ -283,11 +313,11 @@ class SearchReading(StrictModel):
     fetch: FetchReading | None = None
     counted_as: str | None = None
     alternatives: tuple[CandidateReading, ...] = ()
-    other_prices: tuple[CandidateReading, ...] = Field(
-        default=(), exclude_if=lambda prices: not prices
-    )
     sibling_of: SiblingReading | None = Field(default=None, exclude_if=lambda link: link is None)
-    scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
+    scope_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
+    choice_base: str | None = Field(default=None, exclude_if=lambda base: base is None)
     planner_axes: tuple[ScopeAxis, ...] = Field(default=(), exclude_if=lambda axes: not axes)
     entity_groups: tuple[ResolvedGroup, ...] = Field(
         default=(), exclude_if=lambda groups: not groups
@@ -314,6 +344,25 @@ class SearchReading(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
+    def _stored_other_prices(cls, data: Any) -> Any:
+        """Drop a stored reading's `other_prices`, the same count in other prices
+        as another dataset, and a `sibling_of` on axis `unit`, the link of a
+        reading fetched as one of them: Search lists other prices on a part's unit
+        axis, and no reader reads either."""
+        if not isinstance(data, Mapping):
+            return data
+        link = data.get("sibling_of")
+        unit_link = isinstance(link, Mapping) and link.get("axis") == "unit"
+        if "other_prices" not in data and not unit_link:
+            return data
+        return {
+            key: value
+            for key, value in data.items()
+            if key != "other_prices" and not (key == "sibling_of" and unit_link)
+        }
+
+    @model_validator(mode="before")
+    @classmethod
     def _stored_share_over(cls, data: Any) -> Any:
         """Drop a stored `share_over`, a field of earlier readings. A
         conversation can be reopened at any time, and a reading that fails
@@ -323,14 +372,38 @@ class SearchReading(StrictModel):
         return {key: value for key, value in data.items() if key != "share_over"}
 
     @property
+    def held_choices(self) -> tuple[HeldChoice, ...]:
+        """The part's choices on each rule axis: each axis of `scope_options` under
+        `"<choice_base>:<axis>"`, the reading's own spec_id standing for an unset
+        `choice_base`. Empty for a reading holding none."""
+        if self.scope_options is None or self.spec_id is None:
+            return ()
+        base = self.choice_base or self.spec_id
+        return tuple(HeldChoice(f"{base}:{axis.axis}", axis) for axis in self.scope_options.axes)
+
+    @property
     def other_count_of(self) -> str | None:
         """The spec_id of the reading that offered this one as another count of
         its flow (`sibling_of` on axis `what`): search elected that reading's
         measure for the part, not this one's `counted_as`. `None` for any other
-        reading, a fetched price sibling included, whose count is the one search
-        elected."""
+        reading, whose count is the one search elected."""
         link = self.sibling_of
         return link.spec_id if link is not None and link.axis == "what" else None
+
+    @property
+    def users_choice(self) -> bool:
+        """Whether the part's candidates are the meanings of a name the user wrote, so which
+        one is meant is theirs to say."""
+        return self.status == "candidates" and any(
+            candidate.reason == NAME_AMBIGUOUS for candidate in self.candidates
+        )
+
+    def warnings_of(self, spec_id: str) -> tuple[WarningReading, ...]:
+        """The reading's warnings, and those of its candidate `spec_id`."""
+        return (
+            *self.warnings,
+            *(w for c in self.candidates if c.spec_id == spec_id for w in c.warnings),
+        )
 
     @classmethod
     def from_part(
@@ -341,16 +414,17 @@ class SearchReading(StrictModel):
         origin: Origin = "search",
         observed_at: datetime | None = None,
     ) -> SearchReading:
-        """Read one `_part_summary` entry.
+        """Read one part summary of a search digest
+        (`harness.pipeline.answer_digest.answer_digest`).
 
-        Besides the keys `_part_summary` writes, reads the keys
+        Besides the keys the summary holds, reads the keys
         `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
-        `open_roles` (`harness.tools.search`) when present, `scope`
-        among them, `planner_axes`, `entity_groups`,
-        `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
+        `open_roles` (`harness.tools.search`) when present, `scope_options` among
+        them, `planner_axes`, `entity_groups`, `entity_groups_unreadable` and
+        `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
-        `counted_as`, `alternatives` and
-        `other_prices` are `harness.pipeline.contracts.measure_choice`'s.
+        `counted_as` and `alternatives` are
+        `harness.pipeline.contracts.measure_choice`'s.
         """
         window = part.get("window")
         return cls(
@@ -358,22 +432,19 @@ class SearchReading(StrictModel):
             status=str(part.get("status") or "unsupported"),
             separate=part.get("separate") is True,
             spec_id=str_or_none(part.get("spec_id")),
-            sentence=str_or_none(part.get("resolved")),
-            warnings=tuple(
-                WarningReading(
-                    code=warning_code(warning),
-                    severity=str_or_none(warning.get("severity")),
-                    message=str_or_none(warning.get("message")),
-                )
-                for warning in part.get("warnings") or ()
-                if isinstance(warning, Mapping)
-            ),
+            sentence=str_or_none(part.get(SENTENCE_KEY)),
+            warnings=_warnings(part),
             departures=tuple(
                 DepartureReading.model_validate(departure)
                 for departure in part.get("departures") or ()
             ),
             candidates=tuple(
-                CandidateReading(spec_id=str(c["spec_id"]), label=str(c.get("label") or ""))
+                CandidateReading(
+                    spec_id=str(c["spec_id"]),
+                    label=str(c.get("label") or ""),
+                    reason=str_or_none(c.get("reason")),
+                    warnings=_warnings(c),
+                )
                 for c in part.get("candidates") or ()
                 if isinstance(c, Mapping) and c.get("spec_id")
             ),
@@ -412,8 +483,8 @@ class SearchReading(StrictModel):
             ),
             counted_as=str_or_none(part.get("counted_as")),
             alternatives=_offers(part.get("alternatives")),
-            other_prices=_offers(part.get("other_prices")),
-            scope=part.get("scope"),
+            scope_options=part.get("scope_options"),
+            choice_base=str_or_none(part.get("choice_base")),
             planner_axes=tuple(part.get("planner_axes") or ()),
             entity_groups=tuple(part.get("entity_groups") or ()),
             entity_groups_unreadable=part.get("entity_groups_unreadable") is True,
@@ -426,17 +497,17 @@ class SearchReading(StrictModel):
         self,
         result: Mapping[str, Any],
         *,
-        served: Mapping[str, Any] | None = None,
         args: Mapping[str, Any] | None = None,
+        series_options: PartAlternatives | None = None,
     ) -> SearchReading:
-        """This reading with the outcome of a `fetch` result for its spec_id,
-        and `served`, the retrieval's `harness.plan.search.scope_choices.served_facts`,
-        when the reading has scope choices. A fetch that returned data adds
-        `args`, the arguments that shaped it, to those of the reading's earlier
-        fetches (`FetchReading.args`) unless they hold the same; a refused one
-        keeps the earlier ones. Only a reading that offers chips keeps them,
+        """This reading with the outcome of a `fetch` result for its spec_id. A fetch
+        that returned data adds `args`, the arguments that shaped it, to those of the
+        reading's earlier fetches (`FetchReading.args`) unless they hold the same; a
+        refused one keeps the earlier ones. Only a reading that offers chips keeps them,
         since only its chips read them: one with scope choices, or one
-        offering other counts (`alternatives`)."""
+        offering other counts (`alternatives`). `series_options` are the scope
+        alternatives of the series a price default served data through
+        (`FetchReading.series_options`)."""
         held = self.fetch.args if self.fetch is not None else ()
         if result.get("code"):
             fetched = FetchReading(refusal_code=str(result["code"]), args=held)
@@ -444,26 +515,27 @@ class SearchReading(StrictModel):
             shaped = dict(args or {})
             fetched = FetchReading(
                 summary=str_or_none(result.get("summary")),
+                series_options=series_options,
                 args=(
                     held
-                    if (self.scope is None and not self.alternatives) or shaped in held
+                    if (not self.held_choices and not self.alternatives) or shaped in held
                     else (*held, shaped)
                 ),
             )
-        reading = self.model_copy(update={"fetch": fetched})
-        return reading.with_served(served) if served is not None else reading
+        return self.model_copy(update={"fetch": fetched})
 
-    def with_served(self, served: Mapping[str, Any]) -> SearchReading:
-        """This reading with `served`, a retrieval's
-        `harness.plan.search.scope_choices.served_facts`, kept on its fetch. A reading
-        no `fetch` reached gains a `plan_step` one. A reading with no scope
-        choices is returned as it is, since nothing reads the record without
-        them."""
-        if self.scope is None:
-            return self
-        fetched = self.fetch or FetchReading(plan_step=True)
-        record = ServedScope.of(served, scope=self.scope)
-        return self.model_copy(update={"fetch": fetched.model_copy(update={"served": record})})
+
+def _warnings(entry: Mapping[str, Any]) -> tuple[WarningReading, ...]:
+    """The warnings a part summary, or one of its candidates, holds."""
+    return tuple(
+        WarningReading(
+            code=warning_code(warning),
+            severity=str_or_none(warning.get("severity")),
+            message=str_or_none(warning.get("message")),
+        )
+        for warning in entry.get("warnings") or ()
+        if isinstance(warning, Mapping)
+    )
 
 
 def _offers(offers: Sequence[Any] | None) -> tuple[CandidateReading, ...]:
@@ -479,33 +551,26 @@ def measure_choice_text(
     counted_as: str,
     alternatives: Sequence[CandidateReading | MeasureAlternative],
     *,
-    other_prices: Sequence[CandidateReading] = (),
     cap: int | None = None,
 ) -> str:
-    """How a source is counted, each other count and each other prices, with its spec_id.
+    """How a source is counted and each other count, with its spec_id.
 
     For example "counted as gross disbursements; other counts: net
-    disbursements [spec_…]; other prices: constant prices [spec_…]", at
-    most `cap` characters when set. An offer past the cap is left out
-    whole, since a cut spec_id pins nothing, and so is every offer after it.
-    Empty when none is offered or none fits.
+    disbursements [spec_…]", at most `cap` characters when set. An offer past
+    the cap is left out whole, since a cut spec_id pins nothing, and so is every
+    offer after it. Empty when none is offered or none fits.
     """
     text = f"counted as {counted_as}"
-    offered = False
-    for lead, offers in (("other counts", alternatives), ("other prices", other_prices)):
-        listed: list[str] = []
-        for offer in offers:
-            entry = f"{offer.label} [{offer.spec_id}]"
-            section = f"; {lead}: " + ", ".join([*listed, entry])
-            if cap is not None and len(text) + len(section) > cap:
-                break
-            listed.append(entry)
-        if listed:
-            text += f"; {lead}: " + ", ".join(listed)
-            offered = True
-        if len(listed) < len(offers):
+    listed: list[str] = []
+    for offer in alternatives:
+        entry = f"{offer.label} [{offer.spec_id}]"
+        if (
+            cap is not None
+            and len(text) + len("; other counts: " + ", ".join([*listed, entry])) > cap
+        ):
             break
-    return text if offered else ""
+        listed.append(entry)
+    return f"{text}; other counts: " + ", ".join(listed) if listed else ""
 
 
 # What marks a search part as a loose match: its departure saying the answer
@@ -514,7 +579,6 @@ def measure_choice_text(
 # 4.8% when it did not.
 CLOSEST_MATCH = "closest_match"
 # What a loose match whose scope is the one place `Earth` lacks.
-_WORLDWIDE = "a worldwide total with no breakdown by country"
 
 
 def loose_match_notes(
@@ -522,6 +586,8 @@ def loose_match_notes(
     *,
     specs: Mapping[str, Mapping[str, Any]],
     plans: Sequence[Mapping[str, Any]],
+    drawn: Collection[str] | None = None,
+    charted: Sequence[Mapping[str, Any]] = (),
 ) -> list[str]:
     """One sentence for each spec_id the turn used as a loose match, on what its series covers and lacks.
 
@@ -530,36 +596,59 @@ def loose_match_notes(
     (`PlanSource.aligned_from`) included: the looseness is the Search's that
     answered the user's words with that pin, and the compile moved only the
     input's basis or provider. The sentence
-    names what was asked and the series' heading and byline
-    (`harness.pipeline.contracts.series_description` of its block in `specs`,
-    the reading's resolved sentence when the block is missing), then what
-    the series lacks, read from its block:
+    names what was asked and the reading's resolved sentence, then what the
+    series lacks, read from its block: "no donor or recipient detail" when the
+    search part asked for a flow party (`SearchReading.asked_roles`), the series
+    measures money, and neither flow side is one of its entity roles or open axes.
+    The clause names the two parties of each kind of flow asked about, so a creditor
+    asked gives "no creditor or debtor detail". A block measures money when the unit
+    the `/v2` part it keeps names (`harness.plan.search.answer.named_facet`) names a
+    currency (`harness.pipeline.evidence.units.read_unit_currency`).
 
-    - "a worldwide total with no breakdown by country" when the block's
-      scope (`resolved.scope.members`) is the one place `Earth`;
-    - "no donor or recipient detail" when the search part asked for a flow
-      party (`SearchReading.asked_roles`), the series measures money, and
-      neither flow side is one of its entity roles or open axes. The clause
-      names the two parties of each kind of flow asked about, so a creditor
-      asked gives "no creditor or debtor detail". A block
-      measures money when its unit (`resolved.facets.unit`) names a
-      currency (`harness.pipeline.evidence.units.read_unit_currency`) or its provenance
-      (`resolved.facets.provenance`) states account `provider`
-      (`harness.plan.search.envelope.PROVIDER_ACCOUNT`).
+    A reading with no block gets no clause.
 
-    A reading with no block gets neither clause.
+    Where `drawn` is given, a part no card draws keeps its note where the reply may speak
+    of its data. A fetch hands the model no figure; `make_charts` alone does. So a part
+    keeps its note once a chart of it was asked for, whether that card was taken off or
+    refused, and a part only fetched has none. A plan's parts keep theirs, since the reply
+    answers every ask of the plan.
 
     Args:
         readings: The turn's search readings, as `SearchReading` JSON.
         specs: The spec blocks the turn's searches returned, by spec_id.
         plans: The turn's plan records, as `PlanRecord` JSON.
+        drawn: The datasets the turn's cards draw (`drawn_datasets`).
+        charted: The charts the turn asked for (`TurnDraft.charted`).
     """
+    statable: set[str] | None = None
+    if drawn is not None:
+        asked = {spec_id for chart in charted for spec_id in chart[TURN_CARD_READS]}
+        statable = {*drawn, *asked, *_planned(plans, stated=True)}
     notes: dict[str, str] = {}
     for reading in used_readings(readings, plans=plans, stated=True):
         assert reading.spec_id is not None
+        if statable is not None and reading.spec_id not in statable:
+            continue
         if reading.spec_id not in notes and _loose(reading):
             notes[reading.spec_id] = _loose_match_note(reading, specs.get(reading.spec_id))
     return list(notes.values())
+
+
+def _planned(plans: Sequence[Mapping[str, Any]], *, stated: bool) -> set[str]:
+    """The spec_ids `plans` name as a source, as `used_readings` reads them."""
+    return {
+        spec_id
+        for plan in plans
+        for source in plan.get("sources") or ()
+        if isinstance(source, Mapping)
+        for spec_id in (
+            source.get("spec_id"),
+            source.get("windowed_from"),
+            source.get("series_of"),
+            *(source.get("aligned_from") or () if stated else ()),
+        )
+        if spec_id is not None
+    }
 
 
 def used_readings(
@@ -572,7 +661,8 @@ def used_readings(
 
     The turn used a part when a fetch of its spec_id returned data, or a
     plan record names it as a source, directly or as the spec_id a windowed
-    copy was copied from (`PlanSource.windowed_from`), and, when `stated`,
+    copy was copied from (`PlanSource.windowed_from`) or whose part a series in the
+    part's unit serves (`PlanSource.series_of`), and, when `stated`,
     as a pin alignment moved onto a compile (`PlanSource.aligned_from`).
 
     Args:
@@ -580,18 +670,7 @@ def used_readings(
         plans: The turn's plan records, as `PlanRecord` JSON.
         stated: Whether the stated pins of aligned inputs count as used.
     """
-    planned = {
-        spec_id
-        for plan in plans
-        for source in plan.get("sources") or ()
-        if isinstance(source, Mapping)
-        for spec_id in (
-            source.get("spec_id"),
-            source.get("windowed_from"),
-            *(source.get("aligned_from") or () if stated else ()),
-        )
-        if spec_id is not None
-    }
+    planned = _planned(plans, stated=stated)
     return [
         reading
         for reading in (SearchReading.model_validate(r) for r in readings)
@@ -609,12 +688,7 @@ def _loose(reading: SearchReading) -> bool:
 
 def _loose_match_note(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     asked = f" to {quoted_value(reading.text, cap=False)}" if reading.text else ""
-    described = series_description(block) if block else None
-    if described is not None:
-        heading, byline = described
-        series = f"{heading} ({', '.join(byline)})" if byline else heading
-    else:
-        series = (reading.sentence or "").strip().removesuffix(".")
+    series = (reading.sentence or "").strip().removesuffix(".")
     lead = f"The closest series{asked} is a loose match"
     lacks = _lacks(reading, block) if block else ""
     return f"{lead}: {series}{lacks}." if series else f"{lead}{lacks}."
@@ -629,76 +703,72 @@ _FLOW_PARTIES: dict[str, tuple[str, str]] = {
 
 def _lacks(reading: SearchReading, block: Mapping[str, Any]) -> str:
     """The clause `loose_match_notes` closes a note with, on what the series lacks."""
-    worldwide = _worldwide(block)
     sides = set(reading.roles) | {axis.column for axis in reading.open_axes}
     parties = list(
         dict.fromkeys(word for role in reading.asked_roles for word in _FLOW_PARTIES.get(role, ()))
     )
     no_parties = bool(parties) and _measures_money(block) and not sides & FLOW_ROLE_COLUMNS.keys()
     detail = f"no {joined(parties, conjunction='or')} detail"
-    if worldwide and no_parties:
-        return f", {_WORLDWIDE} and {detail}"
-    if worldwide:
-        return f", {_WORLDWIDE}"
     return f", with {detail}" if no_parties else ""
 
 
-def _worldwide(block: Mapping[str, Any]) -> bool:
-    """Whether a spec block's scope is the one place `Earth`."""
-    members = ((block.get("resolved") or {}).get("scope") or {}).get("members") or ()
-    return (
-        len(members) == 1 and isinstance(members[0], Mapping) and members[0].get("ref") == "Earth"
-    )
-
-
 def _measures_money(block: Mapping[str, Any]) -> bool:
-    """Whether a spec block's unit names a currency or its dataset is a table of a provider's flows."""
-    facets = (block.get("resolved") or {}).get("facets") or {}
-    unit = facets.get("unit") or {}
-    ref, label = unit.get("ref"), unit.get("label")
-    currency = read_unit_currency(
-        ref if isinstance(ref, str) else None, label if isinstance(label, str) else None
-    )
-    return (
-        currency is not None or (facets.get("provenance") or {}).get("account") == PROVIDER_ACCOUNT
-    )
+    """Whether the unit the `/v2` part a spec block keeps names names a currency."""
+    part = answered_part(block)
+    unit = named_facet(part, "unit") if part is not None else None
+    return unit is not None and read_unit_currency(unit["ref"], unit["label"]) is not None
 
 
-def aligned_basis(
-    block: Mapping[str, Any], *, words: str | None, served: Mapping[str, Any] | None
-) -> AlignedBasis | None:
+def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasis | None:
     """How the compile `block` counts the inputs alignment moved onto it, as
     a reading of it under `words`, the stated input's, would read: its scope
-    and its name (`part_name`), with `served`, the plan's retrieval of it as
-    `harness.plan.search.scope_choices.served_facts` reads it, when one was recorded.
-    `None` when the block carries no scope choices."""
+    alternatives and its name (`part_name`). `None` when the block keeps no `/v2` part."""
     reading = SearchReading.from_part(
         {"variable": words, "status": "definite", **reading_facts(block)}
     )
-    if reading.scope is None:
+    if reading.scope_options is None:
         return None
-    return AlignedBasis(
-        name=part_name(reading, block),
-        scope=reading.scope,
-        served=ServedScope.of(served, scope=reading.scope) if served is not None else None,
-    )
+    return AlignedBasis(name=part_name(reading, block), scope_options=reading.scope_options)
+
+
+def left_out_of_all(reads: Sequence[Sequence[LeftOut]]) -> tuple[LeftOut, ...]:
+    """What every one of `reads` leaves out, as the first names it. Two name one thing when
+    they hold the same graph node or the same words."""
+    first, *others = reads or ((),)
+
+    def among(one: LeftOut, read: Sequence[LeftOut]) -> bool:
+        return any(
+            one.name.casefold() == other.name.casefold()
+            or (one.dcid is not None and one.dcid == other.dcid)
+            for other in read
+        )
+
+    return tuple(dict.fromkeys(one for one in first if all(among(one, read) for read in others)))
 
 
 def aligned_bases(
-    plans: Sequence[Mapping[str, Any]], *, read: Collection[str | None]
-) -> list[AlignedBasis]:
+    plans: Sequence[Mapping[str, Any]],
+    *,
+    read: Collection[str | None],
+    drawn: Collection[str] | None = None,
+) -> dict[str, AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
-    `read` names, the newest plan's for each, in the order the plans first
-    name them. A windowed copy of a compile is that compile."""
+    `read` names, by the compile's spec_id, the newest plan's for each, in the order
+    the plans first name them, and only those `drawn` names where it is given. A windowed
+    copy of a compile is that compile."""
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():
             if not isinstance(source, Mapping) or not source.get("aligned_basis"):
                 continue
-            compiled = str(source.get("windowed_from") or source["spec_id"])
+            if drawn is not None and source["spec_id"] not in drawn:
+                continue
+            compiled = str(
+                source.get("windowed_from") or source.get("series_of") or source["spec_id"]
+            )
             if compiled not in read and source["spec_id"] not in read:
                 bases[compiled] = AlignedBasis.model_validate(source["aligned_basis"])
-    return list(bases.values())
+    return bases
 
 
 # How the basis line opens and joins one part's clauses.
@@ -715,6 +785,38 @@ CLAUSE_JOIN = " · "
 TURN_CARD_RUNS = "runs"
 TURN_CARD_PROJECTED = "projected"
 TURN_CARD_SPECS = "specs"
+# The key of a `turn.components` entry listing the datasets the card draws, each by the
+# spec_id a fetch or a plan's record names it by (`harness.turn.conversation.digest.card_reads`).
+TURN_CARD_READS = "reads"
+# The key of a `turn.components` entry naming the plan step whose frame the card draws: the
+# plan's revision and the step's id (`harness.turn.slots.frames.PlanStepRef`).
+TURN_CARD_STEP = "plan_step"
+
+
+def drawn_datasets(
+    cards: Sequence[Mapping[str, Any]],
+    readings: Sequence[Mapping[str, Any]],
+    *,
+    plans: Sequence[Mapping[str, Any]],
+) -> frozenset[str] | None:
+    """The spec_ids `cards` draw (`TURN_CARD_READS`): each dataset read, and for a plan's
+    source the part it was read for (`PlanSource.windowed_from`, `PlanSource.series_of`).
+    `None` when there is no card, or one of them reads a dataset neither `readings` nor
+    `plans` name, whose part is then unknown."""
+    parts: dict[str, set[str]] = {
+        str(reading["spec_id"]): set() for reading in readings if reading.get("spec_id")
+    }
+    for plan in plans:
+        for source in plan.get("sources") or ():
+            read_for = (source.get("windowed_from"), source.get("series_of"))
+            parts.setdefault(source["spec_id"], set()).update(p for p in read_for if p)
+    drawn: set[str] = set()
+    for card in cards:
+        reads = card.get(TURN_CARD_READS) or ()
+        if not reads or any(spec_id not in parts for spec_id in reads):
+            return None
+        drawn.update(reads, *(parts[spec_id] for spec_id in reads))
+    return frozenset(drawn) if cards else None
 
 
 def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool) -> str | None:
@@ -818,51 +920,17 @@ def _card_runs(card: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _block_name(block: Mapping[str, Any] | None) -> str | None:
-    """What `block` counts, as Search labels it (`_served_name`), else its
-    measure label, else the name of the dataset it counts from; `None` when
-    it states none of them."""
-    measure = ((block or {}).get("resolved") or {}).get("measure_label")
-    return (
-        _served_name(block)
-        or (measure if isinstance(measure, str) and measure else None)
-        or block_dataset(block).name
-    )
+    """The name of the dataset `block` counts from; `None` when it states none."""
+    return block_dataset(block).name
 
 
 def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     """The part's name, for a basis line naming several parts and for a
-    sentence naming a requirement that pins it (`harness.agents.host.adapter`).
-
-    The part's own words, quoted, while they describe the pin it was served
-    from. They do not once the pin was compiled again from one of its scope
-    choices, by a switch on the plan card (`harness.graph.nodes.switch`) or onto
-    its calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`), each an
-    explicit entry from a choice (`ChoiceOrigin`): the reading keeps the
-    words written for the pin it replaced. Nor do they when an option they
-    stated is not the one the part's choice on that axis holds. Then the
-    part is named by Search's label for its block (`_served_name`), unquoted,
-    or by Search's sentence for the pin when the block yields no label.
-
-    A part with no scope choices keeps its own words. A part with no words
-    of its own, or none left to name it by, is named
-    by what its block measures (`_served_name`, else `measure_label`), else
-    by the title of the dataset it counts from, else "these figures".
-    """
+    sentence naming a requirement that pins it (`harness.agents.host.adapter`):
+    the part's own words, quoted, else Search's sentence for it. A part with
+    neither is named by the title of the dataset it counts from, else "these
+    figures"."""
     words = reading.text or reading.sentence
-    scope = reading.scope
-    if scope is None:
-        return quoted_value(words, cap=False) if words else _unworded_name(block)
-    active = {choice.axis: choice.active for choice in scope.choices}
-    stated = [*scope.entries, *(dropped.entry for dropped in scope.dropped_entries)]
-    repinned = any(
-        entry.provenance == "explicit" and entry.origin.kind == "choice" for entry in scope.entries
-    )
-    contradicted = any(
-        entry.origin.kind == "text" and active.get(entry.axis) != entry.option_id
-        for entry in stated
-    )
-    if repinned or contradicted:
-        return _served_name(block) or reading.sentence or _unworded_name(block)
     return quoted_value(words, cap=False) if words else _unworded_name(block)
 
 
@@ -870,40 +938,6 @@ def _unworded_name(block: Mapping[str, Any] | None) -> str:
     """A part's name with none of its own words: what `block` counts
     (`_block_name`), else "these figures"."""
     return _block_name(block) or "these figures"
-
-
-def _served_name(block: Mapping[str, Any] | None) -> str | None:
-    """Search's name for what `block` counts: `resolved.concept_label`, which
-    states no basis, since the basis line states the measure as a clause, else
-    `resolved.shape.label`, the `measure` the search digest shows the model
-    (`data_mcp.search.digest`), as Search composed it. `None` when the block states
-    neither.
-    """
-    concept = block_concept_label(block)
-    if concept:
-        return concept
-    resolved = (block or {}).get("resolved") or {}
-    label = (resolved.get("shape") or {}).get("label")
-    return label if isinstance(label, str) and label else None
-
-
-def newest_narrowings(
-    plans: Sequence[Mapping[str, Any]],
-) -> dict[str, tuple[RoleNarrowing, ...]]:
-    """What the newest of `plans` keeps by filter on each role of each
-    source's rows (`PlanSource.narrowed`), by the source's spec_id and the
-    spec_id a windowed copy was copied from."""
-    if not plans:
-        return {}
-    narrowed: dict[str, tuple[RoleNarrowing, ...]] = {}
-    for source in plans[-1].get("sources") or ():
-        if not isinstance(source, Mapping) or not source.get("narrowed"):
-            continue
-        kept = tuple(RoleNarrowing.model_validate(n) for n in source["narrowed"])
-        for spec_id in (source.get("spec_id"), source.get("windowed_from")):
-            if spec_id is not None:
-                narrowed[str(spec_id)] = kept
-    return narrowed
 
 
 class RenderedReadings(NamedTuple):
@@ -927,13 +961,13 @@ def render_readings(
 ) -> RenderedReadings:
     """Number `readings` oldest first, as text of at most `budget` characters.
 
-    Every warning code shows once per reading, one under which a pin of the
-    reading's source answers a narrower question (`NARROWING_WARNING_CODES`)
-    marked `!`. The skills every reading named
-    close the text, once each, those in `skills_read` marked `*`.
+    Every warning code of a reading shows once, and every code of a candidate beside that
+    candidate, or on the first line of a folded reading. A code under which a pin of the
+    source answers a narrower question (`NARROWING_WARNING_CODES`) is marked `!`. The
+    skills every reading named close the text, once each, those in `skills_read` marked `*`.
 
     Levels, tried in order until one fits: everything, then sentences cut to
-    160 characters and candidate and scope option labels to 60, then
+    160 characters and candidate labels to 60, then
     sentences and labels dropped, then the oldest readings folded one at a
     time to their first line and whether a fetch ran, then the oldest
     readings dropped one at a time with a count of how many. The last level's text is cut to `budget`
@@ -942,8 +976,7 @@ def render_readings(
     `spec_ids` holds each reading's own spec_id and, unless the reading is
     folded, each of its candidates', for every reading the text shows.
     `other_counts` holds the spec_id of each other count an unfolded
-    reading names. A folded reading drops its measure choice and its scope
-    choices, each otherwise one line (`_scope_text`).
+    reading names. A folded reading drops its measure choice, otherwise one line.
     """
     rendered = RenderedReadings("", ())
     for detail in range(3):
@@ -994,7 +1027,8 @@ def _ledger(
 
 
 def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: bool) -> list[str]:
-    status = f"no data: {reading.refusal_code}" if reading.refusal_code else reading.status
+    outcome = {"unread": "not read", "withheld": "withheld"}.get(reading.category or "", "no data")
+    status = f"{outcome}: {reading.refusal_code}" if reading.refusal_code else reading.status
     if reading.category:
         status += f" ({reading.category})"
     head = (
@@ -1006,8 +1040,11 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         head += f" {reading.spec_id}"
     if reading.origin != "search":
         head += f" (from {reading.origin})"
-    codes = _warning_codes(reading)
+    codes = _warning_codes(reading.warnings)
     if folded:
+        codes = _warning_codes(
+            [*reading.warnings, *(w for c in reading.candidates for w in c.warnings)]
+        )
         if reading.fetch is not None and not reading.fetch.plan_step:
             head += "; fetch refused" if reading.fetch.refusal_code else "; fetched"
         if refusal := _refusal_context(reading, detail=3):
@@ -1021,11 +1058,15 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         lines.append(f"   {refusal}")
     for candidate in reading.candidates:
         label = "" if detail == 2 else f" {cut(candidate.label, _LABEL_CUT if detail else None)}"
-        lines.append(f"   candidate {candidate.spec_id}{label}")
+        warned = _warning_codes(candidate.warnings)
+        lines.append(
+            f"   candidate {candidate.spec_id}{label}" + (f"; warnings: {warned}" if warned else "")
+        )
     for group in reading.ambiguous_sources:
         lines.append(f"   source {group.text!r} could mean:")
         lines.extend(
-            f"   {candidate.label} [{candidate.ref}] ({candidate.kind})"
+            f"   {candidate.label} [{candidate.ref}]"
+            + (f" ({candidate.kind})" if candidate.kind else "")
             for candidate in group.candidates
         )
     facts = _reading_facts(reading)
@@ -1035,8 +1076,6 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         lines.append(f"   {choice}")
     if sibling := _sibling_text(reading):
         lines.append(f"   {sibling}")
-    if reading.scope is not None:
-        lines.extend(f"   {_scope_text(choice, detail=detail)}" for choice in reading.scope.choices)
     if codes:
         lines.append(f"   warnings: {codes}")
     if reading.fetch is not None and not reading.fetch.plan_step:
@@ -1050,51 +1089,19 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
 def _measure_choice(reading: SearchReading) -> str:
     if reading.counted_as is None:
         return ""
-    return measure_choice_text(
-        reading.counted_as, reading.alternatives, other_prices=reading.other_prices
-    )
-
-
-def _scope_text(choice: ScopeChoice, *, detail: int) -> str:
-    """One scope choice: its axis, active option, what settled it and how many
-    other options could be served.
-
-    "scope region: region:members_and_residuals Africa incl. regional buckets
-    (default; 1 of 1 other options available)". The label is cut to 60
-    characters at detail 1 and dropped at detail 2. A partial option, served
-    for some of the years asked, is counted apart.
-    """
-    active = choice.active_option
-    label = (
-        ""
-        if active is None or detail == 2
-        else f" {cut(active.label, _LABEL_CUT if detail else None)}"
-    )
-    others = [
-        option.availability.status for option in choice.options if option.option_id != choice.active
-    ]
-    served = f"{others.count('available')} of {len(others)} other options available"
-    if partial := others.count("partial"):
-        served += f", {partial} partial"
-    return f"scope {choice.axis}: {choice.active}{label} ({choice.provenance}; {served})"
+    return measure_choice_text(reading.counted_as, reading.alternatives)
 
 
 def _sibling_text(reading: SearchReading) -> str:
-    """What a fetched sibling reads and the reading that offered it.
-
-    "counted as net disbursements, another count of spec_…" on axis
-    `what`; "counted as gross disbursements in constant prices, other prices
-    of spec_…" on axis `unit`. Empty for a reading no other offered.
+    """What a fetched other count reads and the reading that offered it:
+    "counted as net disbursements, another count of spec_…". Empty for a reading
+    no other offered.
     """
     link = reading.sibling_of
     if link is None:
         return ""
-    if link.axis == "what":
-        measure = f"counted as {reading.counted_as}, " if reading.counted_as else ""
-        return f"{measure}another count of {link.spec_id}"
-    prices = f" in {link.label}" if link.label else ""
-    measure = f"counted as {reading.counted_as}{prices}, " if reading.counted_as else ""
-    return f"{measure}other prices of {link.spec_id}"
+    measure = f"counted as {reading.counted_as}, " if reading.counted_as else ""
+    return f"{measure}another count of {link.spec_id}"
 
 
 def _reading_facts(reading: SearchReading) -> str:
@@ -1141,10 +1148,10 @@ def _refusal_context(reading: SearchReading, *, detail: int) -> str:
     return "; ".join(facts)
 
 
-def _warning_codes(reading: SearchReading) -> str:
-    """The codes of `reading`'s warnings a model reads (`common.mcp.warning_audience`),
+def _warning_codes(warnings: Sequence[WarningReading]) -> str:
+    """The codes of the `warnings` a model reads (`common.mcp.warning_audience`),
     once each, a narrowing code marked `!`."""
-    codes = dict.fromkeys(warning.code for warning in for_model(reading.warnings))
+    codes = dict.fromkeys(warning.code for warning in for_model(warnings))
     return ", ".join(("!" if code in NARROWING_WARNING_CODES else "") + code for code in codes)
 
 
@@ -1175,41 +1182,6 @@ def periods(plan: Plan) -> tuple[PlanPeriod, ...]:
         )
         for (start, end, slot), ids in grouped.items()
     )
-
-
-def narrowed(plan: Plan, spec_id: str) -> tuple[RoleNarrowing, ...]:
-    """The level each filter of compiled `plan` reading the rows retrieved
-    from `spec_id`, directly or through other steps, keeps on a role, the
-    first filter's words for each role. A level keeps a class of party
-    ("only donor countries"), which can stand in for a class the user stated;
-    a list of names (`EntityIn`) applies no class, so it is not one."""
-    assert plan.workflow is not None
-    retrieved = {b.requirement_id for b in plan.workflow.evidence_bindings if b.spec_id == spec_id}
-    kept: dict[str, str] = {}
-    for requirement in plan.evidence_requirements:
-        if not isinstance(requirement, FilterRequirement) or not _reads(
-            requirement, retrieved, plan
-        ):
-            continue
-        for predicate in requirement.predicates:
-            if isinstance(predicate, PlaceLevel) and predicate.role is not None:
-                kept.setdefault(
-                    predicate.role,
-                    titles.place_level_words(predicate.level, role=predicate.role),
-                )
-    return tuple(RoleNarrowing(role=role, words=words) for role, words in kept.items())
-
-
-def _reads(requirement: FilterRequirement, retrieved: Collection[str], plan: Plan) -> bool:
-    """Whether `requirement` reads the result of a requirement in `retrieved`,
-    directly or through the steps between them."""
-    pending = list(inputs_of(requirement))
-    while pending:
-        upstream = pending.pop()
-        if upstream in retrieved:
-            return True
-        pending.extend(inputs_of(plan.requirement(upstream)))
-    return False
 
 
 def period_basis(period: PlanPeriod) -> str:

@@ -60,10 +60,13 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     # tool always requests Parquet rendering, so this code is reachable on
     # every call.
     "parquet_size_bound": ToolErrorCode.OVER_CEILING,
+    # `/v2`'s code for a version past dfo-apis' row ceiling (422, action `fix`).
+    "too_many_rows": ToolErrorCode.OVER_CEILING,
     "capability_unavailable": ToolErrorCode.CAPABILITY_UNAVAILABLE,
     "upstream_version_changed": ToolErrorCode.UPSTREAM_VERSION_CHANGED,
     "upstream_error": ToolErrorCode.UPSTREAM_ERROR,
     "service_unavailable": ToolErrorCode.SERVICE_UNAVAILABLE,
+    "allowance_exhausted": ToolErrorCode.ALLOWANCE_EXHAUSTED,
     "request_invalid": ToolErrorCode.REQUEST_INVALID,
     # `invalid_role_ref`/`role_incompatible` (both 422, `mint.py`) fire when a
     # caller names a scope role a definition doesn't accept — the single most
@@ -96,9 +99,13 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     # `RollupNotSummableError` (`datasets_api/doors/mint_errors.py`, 422): a
     # `get_data(stat_vars="sum")` mint over StatVars that do not add into one total.
     "rollup_not_summable": ToolErrorCode.ROLLUP_NOT_SUMMABLE,
-    # Search's `dataset_resubmit` (422, `resolve_definition`): the posted identity
-    # holds open a role the elected StatVars do not declare.
+    # dfo-apis' answer and dataset routes (422, `search`, `resolve_definition`): the
+    # definition holds open a role the elected StatVars do not declare.
     "open_role_unavailable": ToolErrorCode.OPEN_ROLE_UNAVAILABLE,
+    # A 410 of every `/v2` route that reads a version: its data were withdrawn, with no
+    # version in its place or a corrected one. No service failed.
+    "version_withdrawn": ToolErrorCode.VERSION_WITHDRAWN,
+    "version_replaced": ToolErrorCode.SNAPSHOT_REVOKED,
 }
 
 
@@ -180,20 +187,13 @@ _UPSTREAM_INPUT_POINTER_PREFIX = "/input/"
 # The `get_data` argument behind each mint option a caller can move. `stat_vars="sum"`
 # writes a fixed `groupby`, so only a `breakdown` can make one invalid. The other
 # options are values the tool writes itself and name no argument.
-_GET_DATA_OPTION_ARGUMENTS = {
-    "groupby": "breakdown",
-    "columns": "without_party_totals",
-    "without_party_totals": "without_party_totals",
-}
+_GET_DATA_OPTION_ARGUMENTS = {"groupby": "breakdown"}
 
 
 def argument_pointer(pointer: str, *, tool: str) -> str | None:
     """Upstream `pointer` as a pointer into `tool`'s own arguments, or `None` when
-    it names none of them. The export body's `frame` is `export_data`'s `frame_ref`.
-    A mint's `options` are `get_data`'s arguments by other names, and its
+    it names none of them. A mint's `options` are `get_data`'s arguments by other names, and its
     `definition` sidecar is what the caller's `spec_id` stands for."""
-    if tool == "export_data" and (pointer == "/frame" or pointer.startswith("/frame/")):
-        return "/frame_ref" + pointer.removeprefix("/frame")
     if tool == "get_data" and pointer.startswith("/options/"):
         argument = _GET_DATA_OPTION_ARGUMENTS.get(pointer.split("/")[2])
         return None if argument is None else f"/{argument}"
@@ -307,13 +307,18 @@ def refusal_cause(exc: UpstreamError) -> str | None:
     return code
 
 
-def ref_alternatives(raw: object) -> list[dict[str, str]]:
-    """A problem document's `alternatives` extension as `{ref, label}` pairs, each one
-    stating both as strings; the others are left out."""
-    pairs: list[dict[str, str]] = []
+def ref_alternatives(raw: object) -> list[dict[str, Any]]:
+    """A problem document's `alternatives` extension: a v1 alternative as its `{ref,
+    label}` pair, each stating both as strings, and a `/v2` alternative, a `label` beside
+    its ready `edit` or `ask`, whole. The others are left out."""
+    pairs: list[dict[str, Any]] = []
     for item in raw if isinstance(raw, list) else ():
         fields = dict(item) if isinstance(item, Mapping) else {}
         ref, label = fields.get("ref"), fields.get("label")
         if isinstance(ref, str) and isinstance(label, str):
             pairs.append({"ref": ref, "label": label})
+        elif isinstance(label, str) and any(
+            isinstance(fields.get(request), Mapping) for request in ("edit", "ask")
+        ):
+            pairs.append(fields)
     return pairs

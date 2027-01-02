@@ -43,7 +43,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.upstream.nodes import described_variable_text
 from harness.agents.planner.translate.core import build_translator_core
 from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.translation.mechanical import TranslatorCore
@@ -310,8 +309,6 @@ async def test_the_stubs_describe_answers_the_node_envelope_the_harness_reads() 
     assert not answer.is_error
     stat_var, country = (answer.structured_content or {})["nodes"]
     assert (stat_var["kind"], country["kind"]) == ("stat_var", "country")
-    assert described_variable_text(stat_var) == "DebtServicePaid, as the graph defines it."
-    assert described_variable_text(country) is None
 
     spec = await surface.call_tool(op=describe, arguments={"ids": [f"spec_{'d' * 32}"]})
     assert spec.is_error

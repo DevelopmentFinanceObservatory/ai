@@ -24,14 +24,12 @@ from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import EntityRank, RankFacts
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, DIGEST_LISTS_META_KEY
-from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
-from data_mcp.get_data.statistics_digest import compose_get_data_digest
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
 from harness.agents.host.surface import digest_lists_meta
 from harness.cards.plan_card.display import card_rows
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.graph.nodes import plan_done as plan_done_module
@@ -41,13 +39,13 @@ from harness.graph.nodes.plan_done import (
     StepSummary,
     StoppedStep,
     _ask_status,
+    _ending_stop,
     _partial_result,
     _retry_note,
     _stop_causes,
     _stopped_asks,
 )
 from harness.pipeline.execution import classify as classify_module
-from harness.pipeline.execution.artifacts import declared_list_lines
 from harness.pipeline.execution.ledger import (
     Attempt,
     InMemoryRunLedger,
@@ -56,6 +54,7 @@ from harness.pipeline.execution.ledger import (
     RunStatus,
     idempotency_key,
 )
+from harness.pipeline.execution.outcomes import StepRecord
 from harness.pipeline.surface.context import current_conversation_key, ledger_conversation_id
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.model.asks import AskBreakdown
@@ -63,6 +62,7 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import ASKS_SLOT
+from harness.tools.texts import ASK_AGAIN
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
@@ -493,6 +493,7 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     [
         ("capability_unavailable", False),
         ("member_not_resolvable", True),
+        ("derived_dataset_unavailable", True),
         ("place_levels_mixed", False),
         ("internal_error", False),
     ],
@@ -528,7 +529,7 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
     system's fault, whatever its own class says, and offers no second plan."""
     models = _planned("It could not be computed.")
     advice = "Ask about one sector."
-    surface = RefusingGetDataSurface("composed_unit_sum_unsupported", {"remedy": advice})
+    surface = RefusingGetDataSurface("operation_uncovered", {"remedy": advice})
     driver = _driver(pg_engine, models, tool_surface=surface)
 
     ran = await approve_turn(driver, _QUESTION)
@@ -537,7 +538,7 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
     assert not ran.cursor.state[ORCHESTRATOR_CALLS_KEY].get("plan_given_back")
     after_plan = agent_read(models.orchestrator.requests[-1])
     assert failure_sentence("internal_error") in after_plan
-    assert failure_sentence("composed_unit_sum_unsupported") not in after_plan
+    assert failure_sentence("operation_uncovered") not in after_plan
     # The tool's remedy is for a question at fault, and none is.
     assert advice not in after_plan
 
@@ -548,7 +549,8 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
         ("member_not_resolvable", {}),
         # The user is told data-mcp's remedy only once no new plan is left.
         ("member_not_resolvable", {"remedy": "Ask about one sector."}),
-        # Another facet is a plan the model can draft.
+        # Another facet, or an average in place of a sum of rates, is a plan the model can draft.
+        ("composed_unit_sum_unsupported", {}),
         ("facet_not_available", {}),
     ],
 )
@@ -722,6 +724,52 @@ async def test_a_plan_call_given_back_keeps_the_stopped_plans_asks(
     assert ASKS_SLOT.read(state) == (_ASK,)
 
 
+@pytest.mark.parametrize(
+    ("answer", "planned"),
+    [
+        ({"answers": {"q1": {"kind": "option", "spec_id": "o2"}}}, True),
+        ({"answers": {"q1": {"kind": "text", "text": "the later years"}}}, True),
+        ({"answers": {"q1": {"kind": "skipped"}}}, True),
+        ({"skip": True}, False),
+    ],
+    ids=["option", "text", "left-to-the-agent", "dismissed"],
+)
+async def test_an_answer_to_the_agents_question_gives_the_plan_call_back(
+    pg_engine: AsyncEngine, answer: dict[str, Any], planned: bool
+) -> None:
+    """A turn that has spent its plan call, and the one given back after a stop, asks
+    the user to choose. What they settle on can be planned, by an option, their words or
+    leaving it to the agent, and dismissing the question settles nothing."""
+    models = scripted_models(
+        orchestrator=[
+            reply(plan_call(_BRIEF, _ASK)),
+            reply(plan_call(f"{_BRIEF}, from another source", _ASK)),
+            reply(ask_user_call("Which years?", "2018 to 2022", "2015 to 2022")),
+            reply(plan_call(f"{_BRIEF}, 2015 to 2022", _ASK)),
+            reply(text_part("Ask again for 2015 to 2022.")),
+        ]
+    )
+    driver = _driver(
+        pg_engine, models, tool_surface=RefusingGetDataSurface("member_not_resolvable")
+    )
+    second = await approve_turn(driver, _QUESTION)
+    asked = await driver.answer(
+        approve_answer((second.pause.payload or {})["revision"]), to=second.pause
+    )
+    assert asked.pause.kind == "ask"
+
+    answered = await driver.answer(answer, to=asked.pause)
+
+    if planned:
+        assert answered.pause.kind == "approve"
+    else:
+        assert answered.outcome is Outcome.DONE
+        refused = models.orchestrator.requests[-1].content_list[-1].parts[0].function_response
+        assert refused is not None and refused.response is not None
+        assert refused.response["code"] == "tool_budget_spent"
+        assert ASK_AGAIN in refused.response["error"]
+
+
 async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -828,6 +876,17 @@ def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed(
         "answered_by": [{"step": "joined", "status": "not_run"}],
         "not_computed": {"part": "their total", "reason": DECLINE_REASONS[code]},
     }
+
+
+@pytest.mark.parametrize("outputs", [(), ("joined",)], ids=["whole", "in-part"])
+def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str, ...]) -> None:
+    code = UnsupportedOperation.UNSUPPORTED_ASK
+    ask = PlanAsk(ask="debt to exports", outputs=outputs, declined=code, not_computed="the ratio")
+
+    status = _ask_status(ask, {}, {}, "timed_out")
+
+    said = status["not_computed"]["reason"] if outputs else status["declined"]
+    assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
 
 
 def _ranking(entities: int, *, limit: int | None = None, label: str = "") -> RankFacts:
@@ -958,6 +1017,43 @@ def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bo
     assert last == f"{100 - len(shown)} more lines are left out."
 
 
+@pytest.mark.parametrize("rows", [3, 100], ids=["within-the-bound", "past-the-bound"])
+@pytest.mark.parametrize("listed", [True, False], ids=["digest-lists-it", "digest-lacks-it"])
+def test_a_steps_cautions_are_handed_back_whatever_its_digest_loses(
+    rows: int, listed: bool
+) -> None:
+    """A digest gives its cautions after its list, where the bound cuts it. The hand-back
+    takes them from the step's record and gives each once, before the digest."""
+    cautions = [f"Caution {i}: {'some countries have no figures ' * 8}" for i in range(3)]
+    first = "Growth of aid by country."
+    block = ["", "warnings:", *(f"  - {each}" for each in cautions)] if listed else []
+    lines = [first, "", *(f"  Country {i}: {i}.5%" for i in range(rows)), *block, "", "Cite as X"]
+    record = StepRecord.model_validate(
+        {
+            "step_id": "s1",
+            "tool": {"server": "analysis-mcp", "name": "growth"},
+            "attempts": 1,
+            "frame_ref": {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32},
+            "digest": "\n".join(lines),
+            "warnings": [
+                *({"code": "members_left_out", "severity": "warn", "message": m} for m in cautions),
+                {"code": "retrieval_score_weak", "severity": "info", "message": "internal"},
+            ],
+        }
+    )
+    stored = StepSummary.of(json.loads(json.dumps(StepSummary.of_record(record)._asdict())))
+
+    [handed] = HandBack(refuses_to_describe, summaries=[stored]).listing({}, None)["step_summaries"]
+
+    assert [handed.count(caution) for caution in cautions] == [1, 1, 1]
+    assert handed.count("warnings:") == 1
+    assert "internal" not in handed
+    rest = handed.replace("\n".join(["warnings:", *(f"  - {each}" for each in cautions)]), "")
+    assert first in rest
+    assert len(rest.strip()) <= _CAP
+    assert ("left out." in rest) is (rows == 100)
+
+
 def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> None:
     first = " ".join(f"word{i}" for i in range(300))
 
@@ -970,7 +1066,7 @@ def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> N
     assert last == "2 more lines are left out."
 
 
-# A get_data digest of 1,565 characters as `data_mcp.get_data.statistics_digest`
+# A get_data digest of 1,565 characters as `data_mcp.get_data.version_path`
 # renders one: lead, coverage, a run of series lines, then source, caveat and
 # warnings. Its series lines are lines 4 to 13 (`_SERIES`).
 _GET_DATA_LINES = [
@@ -1020,93 +1116,6 @@ def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_ever
 
     assert len(handed) <= _CAP
     assert handed.splitlines() == [*shown, *_GET_DATA_LINES[_SERIES[1] :]]
-
-
-def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_counts_its_series() -> (
-    None
-):
-    """The list lines `compose_get_data_digest` declares, sent as get_data's `_meta`
-    and read back by the harness, are one run per series line: a digest just past the
-    bound keeps its leading series, counts the rest, and keeps the lead, Source and
-    every warning."""
-    payload = {
-        "schema_version": 1,
-        "content_version": "cv_1",
-        "coverage": {
-            "rows": 30,
-            "dimensions": [{"count": 3, "label": "recipient"}],
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        "citation": {
-            "text": "OECD DAC2a",
-            "sources": [{"ref": "OECD_DAC2A", "label": "OECD DAC2a"}],
-        },
-        "trace": {},
-        "warnings": [
-            {
-                "code": "date_coverage_partial",
-                "severity": "warn",
-                "message": f"Warning {i}: {'w' * 60}",
-            }
-            for i in range(4)
-        ],
-        "artifacts": [],
-        "series_count": 3,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": "spec_" + "2" * 32,
-            "identity": {
-                "identity_version": "spec1",
-                "shape": {"id": "MalariaGrantDisbursements", "kind": "stat_var"},
-                "entities": {"recipient": ["country/KEN"]},
-                "facets": {},
-                "requested_window": {"kind": "all"},
-                "slots": [],
-            },
-        },
-    }
-    stats = [
-        SeriesStatisticsModel.model_validate(
-            {
-                "stat_var": f"dcid:Var{i}",
-                "entities": [{"role": "recipient", "ref": f"country/C{i}"}],
-                "facet": {"unit": "dcid:USDollar"},
-                "observations": 10,
-                "first": {"value": 12.4e6, "period": "2015"},
-                "latest": {"value": 9.8e6, "period": "2024"},
-                "minimum": {"value": 7.1e6, "period": "2020"},
-                "maximum": {"value": 14.2e6, "period": "2017"},
-            }
-        )
-        for i in range(3)
-    ]
-    digest = compose_get_data_digest(
-        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[], series_stats=stats
-    )
-    meta = json.loads(
-        json.dumps({DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines]})
-    )
-    lines = digest.text.splitlines()
-    assert len(digest.text) > _CAP
-
-    handed = _handed_back(
-        digest.text,
-        "get_data",
-        list_lines=declared_list_lines(meta, digest.text, step_id="aid", tool="get_data"),
-    ).splitlines()
-
-    runs = digest.list_lines
-    assert len(runs) == 3
-    assert [line for line in handed if line.startswith("Var")] == [
-        lines[start] for start, _ in runs[:2]
-    ]
-    assert "1 more line is left out." in handed
-    dropped = {line for start, end in runs[2:] for line in lines[start:end]}
-    assert not dropped & set(handed)
-    assert handed[0] == lines[0]
-    kept = [line for line in lines if line.startswith(("Source:", "Warning "))]
-    assert len(kept) == 5
-    assert [line for line in handed if line.startswith(("Source:", "Warning "))] == kept
 
 
 def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> None:
@@ -1212,6 +1221,57 @@ def test_a_partial_result_offers_to_chart_only_frames_that_hold_series(
     assert (
         'holds no series or cannot be drawn, as each step\'s status says: "the mean".' in text
     ) is not charted
+
+
+@pytest.mark.parametrize(
+    ("entry", "said"),
+    [
+        ({"status": "not_run"}, 'No reason is recorded for "the growth"'),
+        ({"status": "failed", "failed_at": "growth"}, 'What stopped "the growth"'),
+    ],
+    ids=["not-published", "stopped"],
+)
+@pytest.mark.parametrize("in_part", [False, True])
+def test_an_ask_not_computed_states_its_cause_or_that_none_is_recorded(
+    entry: dict[str, str], said: str, in_part: bool
+) -> None:
+    held = [{"step": "debt", "status": "data", "frame": "f1"}] if in_part else []
+    asks = [{"ask": "the growth", "answered_by": [*held, {"step": "growth", **entry}]}]
+    stop = StoppedStep("growth", {"step_id": "growth", "code": "growth_gap_year"})
+
+    text = _partial_result(asks, frames=in_part, stopped={"growth": stop})
+
+    assert said in text
+    assert ('Part of "the growth" was computed' in text) is in_part
+
+
+@pytest.mark.parametrize(
+    ("step_id", "code", "explained"),
+    [
+        ("growth", "surface_changed", True),
+        (None, "service_unavailable", True),
+        ("growth", "growth_gap_year", False),
+    ],
+    ids=["about-the-run", "at-no-step", "at-one-step"],
+)
+def test_a_stop_that_ended_the_run_explains_each_ask_it_kept_from_running(
+    step_id: str | None, code: str, explained: bool
+) -> None:
+    asks = [
+        {"ask": "the growth", "answered_by": [{"step": "growth", "status": "failed"}]},
+        {"ask": "the total", "answered_by": [{"step": "total", "status": "not_run"}]},
+    ]
+    own = {"step_id": "growth", "code": "growth_gap_year"}
+    stop = {"step_id": step_id, "code": code}
+
+    text = _partial_result(
+        asks,
+        frames=False,
+        stopped={"growth": StoppedStep("growth", own)},
+        ended=_ending_stop([own, stop]),
+    )
+
+    assert ('No reason is recorded for "the total"' in text) is not explained
 
 
 async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order_written(

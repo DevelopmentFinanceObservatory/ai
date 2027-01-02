@@ -1,0 +1,63 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "GroupOfSeven"
+          ],
+          "recipient": [
+            "DACDevelopingCountries"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_c3d637cf07ca8433e51d02cc5a90808b",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_c3d637cf07ca8433e51d02cc5a90808b/versions"
+      }
+    },
+    "location": "/v2/datasets/spec_c3d637cf07ca8433e51d02cc5a90808b",
+    "status": 201
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_861280dc98b80cdc5b8d0334e2c6d11e\",\"set\":{\"window\":{\"from\":1960,\"kind\":\"range\",\"to\":2024}}}}"
+}

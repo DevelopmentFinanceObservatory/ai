@@ -6,12 +6,12 @@ import logging
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, ReplayBusy, ReplayPending
 from common.apis.models import Current, FramePair, Moved
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -133,6 +133,26 @@ def frame_ref_incomplete(spec_id: str) -> Refusal:
     )
 
 
+def frame_pair_required(spec_id: str | None) -> Refusal:
+    """The `frame_ref_incomplete` refusal of a content-keyed create whose `frame_ref`
+    is not a whole `{spec_id, content_version}` pair. A `spec_` id alone names its
+    newest version, which changes, so the same create would not draw the same chart."""
+    named = "frame_ref" if spec_id is None else f"frame_ref {truncate_value(spec_id)}"
+    return Refusal(
+        error="frame_ref_incomplete",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=(
+            f"{named} has no content_version. A chart needs the whole frame: the spec_id "
+            "and content_version pair get_data returned."
+        ),
+        fix=(
+            "Pass frame_ref as the spec_id and content_version pair get_data returned. "
+            "Call get_data on the spec_id first if no call returned one."
+        ),
+        pointer="/frame_ref/content_version",
+    )
+
+
 def resolves_alone(spec_id: str) -> bool:
     """Whether the platform resolves `spec_id` with no `content_version`: a
     `spec_` id names a fetch, and its newest version is the one drawn."""
@@ -157,10 +177,10 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
     stays the platform's refusal, since a revoked, quarantined or digest-mismatched
     frame must not be read again under a newer version. A retryable 404 `frame_unavailable`
     whose cause is `recipe_pending`, and a 503 `service_unavailable` for a failed read, pass
-    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then built again as the analysis
-    verbs' rebuild builds it, a `spec_` frame in the rendering it holds
-    (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
-    (`common.apis.derived_replay`)."""
+    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then
+    built again as the analysis verbs' rebuild builds it, a `spec_` frame in the rendering
+    it holds (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
+    (`common.apis.legacy.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
         and exc.status == httpx2.codes.NOT_FOUND
@@ -172,6 +192,75 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
 FETCHED_AGAIN = "fetched again at its newest version"
 RENDERED_AGAIN = "rendered again from its dataset's current version"
 COMPUTED_AGAIN = "computed again from its recipe on current data"
+REBUILT_AGAIN = "built again from the same definition"
+
+# What a caller does for a frame whose version dfo-apis no longer serves.
+FETCH_AGAIN_FIX = "Call get_data for the same data and pass the frame_ref it returns."
+
+# The codes of a version dfo-apis does not serve that another fetch stands in for. One it
+# withdrew with no successor (`version_withdrawn`) has none.
+VERSION_REFETCHED = frozenset({"version_expired", "version_replaced", "version_unknown"})
+
+
+def version_expired(exc: PlatformError) -> bool:
+    """Whether dfo-apis refused a dataset version because its files aged out, the one state
+    of a version its rebuild request mends. A version taken down answers another code
+    (`version_withdrawn`, `version_replaced`) and is never built again."""
+    return exc.status == httpx2.codes.GONE and exc.code == "version_expired"
+
+
+# The code of a write whose visitor's sign-in no longer stands.
+AUTHENTICATION_REQUIRED = "authentication_required"
+
+
+def sign_in_unusable() -> Refusal:
+    """The refusal of a create whose visitor carries a sign-in that cannot be sent. Sent
+    without it, the component would have no owner, and its maker could never edit or remove
+    it."""
+    return Refusal(
+        error=AUTHENTICATION_REQUIRED,
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            "The visitor's sign-in for this message has run out or cannot be read, so nothing "
+            "was saved. Sending the message again saves it under a current "
+            "sign-in."
+        ),
+    )
+
+
+def stored_unread(component_id: str, url: str | None, *, created: bool) -> Refusal:
+    """The answer to a write DFO stored, the create of `component_id` or a change to it,
+    whose component could not be read back afterwards. The write stands, so the caller
+    reads the component, at its public `url` where the deployment has one, and makes no
+    second write."""
+    stored = "stored the component" if created else "stored the change to component"
+    named = component_id if url is None else f"{component_id} ({url})"
+    return Refusal(
+        error="component_stored_unread",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            f"DFO {stored} {named}, but it could not be read back just now. "
+            f"Read {component_id} with describe_component; do not write it again."
+        ),
+        # `stored_component`, no argument of the write: a retry merges nothing into it.
+        fix={
+            "stored_component": component_id,
+            **({} if url is None else {"url": url}),
+            "tool": "describe_component",
+        },
+    )
+
+
+def stored_unfixed(component_id: str, refused: Refusal) -> Refusal:
+    """`refused`, the refusal of a fix sent after a change DFO stored to `component_id`,
+    saying which of the two is done."""
+    return replace(
+        refused,
+        detail=(
+            f"DFO stored the change to component {component_id}, so do not send it again. "
+            f"Fixing the component then failed: {refused.detail}"
+        ),
+    )
 
 
 def rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, object]) -> str:
@@ -206,7 +295,7 @@ def rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] =
         error="rendering_not_recorded",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=(f"No record states how to read the frame {spec_id}, {asked} with the same rows."),
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 
@@ -229,7 +318,7 @@ def _frame_gone(spec_id: str, asked: str) -> Refusal:
         error="frame_unavailable",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=f"The frame {spec_id}, {asked} is no longer held.",
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 
@@ -240,7 +329,7 @@ def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
         error="frame_unavailable",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=f"The data behind the frame {spec_id}, {asked} was taken down.",
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 
@@ -267,20 +356,20 @@ def verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | 
 
 @dataclass(frozen=True, kw_only=True)
 class Sent:
-    """The pair the platform is sent for a frame_ref, and the verdict of its record read
-    (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the frame reads this verdict,
-    so dfo-apis is asked once per frame."""
+    """The pair the platform is sent for a frame_ref, and the verdict of its mint record
+    (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the
+    frame reads this verdict, so the record is read once per frame."""
 
     pair: tuple[str, str]
     read: RecordVerdict
+    mapped: bool = False
 
 
-def replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy) -> Refusal:
+def rebuild_waits(spec_id: str, asked: str, *, wait: float, busy: str | None = None) -> Refusal:
     """The retryable refusal for a lost frame that cannot be built again yet."""
-    wait = waiting.retry_after_s
     why = (
-        f"the analysis service is busy: {waiting.detail}"
-        if isinstance(waiting, ReplayBusy)
+        f"the analysis service is busy: {busy}"
+        if busy is not None
         else "the data it reads is still being prepared upstream"
     )
     return Refusal(
@@ -384,13 +473,15 @@ async def record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
         await record_bare_read(spec_id, version, logger=logger)
 
 
-def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None] | Refusal:
+def frame_ref_or_refusal(
+    frame_ref: Mapping[str, Any], *, allow_ops_alone: bool = False
+) -> tuple[str, str | None] | Refusal:
     """Return valid frame path segments, or a local refusal before routing.
 
     `spec_id` and `content_version` are interpolated into `_FRAME_ROUTE`, so
     accepting route syntax in either field could select a different platform
     resource after URL normalization. `content_version` is `None` for a
-    `spec_` id passed alone, which `_SPEC_FRAME_ROUTE` resolves.
+    bare Spec or, when the v2 route can resolve it, a bare calculation id.
     """
     spec_id = frame_ref.get("spec_id")
     content_version = frame_ref.get("content_version")
@@ -402,9 +493,13 @@ def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None]
             pointer="/frame_ref/spec_id",
         )
     if content_version is None:
-        return (spec_id, None) if resolves_alone(spec_id) else frame_ref_incomplete(spec_id)
-    if not isinstance(content_version, str) or not _CONTENT_VERSION_PATTERN.fullmatch(
-        content_version
+        if resolves_alone(spec_id) or (allow_ops_alone and spec_id.startswith("ops_")):
+            return spec_id, None
+        return frame_ref_incomplete(spec_id)
+    if (
+        not isinstance(content_version, str)
+        or not _CONTENT_VERSION_PATTERN.fullmatch(content_version)
+        or not content_version.startswith("ocv_" if spec_id.startswith("ops_") else "cv_")
     ):
         return Refusal(
             error="request_invalid",

@@ -84,18 +84,21 @@ from __future__ import annotations
 import asyncio
 import copy
 import dataclasses
+import json
 import logging
 import math
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from common.service.caller import set_supplied_caller, set_supplied_end_caller
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness.cards.frames.provenance import (
@@ -111,12 +114,23 @@ from harness.db.commit import (
     xact_status,
 )
 from harness.db.engine import DATABASE_NOW
+from harness.db.plan_rewrite import DATABASE_ERRORS
+from harness.db.price_key_rewrite import Outcome, convert_conversation
 from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.surface.context import (
+    current_conversation_caller,
+    current_conversation_id,
+    current_conversation_key,
+    ledger_conversation_id,
+)
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.convert import ConversionPendingError, converted
+from harness.turn.conversation.store.erase import Erasure, erase_rows
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
+    KEY_CONVERTED,
     KEY_SEGMENT,
     KEY_TURN_INDEX,
     KEY_TURN_RECORDED,
@@ -158,6 +172,7 @@ from harness.turn.conversation.store.writes import (
     CONVERSATION_COLUMNS,
     ITEM_TABLES,
     SELECT_CARD_LINEAGE,
+    SELECT_CITED_VERSIONS,
     CanvasWrite,
     Written,
     card_lineage_row,
@@ -169,6 +184,7 @@ from harness.turn.conversation.store.writes import (
     row_segment,
     write_delta,
 )
+from harness.turn.conversation.withdrawals import CitedVersion
 from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,
@@ -178,6 +194,7 @@ from harness.turn.segment import (
     SegmentLost,
     wire_id,
 )
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (
     CLOSED,
     Cursor,
@@ -195,6 +212,13 @@ logger = logging.getLogger(__name__)
 # This process's id, carried on every segment it claims for logs only.
 # Fencing compares segment ids.
 _OWNER_ID = uuid.uuid4().hex[:12]
+
+# The seconds a load waits for the imports and describes converting a conversation
+# (`StudioStore._convert`) before it refuses the request as retryable. Each dataset takes
+# an import, then a describe, and `convert.CONVERSATION_CONCURRENCY` of a conversation's
+# calls run at once, so a large history can pass the bound. The currencies read beside
+# them never do: they hold a conversion up to `convert.CURRENCY_OFFER_DEADLINE_S` at most.
+CONVERSION_DEADLINE_S = 30.0
 
 # Identity and the process-local runtime objects, which `serialize_durable`
 # and `apply_delta` skip. The open turn's own are `PROCESS_LOCAL`.
@@ -232,6 +256,19 @@ LEASE_MARGIN_S = 10
 # The longest a write that carries a turn line reads the status of a
 # transaction whose COMMIT raised (`_committing_lines`).
 COMMIT_READ_BACK_LIMIT_S = 5.0
+
+
+async def _named[T](
+    principal: str, conversation_id: str, end_caller: str | None, work: Awaitable[T]
+) -> T:
+    """`work`, awaited with `principal`'s `conversation_id` named as the current
+    conversation and its caller, and `end_caller` as the caller it serves. Run as its
+    own task, the names stay in the task's copy of the context."""
+    current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
+    current_conversation_key.set((principal, conversation_id))
+    set_supplied_caller(current_conversation_caller())
+    set_supplied_end_caller(end_caller)
+    return await work
 
 
 @dataclass
@@ -448,6 +485,22 @@ class StudioStore:
             {"pk": pk, "composition": jsonb(composition)},
         )
 
+    async def stored_principal(self, conversation_id: str) -> str | None:
+        """The principal `conversation_id` is stored under, None when it is not stored.
+        An image that looks for the current token's principal alone can have stored an
+        id twice. The row with the latest turn is then the one the client went on with,
+        and a row a refused claim left with no turn comes last."""
+        async with self._engine.connect() as conn:
+            return await conn.scalar(
+                text(
+                    "SELECT principal FROM conversations c WHERE conversation_id = :id ORDER BY "
+                    "(SELECT max(id) FROM turn_cursors WHERE conversation = c.id) DESC NULLS LAST, "
+                    "EXISTS (SELECT FROM conversation_turns WHERE conversation = c.id) DESC, "
+                    "id DESC LIMIT 1"
+                ),
+                {"id": conversation_id},
+            )
+
     async def create(self, principal: str, conversation_id: str) -> ConversationState:
         """Insert `conversation_id`'s row. This is the only path that creates
         one (`/turn` on a conversation absent from `load`). Raises
@@ -459,11 +512,16 @@ class StudioStore:
             row = (
                 await conn.execute(
                     text(
-                        "INSERT INTO conversations (principal, conversation_id) "
-                        "VALUES (:principal, :conversation_id) ON CONFLICT DO NOTHING "
+                        "INSERT INTO conversations (principal, conversation_id, turn_state) "
+                        "VALUES (:principal, :conversation_id, CAST(:turn_state AS jsonb)) "
+                        "ON CONFLICT DO NOTHING "
                         f"RETURNING id, version, seq_reserved, {self._time_sql} AS db_now"
                     ),
-                    {"principal": principal, "conversation_id": conversation_id},
+                    {
+                        "principal": principal,
+                        "conversation_id": conversation_id,
+                        "turn_state": json.dumps({KEY_CONVERTED: True}),
+                    },
                 )
             ).first()
         if row is None:
@@ -513,7 +571,14 @@ class StudioStore:
                 cursor = await cursor_at(conn, row.id, row.turn_index) if disagrees else None
         return row, flat, cursor, status
 
-    async def load(self, principal: str, conversation_id: str) -> ConversationState | None:
+    async def load(
+        self,
+        principal: str,
+        conversation_id: str,
+        *,
+        convert: bool = True,
+        end_caller: str | None = None,
+    ) -> ConversationState | None:
         """Reload `conversation_id`'s durable fields. `None` when the store
         does not hold the conversation. An open turn's spec blocks are left
         empty: its cursor holds them (`harness.turn.store.TurnStore.specs`),
@@ -532,14 +597,29 @@ class StudioStore:
 
         The read and the copy into the live state run under this instance's
         write lock, so no write of this instance, a lease claim say, commits
-        between them and is then overwritten by the row as read before it."""
+        between them and is then overwritten by the row as read before it.
+
+        A conversation stored before Studio read `/v2` datasets is converted first
+        (`_convert`), and one that could not be is served to no request. A Stop
+        loads with `convert` false: closing a turn reads and writes no dataset, so it
+        runs on the conversation as stored, which stays unconverted for the next load.
+        `end_caller` is the caller the request serves, when it carries one, which the
+        conversion's dfo-apis calls name beside the conversation's own.
+
+        Raises:
+            ConversionPendingError: If the conversation could not be converted.
+        """
         entry = self._entry(principal, conversation_id)
         async with entry.write_lock:
-            return await self._load(entry, principal, conversation_id)
+            return await self._load(
+                entry, principal, conversation_id, convert=convert, end_caller=end_caller
+            )
 
-    async def peek(self, principal: str, conversation_id: str) -> StoredConversation | None:
+    async def peek(
+        self, principal: str, conversation_id: str, *, end_caller: str | None = None
+    ) -> StoredConversation | None:
         """`conversation_id` as its row stands, for a read that changes
-        nothing: no lock, no lease, and this instance's live state left as
+        nothing but a conversion: no lock, no lease, and this instance's live state left as
         it is, so a stream running here keeps its own. `None` when the store
         does not hold the conversation.
 
@@ -549,8 +629,19 @@ class StudioStore:
         lease live, an Edit Card turn whose closing write failed or a turn
         claimed and never opened, is shown recorded `abandoned`, as the next
         turn records it (`ConversationState.begin_turn`). Both are on the
-        copy alone: nothing is written."""
+        copy alone: nothing is written.
+
+        A conversation stored before Studio read `/v2` datasets is converted
+        first, as `load` converts it (`_convert`), so no read serves its
+        version 1 records. `end_caller` is as `load` takes it.
+
+        Raises:
+            ConversionPendingError: If the conversation could not be converted.
+        """
         stored = await self._read(principal, conversation_id)
+        if stored is not None and stored[1].get(KEY_CONVERTED) is not True:
+            await self._convert(stored[0].id, principal, conversation_id, end_caller=end_caller)
+            stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
         row, flat, disagreeing, at = stored
@@ -572,13 +663,24 @@ class StudioStore:
         )
 
     async def _load(
-        self, entry: _RuntimeEntry, principal: str, conversation_id: str
+        self,
+        entry: _RuntimeEntry,
+        principal: str,
+        conversation_id: str,
+        *,
+        convert: bool,
+        end_caller: str | None,
     ) -> ConversationState | None:
         """`load`'s read and copy. The caller holds the write lock."""
         stamp = self._clock()
         stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
+        if convert and stored[1].get(KEY_CONVERTED) is not True:
+            await self._convert(stored[0].id, principal, conversation_id, end_caller=end_caller)
+            stored = await self._read(principal, conversation_id)
+            if stored is None:
+                return None
         row, flat, disagreeing, _ = stored
         durable = ConversationState(conversation_id=conversation_id)
         apply_delta(durable, flat)
@@ -624,6 +726,67 @@ class StudioStore:
             entry.state.turn.specs = {}
             entry.state.turn.planned_specs = ()
         return entry.state
+
+    async def _convert(
+        self, pk: int, principal: str, conversation_id: str, *, end_caller: str | None
+    ) -> None:
+        """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
+        price decisions' keys (`convert_conversation`): the rows read with no lock, the
+        imports and describes asked with no connection or lock held, and the write made
+        in one transaction under its row lock, once the rows are as read. A
+        conversation another load converted meanwhile is found stamped, and one gone
+        meanwhile is left to the reread. The imports and describes are bounded by
+        `CONVERSION_DEADLINE_S`.
+
+        Every import and describe names the conversation's caller, and `end_caller`
+        when the request carries one (`common.service.caller.vouched_caller_headers`):
+        the conversion runs in a task whose context names `principal`'s
+        `conversation_id` and `end_caller`, so it names them whichever request loads
+        the conversation and leaves the request's own context as it was.
+
+        Raises:
+            ConversionPendingError: If the conversion failed for a reason a later
+                load can mend (an import or describe that failed or ran past the
+                deadline, a live lease, a conversation that kept changing, the
+                database), retryable, or its keys collide, not retryable. The load
+                serves no unconverted conversation.
+        """
+        try:
+            rewritten = await asyncio.create_task(
+                _named(
+                    principal,
+                    conversation_id,
+                    end_caller,
+                    convert_conversation(
+                        self._engine,
+                        pk,
+                        convert=converted,
+                        deadline_s=CONVERSION_DEADLINE_S,
+                        time_sql=self._time_sql,
+                    ),
+                )
+            )
+        except TimeoutError as exc:
+            logger.warning("studio store: converting conversation %s ran past its deadline", pk)
+            raise ConversionPendingError(pk, "deadline", retryable=True) from exc
+        except (*DATABASE_ERRORS, SQLAlchemyError) as exc:
+            logger.warning("studio store: converting conversation %s failed", pk, exc_info=True)
+            raise ConversionPendingError(pk, "error", retryable=True) from exc
+        if rewritten.outcome in {Outcome.REWRITTEN, Outcome.UNCHANGED, Outcome.GONE}:
+            return
+        conversion = rewritten.conversion
+        logger.warning(
+            "studio store: conversation %s is left unconverted (%s)",
+            pk,
+            rewritten.outcome.value,
+            extra={
+                "outcome": rewritten.outcome.value,
+                "transient": dict(conversion.transient) if conversion is not None else {},
+            },
+        )
+        raise ConversionPendingError(
+            pk, rewritten.outcome.value, retryable=rewritten.outcome is not Outcome.REFUSED
+        )
 
     async def _record_closed_turn(
         self, pk: int, version: int, durable: ConversationState, cursor: Cursor
@@ -1788,6 +1951,23 @@ class StudioStore:
         entry.baseline = {}
         entry.held = None
 
+    async def erase(self, principal: str, conversation_id: str, *, dry_run: bool) -> Erasure:
+        """Erase every stored copy of the conversation (`erase_rows`) and what this
+        instance holds of it, unless a turn is running or a request here holds its lock.
+        `principal` names the live state alone."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is not None and entry.lock.locked():
+            return Erasure.BUSY
+        async with entry.lock if entry is not None else nullcontext():
+            async with self._transaction() as conn:
+                outcome = await erase_rows(
+                    conn, conversation_id, time_sql=self._time_sql, dry_run=dry_run
+                )
+            # With no entry at the start, one found here is a later request's own.
+            if entry is not None and not dry_run and outcome is not Erasure.BUSY:
+                self.evict(principal, conversation_id)
+        return outcome
+
     async def drop_lease(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float = 5.0
     ) -> None:
@@ -2043,6 +2223,18 @@ class StudioStore:
             requested=requested if requested != (None, None) else None,
             warnings=warnings_from_json(row.warnings),
         )
+
+    async def cited_versions(self, principal: str, conversation_id: str) -> list[CitedVersion]:
+        """Every dataset version the turns and cards of the conversation this instance loaded
+        name (`SELECT_CITED_VERSIONS`)."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is None or entry.pk is None:
+            raise LookupError(f"conversation {conversation_id!r} is not loaded here")
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                SELECT_CITED_VERSIONS, {"pk": entry.pk, "frames": ORCHESTRATOR_FRAMES_KEY}
+            )
+            return [CitedVersion(**row) for row in rows.mappings()]
 
     async def run_statuses(
         self, principal: str, conversation_id: str, *, conversation: ConversationState

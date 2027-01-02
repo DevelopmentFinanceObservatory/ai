@@ -58,6 +58,7 @@ from dfo_analysis_engine.run import calls as engine_calls
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES
 from dfo_frame_grammar import Frame
+from testkit.stub_transport import StubTransport
 
 SPEC = FrameRef(
     spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
@@ -728,7 +729,7 @@ class Jev:
         return self._answer(body)
 
     def client(self) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(transport=httpx2.MockTransport(self))
+        return httpx2.AsyncClient(transport=StubTransport(self, apis=None))
 
 
 def scored(scores: dict[str, float]) -> Callable[[dict[str, Any]], httpx2.Response]:
@@ -813,14 +814,14 @@ def _missing_score(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, json={"answers": {"rank": {"noul": 0.9}}})
 
 
-def _scoring(value: object) -> httpx2.MockTransport:
+def _scoring(value: object) -> StubTransport:
     """A Jev that gives `value` as every noul's score."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         questions = json.loads(request.content)["questions"]
         return httpx2.Response(200, json={"answers": {v: {"noul": value} for v in questions}})
 
-    return httpx2.MockTransport(answer)
+    return StubTransport(answer, apis=None)
 
 
 def _not_json(request: httpx2.Request) -> httpx2.Response:
@@ -830,17 +831,17 @@ def _not_json(request: httpx2.Request) -> httpx2.Response:
 @pytest.mark.parametrize(
     ("transport", "fallback", "status"),
     [
-        (httpx2.MockTransport(_slow_answer), "timeout", None),
-        (httpx2.MockTransport(_read_timeout), "timeout", None),
-        (httpx2.MockTransport(_server_error), "error", 503),
-        (httpx2.MockTransport(_refused), "error", None),
-        (httpx2.MockTransport(_missing_score), "malformed", None),
+        (StubTransport(_slow_answer, apis=None), "timeout", None),
+        (StubTransport(_read_timeout, apis=None), "timeout", None),
+        (StubTransport(_server_error, apis=None), "error", 503),
+        (StubTransport(_refused, apis=None), "error", None),
+        (StubTransport(_missing_score, apis=None), "malformed", None),
         (_scoring("NaN"), "malformed", None),
         (_scoring("0.9"), "malformed", None),
         (_scoring(True), "malformed", None),
         (_scoring(1.2), "malformed", None),
         (_scoring(-0.1), "malformed", None),
-        (httpx2.MockTransport(_not_json), "malformed", None),
+        (StubTransport(_not_json, apis=None), "malformed", None),
     ],
 )
 async def test_jev_failure_gives_tier_one(
@@ -944,7 +945,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
         return scored({})(json.loads(request.content))
 
     monkeypatch.setattr(jev_, "wait_within", waiting)
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    client = httpx2.AsyncClient(transport=StubTransport(answer, apis=None))
     await next_line(
         MOVES,
         goal="top donors",
@@ -1029,7 +1030,7 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
         await trace("connection.start_tls.complete", {})
         return scored({})(json.loads(request.content))
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(connecting))
+    client = httpx2.AsyncClient(transport=StubTransport(connecting, apis=None))
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         await next_line(
             MOVES,
@@ -1125,7 +1126,7 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
         outstanding -= 1
         return scored({})(json.loads(request.content))
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(held))
+    client = httpx2.AsyncClient(transport=StubTransport(held, apis=None))
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = [
             await start_next_line(
@@ -1238,7 +1239,7 @@ async def test_start_questions_asks_the_callers_questions_up_to_the_shared_cap(
 async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
     goal: str | None, settings: JevSettings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_slow_answer))
+    client = httpx2.AsyncClient(transport=StubTransport(_slow_answer, apis=None))
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,
@@ -1358,7 +1359,7 @@ async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
         now[0] += 0.02
         return scored({})(json.loads(request.content))
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(quick))
+    client = httpx2.AsyncClient(transport=StubTransport(quick, apis=None))
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,
@@ -1387,7 +1388,7 @@ async def test_the_exchange_limit_bounds_a_trickling_answer(
         await asyncio.Event().wait()  # an answer that never finishes
         return scored({})(json.loads(request.content))
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(trickle))
+    client = httpx2.AsyncClient(transport=StubTransport(trickle, apis=None))
     pending = await start_next_line(
         MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
     )
@@ -1409,7 +1410,7 @@ async def test_an_answer_that_finishes_after_the_wait_is_dropped_with_its_real_l
         now[0] = 100.5  # after the 0.25 s wait
         return scored({MOVES[-1].verb: 1.0})(json.loads(request.content))
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    client = httpx2.AsyncClient(transport=StubTransport(answer, apis=None))
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
         pending = await start_next_line(
             MOVES,

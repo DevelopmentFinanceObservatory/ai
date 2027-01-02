@@ -6,15 +6,17 @@ from urllib.parse import quote
 
 import httpx2
 
+from common.apis.components import DATASET_ID, VERSION_ID
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
+from common.apis.identity_view import is_version_2
 from common.apis.models import (
-    DatasetVersion,
     FramePair,
     RenderingName,
     StatedScopeEntry,
     StatedScopeReading,
 )
-from common.http import parse_problem_json
+from common.apis.v2_problem import read_v2_problem
+from common.http import parse_problem_json, stated_wait_s
 
 
 def segment(value: str) -> str:
@@ -26,19 +28,58 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-# The statuses below 500 a proxy or load balancer answers, with no problem document,
-# for a call that can pass later: a request timeout, too early, and rate limited.
-TRANSIENT_STATUSES = frozenset({408, 425, 429})
+def dataset_ref_id(value: object) -> str | None:
+    """The `id` of a `/v2` `DatasetRef` (`{"id", "href"}`), the `dataset` member of a
+    version's facts, a job and a component's source; `None` for any other value."""
+    return text(value.get("id")) if isinstance(value, Mapping) else None
+
+
+# The wait a retryable answer names when dfo-apis sent none.
+DEFAULT_RETRY_AFTER_S = 5.0
+
+
+def problem_json(response: httpx2.Response) -> Mapping[str, Any] | None:
+    """`response`'s JSON object body, `None` when it has none."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, Mapping) else None
+
+
+def retry_after_s(response: httpx2.Response) -> float:
+    """The wait `response`'s `Retry-After` header names, `DEFAULT_RETRY_AFTER_S`
+    without a readable one."""
+    try:
+        return max(float(response.headers.get("retry-after", "")), 0.0)
+    except ValueError:
+        return DEFAULT_RETRY_AFTER_S
+
+
+# The statuses below 500 of a call that can pass later: a request timeout and rate limited.
+TRANSIENT_STATUSES = frozenset({408, 429})
+
+
+def transient_status(status: int) -> bool:
+    """Whether a call answered `status` with no problem document can pass later, by the
+    contract's rule: 408, 429 and every 5xx can, and any other 4xx stops."""
+    return status >= 500 or status in TRANSIENT_STATUSES
 
 
 def error_from(response: httpx2.Response) -> LiveApisError:
+    """The error `response`, a non-2xx answer, states: its problem document's code,
+    retryability and detail, a `/v2` problem read by its `action` (`v2_problem_error`),
+    else its status (`transient_status`) and the wait its `Retry-After` states."""
+    if (v2 := v2_problem_error(response)) is not None:
+        return v2
     problem = parse_problem_json(response.content)
     if problem is None:
         status = response.status_code
         return LiveApisError(
             status=status,
             code=None,
-            retryable=status >= 500 or status in TRANSIENT_STATUSES,
+            retryable=transient_status(status),
+            retry_after_s=stated_wait_s(response.headers),
         )
     return LiveApisError(
         status=response.status_code,
@@ -46,6 +87,31 @@ def error_from(response: httpx2.Response) -> LiveApisError:
         retryable=problem["retryable"],
         constraint_id=text(problem.get("constraint_id")),
         detail=text(problem.get("detail")),
+    )
+
+
+def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
+    """The error a `/v2` problem document `response` carries (`read_v2_problem`); `None` for
+    any other body. It is retryable when the problem's action is `retry`."""
+    problem = read_v2_problem(
+        response.content,
+        status=response.status_code,
+        retry_after=response.headers.get("Retry-After"),
+    )
+    if problem is None:
+        return None
+    return LiveApisError(
+        status=response.status_code,
+        code=problem.code,
+        retryable=problem.retryable,
+        detail=problem.detail,
+        cause=problem.cause,
+        pointer=problem.pointer,
+        parameter=problem.parameter,
+        alternatives=problem.alternatives,
+        action=problem.action,
+        retry_after_s=problem.retry_after_s,
+        problem=problem,
     )
 
 
@@ -68,6 +134,67 @@ def json_object(response: httpx2.Response, what: str) -> dict[str, Any]:
     return parsed
 
 
+def stored_dataset(response: httpx2.Response) -> dict[str, Any]:
+    """The dataset a 200 of `GET /v2/datasets/{id}` (route 6) states, with its `id` and, where
+    it has a public one, its identity version 2 `definition`.
+
+    Raises:
+        LiveApisError: The body is outside the contract (`response_invalid`).
+    """
+    dataset = json_object(response, "dataset")
+    if "definition" in dataset:
+        return _with_definition(response, dataset)
+    if not isinstance(dataset.get("id"), str):
+        raise invalid(response, "dataset")
+    return dataset
+
+
+def _with_definition(response: httpx2.Response, dataset: dict[str, Any]) -> dict[str, Any]:
+    definition = dataset.get("definition")
+    if (
+        not isinstance(dataset.get("id"), str)
+        or not isinstance(definition, dict)
+        or not is_version_2(definition)
+    ):
+        raise invalid(response, "dataset")
+    return dataset
+
+
+def rolling_definition(response: httpx2.Response) -> dict[str, Any] | None:
+    """Only a registered base can be known to be fixed without its public definition."""
+    dataset = json_object(response, "dataset")
+    dataset_id = response.url.path.rsplit("/", 1)[-1]
+    if dataset.get("id") != dataset_id:
+        raise invalid(response, "dataset")
+    if "definition" in dataset:
+        return _with_definition(response, dataset)["definition"]
+    links = dataset.get("links")
+    if (
+        dataset.get("kind") != "base"
+        or not DATASET_ID.fullmatch(dataset_id)
+        or not isinstance(links, dict)
+        or links.get("versions") != f"/v2/datasets/{dataset_id}/versions"
+        or "latest_version" not in dataset
+        or not _valid_latest(dataset["latest_version"])
+    ):
+        raise invalid(response, "dataset")
+    return None
+
+
+def _valid_latest(latest: object) -> bool:
+    if latest is None:
+        return True
+    return (
+        isinstance(latest, dict)
+        and isinstance(latest.get("id"), str)
+        and VERSION_ID.fullmatch(latest["id"]) is not None
+        and latest.get("retention") in ("temporary", "kept", "permanent")
+        and (latest["retention"] == "temporary") == isinstance(latest.get("expires_at"), str)
+        and isinstance(latest.get("built_at"), str)
+        and isinstance(latest.get("href"), str)
+    )
+
+
 def frame_pair(value: object) -> FramePair | None:
     if not isinstance(value, Mapping):
         return None
@@ -75,65 +202,6 @@ def frame_pair(value: object) -> FramePair | None:
     if spec_id is None or content_version is None:
         return None
     return FramePair(spec_id=spec_id, content_version=content_version)
-
-
-def _dataset_version(item: dict[str, Any]) -> DatasetVersion | None:
-    """One entry of the versions answer, or `None` when it is outside the contract:
-    no `content_version`, a `rendering` that is none of the four, a `groupby` present on
-    anything but a `groupby` rendering, or a `without_party_totals` that is not a
-    boolean. apis leaves a false `without_party_totals` out, and a
-    `without_party_totals` rendering implies it. apis also leaves out the
-    `enrichment_stamp` of a version that has none."""
-    content_version = text(item.get("content_version"))
-    base_content_version = text(item.get("base_content_version"))
-    groupby = item.get("groupby")
-    without_party_totals = item.get("without_party_totals", False)
-    stamp = text(item.get("enrichment_stamp"))
-    if content_version is None or not isinstance(without_party_totals, bool):
-        return None
-    match item.get("rendering"):
-        case "groupby" if isinstance(groupby, dict):
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "groupby",
-                groupby,
-                without_party_totals,
-                enrichment_stamp=stamp,
-            )
-        case "without_party_totals" if groupby is None:
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "without_party_totals",
-                None,
-                True,
-                enrichment_stamp=stamp,
-            )
-        case ("plain" | "not_recorded") as rendering if groupby is None:
-            return DatasetVersion(
-                content_version, base_content_version, rendering, None, enrichment_stamp=stamp
-            )
-    return None
-
-
-def versions_page(response: httpx2.Response) -> tuple[list[DatasetVersion], str | None]:
-    """One page of the versions answer and the cursor that continues it, `None` on
-    the complete page. A page that is not complete must list a version and name a
-    cursor."""
-    body = json_object(response, "versions answer")
-    items, complete, cursor = body.get("versions"), body.get("complete"), body.get("next_cursor")
-    if not isinstance(items, list) or not isinstance(complete, bool):
-        raise invalid(response, "versions answer")
-    if complete != (cursor is None) or (not complete and (text(cursor) is None or not items)):
-        raise invalid(response, "versions answer")
-    page: list[DatasetVersion] = []
-    for item in items:
-        version = _dataset_version(item) if isinstance(item, dict) else None
-        if version is None:
-            raise invalid(response, "versions answer")
-        page.append(version)
-    return page, text(cursor)
 
 
 def stated_scope_reading(value: object) -> StatedScopeReading | None:

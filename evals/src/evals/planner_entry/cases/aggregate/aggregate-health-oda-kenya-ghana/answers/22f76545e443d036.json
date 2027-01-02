@@ -1,0 +1,96 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "key"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:40:29Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/OECDCreditorReportingSystem"
+        },
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/GHA",
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2020,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_dabf1571107cdfd7704338f0796b3213",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:40:32Z",
+        "data_built_at": "2026-12-26T06:40:32Z",
+        "expires_at": "2027-01-25T06:15:31Z",
+        "href": "/v2/datasets/spec_dabf1571107cdfd7704338f0796b3213/versions/cv_bffa4ef1ed5426583bd1e8b534105ef2",
+        "id": "cv_bffa4ef1ed5426583bd1e8b534105ef2",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_dabf1571107cdfd7704338f0796b3213/versions"
+      },
+      "sentence": "Gross disbursements for ODA for health and population policy, programme, and reproductive health",
+      "variables": 139
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_dabf1571107cdfd7704338f0796b3213 {\"body\":null}"
+}

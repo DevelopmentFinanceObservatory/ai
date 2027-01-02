@@ -54,8 +54,9 @@ a view's per cent keeps a trailing ".0" and no "+" ("31.0%" beside the text's
 "+31%"), and a chart tooltip of a tiny fall reads "-0.0%". A period-axis chart draws its own legend above the plot, a swatch
 and label per series, as the website does. An entity-axis bar chart has
 one series standing for its categories, so it has none. Prefab has no
-logarithmic axis, so a line or bar chart whose value axis is log draws as a
-`DataTable` of the same rows, under a line saying so. Prefab draws a stat
+logarithmic axis and no axis that runs down, so a line or bar chart whose value
+axis is log, or whose values are ranks, draws as a `DataTable` of the same rows,
+under a line saying why (`ChartModel.table_note`). Prefab draws a stat
 value as given, so `app_data` formats a plain value and its change with
 `_compact`, and a per cent or points value with its reading.
 
@@ -63,13 +64,14 @@ A result with nothing to draw still opens the renderer, so it gets
 `notice_view`, a line of text saying why.
 
 A line or bar chart is read once into a `ChartModel` (`chart_model`): the
-title, caption, series labels and colours, rows, the horizontal-bar rule, the
-log flag, and the value axis's authored bounds. The view draws from it, and so
+title, caption, series labels and colours, rows, the horizontal-bar rule, why the
+view draws a table, whether the values are ranks, and the value axis's authored
+bounds. The view draws from it, and so
 does `chart_image`, which turns it into a PNG for a host that cannot draw the
 view, so the two agree. Prefab's charts take no axis bounds, so the view's
 value axis spans zero and the data whatever the bounds, and the image alone
-draws them.
-`plots_as_chart` says whether the envelope draws as a chart at all, from the
+draws them. The image also draws ranks, down from rank 1.
+`plots_as_chart` says whether the image draws the envelope at all, from the
 member type and the value axis's scale, without building the rows.
 
 The words come from `projection`'s helpers, so the view names labels,
@@ -139,6 +141,9 @@ _COMPACT_STEPS = ((1e9, "B"), (1e6, "M"), (1e3, "K"))
 _LOG_AXIS_NOTE = (
     "The value axis is logarithmic, which this view cannot draw, so the values show as a table."
 )
+_RANKS_NOTE = (
+    "The values are ranks, and this view cannot draw rank 1 at the top, so they show as a table."
+)
 # Drawn while the view's `loaded` flag is false, which stays so when the view
 # never receives `view_state`: the host dropped the result's `_meta`, or it
 # drew the view with a cached renderer page that lacks the merge script.
@@ -190,8 +195,10 @@ class ChartModel:
             cents. Otherwise each series binds scaled by its own reading, and
             the axis bounds by the one scale the series share, or not at all
             where their scales differ.
-        log: Whether the value axis is logarithmic. The view then draws a
-            table of the rows, and there is no chart image.
+        ordinal: Whether the values are ranks, 1 being first, as the envelope
+            states it. The chart image then runs down from rank 1.
+        table_note: Why the view draws a table of the rows and no chart, a log
+            value axis or ranks, or None where it draws the chart.
         axis_min: The value axis's authored lower bound, or None where the
             component leaves that side to the renderer.
         axis_max: The value axis's authored upper bound, or None likewise.
@@ -209,7 +216,8 @@ class ChartModel:
     legend: bool
     horizontal: bool
     percent: bool
-    log: bool
+    ordinal: bool
+    table_note: str | None
     axis_min: float | None
     axis_max: float | None
     rows: tuple[dict[str, Any], ...]
@@ -245,6 +253,8 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
         rows = _period_rows(series, readings, percent=percent)
     scales = {reading.places for reading in readings}
     scale = readings[0] if len(scales) == 1 else None
+    ordinal = envelope.get("ordinal") is True
+    log = axis["scale"] == "log"
     return ChartModel(
         kind=kind,
         title=title_text(component) or describe(component),
@@ -256,7 +266,8 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
         horizontal=entity
         and (len(series) > _MANY_BARS or any(len(label) > _LONG_LABEL for label in labels)),
         percent=percent,
-        log=axis["scale"] == "log",
+        ordinal=ordinal,
+        table_note=_LOG_AXIS_NOTE if log else _RANKS_NOTE if ordinal else None,
         axis_min=_bound_value(bounds.get("min"), percent=percent, scale=scale),
         axis_max=_bound_value(bounds.get("max"), percent=percent, scale=scale),
         rows=rows,
@@ -265,10 +276,10 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
 
 
 def plots_as_chart(envelope: Mapping[str, Any]) -> bool:
-    """Whether the envelope draws as a chart: a line or bar chart whose value
-    axis is not logarithmic. It is true exactly where `chart_model` gives a
-    model whose `log` is false. It reads two fields, so a caller can ask before
-    paying for the model's rows."""
+    """Whether the chart image draws the envelope: a line or bar chart whose value
+    axis is not logarithmic. The view draws a chart of these, but a table where the
+    values are ranks (`ChartModel.table_note`). It reads two fields, so a caller can
+    ask before paying for the model's rows."""
     axis = _value_axis(envelope["component"])
     return axis is not None and axis["scale"] != "log"
 
@@ -348,14 +359,14 @@ def notice_view(text: str, *, base_url: str) -> dict[str, Any]:
 
 def _chart_body(chart: ChartModel) -> _Body:
     """A line or bar chart with compact ticks and no legend of Prefab's,
-    under the website's legend where it has one. On a log axis it is a table
-    of the same rows under a line saying why."""
-    if chart.log:
+    under the website's legend where it has one. Where the chart has a
+    `table_note` it is a table of the same rows under that note."""
+    if chart.table_note is not None:
         headers = {chart.x_key: chart.x_label, **{one.key: one.label for one in chart.series}}
         numeric = {one.key for one in chart.series}
         number = "percent:1" if chart.percent else "number"
         table = _data_table(headers, len(chart.rows), numeric=numeric, number=number)
-        return [Small(_LOG_AXIS_NOTE), table]
+        return [Small(chart.table_note), table]
     series = [
         ChartSeries(dataKey=one.key, label=one.label, color=one.colour) for one in chart.series
     ]

@@ -12,27 +12,33 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
+from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider
-from common.http import default_sleep, parse_problem_json
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
+from common.apis.client import live_refresh_headers
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
+from common.apis.guard import native_request_guard
+from common.apis.parsers import transient_status
+from common.apis.v2_problem import read_v2_problem
+from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
 from opentelemetry import trace
 
-from data_mcp.get_data.admission import load_request_headers
 from data_mcp.settings import Settings
 from data_mcp.upstream.errors import (
     UpstreamAuthUnavailable,
     UpstreamError,
+    UpstreamNotConfigured,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
+    v2_upstream_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,22 +115,17 @@ def _log_body_unanswered(
     )
 
 
-SEARCH_PREFIX = "/api/search"
-DATASETS_PREFIX = "/api/datasets"
-# apis mounts Graph once that surface lands.
-GRAPH_PREFIX = "/api/graph"
-SKILLS_PREFIX = "/api/skills"
+GRAPH_V2_PREFIX = "/v2/graph"
+# apis' first-party routes, which take the live-refresh principal (`UpstreamClient.request`).
+INTERNAL_PREFIX = "/internal/"
+INTERNAL_GRAPH_PREFIX = f"{INTERNAL_PREFIX}graph"
 
-# apis mounts these behind env flags, so an unmounted one answers
-# `not_found` on every path beneath it. Each maps to the path its probe reads,
-# one the surface serves whenever it is mounted: Datasets and Graph serve
-# `capabilities`, the Skills API serves `healthz`. Search mounts
-# unconditionally and needs no probe.
-GATED_PREFIXES: Mapping[str, str] = {
-    DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
-    GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
-    SKILLS_PREFIX: f"{SKILLS_PREFIX}/healthz",
+# A 404 on these control paths identifies an unmounted Graph surface.
+_GRAPH_SURFACE_PROBES = {
+    GRAPH_V2_PREFIX: "/v2",
+    INTERNAL_GRAPH_PREFIX: f"{GRAPH_V2_PREFIX}/node",
 }
+
 
 # Codes that reproduce identically on retry, whatever `retryable` the body
 # carries. `upstream_version_changed` is a 503 with `retryable: true`
@@ -135,10 +136,9 @@ GATED_PREFIXES: Mapping[str, str] = {
 # operation returns the same problem.
 NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"})
 
-# Used only when no problem body parsed. 501 stays out deliberately. A parsed
-# `capability_unavailable` carries its own `retryable: false`, and an
-# unparsable 501 is better left non-retryable than guessed at.
-_RETRYABLE_STATUS_FALLBACK = frozenset({502, 503, 504})
+# The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
+# `retry`, and are left to the caller with the wait they name.
+_V2_RETRIED_STATUSES = frozenset({502, 503, 504})
 
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
@@ -171,9 +171,9 @@ _PROBE_TIMEOUT_S = 5.0
 # needs SSE can still override it.
 DEFAULT_ACCEPT_HEADER = "application/json"
 
-# The redirects `stream_link` follows. dfo-apis answers a stable artifact link
-# with 302 to a short-lived signed URL.
-_LINK_REDIRECT_STATUSES = frozenset({302, 303, 307})
+CLIENT_LABEL = "dfo-data-mcp/2"
+"""The `X-DFO-Client` of every call. dfo-apis logs it on each delivery line, where the usage
+counts tell a `get_data` from a `run_steps` that asks for a version of the same dataset."""
 
 SleepFn = Callable[[float], Awaitable[None]]
 
@@ -192,29 +192,25 @@ def _spent_limit(budget: CallDeadline, deadline: CallDeadline | None, budget_s: 
     return f"the call's {budget_s:.1f}s retry budget"
 
 
-def _retry_after_s(response: httpx2.Response) -> float | None:
-    """The response's `Retry-After` as seconds, or `None` when it names none.
-
-    apis writes delay-seconds. An HTTP-date form reads as `None`.
-    """
-    value = response.headers.get("Retry-After", "").strip()
-    return float(value) if value.isdigit() else None
-
-
 def is_retryable(error: UpstreamError) -> bool:
     """Whether repeating the request that failed with `error` could succeed.
 
-    A transport error, or a 5xx reporting `retryable: true` with a `code`
-    outside `NON_RETRYABLE_CODES`. The client's own retry loop and any caller
-    that repeats a request itself use this one test.
+    A transport error, a 5xx reporting `retryable: true` with a `code` outside
+    `NON_RETRYABLE_CODES`, or an answer with no problem document whose status says so
+    (`common.apis.parsers.transient_status`). A `/v2` problem is repeated when its action is `retry`
+    and its status is in `_V2_RETRIED_STATUSES`, once the wait it names has passed
+    (`common.http.retry_pause_s`). The client's own retry loop and any caller that repeats a
+    request itself use this one test.
     """
     if isinstance(error, UpstreamTransportError):
         return True
+    if error.action is not None:
+        return error.retryable and error.status in _V2_RETRIED_STATUSES
     if error.code in NON_RETRYABLE_CODES:
         return False
-    # A 4xx describes the request, so repeating it reproduces it. 501
+    # A 4xx problem describes the request, so repeating it reproduces it. 501
     # `capability_unavailable` is 5xx and falls to the `retryable` check.
-    if error.status is not None and error.status < 500:
+    if error.code is not None and error.status is not None and error.status < 500:
         return False
     return error.retryable
 
@@ -261,19 +257,41 @@ class UpstreamClient:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
+        self._live_refresh_principal = (
+            None
+            if settings.live_refresh_principal is None
+            else settings.live_refresh_principal.get_secret_value()
+        )
+        self.api_readers = settings.api_readers
+        self._surface_probes = dict(_GRAPH_SURFACE_PROBES)
+        if not self.api_readers.native:
+            from data_mcp.legacy.transport import (  # noqa: PLC0415 -- load probes only in rollback
+                LEGACY_SKILLS_PROBE,
+                LEGACY_SURFACE_PROBES,
+                SKILLS_PREFIX,
+            )
+
+            self._surface_probes.update(LEGACY_SURFACE_PROBES)
+            if not settings.use_bundled_skills:
+                self._surface_probes[SKILLS_PREFIX] = LEGACY_SKILLS_PROBE
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
                 settings.upstream_connect_timeout_s, read=settings.upstream_read_timeout_s
             ),
             transport=transport,
-            headers={"Accept": DEFAULT_ACCEPT_HEADER},
+            headers={"Accept": DEFAULT_ACCEPT_HEADER, "X-DFO-Client": CLIENT_LABEL},
+            event_hooks={"request": [self._guard_request]},
         )
         # Prefix -> whether apis has that surface unmounted. Absent means
         # unprobed. See `_probe_surface`.
         self._surface_missing: dict[str, bool] = {}
         self._probe_lock = asyncio.Lock()
         self._probe_epoch = 0
+
+    async def _guard_request(self, request: httpx2.Request) -> None:
+        if self.api_readers.native:
+            await native_request_guard(request)
 
     async def __aenter__(self) -> Self:
         return self
@@ -285,6 +303,11 @@ class UpstreamClient:
         """Release the underlying connection pool."""
         await self._client.aclose()
 
+    @property
+    def read_timeout_s(self) -> float:
+        """The read timeout of an attempt that passes no `timeout` (`request`)."""
+        return self._read_timeout_s
+
     def public_url(self, link: str) -> str:
         """`link`, a root-relative apis path, as a caller outside this service reaches it.
 
@@ -294,93 +317,29 @@ class UpstreamClient:
         base = self._client.base_url if self._public_origin is None else self._public_origin
         return str(httpx2.URL(base).join(link))
 
-    def caller_headers(self, *, caller_required: bool = False) -> dict[str, str]:
+    def caller_headers(
+        self, *, caller_required: bool = False, path: str | None = None
+    ) -> dict[str, str]:
         """The headers that name the current request's caller to dfo-apis, sent on
-        every `request` and on `stream_link`'s first hop.
+        every `request`.
 
         `common.service.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
         For an `ip:` or `user:` caller the website named, they are `x-dfo-caller-principal`,
         `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
         User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name
         in the client's `clientInfo` when the call carries one. For a harness `conversation:`
-        caller they are the principal, the caller, and the Studio turn's id as
-        `x-dfo-turn` when the harness names one. In shared work, such as a
+        caller they are the principal, the caller, the Studio turn's id as
+        `x-dfo-turn` when the harness names one, and as `x-dfo-end-caller` the
+        `user:` account or `ip:` visitor the turn serves, whose allowance dfo-apis's
+        `/v2` routes count the call under, when the harness names one. In shared work, such as a
         series-statistics fetch, they are the principal and `x-dfo-surface` as
-        the surface the work serves, except on a `caller_required` call, to a
-        door that names the caller an allowance counts against, which gets
-        none. Empty otherwise, and dfo-apis counts the call against this service.
+        the surface the work serves, except on a `/v2` path or a
+        `caller_required` call, to a door that names the caller an allowance
+        counts against, which gets none. Empty otherwise, and dfo-apis counts the call against this service.
         """
-        return vouched_caller_headers(self._caller_principal, caller_required=caller_required)
-
-    @asynccontextmanager
-    async def stream_link(
-        self,
-        link: str,
-        *,
-        timeout_s: float,
-        headers: Mapping[str, str] | None = None,
-        transport: httpx2.AsyncBaseTransport | None = None,
-    ) -> AsyncGenerator[httpx2.Response]:
-        """GET `link`, a root-relative apis path, and yield the streamed response.
-
-        The first hop goes to the apis origin this client calls, with
-        `caller_headers`, `load_request_headers` and the auth provider's headers,
-        which win over a header of the same name in `headers`. A 302, 303 or 307
-        from it is followed once, with `headers` alone. httpx keeps custom headers across a redirect it
-        follows itself, so automatic following would hand the ID token and the
-        caller principal to the signed-URL host. Any other answer, a second
-        redirect included, is yielded as it is.
-
-        Args:
-            link: The root-relative path, e.g. an artifact's stable link.
-            timeout_s: Each hop's timeout.
-            headers: Headers for both hops.
-            transport: `httpx2` transport override, `httpx2.MockTransport` in
-                tests. Separate from this client's own, which carries the
-                snapshot and mint calls.
-
-        Raises:
-            ValueError: `link` resolves off the apis origin, as an absolute or
-                scheme-relative URL for another host does. Nothing was sent and no
-                token was minted.
-            httpx2.TransportError: a hop failed, or the auth provider could not
-                mint a token, in which case nothing was sent.
-        """
-        base = self._client.base_url
-        url = base.join(link)
-        if (url.scheme, url.host, url.port) != (base.scheme, base.host, base.port):
-            raise ValueError(f"link {link!r} is not on the dfo-apis origin")
-        try:
-            auth = dict(await self._auth()) if self._auth else {}
-        except ApisAuthError as exc:
-            raise httpx2.TransportError(f"no dfo-apis ID token: {exc}") from exc
-        hop_headers = dict(headers or {})
-        async with httpx2.AsyncClient(
-            transport=transport, timeout=httpx2.Timeout(timeout_s)
-        ) as client:
-            response = await client.send(
-                client.build_request(
-                    "GET",
-                    url,
-                    headers={
-                        **hop_headers,
-                        **self.caller_headers(),
-                        **load_request_headers(),
-                        **auth,
-                    },
-                ),
-                stream=True,
-            )
-            if response.status_code in _LINK_REDIRECT_STATUSES and "Location" in response.headers:
-                await response.aclose()
-                target = response.url.join(response.headers["Location"])
-                response = await client.send(
-                    client.build_request("GET", target, headers=hop_headers), stream=True
-                )
-            try:
-                yield response
-            finally:
-                await response.aclose()
+        return vouched_caller_headers(
+            self._caller_principal, caller_required=caller_required, path=path
+        )
 
     async def request(
         self,
@@ -396,13 +355,14 @@ class UpstreamClient:
         headers: Mapping[str, str] | None = None,
         on_sent: Callable[[], None] | None = None,
         caller_required: bool = False,
+        redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one apis call, retried within a wall-clock budget.
 
         Args:
             method: HTTP method, e.g. "GET" or "POST".
-            path: The interpolated request path, e.g. `/api/datasets/abc123`.
-            route: The path *template*, e.g. `/api/datasets/{id}`. Kept
+            path: The interpolated request path, e.g. `/v2/datasets/spec_abc123`.
+            route: The path *template*, e.g. `/v2/datasets/{id}`. Kept
                 separate from `path` because it lands on the span as
                 `url.template`, which bounds span cardinality.
             json: JSON request body.
@@ -418,9 +378,8 @@ class UpstreamClient:
                 leaves, and the surface probe is clipped to it, or skipped
                 once it has passed. `None` bounds the call by the retry budget
                 alone.
-            headers: Headers sent on every attempt beside `caller_headers`,
-                `load_request_headers` and the auth provider's, which win over a
-                header of the same name.
+            headers: Headers sent on every attempt beside `caller_headers` and
+                the auth provider's, which win over a header of the same name.
             on_sent: Called once per attempt when the request body's write to
                 the connection begins (`httpcore`'s `send_request_body.started`
                 trace event), since apis may receive the whole body from then
@@ -430,29 +389,42 @@ class UpstreamClient:
                 `upstream.body_unanswered`.
             caller_required: The door names the caller an allowance counts
                 against, as the exports prepare does (`caller_headers`).
+            redirects: Return a redirect (a 3xx with `Location`) as an answer,
+                unfollowed, for a caller that reads its target. Otherwise a
+                redirect raises `UpstreamError` as any other non-2xx does.
 
         Returns:
-            The 2xx `httpx2.Response`.
+            The 2xx `httpx2.Response`, or with `redirects` a 3xx one.
 
         Raises:
             UpstreamError: apis returned a non-2xx response.
-            UpstreamAuthUnavailable: the auth provider could not mint a token,
-                so nothing was sent. A subclass of `UpstreamTransportError`.
+            UpstreamAuthUnavailable: the auth provider could not mint a token, so
+                nothing was sent. A subclass of `UpstreamTransportError`.
+            UpstreamNotConfigured: an `/internal/` call has no
+                `Settings.live_refresh_principal` to present, so nothing was sent.
             UpstreamTransportError: no response was ever received, including
                 when `deadline` passed before or during an attempt.
             UpstreamSurfaceUnavailable: a gated-prefix call 404d and the probe
                 confirmed the surface is unmounted.
         """
         attempt_timeout = timeout if timeout is not None else self._read_timeout_s
+        internal = path.startswith(INTERNAL_PREFIX)
+        try:
+            proof = live_refresh_headers(self._live_refresh_principal) if internal else {}
+        except LiveApisNotConfigured as exc:
+            logger.error("%s %s was not sent: %s", method, route, exc)
+            raise UpstreamNotConfigured from exc
         try:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
         sent_headers = {
             **(headers or {}),
-            **self.caller_headers(caller_required=caller_required),
-            **load_request_headers(),
+            **self.caller_headers(caller_required=caller_required, path=path),
+            **proof,
             **auth,
+            # The workload's token beside the principal: dfo-apis takes either as proof.
+            **(service_token_headers(auth) if internal else {}),
         }
         # The budget bounds retrying, not one attempt a caller asked for.
         # Mint's 125s exceeds the 120s budget and must survive it.
@@ -487,6 +459,7 @@ class UpstreamClient:
                                 headers=sent_headers,
                                 timeout=min(attempt_timeout, remaining),
                                 on_sent=on_sent,
+                                redirects=redirects,
                             )
                     except TimeoutError:
                         # `asyncio.timeout` bounds connect, write and pool as
@@ -512,9 +485,21 @@ class UpstreamClient:
                 )
                 backoff = 0.0
                 if should_retry:
-                    backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))
-                    if backoff >= _time_left(budget, deadline):
+                    # A `/v2` problem, and an answer with no problem document, name the
+                    # wait their repeat needs.
+                    pause = retry_pause_s(
+                        attempt=attempt,
+                        base_s=self._backoff_base_s,
+                        stated_s=(
+                            result.retry_after_s
+                            if result.action is not None or result.code is None
+                            else None
+                        ),
+                    )
+                    if pause is None or pause >= _time_left(budget, deadline):
                         should_retry = False
+                    else:
+                        backoff = pause
 
                 if not should_retry:
                     break
@@ -547,6 +532,7 @@ class UpstreamClient:
         headers: Mapping[str, str],
         timeout: float,
         on_sent: Callable[[], None] | None = None,
+        redirects: bool = False,
     ) -> httpx2.Response | UpstreamError:
         """Issue one HTTP attempt, returning the response or a classified error.
 
@@ -565,6 +551,8 @@ class UpstreamClient:
                 timeout=self._attempt_timeout(timeout),
                 extensions={"trace": attempt_trace},
             )
+        except LiveApisError as exc:
+            return UpstreamError(status=exc.status, code=exc.code, detail=exc.detail)
         except httpx2.TransportError as exc:
             if (
                 on_sent is not None
@@ -574,7 +562,7 @@ class UpstreamClient:
             ):
                 _log_body_unanswered(method=method, route=route, attempt=attempt_trace, error=exc)
             return UpstreamTransportError(detail=str(exc))
-        if response.is_success:
+        if response.is_success or (redirects and response.is_redirect):
             return response
         return self._to_upstream_error(response)
 
@@ -590,22 +578,34 @@ class UpstreamClient:
     def _to_upstream_error(self, response: httpx2.Response) -> UpstreamError:
         """Classify a non-2xx response into an `UpstreamError`.
 
-        Falls back to `_RETRYABLE_STATUS_FALLBACK` when the body is not a
-        problem document, leaving `code` as `None`. `code` is only ever the
+        A `/v2` problem is read by its `action` (`v2_upstream_error`).
+        A body that is no problem document is read by its status
+        (`common.apis.parsers.transient_status`) and the wait its
+        `Retry-After` states, leaving `code` as `None`. `code` is only ever the
         problem's own `code`, read off the wire. A `cause` member (a failed
         operation names the refusal that failed it) lands in `extensions`
         with every other extension member.
         """
         # Parse in full, cap only what is kept. Capping first truncates an
         # oversized problem mid-JSON and loses the `code` #26 reads.
-        problem = parse_problem_json(response.content)
         body = response.content[:_ERROR_BODY_CAP_BYTES]
+        v2 = read_v2_problem(
+            response.content,
+            status=response.status_code,
+            retry_after=response.headers.get("Retry-After"),
+        )
+        if v2 is not None:
+            if len(response.content) > _ERROR_BODY_CAP_BYTES:
+                v2 = replace(v2, document={})
+            return v2_upstream_error(v2, body=body)
+        problem = parse_problem_json(response.content)
         if problem is None:
             return UpstreamError(
                 status=response.status_code,
                 code=None,
-                retryable=response.status_code in _RETRYABLE_STATUS_FALLBACK,
+                retryable=transient_status(response.status_code),
                 body=body,
+                retry_after_s=stated_wait_s(response.headers),
             )
         # Only within the body cap: an oversized problem's extensions would
         # otherwise carry the full, uncapped dict onto the exception even
@@ -625,7 +625,7 @@ class UpstreamClient:
             capability_version=problem.get("capability_version"),
             body=body,
             extensions=extensions,
-            retry_after_s=_retry_after_s(response),
+            retry_after_s=stated_wait_s(response.headers),
         )
 
     def _should_retry(self, error: UpstreamError, *, retry: bool) -> bool:
@@ -643,7 +643,7 @@ class UpstreamClient:
         """Separate an unmounted surface from a genuine "no such id" refusal.
 
         Both answer `not_found`, `retryable: false`, so a probe of the path
-        `GATED_PREFIXES` names for the prefix is what tells them apart. It
+        the configured probes name for the prefix is what tells them apart. It
         runs on the error path only, never at startup.
 
         `headers` carries the call's own auth headers, so the probe
@@ -658,7 +658,7 @@ class UpstreamClient:
         """
         if error.code != "not_found":
             return error
-        prefix = next((p for p in GATED_PREFIXES if path.startswith(p)), None)
+        prefix = next((p for p in self._surface_probes if path.startswith(p)), None)
         if prefix is None:
             return error
         if prefix not in self._surface_missing:
@@ -674,7 +674,7 @@ class UpstreamClient:
             return error
         return UpstreamSurfaceUnavailable(
             prefix=prefix,
-            probe_path=GATED_PREFIXES[prefix],
+            probe_path=self._surface_probes[prefix],
             trace_id=error.trace_id,
             capability_version=error.capability_version,
             attempts=error.attempts,
@@ -704,11 +704,11 @@ class UpstreamClient:
                 return
             try:
                 probe = await self._client.get(
-                    GATED_PREFIXES[prefix],
+                    self._surface_probes[prefix],
                     headers=headers,
                     timeout=self._attempt_timeout(timeout_s),
                 )
-            except httpx2.TransportError:
+            except (httpx2.TransportError, LiveApisError):
                 logger.debug("%s surface probe failed; leaving the refusal as it arrived", prefix)
                 return
             finally:

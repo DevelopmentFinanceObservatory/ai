@@ -1,0 +1,77 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:45:06Z",
+      "definition": {
+        "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/DEU"
+          ],
+          "recipient": [
+            "country/TZA"
+          ]
+        },
+        "shape": {
+          "measure": "attributedAmount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType106",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_4c0a2d2ba494c6dd4ff3c5d308d77a06",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:45:07Z",
+        "data_built_at": "2026-12-26T06:45:07Z",
+        "expires_at": "2027-01-25T06:20:07Z",
+        "href": "/v2/datasets/spec_4c0a2d2ba494c6dd4ff3c5d308d77a06/versions/cv_a89fca63705abd318511590dd931344e",
+        "id": "cv_a89fca63705abd318511590dd931344e",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_4c0a2d2ba494c6dd4ff3c5d308d77a06/versions"
+      },
+      "sentence": "Imputed multilateral ODA from Germany to Tanzania",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_4c0a2d2ba494c6dd4ff3c5d308d77a06 {\"body\":null}"
+}

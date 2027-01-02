@@ -10,18 +10,17 @@ from typing import Literal, NamedTuple
 from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.shapes import ResolvedRole
+from harness.pipeline.prices import source_unit
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.shapes.rules import PLACE_PHRASE, role_named
+from harness.plan.state.plan_slots import definition_unit_request
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
     GrowthOperation,
     Operation,
-    QuotientOfOperation,
     RankOperation,
-    ShareOfOperation,
 )
-from harness.plan.terms.records import DenominatorScope
 from harness.plan.terms.workflow import Binding, SelectedSource
 
 # What `Build` writes for one step: its literal arguments and its bindings.
@@ -104,37 +103,14 @@ def axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
     )
 
 
-def keyed_axes(
-    operation: ShareOfOperation | QuotientOfOperation,
-) -> tuple[str | None, str | None]:
-    """The role phrase each side of a dividing verb is keyed by: the numerator's, then the denominator's.
-
-    A keyed side holds one series per member of the column its phrase names
-    and divides member by member, so it reads every member of that column and
-    pools none of them: several named entities there, an open axis, or
-    members the requirement does not name are each one row of the result. On
-    every other column the side is a whole side like any other. `None` is a
-    side read whole on every column, which has to be one series.
-
-    Both verbs key the numerator by `axis`. A quotient keys its denominator
-    by `denominator_axis`, the denominator's own phrase for the same
-    entities; without one, every key divides by the denominator's one total.
-    A share keys its denominator by `axis` when it divides `per_axis`; a
-    `pooled` share divides every key by one total.
-    """
-    if isinstance(operation, QuotientOfOperation):
-        return operation.axis, operation.denominator_axis
-    per_axis = operation.denominator_scope is DenominatorScope.PER_AXIS
-    return operation.axis, operation.axis if per_axis else None
-
-
 def frame_unit(source: SelectedSource) -> FrameUnit:
     """The unit a frame fetched from `source` declares, as far as it is known ahead.
 
-    A definition that binds its unit by request (`facets.unit.request` in its
-    identity) is converted on fetch, so its frame denotes that request
-    object; its cells extend it at constant prices with whose prices deflated
-    the amount (`deflation_basis`), so it pins no side (`_unit_pins`). A
+    A definition that binds its unit by request (`definition_unit_request`: a `/v2`
+    definition's `unit`, a resolve identity's `facets.unit.request`) is converted on
+    fetch, so its frame denotes that request object; its cells extend it at constant
+    prices with whose prices deflated the amount (`deflation_basis`), so it pins no
+    side (`_unit_pins`). A
     definition whose request names its currency by entity role resolves a
     currency per row, which no single pin covers, so it is
     `_PerRowUnit.PER_ROW`, as is a source whose unit varies per series
@@ -142,15 +118,34 @@ def frame_unit(source: SelectedSource) -> FrameUnit:
     once sliced. Any other definition serves its source's own unit ref, `None`
     when the source declares no unit.
     """
-    facets = (source.identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, dict) else None
-    if not isinstance(unit, dict) or "request" not in unit:
+    request = definition_unit_request(source.identity)
+    if request is None:
         return _PerRowUnit.PER_ROW if source.unit_per_series else source.unit_ref
     try:
-        converted = Unit.model_validate(unit["request"])
+        converted = Unit.model_validate(request)
     except ValidationError:
         return _PerRowUnit.PER_ROW
     return converted.model_dump(exclude_none=True)
+
+
+def denoted_unit(source: SelectedSource) -> Unit | None:
+    """The currency, price basis and base year the one unit of a frame fetched from `source`
+    (`frame_unit`) denotes, whether the frame states it as a request object or as a unit ref;
+    `None` when it holds several, states none, or one of these is not known.
+
+    A ref such as `USDollar` names its currency alone. Its prices are those the source's part
+    or its measure states (`harness.pipeline.prices.source_unit`).
+    """
+    unit = frame_unit(source)
+    try:
+        if isinstance(unit, dict):
+            return Unit.model_validate(unit)
+        if not isinstance(unit, str):
+            return None
+        reading = source_unit(source)
+        return Unit.model_validate(reading._asdict())
+    except ValidationError:
+        return None
 
 
 def canonical_key(operation: Operation) -> tuple[str, str]:

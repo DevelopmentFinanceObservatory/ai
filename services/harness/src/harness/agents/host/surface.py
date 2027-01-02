@@ -22,6 +22,13 @@ from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
+# The harness's in-process executor over a child server (`vouched_executor`), which
+# `build_studio_surface` and `harness.studio.clients`' `McpResolver` and `McpExecutor`
+# build theirs with. Each tool runs as the child lists it, so data-mcp's `search` reads
+# the `/v2` answer route (`harness.pipeline.answer_digest`), as an outside client's call
+# does.
+child_executor = vouched_executor
+
 
 def studio_deadlines(*, settings: Settings) -> CallDeadlines:
     """The deadlines of the harness's child calls: the pinned per-tool rows, else
@@ -69,7 +76,7 @@ def build_studio_surface(*, settings: Settings) -> ParentSurface:
     deadlines = studio_deadlines(settings=settings)
     return ParentSurface(
         servers=(data_mcp, analysis_mcp),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts=deadlines.call_timeouts,
         default_call_timeout_s=deadlines.default_call_timeout_s,
         list_timeout_s=deadlines.list_timeout_s,

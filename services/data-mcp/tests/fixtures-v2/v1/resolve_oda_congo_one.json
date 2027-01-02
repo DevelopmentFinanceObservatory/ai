@@ -1,0 +1,251 @@
+{
+  "comment": "A real `/api/search/resolve` response from the local apis on the dev graph (engine build 821724342debef44bc33ccb699796097c4b5936c), for the parsed-door part {\"variable_text\": \"ODA\", \"entities\": [{\"text\": \"Congo\", \"role_text\": \"to\"}], \"time_text\": \"2022\"}: it refused `entity_ambiguous` with one `ambiguous_entities` group, \"Congo\", offering Congo [DRC] and Congo [Republic]. Unchanged apart from this comment.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "raw_query": "ODA to Congo in 2022",
+    "extract_skipped": true
+  },
+  "diagnostics": {
+    "engine_build": "821724342debef44bc33ccb699796097c4b5936c",
+    "trace_id": "af4d093118784f2fab2a21ad126c145a",
+    "warnings": [],
+    "timing_ms": {
+      "total": 239,
+      "by_step": {
+        "coverage": 0,
+        "confirm_pins": 0,
+        "interpret_parts": 0,
+        "sources": 0
+      }
+    },
+    "llm_usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cached_tokens": 0,
+      "jev_input_tokens": 766,
+      "jev_output_tokens": 113
+    },
+    "timed_out": false
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "ODA",
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "severity": "warn",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+      ],
+      "timing_ms": {
+        "total": 234,
+        "by_step": {
+          "recall": 233,
+          "phase_resolve_places": 1,
+          "phase_check_entities": 0
+        }
+      },
+      "rendered_sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+      "sentence_plan": [
+        {
+          "kind": "text",
+          "text": "\"",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "slot",
+          "text": "Congo",
+          "axis": "where",
+          "segment": "heading",
+          "role": "destination",
+          "entity_choice": 0,
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        }
+      ],
+      "restatement": {
+        "variable_text": "ODA",
+        "entities": [
+          {
+            "text": "Congo",
+            "role_text": "to"
+          }
+        ],
+        "time_text": "2022",
+        "sources": [],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "Congo",
+          "refs": []
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "placeholder",
+        "variable_text": "ODA",
+        "status": "no_data",
+        "reason": "entity_ambiguous",
+        "operations": [],
+        "warnings": [
+          {
+            "code": "skills_not_matchable",
+            "severity": "warn",
+            "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+          }
+        ],
+        "restatement": {
+          "variable_text": "ODA",
+          "entities": [
+            {
+              "text": "Congo",
+              "role_text": "to"
+            }
+          ],
+          "time_text": "2022",
+          "sources": [],
+          "operations": []
+        },
+        "form": {
+          "variable_text": "ODA",
+          "entities": [
+            {
+              "text": "Congo",
+              "role_text": "to"
+            }
+          ],
+          "time_text": "2022",
+          "sources": [],
+          "operations": []
+        }
+      },
+      "status": "no_data",
+      "no_data": {
+        "reason": "entity_ambiguous",
+        "category": "unresolved",
+        "message": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+        "entity_terms": [
+          "Congo"
+        ],
+        "ambiguous_entities": [
+          {
+            "text": "Congo",
+            "candidates": [
+              {
+                "ref": "country/COD",
+                "label": "Congo [DRC]",
+                "kind": "country"
+              },
+              {
+                "ref": "country/COG",
+                "label": "Congo [Republic]",
+                "kind": "country"
+              }
+            ]
+          }
+        ],
+        "source_terms": [],
+        "ambiguous_sources": [],
+        "unbound_qualifiers": [],
+        "options": [
+          {
+            "mentions": [
+              "Congo"
+            ],
+            "label": "Congo [DRC]",
+            "data_query": {
+              "kind": "parsed",
+              "parts": [
+                {
+                  "variable_text": "ODA",
+                  "entities": [
+                    {
+                      "text": "Congo",
+                      "role_text": "to",
+                      "dcid": "country/COD"
+                    }
+                  ],
+                  "time_text": "2022",
+                  "sources": [],
+                  "operations": []
+                }
+              ]
+            },
+            "entity_choice": 0
+          },
+          {
+            "mentions": [
+              "Congo"
+            ],
+            "label": "Congo [Republic]",
+            "data_query": {
+              "kind": "parsed",
+              "parts": [
+                {
+                  "variable_text": "ODA",
+                  "entities": [
+                    {
+                      "text": "Congo",
+                      "role_text": "to",
+                      "dcid": "country/COG"
+                    }
+                  ],
+                  "time_text": "2022",
+                  "sources": [],
+                  "operations": []
+                }
+              ]
+            },
+            "entity_choice": 0
+          }
+        ]
+      }
+    }
+  ],
+  "rendered_sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+  "sentence_plan": [
+    {
+      "kind": "text",
+      "text": "\"",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "slot",
+      "text": "Congo",
+      "axis": "where",
+      "segment": "heading",
+      "role": "destination",
+      "entity_choice": 0,
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

@@ -40,7 +40,7 @@
       ]
     }
   ],
-  "brief": "Compute the share of ODA to Nigeria in 2020 that came from the United States, using United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020 (Current US dollars, OECD DAC2a, spec_684d16ab771029210eb95fae78901bb3) as the numerator and total ODA to Nigeria in 2020 over all donors as the denominator.",
+  "brief": "Compute the share of ODA to Nigeria in 2020 that came from the United States, using United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020 (Current US dollars, OECD DAC2a, spec_9c37e048caae4dac4e3255c1221d177a) as the numerator and total ODA to Nigeria in 2020 over all donors as the denominator.",
   "asks": [
     {
       "by": [],
@@ -69,7 +69,7 @@
         "id": "us_oda_nigeria",
         "kind": "dataset",
         "frequency": "annual",
-        "source_spec_id": "spec_684d16ab771029210eb95fae78901bb3",
+        "source_spec_id": "spec_9c37e048caae4dac4e3255c1221d177a",
         "measure": "ODA",
         "entities": [
           {
@@ -128,7 +128,7 @@
       }
     ],
     "answer_mode": "computed",
-    "question": "Compute the share of ODA to Nigeria in 2020 that came from the United States, using United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020 (Current US dollars, OECD DAC2a, spec_684d16ab771029210eb95fae78901bb3) as the numerator and total ODA to Nigeria in 2020 over all donors as the denominator.",
+    "question": "Compute the share of ODA to Nigeria in 2020 that came from the United States, using United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020 (Current US dollars, OECD DAC2a, spec_9c37e048caae4dac4e3255c1221d177a) as the numerator and total ODA to Nigeria in 2020 over all donors as the denominator.",
     "decisions": [],
     "answered": [
       {

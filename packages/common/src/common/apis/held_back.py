@@ -5,7 +5,7 @@ source's partly reported years, or the projected years of an estimate). It sits 
 `held_back` on Search's `resolved.coverage` and a get_data manifest's `coverage`; an
 absent or empty list means nothing was held back. A read states every run its source
 holds, whatever its window; `served` says whether it served the years or left them
-out, and `reached_held_back` keeps the runs the window reaches.
+out, and `within_read` keeps the runs the read's years reach.
 
 Models drop unseen fields, and `valid_entries` drops an entry outside the contract
 with a warning, keeping the rest.
@@ -75,24 +75,49 @@ def held_back_of(coverage: Mapping[str, Any], *, label: str | None = None) -> tu
     return tuple(valid_entries(HeldBack, entries, field="held_back", label=label))
 
 
+def held_back_runs_of(
+    coverage: Mapping[str, Any], *, label: str | None = None
+) -> tuple[HeldBack, ...]:
+    """The runs of years a `/v2` `coverage` block states its sources hold back or served
+    (`held_back_runs`), each a partly reported run where it says `partial` and a
+    projected one otherwise; empty when it states none. A run that does not read as one
+    is dropped with a warning naming `label`."""
+    runs = coverage.get("held_back_runs")
+    if not isinstance(runs, list):
+        return ()
+    return tuple(
+        valid_entries(
+            HeldBack,
+            (
+                {**run, "kind": "partial" if run.get("partial") else "projected"}
+                for run in runs
+                if isinstance(run, Mapping)
+            ),
+            field="held_back_runs",
+            label=label,
+        )
+    )
+
+
 def reaches_left_out(start_year: int, *, last_year: int | None) -> bool:
     """Whether a read whose years end in `last_year` reaches a left-out run starting in
     `start_year`: it ends at or after the year before. No last year reaches it."""
     return last_year is None or last_year >= start_year - 1
 
 
-def reached_held_back(
-    coverage: Mapping[str, Any], *, label: str | None = None
-) -> tuple[HeldBack, ...]:
-    """The runs of a `coverage` block its read's window reaches: every served run, and
-    each left-out run where the window ends at or after the year before it starts
-    (`reaches_left_out`). Runs the window never reaches are dropped."""
-    window = coverage.get("window")
-    end = window.get("end_year") if isinstance(window, Mapping) else None
-    last_year = end if isinstance(end, int) else None
+def read_end(run: HeldBack, *, last_year: int | None) -> HeldBack:
+    """`run` with a served run's last year cut to `last_year` where that falls inside it."""
+    if not run.served or last_year is None or not run.start_year <= last_year < run.end_year:
+        return run
+    return run.model_copy(update={"end_year": last_year})
+
+
+def within_read(runs: Iterable[HeldBack], *, last_year: int | None) -> tuple[HeldBack, ...]:
+    """The `runs` a read whose years end in `last_year` reaches: every served run, to its
+    `read_end`, and each left-out run it `reaches_left_out`."""
     return tuple(
-        run
-        for run in held_back_of(coverage, label=label)
+        read_end(run, last_year=last_year)
+        for run in runs
         if run.served or reaches_left_out(run.start_year, last_year=last_year)
     )
 

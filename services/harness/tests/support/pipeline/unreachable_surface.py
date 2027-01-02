@@ -6,8 +6,8 @@ import mcp.types as mt
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
-from harness.pipeline.surface.vouched import vouched_executor
 
 
 class _Refused(Middleware):
@@ -42,4 +42,4 @@ def unreachable_surface() -> ParentSurface:
     """A real `ParentSurface` over a data-mcp that fails every read and call. Its
     `list_tools` and `call_tool` raise the `ToolSurfaceUnavailableError` a failing
     data-mcp gives, marked retryable because a later attempt may find it well."""
-    return ParentSurface(servers=(refusing_data_mcp(),), executor=vouched_executor)
+    return ParentSurface(servers=(refusing_data_mcp(),), executor=child_executor)

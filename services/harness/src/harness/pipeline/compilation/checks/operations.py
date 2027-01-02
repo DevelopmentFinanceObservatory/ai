@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from common.apis.definition_roles import axis_of
+
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import (
     SINGLE_INPUT,
@@ -13,15 +15,26 @@ from harness.pipeline.compilation.readings import (
     Upstream,
     _PerRowUnit,
     axis_phrases,
+    denoted_unit,
     frame_unit,
-    keyed_axes,
 )
-from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
+from harness.pipeline.compilation.shapes import (
+    ResolvedRole,
+    ResolvedShape,
+    operation_inputs,
+    retrieved_with_a_fixed_end,
+    rolls,
+)
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
-from harness.plan.model.plan import stated_names, unknown_names
-from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import FamilyOverlap, entity_scopes_disjoint, family_overlap
+from harness.plan.model.keys import keyed_axes, roles_apart
+from harness.plan.model.plan import answering_results, authored, stated_names, unknown_names
+from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.search.families import (
+    FamilyOverlap,
+    entity_scopes_disjoint,
+    family_overlap,
+)
 from harness.plan.shapes.roles import window_outside
 from harness.plan.shapes.rules import ValueKind, role_named
 from harness.plan.terms.operations import (
@@ -38,8 +51,15 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, GroupBy, MemberIn, Period
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.records import (
+    EntityIn,
+    EvidenceIssue,
+    EvidenceIssueCode,
+    GroupBy,
+    MemberIn,
+    Period,
+    Severity,
+)
 
 if TYPE_CHECKING:
     from harness.pipeline.compilation.compile import Build
@@ -48,6 +68,7 @@ if TYPE_CHECKING:
 class OperationChecks(BuildBase):
     def _check_operations(self: Build) -> None:
         for operation in self.operations.values():
+            self._check_sides_read(operation)
             if isinstance(operation, RetrieveOperation):
                 continue
             if isinstance(operation, AggregateOperation):
@@ -100,6 +121,35 @@ class OperationChecks(BuildBase):
             else:
                 self._check_filter(operation)
             self._check_rolling_reads_open_periods(operation)
+
+    def _check_sides_read(self, operation: Operation) -> None:
+        """Report `MEMBERS_NOT_READ` for each side of a flow `operation` reads a row per
+        member of (`roles_apart`), or lists as an answer (`answering_results`), that the sum read
+        for it drops (`_drops`): the frame has no such column."""
+        output = self.shapes.get(operation.id)
+        inputs = [self.shapes.get(input_id) for input_id in operation_inputs(operation)]
+        if output is None or None in inputs:
+            return
+        roles: tuple[ResolvedRole, ...] = roles_apart(
+            operation,
+            output=output.columns,
+            inputs=[shape.columns for shape in inputs if shape is not None],
+        )
+        if operation.id in {
+            self.satisfied_by.get(one) for one in answering_results(authored(self.plan))
+        }:
+            roles += tuple(role for role in output.columns if role.open)
+        for role in dict.fromkeys(roles):
+            if axis_of(role.column) in ("origin", "destination") and self._drops(role):
+                self._issue(
+                    CompileIssueCode.MEMBERS_NOT_READ,
+                    f"operation {operation.id!r} needs a row per {role.role}, and the sum read "
+                    f"for {role.requirement_id!r} adds every {role.role} together, since its "
+                    "source's definition does not open that side; read that side member by "
+                    "member",
+                    operation_id=operation.id,
+                    requirement_id=role.requirement_id,
+                )
 
     def _check_rolling_reads_open_periods(self, operation: Operation) -> None:
         """Report `ROLLING_NEEDS_OPEN_PERIOD` for a rolling operation over a dataset with a fixed end.
@@ -170,28 +220,29 @@ class OperationChecks(BuildBase):
         `SUM_SIDES_OVERLAP` when a source behind one side reads the same
         definition as a source behind the other, they elected a StatVar
         in common, or one's StatVar family holds the other's, and the
-        entities they bind do not keep their rows apart: the sum would add
-        some values to themselves. `SUM_OVERLAP_UNDECIDED` when a side
-        lists no members and the two identities cannot show the families
-        apart (`harness.plan.search.families.family_overlap`). Whether two
+        parties they bind do not keep their figures apart: the sum would add
+        some values to themselves. Two parties of which one holds the other, Africa
+        and Kenya, are two figures, and dfo-apis warns on the sum
+        (`places_or_donors_overlap`). Where the two identities cannot show the
+        families apart (`harness.plan.search.families.family_overlap`), the sum
+        compiles with a warning, which the plan card states, and dfo-apis decides
+        when it builds it. Whether two
         distinct sources are additive is a methodological fact the plan's
         decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
-        dataset requirements behind the sum do not all state the same unit,
-        including one stating a unit and another not: the currency and price
-        basis sit in the StatVar's identity, where analysis-mcp's own unit
-        check does not see them.
+        dataset requirements behind the sum are not all in the unit one of them
+        states, one stating none being in its source's (`denoted_unit`): the
+        currency and price basis sit in the StatVar's identity, where analysis-mcp's
+        own unit check does not see them.
         """
         left_roots = self._root_requirement_ids(operation.left.input)
         right_roots = self._root_requirement_ids(operation.right.input)
         found = {
-            overlap
+            shared
             for left_id in left_roots
             for right_id in right_roots
-            if (overlap := self._sources_overlap(left_id, right_id)) is not None
+            if (shared := self._sources_overlap(left_id, right_id)) is not None
         }
-        if overlaps := sorted(
-            what for code, what in found if code is CompileIssueCode.SUM_SIDES_OVERLAP
-        ):
+        if overlaps := sorted(what for overlap, what in found if overlap is FamilyOverlap.NESTED):
             self._issue(
                 CompileIssueCode.SUM_SIDES_OVERLAP,
                 f"operation {operation.id!r} adds two sides that both read "
@@ -199,21 +250,24 @@ class OperationChecks(BuildBase):
                 operation_id=operation.id,
             )
         if undecided := sorted(
-            what for code, what in found if code is CompileIssueCode.SUM_OVERLAP_UNDECIDED
+            what for overlap, what in found if overlap is FamilyOverlap.UNDECIDED
         ):
-            self._issue(
-                CompileIssueCode.SUM_OVERLAP_UNDECIDED,
-                f"operation {operation.id!r} adds {'; '.join(undecided)}, and the search "
-                "results cannot rule out a StatVar both families hold, so the sum could count "
-                "those values twice",
-                operation_id=operation.id,
+            self.warnings.append(
+                EvidenceIssue(
+                    code=EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
+                    severity=Severity.WARNING,
+                    requirement_id=operation.requirement_id,
+                    detail=f"it adds {'; '.join(undecided)}, which may hold some of the same "
+                    "amounts, so the sum could count those twice",
+                )
             )
         roots = [
             requirement
             for requirement_id in sorted({*left_roots, *right_roots})
             if isinstance(requirement := self.requirements.get(requirement_id), DatasetRequirement)
         ]
-        if len({requirement.unit for requirement in roots}) > 1:
+        units = {requirement.unit or self._served_unit(requirement.id) for requirement in roots}
+        if len(units) > 1 and any(requirement.unit is not None for requirement in roots):
             stated = ", ".join(
                 f"requirement {requirement.id!r} ({_unit_words(requirement)})"
                 for requirement in roots
@@ -225,32 +279,35 @@ class OperationChecks(BuildBase):
                 operation_id=operation.id,
             )
 
-    def _sources_overlap(self, left_id: str, right_id: str) -> tuple[CompileIssueCode, str] | None:
-        """What the sources two requirements' retrievals selected read in common, if anything.
+    def _served_unit(self, requirement_id: str) -> Unit | None:
+        """The unit the source selected for `requirement_id` denotes."""
+        source = self._source_of(requirement_id)
+        return denoted_unit(source) if source is not None else None
 
-        Nothing when the entities they bind keep their rows apart
+    def _sources_overlap(self, left_id: str, right_id: str) -> tuple[FamilyOverlap, str] | None:
+        """How the sources two requirements' retrievals selected overlap, and what they read.
+
+        Nothing when the parties they bind keep their figures apart
         (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
 
-        `SUM_SIDES_OVERLAP` with what both read when they share a definition
-        or a member digest, or one family holds the other, decided from the
-        two identities (`harness.plan.search.families.family_overlap`):
-        `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
-        show the families apart.
+        `NESTED` when they share a definition or one family holds the other, and
+        `UNDECIDED` when their identities cannot show the families apart
+        (`harness.plan.search.families.family_overlap`).
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
         if left is None or right is None or entity_scopes_disjoint(left, right):
             return None
         if left.spec_id == right.spec_id:
-            return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        if left.shape_member_digest is not None and (
-            left.shape_member_digest == right.shape_member_digest
-        ):
-            return (
-                CompileIssueCode.SUM_SIDES_OVERLAP,
-                f"StatVar family with member digest {left.shape_member_digest}",
-            )
-        return _family_overlap_issue(left, right)
+            return FamilyOverlap.NESTED, f"definition {left.spec_id}"
+        families = f"the StatVar families of definitions {left.spec_id} and {right.spec_id}"
+        match overlap := family_overlap(left, right):
+            case FamilyOverlap.DISJOINT:
+                return None
+            case FamilyOverlap.NESTED:
+                return overlap, f"{families}, one of which holds the other"
+            case FamilyOverlap.UNDECIDED:
+                return overlap, families
 
     def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)
@@ -472,18 +529,18 @@ class OperationChecks(BuildBase):
         left: Side,
         right: Side,
         *,
-        keyed: tuple[str | None, str | None] = (None, None),
+        keyed: tuple[tuple[str, ...], tuple[str, ...]] = ((), ()),
         any_units: bool = False,
     ) -> None:
         """Check the two sides of `op_id` against each other.
 
-        `keyed` is the role phrase each side is keyed by (`keyed_axes`),
-        `None` for a side read whole. `any_units` is for a verb that pairs
+        `keyed` is the role phrases each side is keyed by (`keyed_axes`),
+        none for a side read whole. `any_units` is for a verb that pairs
         sides in any two units, which skips `_check_frame_units`.
 
         Two sides over the same rows set a series against itself, as do two
         retrievals of one series (`_side_series`) keeping the same names, unless
-        exactly one is keyed and its key holds other than one member
+        exactly one is keyed and a key of it holds other than one member
         (`_key_members`, empty for an open column): the keyed side then
         keeps each member apart and the other pools them. One side read both
         ways is each member's share of their total
@@ -495,11 +552,11 @@ class OperationChecks(BuildBase):
         right_req = left_req if left == right else self._check_side(op_id, right, keyed=keyed[1])
         left_identity, right_identity = (self._side_identity(side) for side in (left, right))
         keyed_sides = [
-            (side, axis)
-            for side, axis in zip((left, right), keyed, strict=True)
-            if axis is not None
+            [self._key_members(side, axis) for axis in axes]
+            for side, axes in zip((left, right), keyed, strict=True)
+            if axes
         ]
-        pools_apart = len(keyed_sides) == 1 and len(self._key_members(*keyed_sides[0])) != 1
+        pools_apart = len(keyed_sides) == 1 and any(len(held) != 1 for held in keyed_sides[0])
         series = self._side_series(left)
         one_series = (
             left_identity[0] != right_identity[0]
@@ -513,8 +570,8 @@ class OperationChecks(BuildBase):
         ):
             frame, by_role = left_identity
             read = (
-                f"{frame!r} and {right_identity[0]!r}, which read one series ({series[0]})"
-                if one_series and series is not None
+                f"{frame!r} and {right_identity[0]!r}, which read one series"
+                if one_series
                 else repr(frame)
             )
             names = sorted({name for _, kept in by_role for name in kept})
@@ -559,23 +616,6 @@ def _roles_several(operation: RankOperation, read: ResolvedShape) -> list[str]:
         for role, column in zip(read.shape.roles, read.columns, strict=True)
         if role is not axis and not role.single
     ]
-
-
-def _family_overlap_issue(
-    left: SelectedSource, right: SelectedSource
-) -> tuple[CompileIssueCode, str] | None:
-    """The sum issue two StatVar families raise, judged from their identities alone."""
-    definitions = f"the StatVar families of definitions {left.spec_id} and {right.spec_id}"
-    match family_overlap(left, right):
-        case FamilyOverlap.DISJOINT:
-            return None
-        case FamilyOverlap.NESTED:
-            return (
-                CompileIssueCode.SUM_SIDES_OVERLAP,
-                f"{definitions}, one of which holds the other",
-            )
-        case FamilyOverlap.UNDECIDED:
-            return CompileIssueCode.SUM_OVERLAP_UNDECIDED, definitions
 
 
 def _unit_words(requirement: DatasetRequirement) -> str:

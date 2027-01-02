@@ -39,6 +39,7 @@ import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
+from harness.agents.host.surface import child_executor
 from harness.db import legacy_steps
 from harness.db.legacy_steps import (
     UnreadableCode,
@@ -50,7 +51,9 @@ from harness.db.legacy_steps import (
     migrate_run_record,
     migrate_step,
 )
+from harness.db.version_1 import scope_names
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
     RequestAuthorisation,
@@ -64,8 +67,8 @@ from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
@@ -80,7 +83,7 @@ _LONE_SURROGATE = "\ud800"
 
 @cache
 def _live_schemas() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in asyncio.run(surface.list_tools())}
 
 
@@ -126,10 +129,9 @@ def _requirement_of(kind: str) -> tuple[dict[str, Any], int] | None:
 # --- the compiler's output in the op shape --------------------------------------
 
 
-def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
-    """The workflow today's compiler writes for `entry`'s plan, its steps' `tool`
-    read as `op`."""
-    plan = Plan.model_validate(entry["plan"])
+def _compiled(entry: dict[str, Any]) -> CompileResult:
+    """What today's compiler makes of `entry`'s plan over the sources it stored."""
+    plan = Plan.model_validate(scope_names(entry["plan"]))
     stored = plan.workflow
     assert stored is not None and plan.translation is not None
     discovered = {}
@@ -137,12 +139,18 @@ def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
         source = stored.source_of(binding.step_id)
         assert source is not None
         discovered[binding.requirement_id] = source
-    result = compile_plan(
+    return compile_plan(
         plan=plan.model_copy(update={"workflow": None}),
         translation=plan.translation,
         schemas=_live_schemas(),
         discovered=discovered,
     )
+
+
+def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
+    """The workflow today's compiler writes for `entry`'s plan, its steps' `tool`
+    read as `op`."""
+    result = _compiled(entry)
     assert result.workflow is not None, result.issues
     compiled = result.workflow.model_dump(mode="json")
     return {
@@ -157,24 +165,43 @@ def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _with_pins_where(workflow: dict[str, Any], pinned: list[bool]) -> dict[str, Any]:
-    """`workflow` with the pins of each step not marked in `pinned` left out."""
-    steps = [
-        step if keep else _unpinned(step)
-        for step, keep in zip(workflow["steps"], pinned, strict=True)
-    ]
+def _with_live_arguments(
+    workflow: dict[str, Any], pinned: list[bool], schemas: Mapping[str, ToolSchema]
+) -> dict[str, Any]:
+    """`workflow` with the pins of each step not marked in `pinned` left out, and
+    the arguments of such a step its op's live schema no longer takes."""
+    steps = []
+    for step, keep in zip(workflow["steps"], pinned, strict=True):
+        if keep:
+            steps.append(step)
+            continue
+        schema = schemas.get(step["op"])
+        taken = cast(
+            "Mapping[str, Any]", (schema.parameters if schema else {}).get("properties", {})
+        )
+        args = {name: value for name, value in step["args"].items() if name in taken}
+        steps.append({**_unpinned(step), "args": args})
     return {**workflow, "steps": steps}
 
 
 def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
-    # A step's pins are compared where they still match the live schema; a step whose
-    # pins no longer match keeps the pins it was stored with.
+    # A step's pins and arguments are compared where its pins still match the live
+    # schema; a step whose pins no longer match keeps the pins it was stored with,
+    # and is compared on the arguments its op still takes: `get_data` took
+    # `without_party_totals` while the compiler wrote it.
     schemas = _live_schemas()
     failed = []
+    undecided_sums = []
     for entry in _CORPUS:
         stored_steps = entry["plan"]["workflow"]["steps"]
         migrated = cast("dict[str, Any]", migrate_plan(entry["plan"])["workflow"])
         compiled = _compiled_in_the_op_shape(entry)
+        # The family check reads `/v2` definitions, so a sum of two version 1 families gains
+        # a warning no stored plan holds.
+        warnings = compiled["warnings"]
+        compiled["warnings"] = [w for w in warnings if w["code"] != "sum_overlap_undecided"]
+        if compiled["warnings"] != warnings:
+            undecided_sums.append(entry)
         pinned = [_pins_match(step, schemas.get(step["tool"]["name"])) for step in stored_steps]
         kept = all(
             {pin: step.get(pin) for pin in _PINS} == {pin: stored[pin] for pin in _PINS}
@@ -184,14 +211,42 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
         if (
             not kept
             or len(compiled["steps"]) != len(stored_steps)
-            or _with_pins_where(compiled, pinned) != _with_pins_where(migrated, pinned)
+            or _with_live_arguments(compiled, pinned, schemas)
+            != _with_live_arguments(migrated, pinned, schemas)
         ):
             failed.append(entry["id"])
 
     assert failed == []
+    assert undecided_sums
+    assert {
+        source.get("identity", {}).get("identity_version")
+        for entry in undecided_sums
+        for source in entry["plan"]["workflow"]["sources"]
+    } == {"spec1"}
 
 
 # --- what migration keeps --------------------------------------------------------
+
+
+def test_a_stored_plan_submits_the_requirements_it_was_approved_with() -> None:
+    """A share is worked out in current prices, and one whose amounts were approved and read in
+    constant prices stays the work its run was admitted as."""
+    moved = []
+    for entry in _CORPUS:
+        plan = Plan.model_validate(scope_names(entry["plan"]))
+        approved = plan.approve(at=datetime(2026, 11, 30, tzinfo=UTC))
+        work = approved_work(approved, approver=_PRINCIPAL, conversation_id=_CONVERSATION)
+        assert isinstance(work, ApprovedWork)
+        stated = tuple(
+            requirement
+            for requirement in approved.evidence_requirements
+            if isinstance(requirement, DatasetRequirement)
+        )
+        if work.submission.requirements != stated:
+            moved.append(entry["id"])
+
+    assert _CORPUS
+    assert moved == []
 
 
 def test_a_captured_plan_keeps_its_legacy_revision() -> None:
@@ -215,7 +270,8 @@ def test_a_stored_plan_accepting_a_provider_difference_keeps_the_revision_it_was
     accepting["evidence_requirements"][index]["accept_provider_difference"] = True
     # The content its writer hashed: the flag held only once set.
     content = revision_content(
-        Plan.model_validate(entry["plan"]), exclude={"status", "approved_revision", "approved_at"}
+        Plan.model_validate(scope_names(entry["plan"])),
+        exclude={"status", "approved_revision", "approved_at"},
     )
     content["evidence_requirements"][index]["accept_provider_difference"] = True
 
@@ -422,7 +478,9 @@ def _stored_run(
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The plan, submission and run record a run of `entry`'s plan stores under ledger
     conversation id `conversation_id`, as JSON."""
-    approved = Plan.model_validate(entry["plan"]).approve(at=datetime(2026, 11, 30, tzinfo=UTC))
+    approved = Plan.model_validate(scope_names(entry["plan"])).approve(
+        at=datetime(2026, 11, 30, tzinfo=UTC)
+    )
     work = approved_work(approved, approver=_PRINCIPAL, conversation_id=conversation_id)
     assert isinstance(work, ApprovedWork)
     record = run_candidate(

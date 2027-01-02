@@ -157,6 +157,9 @@ class Refusal:
     # points into the platform's internal normalized shape, not the intent
     # as submitted; it is passed through as received either way.
     pointer: str | None = None
+    # The query parameter or header a `/v2` problem names in place of a pointer, such as
+    # `dimension`.
+    parameter: str | None = None
     # Seconds to wait before repeating the call unchanged, on a
     # `retry_after_delay` refusal that names a wait.
     retry_after_s: float | None = None
@@ -172,7 +175,7 @@ class Refusal:
 class WriteReply:
     """The reply to a successful create or revise.
 
-    Every field but `resolved_payload` is model vocabulary.
+    Every field but `resolved_payload` and `description` is model vocabulary.
     """
 
     component_id: str
@@ -193,6 +196,10 @@ class WriteReply:
     # a create result alone. `server.py` keeps it out of `_meta` and out of
     # the Prefab shell. `None` on a revise.
     write_token: str | None = None
+    warnings: list[dict[str, Any]] | None = None
+    caller_text: Mapping[str, Any] | None = None
+    tokenless: bool | None = None
+    native_component: Mapping[str, Any] | None = None
     # Creates only: the sentence naming the version the intent's frame_ref
     # asked for and the one built in its place, when the platform no longer
     # held the one asked for. Model vocabulary, under
@@ -210,6 +217,10 @@ class WriteReply:
     period_end: str | None = None
     latest_periods: int | None = None
     period_grain: PeriodGrain | None = None
+    # What the card shows and how its figures were made, as the platform composed it for
+    # this revision, verbatim. Not model vocabulary: it rides in the reply's `_meta`
+    # payload and no text states it. `None` when the platform gave none.
+    description: Mapping[str, Any] | None = None
 
 
 class Assembler(Protocol):
@@ -221,8 +232,15 @@ class Assembler(Protocol):
         intent: Mapping[str, Any],
         caller: Caller,
         rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply | Refusal:
         """Resolve a complete intent against its frame and mint revision 1.
+
+        With `content_keyed`, the write token is derived from the create instead of
+        drawn at random, so an identical create returns the component the first one
+        stored, at revision 1. Its `frame_ref` must then be a whole
+        `{spec_id, content_version}` pair, else the create refuses
+        `frame_ref_incomplete`.
 
         With `rebuild_lost_frames`, a frame_ref the platform no longer holds is
         built again, a `spec_` frame at its newest version when that read holds

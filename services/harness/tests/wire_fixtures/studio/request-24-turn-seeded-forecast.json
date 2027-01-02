@@ -1,0 +1,22 @@
+{
+  "kind": "turn.request",
+  "schema_version": 1,
+  "conversation_id": "sess_01j9zc0024",
+  "message": "forecast ODA to Kenya through 2030",
+  "seed_spec": [
+    {
+      "dataset": {
+        "id": "spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3",
+        "href": "/v2/datasets/spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3"
+      },
+      "steps": [
+        {
+          "verb": "forecast",
+          "phrase": "through 2030",
+          "over": "year",
+          "period": 2030
+        }
+      ]
+    }
+  ]
+}

@@ -87,7 +87,9 @@ class JevSettings(BaseSettings):
     """The Jev key, from `DFO_JEV_API_KEY`. Unset or blank, Jev is not asked. The
     `Next:` line is tier one and `start_questions` starts nothing."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
+    )
 
     dfo_jev_api_key: SecretStr | None = None
 

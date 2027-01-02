@@ -3,7 +3,7 @@
 with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
-(`analysis_mcp.runner.client`), which refuses with the engine's own codes, retry modes and
+(`analysis_mcp.runner.legacy.client`), which refuses with the engine's own codes, retry modes and
 fixes, so a runner refusal maps onto this module's fields: `code`, `message`,
 `fix`, `runner_retry_mode`, and the `retry_after_s` that `service_unavailable`
 and a retryable `upstream_error` set. A runner code this module defines no
@@ -121,7 +121,7 @@ store does not raise it: a pair its lifecycle rule has deleted comes back as
 `frame_not_held`, as a never-registered pair does.
 `frame_ref_incomplete` fires when a frame argument names a derived (`ops_`) or
 malformed `spec_id` with no `content_version`. The call is retryable with the
-full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.tree.spec_root`).
+full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.legacy.tree.spec_root`).
 A frame the runner lost is fetched or computed again before either refusal
 reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`). When that
 fails, the refusal keeps its code and retry mode, and `not_rebuilt` adds the
@@ -135,6 +135,9 @@ against. In each case the identical reference reaches the identical wrong
 object, so the fix is a fresh result under a new reference.
 `frame_too_large` fires when a step's result is too large to store, so nothing
 is stored and narrowing the call's inputs is the fix.
+`calculation_too_long` fires when a call and the steps behind its frames pass what
+one derived dataset takes, in steps, inputs or depth. Starting from data already
+summed and narrowed is the fix.
 
 `derived_input_unusable` refuses a derived input a verb cannot read, with a
 retry over a different `frame_ref`. `derived_input_unrecoverable` refuses a
@@ -178,11 +181,14 @@ groups by, a whole total that may hold a member is left out as a
 ranks a role holding only totals, and leaves the residuals of a ranked role
 holding parties out as `party_residual` exclusions.
 
-`service_unavailable` fires when the analysis runner is busy (`analysis_mcp.runner.client`),
+`service_unavailable` fires when the analysis runner is busy (`analysis_mcp.runner.legacy.client`),
 when a root dataset of the call is still building (`analysis_pending`), or when
 the frame store fails a read (`frame_store_unavailable`). It is the one
 `retry_after_delay` code. The same call succeeds once the wait it names has
 passed.
+
+`allowance_exhausted` fires when the caller's allowance of builds and calculations for the
+UTC day is used up. The same call is refused until the next midnight, so it is `do_not_retry`.
 
 `rolling_anchor_unresolved` fires when the latest period a rolling call stands
 on is not established. `resolve_anchor` raises it when its populations and
@@ -203,8 +209,13 @@ It is retryable over a frame fetched without the option. It also fires when a
 lost frame has no mint record to state its rendering, and `get_data` names a
 frame that has one.
 
+`derived_dataset_unavailable` fires when no derived dataset can be computed of a call that
+reads a frame of a dfo-apis `/v2` dataset version: a call that reads a version 1 frame
+beside it (`analysis_mcp.runner.legacy.tree.v2_frames`), and an anchor over one, since a derive finds
+the latest year of its own data (`analysis_mcp.runner.legacy.tree.root_node`).
+
 `upstream_error` is a runner refusal under a code this service defines for its
-own failures (`analysis_mcp.runner.client._LOCAL_CODES`), or an answer outside the runner's
+own failures (`analysis_mcp.runner.legacy.client._LOCAL_CODES`), or an answer outside the runner's
 contract. `upstream_code` names the
 runner's code. It is `retry_after_delay` when the refusal was retryable and
 carries a delay, and `do_not_retry` otherwise.
@@ -222,9 +233,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Self
 
 from common.apis.client import SNAPSHOT_REVOKED
+from common.apis.v2_problem import Action
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.allowance import allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
+    RETRY_MODE_BY_ACTION,
     SERVICE_FAILURE,
     RefusalEnvelope,
     RetryMode,
@@ -287,7 +301,7 @@ _GET_DATA_TAIL = "call get_data for each spec_id and retry with the frame_refs i
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
-    through from dfo-apis' analysis runner (`analysis_mcp.runner.client.refusal_for`). A runner
+    through from dfo-apis' analysis runner (`analysis_mcp.runner.legacy.client.refusal_for`). A runner
     refusal keeps the runner's `code`, which may be one this module does not define,
     and the `runner_retry_mode` its problem document states. A factory that refuses
     with a dfo-apis code (`frame_revoked`) states its mode there too."""
@@ -352,6 +366,16 @@ class ToolRefusal:
         )
 
     @classmethod
+    def calculation_too_long(cls, *, detail: str, reason: str) -> Self:
+        """A calculation past a bound of one derived dataset, named by `reason`
+        (`analysis_mcp.derive.compile.Reason`). `detail` says how to shorten it."""
+        return cls(
+            code=ToolErrorCode.CALCULATION_TOO_LONG,
+            message=detail,
+            fix={"detail": detail, "reason": reason},
+        )
+
+    @classmethod
     def place_level_side_unnamed(cls, *, columns: list[str], available: list[str]) -> Self:
         """A `place_level` step read `columns`, which this frame lacks. `available`
         holds the frame's `{role}_type` columns. Choosing a side here could drop every
@@ -378,6 +402,40 @@ class ToolRefusal:
                 "available": available,
                 "retry_without": "place_level",
             },
+        )
+
+    @classmethod
+    def derived_dataset_unavailable(cls, *, spec_id: str, content_version: str) -> Self:
+        """An anchor over the frame `{spec_id, content_version}`, which was read from a
+        `/v2` dataset version. A calculation over one counts the latest year itself."""
+        return cls(
+            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
+            message=(
+                f"The frame {spec_id}, {content_version} takes no anchor: a calculation over it "
+                "finds the latest year of its own data. Leave anchor_key and rolling out, and "
+                'give each year as {"anchor": "latest", "offset": 0}, with the offset counted '
+                "back from the latest year."
+            ),
+            fix={"spec_id": spec_id, "content_version": content_version},
+        )
+
+    @classmethod
+    def frames_of_two_kinds(cls, *, spec_id: str, bare: bool) -> Self:
+        """The call reads a `/v2` frame beside `spec_id`, a version 1 one, `bare` when the
+        call names it with no version."""
+        again = (
+            f"Search for the data of {spec_id} again and call get_data on what it finds"
+            if bare or spec_id.startswith("ops_")
+            else f"Call get_data for {spec_id} again"
+        )
+        return cls(
+            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
+            message=(
+                f"The call reads {spec_id}, a frame of an earlier kind, beside a stored dataset "
+                f"version, and no calculation takes both. {again}, repeat the steps made on it, "
+                "and pass the new frame_ref."
+            ),
+            fix={"spec_id": spec_id},
         )
 
     @classmethod
@@ -825,6 +883,13 @@ class ToolRefusal:
         )
 
     @classmethod
+    def allowance_exhausted(cls, *, allowance: str | None, wait_s: float | None) -> Self:
+        """The caller's `allowance` for the day is used up, and starts again in `wait_s`
+        (`common.mcp.allowance.allowance_spent`)."""
+        message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
+        return cls(code=ToolErrorCode.ALLOWANCE_EXHAUSTED, message=message, fix=fix)
+
+    @classmethod
     def analysis_pending(cls, *, retry_after_s: float, operations: Sequence[str]) -> Self:
         """The runner answered 202 because a root dataset of the call is still
         building. `operations` are the rebuilds it waits on, none for a call the
@@ -875,16 +940,20 @@ class ToolRefusal:
         retry_after_s: float | None,
         service_failure: bool,
         fix: Mapping[str, Any] | None = None,
+        action: Action | None = None,
     ) -> Self:
         """A runner refusal under a code this module does not define, or a call the
         runner could not answer. `retry_after_s` is `None` when a retry is not
         expected to succeed. `service_failure` is true when the runner itself failed,
-        and `fix.kind` then says so (`common.mcp.refusal.SERVICE_FAILURE`)."""
-        retry = (
-            f"Retry after {retry_after_s:.1f}s."
-            if retry_after_s is not None
-            else "A repeated call is unlikely to succeed unmodified."
-        )
+        and `fix.kind` then says so (`common.mcp.refusal.SERVICE_FAILURE`). `action` is
+        what a `/v2` problem says to do next, which the retry mode and the message's last
+        sentence follow."""
+        if retry_after_s is not None:
+            retry = f"Retry after {retry_after_s:.1f}s."
+        elif action == "fix":
+            retry = "Correct the request, then call again."
+        else:
+            retry = "A repeated call is unlikely to succeed unmodified."
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
             message=(
@@ -898,6 +967,7 @@ class ToolRefusal:
             },
             retry_after_s=retry_after_s,
             upstream_code=upstream_code,
+            runner_retry_mode=None if action is None else RETRY_MODE_BY_ACTION[action],
         )
 
     @classmethod

@@ -30,7 +30,7 @@ async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_read
     search = CannedSearch()
     planner = RefusingPlanner()
     app, model = orchestrator_app(
-        fetch_call(KENYA["spec_id"]),
+        fetch_call(KENYA.id),
         types.Part.from_text(text="Here are the donors."),
         plan_call("rank donors of education aid to Kenya"),
         types.Part.from_text(text="I could not plan that."),
@@ -55,7 +55,7 @@ async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_read
     assert fetched.response["frames"]
     assert search.calls == []
     (readings,) = planner.readings
-    seeded = [r for r in readings if r["spec_id"] == KENYA["spec_id"]]
+    seeded = [r for r in readings if r["spec_id"] == KENYA.id]
     assert [(r["origin"], r["status"], r["fetch"] is not None) for r in seeded] == [
         ("seed", "definite", True)
     ]

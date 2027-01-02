@@ -28,16 +28,15 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
-from data_mcp.frames.series_statistics import series_statistics_table
-from data_mcp.get_data.manifest import SeriesStatisticsModel
+from common.mcp.meta_keys import LATEST_YEAR_META_KEY
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.rolling import is_rolling
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
@@ -45,7 +44,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -80,8 +78,12 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
-from mcp.types import TextContent
 
+from ...support.pipeline.version_results import (
+    stub_frame_series_statistics,
+    version_facts,
+    version_result,
+)
 from ...support.plan.requirement_builders import (
     aggregate_of,
     comparison_of,
@@ -108,41 +110,12 @@ def _fixture_stat_var(source: SelectedSource) -> str:
     return str((source.identity or {}).get("stat_var") or "Stat")
 
 
-def _resolved_stat_vars_trace(source: SelectedSource) -> dict[str, Any]:
-    """A manifest `trace` serving the fixture source's one StatVar, and stating the family
-    digest the source was approved with, so membership is confirmed by default."""
-    return {
-        "resolved_stat_vars": [{"ref": f"dcid:{_fixture_stat_var(source)}", "roles": []}],
-        "family_member_digest": source.shape_member_digest,
-        "family_member_count": source.shape_member_count,
-    }
-
-
-_STATISTICS_ARTIFACT_DIGEST = "sha256:" + "9" * 64
-
-
-def _statistics_artifact() -> dict[str, Any]:
-    """A `rendering: {"statistics": "series"}` artifact entry -- the manifest's own
-    reference to its statistics artifact, matched by `find_statistics_artifact` and never
-    actually fetched over the network in this suite (see `_stub_fetch_series_statistics`,
-    which reads `_stats_by_manifest` instead).
-    """
-    return {
-        "artifact_digest": _STATISTICS_ARTIFACT_DIGEST,
-        "rendering": {"statistics": "series"},
-        "bytes": 512,
-        "media_type": "application/vnd.apache.parquet",
-        "created_at": "2026-08-11T00:00:00+00:00",
-        "tier": "working",
-    }
-
-
 # `(spec_id, content_version) -> statistics`, the raw list each test's own `manifest`/
 # `manifest_for` factory built -- registered by reference, so a test that mutates the
 # list after the factory returns it (`two["statistics"].append(...)`,
-# `sparse["statistics"][0]["observations"] = 7`) is seen by `_stub_fetch_series_statistics`
-# too, without either side re-deriving the other. Cleared and rebuilt by
-# `_stats_by_manifest` every test, so entries never survive across tests.
+# `sparse["statistics"][0]["observations"] = 7`) is seen by the evidence check's read of
+# the frame's statistics too, without either side re-deriving the other. Cleared and rebuilt
+# by `_stats_by_manifest` every test, so entries never survive across tests.
 _StatsRegistry = dict[tuple[str, str], list[dict[str, Any]]]
 
 
@@ -155,24 +128,11 @@ def _stats_by_manifest() -> _StatsRegistry:
 def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_by_manifest: _StatsRegistry
 ) -> None:
-    """Stand in for `data_mcp.frames.series_statistics.fetch_series_statistics_table`:
-    every test in this suite scripts `get_data`'s own manifest dict directly
-    (`ScriptedSurface`), never a real signed-URL round trip, so the real fetch -- which needs
-    a live `data_mcp.upstream.holder` client and a real Parquet GET -- has nothing to reach
-    here. Reads `_stats_by_manifest`, which the `manifest`/`manifest_for` factories populate
-    by `(spec_id, content_version)`, the same pair
-    `harness.pipeline.execution.statistics.default_fetch_series_stats` looks the artifact up
-    under.
-    """
-
-    async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        rows = _stats_by_manifest.get((subject_id, content_version), [])
-        return series_statistics_table([SeriesStatisticsModel.model_validate(row) for row in rows])
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", _stub
-    )
+    """Read each retrieval's per-series statistics from `_stats_by_manifest`, which the
+    `manifest`/`manifest_for` factories populate by the version's `(dataset, id)`, in
+    place of its frame (`stub_frame_series_statistics`): every test in this suite scripts
+    `get_data`'s result directly (`ScriptedSurface`), and registers no frame."""
+    stub_frame_series_statistics(monkeypatch, _stats_by_manifest)
 
 
 class ScriptedSurface:
@@ -245,59 +205,11 @@ def refusal(code: str, retry_mode: str, **extra: Any) -> ToolCallResult:
     )
 
 
-def runner_problem(
-    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
-) -> httpx2.Response:
-    """A refusal as dfo-apis' analysis route renders one its own handling does not
-    name (`datasets_api.doors.analysis._refused`, through `Envelope.render`): the
-    problem document with `retryable` and no `retry_mode` or `fix`, and a
-    `Retry-After` of `retry_after` seconds when given."""
-    body = {
-        "type": f"/codes/{code}",
-        "title": title,
-        "status": status,
-        "detail": f"{title}: the run could not finish.",
-        "code": code,
-        "trace_id": "0af7651916cd43dd8448eb211c80319c",
-        "capability_version": "cap_2026_11",
-        "retryable": retryable,
-    }
-    return httpx2.Response(
-        status,
-        json=body,
-        headers={
-            "content-type": "application/problem+json",
-            "cache-control": "no-store",
-            **({} if retry_after is None else {"retry-after": str(retry_after)}),
-        },
-    )
-
-
-async def runner_refused(
-    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
-) -> ToolCallResult:
-    """The result an analysis-mcp tool returns for `runner_problem`'s refusal."""
-    served = to_tool_result(
-        await refusal_for(
-            runner_problem(
-                status=status,
-                code=code,
-                title=title,
-                retryable=retryable,
-                retry_after=retry_after,
-            ),
-            refs_by_root={},
-        )
-    )
-    text = "".join(part.text for part in served.content if isinstance(part, TextContent))
-    return ToolCallResult(is_error=True, structured_content=served.structured_content, text=text)
-
-
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
@@ -329,84 +241,95 @@ def with_raw_schema_pins(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
     return legacy.model_copy(update={"approved_revision": plan_revision(legacy)})
 
 
-def with_frame_ref(result: dict[str, Any]) -> dict[str, Any]:
-    """`result` with the `frame_ref` `get_data` states beside its manifest: the
-    manifest's own pair, as for a frame minted with the default columns, unless
-    `result` states one already or names no definition."""
-    definition = result.get("definition")
-    if "frame_ref" in result or not isinstance(definition, dict):
-        return result
-    return result | {
-        "frame_ref": {
-            "spec_id": definition.get("spec_id"),
-            "content_version": result.get("content_version"),
+def _statistics(stat_var: str, entity: ResolvedEntity, unit: str | None) -> list[dict[str, Any]]:
+    """One series of ten annual observations, 2015 to 2024, of `stat_var` for `entity`."""
+    return [
+        {
+            "stat_var": f"dcid:{stat_var}",
+            "entities": [{"role": entity.role, "ref": entity.ref}],
+            "facet": {"unit": unit} if unit else {},
+            "observations": 10,
+            "first": {"value": 100.0, "period": "2015"},
+            "latest": {"value": 109.0, "period": "2024"},
+            "minimum": {"value": 100.0, "period": "2015"},
+            "maximum": {"value": 109.0, "period": "2024"},
         }
-    }
+    ]
+
+
+# The flow axis a role column of a test frame sits on, as its version's dimensions state it.
+_FLOW_AXES = {"recipient": "destination", "donor": "origin"}
+_COLUMN_ON_AXIS = {axis: column for column, axis in _FLOW_AXES.items()}
+
+
+def frame_role_keys(role_keys: Sequence[str]) -> list[str]:
+    """`role_keys` spelled as a test frame's columns: an axis a plan names (`destination`,
+    `origin`) as the role column on it (`_FLOW_AXES`), as analysis-mcp reports a
+    frame's own columns."""
+    return [_COLUMN_ON_AXIS.get(key, key) for key in role_keys]
+
+
+def _retrieval(
+    registry: _StatsRegistry,
+    *,
+    spec_id: str,
+    statistics: list[dict[str, Any]],
+    content_version: str = CONTENT_VERSION,
+    frame_ref: dict[str, str] | None = None,
+    stat_var_count: int = 1,
+    role_keys: Sequence[str] = (),
+    **facts: Any,
+) -> dict[str, Any]:
+    """`get_data`'s result for version `content_version` of `spec_id`, ten rows by
+    default, with `statistics` registered as its frame's per-series statistics and kept
+    on the result under `statistics` for a test to read or change. The frame carries the
+    role columns `role_keys`, which the version names as its dimensions, a recipient on
+    the destination axis and a donor on the origin axis. `facts` adds to or overrides
+    the version's facts."""
+    registry[(spec_id, content_version)] = statistics
+    dimensions = [{"name": role, "axis": _FLOW_AXES.get(role)} for role in role_keys]
+    facts = version_facts(dataset=spec_id, version=content_version, dimensions=dimensions) | facts
+    result = version_result(
+        facts, frame_ref=frame_ref, role_keys=role_keys, stat_var_count=stat_var_count
+    )
+    return result | {"statistics": statistics}
 
 
 @pytest.fixture
-def manifest(
-    source: Callable[..., SelectedSource], _stats_by_manifest: _StatsRegistry
-) -> Callable[..., dict[str, Any]]:
-    """Return a factory for a `get_data` manifest matching the `source` fixture.
+def manifest(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, Any]]:
+    """Return a factory for a `get_data` result matching the `source` fixture.
 
-    Ten annual observations for Kenya, 2015 to 2024, in USD, under the same
-    identity the source was approved with. `statistics` still rides the
-    returned dict under its own key -- tests read and mutate it directly
-    (`two["statistics"].append(...)`, `sparse["statistics"][0]["observations"]
-    = 7`) -- but the manifest itself carries only `series_count` plus a
-    statistics artifact reference, per the real wire shape; `statistics`'s
-    same list object is registered into `_stats_by_manifest`
-    (`_stub_fetch_series_statistics` reads it back), so a mutation after this
-    call still reaches `evidence_from_manifest` the way a real fetch would.
+    Ten annual observations for Kenya, 2015 to 2024, in USD, read from a version of the
+    source's dataset, in a frame with a `recipient` column. `statistics` rides the returned dict under its own key, and the same
+    list is registered as the frame's per-series statistics (`_stats_by_manifest`), so a
+    test that reads or mutates it (`two["statistics"].append(...)`) reaches the evidence
+    check. Keyword arguments are `_retrieval`'s.
     """
 
     def _manifest(**overrides: Any) -> dict[str, Any]:
-        base = source()
-        statistics: list[dict[str, Any]] = [
-            {
-                "stat_var": "dcid:DebtServicePaid",
-                "entities": [{"role": "recipient", "ref": "country/KEN"}],
-                "facet": {"unit": "USD"},
-                "observations": 10,
-                "first": {"value": 100.0, "period": "2015"},
-                "latest": {"value": 109.0, "period": "2024"},
-                "minimum": {"value": 100.0, "period": "2015"},
-                "maximum": {"value": 109.0, "period": "2024"},
-            }
-        ]
-        content_version = overrides.get("content_version", CONTENT_VERSION)
-        spec_id = (overrides.get("definition") or {}).get("spec_id", SPEC_KENYA)
-        _stats_by_manifest[(spec_id, content_version)] = statistics
-        fields: dict[str, Any] = {
-            "schema_version": 1,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": SPEC_KENYA,
-                "identity": dict(base.identity),
-            },
-            "content_version": CONTENT_VERSION,
-            "coverage": {"rows": 10, "dimensions": []},
-            "citation": {"text": "World Bank, International Debt Statistics", "sources": []},
-            "trace": _resolved_stat_vars_trace(base),
-            "warnings": [],
-            "artifacts": [_statistics_artifact()],
-            "series_count": len(statistics),
-            "statistics": statistics,
-        }
-        return with_frame_ref(fields | overrides)
+        statistics = _statistics(
+            "DebtServicePaid",
+            ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),
+            "USD",
+        )
+        return _retrieval(
+            _stats_by_manifest,
+            **(
+                {"spec_id": SPEC_KENYA, "statistics": statistics, "role_keys": ("recipient",)}
+                | overrides
+            ),
+        )
 
     return _manifest
 
 
 @pytest.fixture
 def manifest_for(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, Any]]:
-    """Return a factory for a `get_data` manifest under a given source's own spec_id and identity.
+    """Return a factory for a `get_data` result under a given source's own dataset.
 
     Ten annual observations, 2015 to 2024, under the source's first entity and
-    unit -- for tests that hand one step's retrieval the manifest a different
-    source would produce. See `manifest`'s own docstring for `statistics` /
-    `_stats_by_manifest`.
+    unit, in a frame with a column for each role the source names -- for tests that
+    hand one step's retrieval the result a different source would produce. See `manifest`'s own docstring for `statistics`.
     """
 
     def _manifest_for(source: SelectedSource, **overrides: Any) -> dict[str, Any]:
@@ -415,39 +338,15 @@ def manifest_for(_stats_by_manifest: _StatsRegistry) -> Callable[..., dict[str, 
             if source.entities
             else ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya")
         )
-        stat_var = _fixture_stat_var(source)
-        statistics: list[dict[str, Any]] = [
-            {
-                "stat_var": f"dcid:{stat_var}",
-                "entities": [{"role": entity.role, "ref": entity.ref}],
-                "facet": {"unit": source.unit_ref} if source.unit_ref else {},
-                "observations": 10,
-                "first": {"value": 100.0, "period": "2015"},
-                "latest": {"value": 109.0, "period": "2024"},
-                "minimum": {"value": 100.0, "period": "2015"},
-                "maximum": {"value": 109.0, "period": "2024"},
-            }
-        ]
-        content_version = overrides.get("content_version", CONTENT_VERSION)
-        spec_id = (overrides.get("definition") or {}).get("spec_id", source.spec_id)
-        _stats_by_manifest[(spec_id, content_version)] = statistics
-        fields: dict[str, Any] = {
-            "schema_version": 1,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": source.spec_id,
-                "identity": dict(source.identity),
-            },
-            "content_version": CONTENT_VERSION,
-            "coverage": {"rows": 10, "dimensions": []},
-            "citation": {"text": "World Bank, International Debt Statistics", "sources": []},
-            "trace": _resolved_stat_vars_trace(source),
-            "warnings": [],
-            "artifacts": [_statistics_artifact()],
-            "series_count": len(statistics),
-            "statistics": statistics,
-        }
-        return with_frame_ref(fields | overrides)
+        statistics = _statistics(_fixture_stat_var(source), entity, source.unit_ref)
+        roles = tuple(dict.fromkeys(entity.role for entity in source.entities)) or (entity.role,)
+        return _retrieval(
+            _stats_by_manifest,
+            **(
+                {"spec_id": source.spec_id, "statistics": statistics, "role_keys": roles}
+                | overrides
+            ),
+        )
 
     return _manifest_for
 
@@ -731,16 +630,15 @@ def join_plan(two_input_plan: Callable[..., Plan]) -> Callable[..., Plan]:
 
 # --- Rolling periods: an approved rolling plan and the answers its run reads.
 
-ANCHOR_KEY = "rak_" + "7" * 32
 LAST_FIVE = RollingWindow(
     window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
 )
-LEFT_OUT = {"root": 0, "coordinates": {"recipient": "country/UGA"}}
 
 
-def rolling_anchor(period: str = "2024") -> ToolCallResult:
-    """`resolve_anchor`'s answer naming `period` as the newest."""
-    return ok({"anchor_key": ANCHOR_KEY, "period": period, "left_out": [LEFT_OUT]})
+def counted_from(result: ToolCallResult, year: str) -> ToolCallResult:
+    """`result` naming `year` as the latest one its call's relative years count from."""
+    meta = {**(result.meta or {}), LATEST_YEAR_META_KEY: {"period": year, "rule": "half1"}}
+    return result.model_copy(update={"meta": meta})
 
 
 @pytest.fixture
@@ -844,24 +742,26 @@ def rolling_plan(
     return _plan
 
 
-def analysis_answers(plan: Plan) -> dict[str, list[ToolCallResult]]:
-    """A scripted answer for each analysis tool of `plan`, declaring the shape its step expects."""
+def analysis_answers(plan: Plan, *, newest: str = "2024") -> dict[str, list[ToolCallResult]]:
+    """A scripted answer for each analysis tool of `plan`, declaring the shape its step
+    expects, spelled as the frame's columns (`frame_role_keys`), and `newest` as the year a
+    rolling step counts from."""
     assert plan.workflow is not None
-    return {
-        step.tool.name: [
-            ok(
-                {
-                    "spec_id": "ops_" + "2" * 32,
-                    "content_version": "ocv_" + "3" * 32,
-                    "rows": 1,
-                    "role_keys": list(step.expected_role_keys),
-                    "stat_var_count": 1,
-                }
-            )
-        ]
-        for step in plan.workflow.steps
-        if step.tool.server == "analysis-mcp"
-    }
+    answers: dict[str, list[ToolCallResult]] = {}
+    for step in plan.workflow.steps:
+        if step.tool.server != "analysis-mcp":
+            continue
+        answer = ok(
+            {
+                "spec_id": "spec_" + "2" * 32,
+                "content_version": "cv_" + "3" * 32,
+                "rows": 1,
+                "role_keys": frame_role_keys(step.expected_role_keys),
+                "stat_var_count": 1,
+            }
+        )
+        answers[step.tool.name] = [counted_from(answer, newest) if is_rolling(step) else answer]
+    return answers
 
 
 def served_refusal(served: ToolRefusal) -> ToolCallResult:

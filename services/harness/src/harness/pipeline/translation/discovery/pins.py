@@ -6,8 +6,12 @@ from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any
 
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.log import DiscoveryLog
 from harness.plan.model.requirements import AlignedInput
+from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.dataset_definition import engine_reason
+from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileKey,
@@ -36,7 +40,7 @@ NARROWING_WARNING_CODES = BLOCKING_WARNING_CODES - WINDOW_ONLY_WARNING_CODES
 
 
 class PartFault(StrEnum):
-    """How a part Search answered for an identity falls short of the dataset its spec_id names."""
+    """How a part Search answered for a dataset falls short of the dataset asked for."""
 
     NOT_DEFINITE = "not_definite"
     ANOTHER_DATASET = "another_dataset"
@@ -44,10 +48,10 @@ class PartFault(StrEnum):
 
 
 class PartNotResolvedError(Exception):
-    """A part Search answered for an identity is not the dataset its spec_id names.
+    """A part Search answered for a dataset is not the dataset asked for.
 
     `fault` says how, `part` is Search's own part, and `answered` is the
-    spec_id its spec names, `None` when it names none as a string.
+    dataset id it names, `None` when it names none.
     """
 
     def __init__(
@@ -59,37 +63,48 @@ class PartNotResolvedError(Exception):
         self.answered = answered
 
 
-def resolved_spec(part: Mapping[str, Any], *, spec_id: str) -> Mapping[str, Any]:
-    """The Spec block of `part`, when Search resolves an identity to the one dataset `spec_id` names.
+def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dict[str, Any]:
+    """The block of `part`, a route 4 part `resolve_definition` returns, when it
+    describes one dataset: its spec block view (`harness.plan.search.answer.spec_block_view`),
+    keeping the part whole, as a `/v2` search part's block is held.
 
-    `part` is what `resolve_definition` returns. It is that dataset when it
-    is `definite`, its spec names `spec_id`, and the spec carries the
-    identity it hashes from (`definition.identity`), which is the definition
-    data-mcp stored as it answered, so a `get_data` of `spec_id` finds it.
+    `spec_id` is the dataset a describe asked for, which the part must name; `None`
+    for an edit, whose dataset dfo-apis names.
 
     Raises:
         PartNotResolvedError: If the part is not `definite`
-            (`PartFault.NOT_DEFINITE`), carries no spec block or a block
-            without `definition.identity` (`PartFault.NO_DEFINITION`), or
-            its spec names a spec_id other than `spec_id`, or none
+            (`PartFault.NOT_DEFINITE`), names no dataset
+            (`PartFault.NO_DEFINITION`), or names a dataset other than `spec_id`
             (`PartFault.ANOTHER_DATASET`).
     """
     if part.get("status") != "definite":
         raise PartNotResolvedError(PartFault.NOT_DEFINITE, part=part)
-    spec = part.get("spec")
-    if not isinstance(spec, Mapping):
+    answered = dataset_id(part)
+    if answered is None:
         raise PartNotResolvedError(PartFault.NO_DEFINITION, part=part)
-    answered = spec.get("spec_id")
-    if answered != spec_id:
-        raise PartNotResolvedError(
-            PartFault.ANOTHER_DATASET,
-            part=part,
-            answered=answered if isinstance(answered, str) else None,
-        )
-    definition = spec.get("definition")
-    if not isinstance(definition, Mapping) or not isinstance(definition.get("identity"), Mapping):
-        raise PartNotResolvedError(PartFault.NO_DEFINITION, part=part)
-    return spec
+    if spec_id is not None and answered != spec_id:
+        raise PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part, answered=answered)
+    return spec_block_view(part)
+
+
+def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> str | None:
+    """Why the engine cannot serve the unit asked for, in words for a reader
+    (`engine_reason`): `error`'s own refusal, or that of the part it answered with. `None`
+    where neither states one, and for an edit refused `requested_option_unavailable`,
+    which is of the edit's options and says nothing of the unit."""
+    if isinstance(error, DefinitionNotResolvedError):
+        code, detail = error.code, error.detail
+    else:
+        refusal = mapping(error.part.get("refusal"))
+        code, detail = refusal.get("code"), refusal.get("detail")
+    return None if code == "requested_option_unavailable" else engine_reason(code, detail)
+
+
+def unserved_cause(error: DefinitionNotResolvedError) -> str:
+    """Why `error` left a unit unserved, as a fetch or a plan tells its model: the engine's
+    reason alone where it states one (`engine_refusal`), which the model can repeat to the
+    reader, else `error`'s message, which names its code."""
+    return engine_refusal(error) or str(error)
 
 
 def definition_on_record(

@@ -7,6 +7,13 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
+
+from harness.pipeline.window_copy import EDIT_ARG
+from harness.plan.model.plan import plan_revision
+from harness.plan.state.held_plan import load_plan
+from harness.plan.state.latest_years import fetched_latest_years, result_latest_years
+from harness.plan.state.plan_slots import windowed_origins
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
     FRAME_PLAN_REVISION,
@@ -57,6 +64,9 @@ def register_frames(
     left_out: Mapping[str, str] | None = None,
     changes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
+    years_asked: bool = False,
+    held_values: Mapping[str, Mapping[str, str]] | None = None,
+    part: str | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -70,6 +80,8 @@ def register_frames(
     `fetch` that retrieved the frames, kept on each entry: `make_charts` asks
     them again for the members' kinds of a frame whose entry states no complete
     store pair (`stated_store_ref`), which names no mint record to read them from.
+    `part` is the spec_id the model fetched, kept as the entry's `part`: `make_charts` hands
+    it the card it draws on the frame, whatever series or copy served the figures.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.cards.plan_card.populations.share_wholes`), kept as the entry's `whole`,
     which `make_charts` states in the card's title. `left_out` maps the id of a
@@ -86,6 +98,14 @@ def register_frames(
     hands the card it draws on the frame (`frame_plan_ref`). The entry is
     stored with the turn's state, so a card drawn after a replan carries the
     frame forward, or after a restart, names the plan step it came from.
+    An entry whose rows are the latest years a plan counts keeps how many, as its
+    `latest_years` (`_latest_years`), which `make_charts` draws.
+    An entry read for stated years, which `years_asked` says of a `fetch`'s frames and
+    every plan step's result is, keeps it as its `years_asked`, and `make_charts`
+    tells the model of those a bar chart leaves out.
+    `held_values` maps the id of a frame to the variables its view names by number, each
+    name to the value the frame's rows hold (`variables_numbered`), kept as the entry's
+    `held_values`, by which `make_charts` reads and writes the frame (`frame_as_held`).
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.
 
@@ -105,6 +125,8 @@ def register_frames(
             frames[frame_id]["store_ref"] = store_ref
         if fetch_args is not None:
             frames[frame_id]["fetch_args"] = fetch_args
+        if part is not None:
+            frames[frame_id]["part"] = part
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
         if left_out and frame_id in left_out:
@@ -114,6 +136,13 @@ def register_frames(
         if plan_steps and frame_id in plan_steps:
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
+        step = (plan_steps or {}).get(frame_id)
+        if held_values and (renamed := held_values.get(frame_id)):
+            frames[frame_id]["held_values"] = dict(renamed)
+        if years_asked or step is not None:
+            frames[frame_id]["years_asked"] = True
+        if (years := _latest_years(state, step=step, fetch_args=fetch_args)) is not None:
+            frames[frame_id]["latest_years"] = years
         entry = {"frame": frame_id, "view": view}
         if left_out and frame_id in left_out:
             entry["title_adds"] = left_out[frame_id]
@@ -125,6 +154,119 @@ def register_frames(
             state, {tool: count for tool, count in calls.items() if tool != "make_charts_failed"}
         )
     return entries
+
+
+def _latest_years(
+    state: SessionState, *, step: PlanStepRef | None, fetch_args: Mapping[str, Any] | None
+) -> int | None:
+    """How many latest years the plan `state` holds counts for a frame: those of the plan's
+    step `step` it is the result of, or those the plan reads of the dataset `fetch_args`
+    fetched from the first of them on, with no last year. `None` for any other frame."""
+    edit = ((fetch_args or {}).get(EDIT_ARG) or {}).get("set") or {}
+    window = edit.get("window") or {}
+    first_year = window.get("from") if window.get("to") is None else None
+    if (step is None and first_year is None) or (plan := load_plan(state)) is None:
+        return None
+    if step is not None:
+        ran = plan_revision(plan) == step.revision
+        return result_latest_years(plan, step.step_id) if ran else None
+    assert first_year is not None
+    return fetched_latest_years(
+        plan,
+        spec_id=str((fetch_args or {}).get("spec_id")),
+        first_year=int(first_year),
+        origins=windowed_origins(state),
+    )
+
+
+def named_as(value: Any, series: str, part: str) -> Any:
+    """`value`, part of a tool's result, with every mention of `series`, the spec_id
+    `get_data` was called with, naming `part`, the spec_id the model fetched: no surface
+    the model reads names a default's series."""
+    if series == part:
+        return value
+    if isinstance(value, str):
+        return value.replace(series, part)
+    if isinstance(value, Mapping):
+        return {key: named_as(item, series, part) for key, item in value.items()}
+    if isinstance(value, list):
+        return [named_as(item, series, part) for item in value]
+    return value
+
+
+def variables_numbered(view: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """`view`, a frame's as described, naming each variable it lists `variable 1`,
+    `variable 2` and so on, in its `labels` too, and each such name with the value the
+    frame's rows hold. A variable's own id is long, or a hash, and a model that copies one
+    into a chart can mistype it. Where it lists several, one with no label is labelled by its
+    id, which alone tells it from the others."""
+    dimensions = view.get("dimensions") or []
+    held = [str(value) for dim in dimensions if _of_variables(dim) for value in dim["values"]]
+    if not held:
+        return dict(view), {}
+    names = {value: f"variable {at}" for at, value in enumerate(held, 1)}
+    numbered = {
+        **view,
+        "dimensions": [
+            {**dim, "values": list(names.values())} if _of_variables(dim) else dim
+            for dim in dimensions
+        ],
+    }
+    unlabelled = {value: value for value in held} if len(held) > 1 else {}
+    if labels := unlabelled | (view.get("labels") or {}):
+        numbered["labels"] = {names.get(value, value): label for value, label in labels.items()}
+    return numbered, {name: value for value, name in names.items()}
+
+
+def _of_variables(dim: Any) -> bool:
+    """Whether `dim`, a dimension of a frame's view, lists its variables."""
+    return isinstance(dim, Mapping) and dim.get("name") == STAT_VAR_COLUMN and bool(dim["values"])
+
+
+def select_as_held(select: Any, view: Mapping[str, Any], entry: Mapping[str, Any]) -> Any:
+    """`select`, a chart's on the frame of `entry`, naming its values as the frame's rows hold
+    them (`value_as_held`), as `view` does (`frame_as_held`). One that leaves its variable
+    blank draws the one of a frame that holds one."""
+    held = value_as_held(select, entry)
+    if not isinstance(held, dict) or held.get(STAT_VAR_COLUMN, True):
+        return held
+    only = [
+        dim["values"][0]
+        for dim in view.get("dimensions") or []
+        if _of_variables(dim) and dim.get("total_count", 1) == len(dim["values"]) == 1
+    ]
+    return {**held, STAT_VAR_COLUMN: only[0]} if only else held
+
+
+def value_as_held(value: Any, entry: Mapping[str, Any]) -> Any:
+    """`value`, a dimension value or a list or mapping of them as the view of `entry`, an
+    entry of `ORCHESTRATOR_FRAMES_KEY`, names them, as the frame's rows hold them
+    (`held_values`)."""
+    if isinstance(value, Mapping):
+        return {key: value_as_held(item, entry) for key, item in value.items()}
+    if isinstance(value, list):
+        return [value_as_held(item, entry) for item in value]
+    held = entry.get("held_values") or {}
+    return held.get(value, value) if isinstance(value, str) else value
+
+
+def frame_as_held(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`entry`, an entry of `ORCHESTRATOR_FRAMES_KEY`, its view naming each dimension
+    value as the frame's rows hold it, so a select of one matches them."""
+    if not entry.get("held_values"):
+        return entry
+    view = entry["view"]
+    return {**entry, "view": {**view, "dimensions": value_as_held(view["dimensions"], entry)}}
+
+
+def as_named_to_model(value: Any, entry: Mapping[str, Any]) -> Any:
+    """`value`, part of a tool's result about the frame of `entry`, naming its dimension
+    values as the view the model read does, the inverse of `value_as_held`."""
+    names = entry.get("held_values") or {}
+    # The longest first, since one variable's id can start another's.
+    for shown, held in sorted(names.items(), key=lambda pair: len(pair[1]), reverse=True):
+        value = named_as(value, held, shown)
+    return value
 
 
 def frame_plan_ref(entry: Mapping[str, Any]) -> PlanStepRef | None:

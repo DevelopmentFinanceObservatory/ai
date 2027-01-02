@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from common.mcp.refusal import (
 from common.mcp.refusal_result import refusal_result
 from common.reading.waits import wait_words
 from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
+from common.service.caller import current_caller
 from common.telemetry.tracing import use_request_span
 from data_mcp.upstream.deadline import (
     DEADLINE_RETRY_AFTER_S,
@@ -38,6 +40,8 @@ from mcp.server.context import ServerRequestContext
 from mcp.shared.exceptions import MCPError
 from mcp_types import INTERNAL_ERROR
 
+from harness.public_mcp.catalogue import CHART, MAYBE_STORED
+from harness.public_mcp.codes import PublicCode
 from harness.settings import Settings
 
 # The logger name is fixed: readers select `/mcp`'s request lines by it.
@@ -53,6 +57,10 @@ _IN_FLIGHT_RETRY_AFTER_S = 5.0
 # count and this limit bound the reads a caller can have open, and a host lists once
 # per session.
 _SKILLS_READ_LIMIT_S = 10.0
+
+# The part of the token bucket one named caller may draw. A connector's users share a few
+# provider addresses, so one caller can be many people.
+_CALLER_SHARE = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +155,7 @@ def _cost_of(
 
 def refusal(
     *,
-    code: str,
+    code: PublicCode,
     retry_mode: RetryMode,
     message: str,
     fix: dict[str, Any],
@@ -211,14 +219,10 @@ class ExternalCallBudget(Middleware):
         standard = EXTERNAL_CALL_BUDGET
         assert standard.deadline_s is not None
         scale = deadline_s / standard.deadline_s
-        post = standard.post_mint_reserve_s * scale
-        least_mint = standard.min_mint_timeout_s * scale
         self._budget = CallBudget(
             deadline_s=deadline_s,
-            pre_mint_reserve_s=post + least_mint,
-            mint_timeout_s=deadline_s - post,
-            min_mint_timeout_s=least_mint,
-            post_mint_reserve_s=post,
+            pre_mint_reserve_s=standard.pre_mint_reserve_s * scale,
+            post_mint_reserve_s=standard.post_mint_reserve_s * scale,
         )
 
     @override
@@ -384,11 +388,50 @@ def _extension_method_stopped(method: str) -> MCPError:
     )
 
 
+class CallerShares:
+    """A token bucket for each caller, holding at most `capacity` and refilled at
+    `refill_rate`. A bucket that has refilled is the same as none, so it is dropped.
+    Nothing here awaits, so concurrent calls need no lock."""
+
+    def __init__(self, *, capacity: float, refill_rate: float) -> None:
+        self._capacity = capacity
+        self._refill_rate = refill_rate
+        self._held: dict[str, float] = {}
+        self._refilled_at = time.monotonic()
+
+    def draw(self, caller: str, tokens: int) -> float:
+        """Take `tokens` from `caller`'s bucket and return 0, or take none and return the
+        seconds until it holds them."""
+        self._refill()
+        held = self._held.get(caller, self._capacity)
+        if held < tokens:
+            return (tokens - held) / self._refill_rate
+        self._held[caller] = held - tokens
+        return 0.0
+
+    def give_back(self, caller: str, tokens: int) -> None:
+        """Return the tokens of a call that did not run."""
+        if caller in self._held:
+            self._held[caller] = min(self._capacity, self._held[caller] + tokens)
+
+    def _refill(self) -> None:
+        now = time.monotonic()
+        gained = (now - self._refilled_at) * self._refill_rate
+        self._refilled_at = now
+        self._held = {
+            caller: held + gained
+            for caller, held in self._held.items()
+            if held + gained < self._capacity
+        }
+
+
 class ToolCallRateLimit(Middleware):
     """Draws each tool call's tokens from `bucket`, and refuses a call whose tokens
     the bucket does not hold `rate_limited`. The call draws all of them or none.
 
-    The bucket is shared by every caller on this instance. Only `tools/call`
+    The bucket is shared by every caller on this instance, and a caller the website named
+    draws at most `_CALLER_SHARE` of it, or its dearest tool's cost where that is more, so
+    no one caller empties it for the others. Only `tools/call`
     draws on it. Initialize, `tools/list`, resource reads and pings pass
     untouched, since a host sends several of them around each tool call, and
     a session DELETE never reaches middleware.
@@ -397,6 +440,12 @@ class ToolCallRateLimit(Middleware):
     def __init__(self, *, bucket: TokenBucketRateLimiter, costs: Mapping[str, ToolCost]) -> None:
         self._bucket = bucket
         self._costs = costs
+        self._shares = CallerShares(
+            capacity=max(
+                bucket.capacity * _CALLER_SHARE, *(c.most.tokens for c in costs.values()), 1
+            ),
+            refill_rate=bucket.refill_rate * _CALLER_SHARE,
+        )
 
     @override
     async def on_call_tool(
@@ -404,19 +453,31 @@ class ToolCallRateLimit(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        if not await self._bucket.consume(_cost_of(self._costs, context).tokens):
-            retry_after_s = max(1.0, 1 / self._bucket.refill_rate)
-            return refusal(
-                code="rate_limited",
-                retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message=(
-                    "This server is receiving more calls than it accepts across all of "
-                    f"its callers. Repeat the call unchanged after {wait_words(retry_after_s)}."
-                ),
-                fix={},
-                retry_after_s=retry_after_s,
+        tokens = _cost_of(self._costs, context).tokens
+        caller = current_caller()
+        if caller is not None and (wait_s := self._shares.draw(caller, tokens)):
+            return self._refused(
+                "This server is receiving more calls from you than it accepts from one caller.",
+                retry_after_s=max(1.0, wait_s),
+            )
+        if not await self._bucket.consume(tokens):
+            if caller is not None:
+                self._shares.give_back(caller, tokens)
+            return self._refused(
+                "This server is receiving more calls than it accepts across all of its callers.",
+                retry_after_s=max(1.0, 1 / self._bucket.refill_rate),
             )
         return await call_next(context)
+
+    @staticmethod
+    def _refused(reason: str, *, retry_after_s: float) -> ToolResult:
+        return refusal(
+            code="rate_limited",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message=f"{reason} Repeat the call unchanged after {wait_words(retry_after_s)}.",
+            fix={},
+            retry_after_s=retry_after_s,
+        )
 
 
 class CallLimit(Middleware):
@@ -434,9 +495,8 @@ class CallLimit(Middleware):
     method's limit and stays well inside the upstream client's 120 s retry budget.
 
     Cancelling unwinds the call. The upstream client's connection pool closes
-    the connection a cancelled request held, and a `get_data` mint POST
-    cancelled while it waits keeps its mint-ledger slot until apis has
-    stopped running the mint (`data_mcp.get_data.ledger`). Work a tool handed to
+    the connection a cancelled request held, and a `get_data` version build
+    dfo-apis started keeps running there as a job. Work a tool handed to
     a thread runs to its end, and its result is dropped.
     """
 
@@ -461,6 +521,8 @@ class CallLimit(Middleware):
                 f"{name} did not finish within the {self._limit_s:g} seconds this server allows "
                 f"a call, so the call was stopped. Repeat it unchanged after "
                 f"{wait_words(DEADLINE_RETRY_AFTER_S)}."
+                # The limit can stop a chart after it sent its write.
+                + (f" {MAYBE_STORED}" if name == CHART else "")
             ),
             fix={"tool": name, "limit_s": self._limit_s},
             retry_after_s=DEADLINE_RETRY_AFTER_S,

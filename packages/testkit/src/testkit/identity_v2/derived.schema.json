@@ -1,0 +1,939 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Aggregate": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/Level"
+                  }
+                ]
+              },
+              "maxItems": 8,
+              "type": "array"
+            }
+          ],
+          "description": "The columns to keep apart. One can be the class or type of a party or place of the input: provider_party_class, recipient_party_class, provider_type, recipient_type or place_type.",
+          "title": "By"
+        },
+        "operation": {
+          "enum": [
+            "sum",
+            "mean",
+            "max",
+            "min"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "period": {
+          "const": "all",
+          "title": "Period",
+          "type": "string"
+        },
+        "allow_sparse": {
+          "title": "Allow Sparse",
+          "type": "boolean"
+        },
+        "leave_out": {
+          "items": {
+            "$ref": "#/$defs/LeftOut"
+          },
+          "maxItems": 8,
+          "title": "Leave Out",
+          "type": "array"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "by"
+      ],
+      "title": "Aggregate",
+      "type": "object"
+    },
+    "CodeSelection": {
+      "additionalProperties": false,
+      "description": "The rows whose cell in `column` is one of `in`. A column is a provider, recipient or place, a\ncolumn of codes, or the class or type of a party or place: `provider_party_class`,\n`recipient_party_class`, `provider_type`, `recipient_type` or `place_type`.",
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "in": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "In",
+          "type": "array"
+        }
+      },
+      "required": [
+        "column",
+        "in"
+      ],
+      "title": "CodeSelection",
+      "type": "object"
+    },
+    "Compare": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "compare",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
+        },
+        "operation": {
+          "enum": [
+            "difference",
+            "sum"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of"
+      ],
+      "title": "Compare",
+      "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "comparison": {
+          "enum": [
+            ">",
+            ">=",
+            "<",
+            "<=",
+            "=",
+            "!="
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 21,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "column",
+        "comparison",
+        "value"
+      ],
+      "title": "Comparison",
+      "type": "object"
+    },
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "filter",
+          "title": "Op",
+          "type": "string"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Comparison"
+            },
+            {
+              "$ref": "#/$defs/CodeSelection"
+            },
+            {
+              "$ref": "#/$defs/PlaceLevelSelection"
+            }
+          ],
+          "title": "Where"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "where"
+      ],
+      "title": "Filter",
+      "type": "object"
+    },
+    "FixedInput": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "pattern": "^spec_[a-f0-9]{32}$",
+          "title": "Dataset",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^cv_[a-f0-9]{32}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset",
+        "version"
+      ],
+      "title": "FixedInput",
+      "type": "object"
+    },
+    "Growth": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "growth",
+          "title": "Op",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/Interval"
+        },
+        "operation": {
+          "enum": [
+            "difference",
+            "relative"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op"
+      ],
+      "title": "Growth",
+      "type": "object"
+    },
+    "Interval": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "From"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "To"
+        }
+      },
+      "title": "Interval",
+      "type": "object"
+    },
+    "Join": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "join",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of",
+        "by"
+      ],
+      "title": "Join",
+      "type": "object"
+    },
+    "Last": {
+      "additionalProperties": false,
+      "properties": {
+        "last": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Last",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "last"
+      ],
+      "title": "Last",
+      "type": "object"
+    },
+    "Latest": {
+      "additionalProperties": false,
+      "properties": {
+        "latest": {
+          "maximum": 0,
+          "minimum": -9999,
+          "title": "Latest",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "latest"
+      ],
+      "title": "Latest",
+      "type": "object"
+    },
+    "LeftOut": {
+      "additionalProperties": false,
+      "description": "The members of a column that a sum leaves out, by name.",
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "column",
+        "values"
+      ],
+      "title": "LeftOut",
+      "type": "object"
+    },
+    "Level": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        },
+        "level": {
+          "minimum": 0,
+          "title": "Level",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "role",
+        "level"
+      ],
+      "title": "Level",
+      "type": "object"
+    },
+    "PlaceLevelSelection": {
+      "additionalProperties": false,
+      "description": "The rows whose place or party in `column` sits at one level of place, by the types that the\ngraph gives it when the version is built. An aggregate such as the euro area sits at none. With\n`strict`, a place whose level is not known refuses the build. Without it, that place is left\nout, and a `members_left_out` warning names it.",
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "place_level": {
+          "enum": [
+            "Country",
+            "Continent",
+            "AdministrativeArea1",
+            "AdministrativeArea2",
+            "City",
+            "EurostatNUTS1",
+            "EurostatNUTS2",
+            "EurostatNUTS3"
+          ],
+          "title": "Place Level",
+          "type": "string"
+        },
+        "strict": {
+          "title": "Strict",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "column",
+        "place_level"
+      ],
+      "title": "PlaceLevelSelection",
+      "type": "object"
+    },
+    "Rank": {
+      "additionalProperties": false,
+      "dependentSchemas": {
+        "operation": {
+          "properties": {
+            "period": {
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "properties": {
+                    "last": {
+                      "minimum": 2
+                    }
+                  },
+                  "required": [
+                    "last"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "period"
+          ]
+        }
+      },
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "rank",
+          "title": "Op",
+          "type": "string"
+        },
+        "by": {
+          "const": "value",
+          "title": "By",
+          "type": "string"
+        },
+        "order": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "all",
+              "type": "string"
+            }
+          ],
+          "description": "Lines that tie with the last one are kept above it.",
+          "title": "Limit"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            },
+            {
+              "$ref": "#/$defs/Last"
+            },
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "const": "all",
+              "type": "string"
+            }
+          ],
+          "title": "Period"
+        },
+        "operation": {
+          "enum": [
+            "sum",
+            "mean",
+            "max",
+            "min"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "per_period": {
+          "title": "Per Period",
+          "type": "boolean"
+        },
+        "output": {
+          "enum": [
+            "amount",
+            "position"
+          ],
+          "title": "Output",
+          "type": "string"
+        },
+        "partition_by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "title": "Partition By"
+        },
+        "allow_sparse": {
+          "title": "Allow Sparse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "by"
+      ],
+      "title": "Rank",
+      "type": "object"
+    },
+    "Share": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "share",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
+        },
+        "operation": {
+          "enum": [
+            "share",
+            "quotient"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "match": {
+          "enum": [
+            "keyed",
+            "pooled"
+          ],
+          "title": "Match",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of"
+      ],
+      "title": "Share",
+      "type": "object"
+    },
+    "Span": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "From"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "To"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "Span",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "identity_version": {
+      "const": 2,
+      "title": "Identity Version",
+      "type": "integer"
+    },
+    "inputs": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "pattern": "^spec_[a-f0-9]{32}$",
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/FixedInput"
+          }
+        ]
+      },
+      "maxProperties": 8,
+      "minProperties": 1,
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Inputs",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "aggregate": "#/$defs/Aggregate",
+            "compare": "#/$defs/Compare",
+            "filter": "#/$defs/Filter",
+            "growth": "#/$defs/Growth",
+            "join": "#/$defs/Join",
+            "rank": "#/$defs/Rank",
+            "share": "#/$defs/Share"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Rank"
+          },
+          {
+            "$ref": "#/$defs/Aggregate"
+          },
+          {
+            "$ref": "#/$defs/Share"
+          },
+          {
+            "$ref": "#/$defs/Growth"
+          },
+          {
+            "$ref": "#/$defs/Compare"
+          },
+          {
+            "$ref": "#/$defs/Join"
+          },
+          {
+            "$ref": "#/$defs/Filter"
+          }
+        ]
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "identity_version",
+    "inputs",
+    "steps"
+  ],
+  "title": "DerivedDefinition",
+  "type": "object"
+}

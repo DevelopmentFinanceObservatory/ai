@@ -1,12 +1,11 @@
-"""Tests for rolling periods in `harness.pipeline.execution.run`: ordering, the one resolution, and
-its refusals.
+"""Tests for rolling periods in `harness.pipeline.execution.run`: ordering, the year a
+group stands on, and its refusals.
 
 Every case runs an approved plan holding a rolling growth and a rolling filter
 over one retrieval against a scripted surface carrying the real servers'
 schemas, so the arguments the run writes are checked against the tools as
-served. `resolve_anchor` is scripted like any other tool, and a surface with no
-answer for it fails the call, so a run that reaches it unasked does not pass.
-`test_wide_frame.py` runs a rolling step on the real analysis-mcp server.
+served. The surface has no answer for `resolve_anchor`, so a run that calls it does
+not pass. `test_wide_frame.py` runs a rolling step on the real analysis-mcp server.
 """
 
 from __future__ import annotations
@@ -16,12 +15,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from analysis_mcp.errors.codes import ToolErrorCode
-from analysis_mcp.errors.refusal import ToolRefusal
+from common.apis.derive import DATASET_MOVED
+from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.compilation.rolling import RollingBound, anchor_groups
+from harness.pipeline.compilation.rolling import RollingBound
 from harness.pipeline.execution.classify import (
-    MAX_ATTEMPTS_PER_STEP,
     Disposition,
     ExecutorCode,
     classify_refusal,
@@ -29,32 +27,36 @@ from harness.pipeline.execution.classify import (
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import (
     Accepted,
-    AnchorResult,
-    LeftOutSeries,
     RefusalKind,
     Refused,
 )
 from harness.pipeline.execution.records import dependency_waves
-from harness.pipeline.execution.run import _NAMED_YEARS_REMEDY, _first_year_kept
-from harness.pipeline.surface.capabilities import CAPABILITIES
-from harness.pipeline.surface.tool_surface import (
-    ToolSchema,
-    ToolSurfaceUnavailableError,
-)
+from harness.pipeline.execution.run import _first_year_kept
+from harness.pipeline.execution.statistics import RESULT_RECEIVED
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.requirements import (
     AskAnswer,
     DatasetRequirement,
+    Entity,
     FirstYear,
+    JoinRequirement,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
+    JoinOperation,
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.records import GroupBy, Period, PeriodThreshold, Reduction, RelativePeriod
+from harness.plan.terms.records import (
+    GroupBy,
+    Period,
+    PeriodThreshold,
+    Reduction,
+    RelativePeriod,
+)
 from harness.plan.terms.workflow import (
     EvidenceBinding,
     SelectedSource,
@@ -65,16 +67,13 @@ from harness.plan.terms.workflow import (
 
 from ...support.plan.requirement_builders import aggregate_of, filter_of
 from .conftest import (
-    ANCHOR_KEY,
-    LEFT_OUT,
     SPEC_KENYA,
     SPEC_POPULATION,
     ScriptedSurface,
     analysis_answers,
+    counted_from,
     ok,
     refusal,
-    rolling_anchor,
-    served_refusal,
 )
 
 PlanFactory = Callable[..., Plan]
@@ -82,16 +81,24 @@ ManifestFactory = Callable[..., dict[str, Any]]
 
 
 def _surface(
-    plan: Plan, real_schemas: list[ToolSchema], manifest: dict[str, Any], **overrides: Any
+    plan: Plan,
+    real_schemas: list[ToolSchema],
+    manifest: dict[str, Any],
+    *,
+    newest: str = "2024",
+    **overrides: Any,
 ) -> ScriptedSurface:
-    """A surface answering every tool of `plan`, and `resolve_anchor` with 2024 as the newest year."""
+    """A surface answering every tool of `plan`, its relative years counted from `newest`."""
     responses: dict[str, Any] = {
         "get_data": [ok(manifest)],
-        "resolve_anchor": [rolling_anchor()],
-        **analysis_answers(plan),
+        **analysis_answers(plan, newest=newest),
     }
     delays = overrides.pop("delays", None)
     return ScriptedSurface(schemas=real_schemas, responses=responses | overrides, delays=delays)
+
+
+def _latest(offset: int) -> dict[str, Any]:
+    return {"anchor": "latest", "offset": offset}
 
 
 async def _no_wait(seconds: float) -> None:
@@ -126,20 +133,22 @@ def _step(step_id: str, tool: str, *, reads: str | None = None, **args: Any) -> 
 @pytest.mark.parametrize(
     ("rolling", "waves"),
     [
-        (None, [("first",), ("total", "change"), ("second",), ("level",), ("both",)]),
+        (
+            None,
+            [("first",), ("total", "change"), ("second",), ("summed",), ("level",), ("both",)],
+        ),
         (
             {"population": []},
-            [("first",), ("total",), ("second",), ("change", "level"), ("both",)],
+            [("first",), ("total",), ("second",), ("summed",), ("both",)],
         ),
     ],
     ids=["fixed", "rolling"],
 )
-def test_a_rolling_step_runs_after_every_retrieval_of_its_group_and_a_fixed_one_after_its_bindings(
+def test_a_join_of_rolling_steps_is_one_call_and_a_fixed_step_runs_after_its_bindings(
     rolling: dict[str, Any] | None, waves: list[tuple[str, ...]]
 ) -> None:
-    # `both` reads `change` and `level`, so the two stand on one period, taken
-    # over both retrievals: `change` runs after `second`, a retrieval two levels
-    # up that it binds no frame from.
+    # `both` reads `change` and `level`, so the three are one calculation, which waits for
+    # `summed`. No other step reads the two, so neither is called by itself.
     args = {} if rolling is None else {"rolling": rolling}
     both = WorkflowStep.model_validate(
         _step("both", "join", reads="change").model_dump()
@@ -156,7 +165,8 @@ def test_a_rolling_step_runs_after_every_retrieval_of_its_group_and_a_fixed_one_
             _step("total", "aggregate", reads="first"),
             _step("second", "get_data", reads="total"),
             _step("change", "growth", reads="first", **args),
-            _step("level", "filter", reads="second", **args),
+            _step("summed", "aggregate", reads="second"),
+            _step("level", "filter", reads="summed", **args),
             both,
         ),
         sources=(),
@@ -170,93 +180,65 @@ def test_a_rolling_step_runs_after_every_retrieval_of_its_group_and_a_fixed_one_
     assert [tuple(step.id for step in wave) for wave in dependency_waves(workflow)] == waves
 
 
-async def test_the_newest_period_is_resolved_once_over_the_retrievals_the_rolling_steps_read(
+async def test_rolling_steps_are_sent_relative_years_and_their_answers_name_the_newest(
     rolling_plan: PlanFactory,
     manifest: Callable[..., dict[str, Any]],
     manifest_for: Callable[..., dict[str, Any]],
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
+    """Planned against 2024 and counted from 2025, a later year, which runs."""
     plan = rolling_plan(second_retrieval=True)
-    people = manifest_for(population_source())
     surface = _surface(
         plan,
         real_schemas,
         manifest(),
-        get_data=[ok(manifest()), ok(people)],
+        newest="2025",
+        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
         delays={"growth": 0.01, "filter": 0.01},
     )
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
-    names = [name for name, _ in surface.calls]
-    # The growth and the filter each stand on a period over the debt retrieval
-    # alone, so they share one resolution.
-    assert names.count("resolve_anchor") == 1
-    resolved = names.index("resolve_anchor")
-    assert "get_data" in names[:resolved]
-    assert not {"growth", "filter"} & set(names[:resolved])
-    (sent,) = _calls(surface, "resolve_anchor")
-    # The population retrieval no rolling step reads is no part of the period.
-    assert sent["roots"] == [manifest()["frame_ref"]]
-    assert {population["spec_id"] for population in sent["populations"]} == {SPEC_KENYA}
-    # Both groups rest on the debt retrieval, named once.
-    assert [anchor.roots for anchor in outcome.anchors] == [("debt",)]
-    # The wave's two rolling steps were in flight together.
-    assert surface.max_concurrency == 2
-
-
-# --- What a rolling step is sent, and what the run records -----------------------------
-
-
-@pytest.mark.parametrize(
-    ("newest", "window"), [("2024", ("2019", "2024")), ("2025", ("2020", "2025"))]
-)
-async def test_a_rolling_steps_years_are_written_from_the_newest_period(
-    rolling_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    newest: str,
-    window: tuple[str, str],
-) -> None:
-    # Planned against 2024: a newest year on it or after it runs.
-    plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor(newest)])
-
-    outcome = await _run(plan, surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    (sent,) = _calls(surface, "resolve_anchor")
+    assert sorted(name for name, _ in surface.calls) == [
+        "aggregate",
+        "filter",
+        "get_data",
+        "get_data",
+        "growth",
+    ]
     (growth,) = _calls(surface, "growth")
     (kept,) = _calls(surface, "filter")
-    assert (growth["window_start"], growth["window_end"]) == window
-    assert [predicate["value"] for predicate in kept["predicates"]] == [newest]
-    assert growth["anchor_key"] == kept["anchor_key"] == ANCHOR_KEY
-    # One population value reaches the resolution and every rolling call.
-    assert growth["rolling"]["population"] == kept["rolling"]["population"] == sent["populations"]
-    assert growth["rolling"]["window_start"]["offset"] == -5
-    assert outcome.anchors == (
-        AnchorResult(
-            anchor_key=ANCHOR_KEY,
-            period=newest,
-            left_out=(LeftOutSeries.model_validate(LEFT_OUT),),
-            # The run writes the group's steps, the retrievals it rests on
-            # and the populations it sent.
-            steps=("change", "newest"),
-            roots=("debt",),
-            populations=tuple(sent["populations"]),
-        ),
-    )
+    assert (growth["window_start"], growth["window_end"]) == (_latest(-5), _latest(0))
+    assert kept["predicates"] == [
+        {
+            "kind": "ordered_threshold",
+            "column": "time_period",
+            "op": "eq",
+            "value": _latest(0),
+        }
+    ]
+    for sent in (growth, kept):
+        assert not {"rolling", "anchor_key"} & set(sent)
+    # The growth and the filter each stand on the debt retrieval alone, so the outcome
+    # names their year once, and not the population retrieval neither reads.
+    (anchor,) = outcome.anchors
+    assert (anchor.period, anchor.steps, anchor.roots) == ("2025", ("change", "newest"), ("debt",))
+    assert [entry["spec_id"] for entry in anchor.populations if isinstance(entry, dict)] == [
+        SPEC_KENYA
+    ]
+    # The wave's two rolling steps were in flight together.
+    assert surface.max_concurrency >= 2
 
 
-async def test_a_newest_period_before_the_plans_stops_the_run_before_any_rolling_step(
+async def test_a_newest_period_before_the_plans_stops_the_run_and_no_figure_of_it_stands(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     # Planned against 2024; fewer than half the series now hold 2024, so the
     # newest year is 2023 and the years the user approved are not the ones read.
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2023")])
+    surface = _surface(plan, real_schemas, manifest(), newest="2023")
 
     outcome = await _run(plan, surface)
 
@@ -278,8 +260,8 @@ async def test_a_newest_period_before_the_plans_stops_the_run_before_any_rolling
     for named in ("2023", "2024"):
         assert named in outcome.payload.message
     assert [record.step_id for record in outcome.completed] == ["debt"]
+    assert outcome.answers == {}
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
-    assert not _calls(surface, "growth") and not _calls(surface, "filter")
 
 
 async def test_a_fixed_plan_resolves_no_period_and_its_records_are_unchanged(
@@ -313,7 +295,7 @@ async def test_a_fixed_plan_resolves_no_period_and_its_records_are_unchanged(
         }
 
 
-async def test_a_retried_rolling_step_reuses_the_runs_newest_period(
+async def test_a_retried_rolling_step_is_sent_the_same_relative_years(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = rolling_plan()
@@ -330,225 +312,267 @@ async def test_a_retried_rolling_step_reuses_the_runs_newest_period(
     assert isinstance(outcome, Accepted), outcome
     first, second = _calls(surface, "growth")
     assert first == second
-    assert first["anchor_key"] == ANCHOR_KEY
-    assert len(_calls(surface, "resolve_anchor")) == 1
+    assert first["window_end"] == _latest(0)
 
 
-async def test_the_resolution_is_retried_and_reported_like_a_steps_call(
-    rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    plan = rolling_plan()
-    surface = _surface(
+_AT_LEAST = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+_LAST_FIVE = (PeriodThreshold(op="gte", year=2020, rolling=RelativePeriod(offset=-4)),)
+
+
+@pytest.fixture(params=[("joined",)])
+def joined_filters(
+    request: pytest.FixtureRequest,
+    plan_of: PlanFactory,
+    population_source: Callable[..., SelectedSource],
+    requirement: Callable[..., DatasetRequirement],
+) -> Plan:
+    """The last five years of the debt service, joined to those of the population. The
+    parameter names the terminal steps."""
+    return plan_of(
+        [
+            requirement(period_end_open=True),
+            DatasetRequirement(
+                id="population",
+                decision_ids=["measure"],
+                measure="total population",
+                entities=[Entity(name="Kenya")],
+                period=Period(start=2015, end=2024),
+                period_end_open=True,
+            ),
+            filter_of("recent_debt", "annual_debt_service", predicates=_LAST_FIVE),
+            filter_of("recent_people", "population", predicates=_LAST_FIVE),
+            JoinRequirement(
+                id="both",
+                decision_ids=("measure",),
+                left_id="recent_debt",
+                right_id="recent_people",
+            ),
+        ],
+        [
+            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_KENYA),
+            RetrieveOperation(id="pop", requirement_id="population", spec_id=SPEC_POPULATION),
+            FilterOperation(
+                id="paid", requirement_id="recent_debt", input="debt", predicates=_LAST_FIVE
+            ),
+            FilterOperation(
+                id="people", requirement_id="recent_people", input="pop", predicates=_LAST_FIVE
+            ),
+            JoinOperation(id="joined", requirement_id="both", left="paid", right="people"),
+        ],
+        terminal=list(request.param),
+        first_years={"annual_debt_service": 2015, "population": 2015},
+        sources={"population": population_source()},
+    )
+
+
+def _joined_surface(
+    plan: Plan,
+    real_schemas: list[ToolSchema],
+    manifests: list[dict[str, Any]],
+    *,
+    paid: ToolCallResult | None = None,
+    calculate: list[ToolCallResult],
+) -> ScriptedSurface:
+    return _surface(
         plan,
         real_schemas,
-        manifest(),
-        resolve_anchor=[
-            ToolSurfaceUnavailableError("connection reset", retryable=True),
-            rolling_anchor(),
-        ],
+        manifests[0],
+        get_data=[ok(manifest) for manifest in manifests],
+        calculate=calculate,
+        **({} if paid is None else {"filter": [paid]}),
     )
-    heard: list[tuple[str, float]] = []
+
+
+@pytest.mark.parametrize(
+    ("joined_filters", "own"),
+    [(("joined",), []), (("joined", "paid"), ["paid"])],
+    ids=["the-join-alone", "a-side-is-an-answer-too"],
+    indirect=["joined_filters"],
+)
+async def test_a_join_of_rolling_steps_is_one_calculation_with_its_own_latest_year(
+    joined_filters: Plan,
+    own: list[str],
+    manifest: ManifestFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    """The join counts from 2024 and the debt service alone from 2026. The debt service is
+    called by itself only where it is an answer, and the notes then tell the years apart."""
+    plan = joined_filters
+    answers = analysis_answers(plan)
+    paid = ok({**(answers["filter"][0].structured_content or {}), "role_keys": ["recipient"]})
+    surface = _joined_surface(
+        plan,
+        real_schemas,
+        [manifest(), manifest_for(population_source())],
+        paid=counted_from(paid, "2026"),
+        calculate=[counted_from(answers["join"][0], "2024")],
+    )
+    started: list[str] = []
+    ended: list[str] = []
 
     outcome = await _run(
         plan,
         surface,
-        jitter=lambda low, high: low,
-        on_progress=lambda step_id, report: heard.append((step_id, report.progress)),
+        on_progress=lambda step, report: started.append(step) if not report.progress else None,
+        on_step_ended=lambda ending: ended.append(ending.step_id),
     )
 
     assert isinstance(outcome, Accepted), outcome
-    assert len(_calls(surface, "resolve_anchor")) == 2
-    # The retry and the answer are reported under the first rolling step,
-    # ahead of that step's own start and call.
-    assert heard[:6] == [
-        ("debt", 0),
-        ("debt", 1),
-        ("change", 2),
-        ("change", 2),
-        ("change", 0),
-        ("change", 1),
+    (asked,) = _calls(surface, "calculate")
+    assert [(call["tool"], call["arguments"].get("predicates")) for call in asked["calls"]] == [
+        *[("filter", [{**_AT_LEAST, "value": _latest(-4)}])] * 2,
+        ("join", None),
     ]
+    join = asked["calls"][-1]["arguments"]
+    assert (join["frame_ref"], join["right_frame_ref"]) == ({"call": 0}, {"call": 1})
+    assert len(_calls(surface, "filter")) == len(own)
+    assert _calls(surface, "join") == []
+    years = {step: anchor.period for anchor in outcome.anchors for step in anchor.steps}
+    assert years == {"joined": "2024", **dict.fromkeys(own, "2026")}
+    for heard in (started, ended):
+        assert sorted(heard) == ["debt", "joined", "paid", "people", "pop"]
+    notes = [note for note in answer_notes(None, outcome, plan=plan) if "2026" in note]
+    assert len(notes) == len(own)
+    assert all("2024" in note for note in notes)
 
 
-async def test_a_resolution_that_never_answers_stops_the_run_before_any_rolling_step(
-    rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+@pytest.mark.parametrize("joined_filters", [("joined", "paid")], indirect=True)
+async def test_a_step_states_that_the_data_of_a_step_it_reads_changed(
+    joined_filters: Plan,
+    manifest: ManifestFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
 ) -> None:
-    """Each group of rolling steps asks for its own newest period, with its own attempts."""
-    plan = rolling_plan()
-    assert plan.workflow is not None
-    groups = anchor_groups(plan.workflow)
-    surface = _surface(
-        plan,
+    """The join reads the retrievals itself, so its answer states what changed for it, and a
+    caution on the filter's own rows stays with the filter."""
+    answers = analysis_answers(joined_filters)
+    moved = {"code": DATASET_MOVED, "severity": "warn", "message": "The data changed."}
+    other = {"code": "unit_per_series", "severity": "warn", "message": "Units differ."}
+    filtered = answers["filter"][0].structured_content or {}
+    paid = ok({**filtered, "role_keys": ["recipient"], "warnings": [moved, other]})
+    joined = ok({**(answers["join"][0].structured_content or {}), "warnings": [moved]})
+    surface = _joined_surface(
+        joined_filters,
         real_schemas,
-        manifest(),
-        resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=True)],
+        [manifest(), manifest_for(population_source())],
+        paid=counted_from(paid, "2024"),
+        calculate=[counted_from(joined, "2024")],
     )
 
-    outcome = await _run(plan, surface)
+    outcome = await _run(joined_filters, surface)
 
-    assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
-    assert outcome.step_id == "change"
-    assert len(_calls(surface, "resolve_anchor")) == MAX_ATTEMPTS_PER_STEP * len(groups)
-    assert [record.step_id for record in outcome.completed] == ["debt"]
-    assert not _calls(surface, "growth") and not _calls(surface, "filter")
-
-
-# --- The surface check -----------------------------------------------------------------
+    assert isinstance(outcome, Accepted), outcome
+    stated = {step.step_id: [w.code for w in step.warnings] for step in outcome.steps}
+    assert stated == {
+        "debt": [],
+        "pop": [],
+        "paid": [DATASET_MOVED, "unit_per_series"],
+        "joined": [DATASET_MOVED],
+    }
 
 
 @pytest.mark.parametrize(
-    "drift",
+    "answer",
     [
-        None,
-        {"parameters": {"type": "object"}},
-        {"output_schema": {"type": "object", "properties": {"x": {}}}},
-        {"version": "2"},
+        ok({"rows": 0}),
+        refusal("comparison_periods_disjoint", "correct_and_retry"),
     ],
-    ids=["missing", "arguments", "output_schema", "version"],
+    ids=["no-rows", "refused"],
 )
-async def test_a_changed_resolve_anchor_stops_a_rolling_plan_before_any_call(
-    rolling_plan: PlanFactory,
+async def test_a_join_whose_sides_share_no_year_names_the_newest_of_each(
+    joined_filters: Plan,
     manifest: ManifestFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
-    drift: dict[str, Any] | None,
+    answer: ToolCallResult,
 ) -> None:
-    drifted = [
-        schema.model_copy(update=drift) if drift and schema.name == "resolve_anchor" else schema
-        for schema in real_schemas
-        if drift or schema.name != "resolve_anchor"
-    ]
-    plan = rolling_plan()
+    (people,) = analysis_answers(joined_filters)["filter"]
+    paid = ok({**(people.structured_content or {}), "role_keys": ["recipient"]})
+    surface = _joined_surface(
+        joined_filters,
+        real_schemas,
+        [manifest(), manifest_for(population_source())],
+        calculate=[answer, counted_from(paid, "2025"), counted_from(people, "2024")],
+    )
 
-    outcome = await _run(plan, _surface(plan, drifted, manifest()))
-    fixed = rolling_plan(rolling=False)
-    untouched = await _run(fixed, _surface(fixed, drifted, manifest()))
+    outcome = await _run(joined_filters, surface)
 
     assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.SURFACE_CHANGED
-    assert outcome.step_id == "change"
-    assert outcome.completed == ()
-    # A plan with no rolling step never calls the tool, so it runs.
-    assert isinstance(untouched, Accepted), untouched
+    assert outcome.step_id == "joined"
+    assert outcome.payload is not None
+    assert outcome.payload.code == ExecutorCode.ROLLING_PAIR_UNMATCHED
+    years = [side["latest_year"] for side in outcome.payload.fix["years"]]
+    assert years == ["2025", "2024"]
 
 
-async def test_a_rolling_plan_refuses_a_capability_table_that_pins_no_resolve_anchor(
+async def test_a_rolling_step_over_a_rolling_step_counts_one_year_with_it(
+    plan_of: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    requirement: Callable[..., DatasetRequirement],
+) -> None:
+    """The second filter reads the years up to the one before the latest. Alone it would count
+    from the latest of those, so the two are one calculation."""
+    before = (PeriodThreshold(op="lte", year=2023, rolling=RelativePeriod(offset=-1)),)
+    last_two = (PeriodThreshold(op="gte", year=2022, rolling=RelativePeriod(offset=-2)),)
+    plan = plan_of(
+        [
+            requirement(period_end_open=True),
+            filter_of("earlier_years", "annual_debt_service", predicates=before),
+            filter_of("last_two", "earlier_years", predicates=last_two),
+        ],
+        [
+            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_KENYA),
+            FilterOperation(
+                id="earlier", requirement_id="earlier_years", input="debt", predicates=before
+            ),
+            FilterOperation(
+                id="two", requirement_id="last_two", input="earlier", predicates=last_two
+            ),
+        ],
+        terminal=["two"],
+        first_years={"annual_debt_service": 2015},
+    )
+    (answered,) = analysis_answers(plan)["filter"]
+    surface = _surface(plan, real_schemas, manifest(), calculate=[answered])
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    (asked,) = _calls(surface, "calculate")
+    sent = [call["arguments"]["predicates"][0]["value"] for call in asked["calls"]]
+    assert sent == [_latest(-1), _latest(-2)]
+    assert _calls(surface, "filter") == []
+    assert [anchor.period for anchor in outcome.anchors] == ["2024"]
+
+
+async def test_a_rolling_step_that_stops_leaves_the_others_on_their_own_year(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest())
-    table = [row for row in CAPABILITIES if row.tool.name != "resolve_anchor"]
-
-    outcome = await _run(plan, surface, capabilities=table)
-
-    assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.SURFACE_CHANGED
-    assert surface.calls == []
-
-
-# --- Refusals ----------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("served", "named_years"),
-    [
-        (
-            ToolRefusal.rolling_anchor_unresolved(
-                detail="no_qualifying_period",
-                reason="no period is held by half of every population",
-            ),
-            True,
-        ),
-        (
-            ToolRefusal(
-                code=ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED,
-                message="A latest period can be taken over calendar years only.",
-                fix={"periods": ["2023-01"]},
-            ),
-            True,
-        ),
-        # Named years cannot help two sides that name no entity in common.
-        (
-            ToolRefusal.rolling_anchor_unresolved(
-                detail="pairing_shares_no_key",
-                reason="the two sides of the pairing share no key",
-                context={"keys": {"reporter": "reporter"}},
-            ),
-            False,
-        ),
-    ],
-    ids=["no_qualifying_period", "grain", "pairing_shares_no_key"],
-)
-async def test_a_newest_period_the_data_cannot_give_stops_the_run_with_words_for_the_user(
-    rolling_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    served: ToolRefusal,
-    named_years: bool,
-) -> None:
-    plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[served_refusal(served)])
+    refused = refusal("operation_uncovered", "do_not_retry")
+    surface = _surface(plan, real_schemas, manifest(), growth=[refused])
 
     outcome = await _run(plan, surface)
 
-    assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.STEP_REFUSED
-    assert outcome.step_id == "change"
-    assert outcome.payload is not None
-    assert outcome.payload.code == served.code
-    assert classify_refusal(outcome.payload) is Disposition.STOP
-    # The tool's message tells a caller which tool to call next; the user
-    # reads the run's own sentence and what to ask instead.
-    assert outcome.payload.message != served.message
-    assert "resolve_anchor" not in outcome.payload.message
-    assert outcome.payload.fix["remedy"] not in outcome.payload.message
-    assert (outcome.payload.fix["remedy"] == _NAMED_YEARS_REMEDY) is named_years
-    assert outcome.payload.fix.items() >= served.fix.items()
-    assert [record.step_id for record in outcome.completed] == ["debt"]
-    assert not _calls(surface, "growth") and not _calls(surface, "filter")
+    assert isinstance(outcome, Refused) and outcome.payload is not None
+    assert (outcome.payload.code, outcome.step_id) == ("operation_uncovered", "change")
+    assert list(outcome.answers) == ["newest"]
+    assert [anchor.steps for anchor in outcome.anchors] == [("newest",)]
 
 
-@pytest.mark.parametrize(
-    ("tool", "detail"),
-    [
-        ("resolve_anchor", "root_without_population"),
-        ("growth", "literal_differs"),
-        ("filter", "anchor_record_missing"),
-    ],
-)
-async def test_a_refusal_of_the_runs_own_newest_period_is_an_internal_error(
-    rolling_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    tool: str,
-    detail: str,
-) -> None:
-    served = ToolRefusal.rolling_anchor_unresolved(detail=detail, reason="the record differs")
-    plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), **{tool: [served_refusal(served)]})
-
-    outcome = await _run(plan, surface)
-
-    assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.STEP_REFUSED
-    assert outcome.step_id == ("newest" if tool == "filter" else "change")
-    assert outcome.payload is not None
-    assert outcome.payload.code == ExecutorCode.INTERNAL_ERROR
-    assert classify_refusal(outcome.payload) is Disposition.STOP
-    assert served.message not in outcome.payload.message
-    refused = outcome.payload.fix["refusal"]
-    assert isinstance(refused, dict)
-    assert (refused["code"], refused["fix"]) == (served.code, {"detail": detail})
-
-
-async def test_a_rolled_start_before_the_datasets_first_year_is_refused_before_the_verb(
+async def test_a_rolled_start_before_the_datasets_first_year_leaves_no_figure(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     # Search states the dataset from 2010, and the retrieved series start in
     # 2015. A newest year of 2018 puts the five-year growth's start in 2013;
     # the filter keeps 2018, which is held.
     plan = rolling_plan(newest=2018, start=2010)
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2018")])
+    surface = _surface(plan, real_schemas, manifest(), newest="2018")
 
     outcome = await _run(plan, surface)
 
@@ -556,7 +580,6 @@ async def test_a_rolled_start_before_the_datasets_first_year_is_refused_before_t
     assert outcome.refusal is RefusalKind.ROLLING_WINDOW_OUTSIDE_DATASET
     assert outcome.step_id == "change"
     assert outcome.requirement_id == "annual_debt_service"
-    assert not _calls(surface, "growth")
     assert outcome.payload is not None
     assert outcome.payload.code == ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET
     assert classify_refusal(outcome.payload) is Disposition.STOP
@@ -569,22 +592,123 @@ async def test_a_rolled_start_before_the_datasets_first_year_is_refused_before_t
     }
     for named in ("external debt service paid", "2015", "2013"):
         assert named in outcome.payload.message
-    # The wave's other rolling step ran, and the run keeps what it resolved.
+    # The wave's other rolling step stands.
     assert [record.step_id for record in outcome.completed] == ["debt", "newest"]
     assert [anchor.period for anchor in outcome.anchors] == ["2018"]
+
+
+@pytest.mark.parametrize(
+    ("own", "join", "stops", "answers"),
+    [
+        # The filter answers from 2024, and the join counts its own copy of it from 2018,
+        # which starts before the data.
+        ("2024", "2018", [("paid", "rolling_window_outside_dataset")], ["total"]),
+        (None, "2024", [("paid", "operation_uncovered")], ["joined"]),
+        (
+            None,
+            "2018",
+            [("paid", "operation_uncovered"), ("paid", "rolling_window_outside_dataset")],
+            [],
+        ),
+    ],
+    ids=["the-join-stops", "the-filter-stops", "both-stop"],
+)
+async def test_a_stop_ends_what_reads_the_call_it_stopped_and_not_the_step_it_names(
+    plan_of: PlanFactory,
+    requirement: Callable[..., DatasetRequirement],
+    population_source: Callable[..., SelectedSource],
+    manifest: ManifestFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    real_schemas: list[ToolSchema],
+    own: str | None,
+    join: str,
+    stops: list[tuple[str, str]],
+    answers: list[str],
+) -> None:
+    """`joined` computes `paid` inside its own call, and `total` reads the frame of
+    `paid`'s separate call."""
+    period = Period(start=2010, end=2018)
+    kept = (PeriodThreshold(op="gte", year=2014, rolling=RelativePeriod(offset=-4)),)
+    debt = requirement(period_end_open=True).model_copy(update={"period": period})
+    plan = plan_of(
+        [
+            debt,
+            DatasetRequirement(
+                id="population",
+                decision_ids=["measure"],
+                measure="total population",
+                entities=[Entity(name="Kenya")],
+                period=period,
+                period_end_open=True,
+            ),
+            filter_of("recent_debt", debt.id, predicates=kept),
+            filter_of("recent_people", "population", predicates=kept),
+            JoinRequirement(
+                id="both",
+                decision_ids=("measure",),
+                left_id="recent_debt",
+                right_id="recent_people",
+            ),
+            aggregate_of("debt_total", "recent_debt", GroupBy.PERIOD),
+        ],
+        [
+            RetrieveOperation(id="debt", requirement_id=debt.id, spec_id=SPEC_KENYA),
+            RetrieveOperation(id="pop", requirement_id="population", spec_id=SPEC_POPULATION),
+            FilterOperation(id="paid", requirement_id="recent_debt", input="debt", predicates=kept),
+            FilterOperation(
+                id="people", requirement_id="recent_people", input="pop", predicates=kept
+            ),
+            JoinOperation(id="joined", requirement_id="both", left="paid", right="people"),
+            AggregateOperation(
+                id="total",
+                requirement_id="debt_total",
+                input="paid",
+                reduction=Reduction.SUM,
+                group_by=(GroupBy.PERIOD,),
+            ),
+        ],
+        terminal=["joined", "total"],
+        first_years={debt.id: 2010, "population": 2010},
+        sources={
+            "population": population_source(coverage_window=Period(start=2010, end=2024)),
+        },
+    )
+    scripted = analysis_answers(plan)
+    paid = ok({**(scripted["filter"][0].structured_content or {}), "role_keys": ["recipient"]})
+    surface = _surface(
+        plan,
+        real_schemas,
+        manifest(),
+        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
+        filter=[
+            refusal("operation_uncovered", "do_not_retry")
+            if own is None
+            else counted_from(paid, own)
+        ],
+        calculate=[counted_from(scripted["join"][0], join)],
+    )
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Refused), outcome
+    assert [
+        (stop.step_id, stop.payload and stop.payload.code)
+        for stop in (outcome, *outcome.also_stopped)
+    ] == stops
+    assert list(outcome.answers) == answers
 
 
 async def test_a_rolled_start_on_the_datasets_first_year_runs(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = rolling_plan(newest=2020)
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[rolling_anchor("2020")])
+    surface = _surface(plan, real_schemas, manifest(), newest="2020")
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
     (growth,) = _calls(surface, "growth")
-    assert growth["window_start"] == "2015"
+    assert growth["window_start"] == _latest(-5)
 
 
 @pytest.fixture
@@ -595,7 +719,7 @@ def plan_of(
 ) -> PlanFactory:
     """Return a factory for an approved plan over the requirements and operations it is given.
 
-    Each dataset requirement is discovered as the Kenya `source`;
+    Each dataset requirement is discovered as its entry of `sources`, or the Kenya `source`;
     `first_years` states the first year on record of the datasets it names.
     """
 
@@ -609,6 +733,7 @@ def plan_of(
         asks: tuple[str, ...] = (),
         answered: tuple[AskAnswer, ...] = (),
         across_years: tuple[int, ...] = (),
+        sources: dict[str, SelectedSource] | None = None,
     ) -> Plan:
         draft = Plan(
             question="How has Kenya's debt service changed?",
@@ -635,7 +760,9 @@ def plan_of(
             translation=translation,
             schemas={schema.name: schema for schema in real_schemas},
             discovered={
-                r.id: source() for r in split.requirements if isinstance(r, DatasetRequirement)
+                r.id: (sources or {}).get(r.id) or source()
+                for r in split.requirements
+                if isinstance(r, DatasetRequirement)
             },
         )
         assert compiled.workflow is not None, compiled.issues
@@ -716,13 +843,14 @@ async def test_a_lagging_anchor_leaves_a_rolling_filter_five_years_of_a_dataset_
         first="1990",
         latest={"country/KEN": "2024", "country/GHA": "2023", "country/UGA": "2023"},
     )
-    surface = _surface(plan, real_schemas, held, resolve_anchor=[rolling_anchor("2023")])
+    surface = _surface(plan, real_schemas, held, newest="2023")
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
     (recent,) = _calls(surface, "filter")
-    assert [predicate["value"] for predicate in recent["predicates"]] == ["2019"]
+    assert [predicate["value"] for predicate in recent["predicates"]] == [_latest(-4)]
+    assert [anchor.period for anchor in outcome.anchors] == ["2023"]
     short = {
         record.requirement_id: [gap.code.value for gap in record.gaps]
         for record in outcome.evidence
@@ -730,18 +858,45 @@ async def test_a_lagging_anchor_leaves_a_rolling_filter_five_years_of_a_dataset_
     assert short["annual_debt_service"].count("window_short") == 2
 
 
-async def test_an_answer_naming_no_newest_period_stops_the_run(
-    rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+@pytest.mark.parametrize("rows", [1, 0])
+async def test_an_answer_with_rows_that_names_no_newest_year_stops_the_run(
+    rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema], rows: int
 ) -> None:
+    """With no rows there is no year to name, and the run stops on the empty answer."""
     plan = rolling_plan()
-    surface = _surface(plan, real_schemas, manifest(), resolve_anchor=[ok({"period": "2023"})])
+    (answered,) = analysis_answers(plan)["growth"]
+    unnamed = ok({**(answered.structured_content or {}), "rows": rows, "stat_var_count": rows})
+    surface = _surface(plan, real_schemas, manifest(), growth=[unnamed])
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Refused), outcome
-    assert outcome.refusal is RefusalKind.STEP_RESULT_UNUSABLE
+    assert outcome.refusal is (
+        RefusalKind.STEP_RESULT_UNUSABLE if rows else RefusalKind.EMPTY_ANSWER
+    )
     assert outcome.step_id == "change"
-    assert not _calls(surface, "growth") and not _calls(surface, "filter")
+
+
+async def test_a_step_still_computing_says_so_and_for_how_long(
+    rolling_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("harness.pipeline.execution.run.STILL_COMPUTING_EVERY_S", 0.02)
+    plan = rolling_plan(rolling=False)
+    surface = _surface(plan, real_schemas, manifest(), delays={"growth": 0.05, "get_data": 0.05})
+    heard: list[tuple[str, str | None]] = []
+
+    outcome = await _run(
+        plan, surface, on_progress=lambda step, report: heard.append((step, report.message))
+    )
+
+    assert isinstance(outcome, Accepted), outcome
+    waiting = [step for step, message in heard if message and message.startswith("Still computing")]
+    # `get_data` reports its own wait.
+    assert set(waiting) == {"change"}
+    assert heard[-1][1] == RESULT_RECEIVED
 
 
 @pytest.mark.parametrize(

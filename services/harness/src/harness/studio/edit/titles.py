@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 from common.reading.lists import joined
+from common.reading.periods import span_words
 
 from harness.cards.charts.cuts import (
     PERIOD_TAIL,
@@ -19,16 +20,12 @@ from harness.cards.units.card import UnitCard, drawn_places
 from harness.cards.units.changes import card_unit_change, place_labels
 from harness.cards.units.moves import ChangeMove, unit_pattern
 from harness.cards.units.offer import served_unit
+from harness.plan.search.part_reads import served_measure
 from harness.wire.units import WindowChange
 
 _ANY_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 # The longest title `harness.tools.charts._card_title` writes.
 _TITLE_CHARS = 120
-
-
-def period_words(start: int, end: int) -> str:
-    """A period as a card title states it: "2023", "2010 to 2024"."""
-    return str(start) if start == end else f"{start} to {end}"
 
 
 def unit_said(move: ChangeMove) -> str | None:
@@ -88,10 +85,10 @@ def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
     the members it adds up (`_counts_members`, "from 32 donors") is built
     from the block's facts, with the new period or the one its title ended
     on, since other years or places can add up another number."""
-    card = replace(move.card, scope=move.scope)
+    card = replace(move.card, places=move.places)
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
-        period = period_words(move.change.start_year, move.change.end_year)
+        period = span_words(move.change.start_year, move.change.end_year)
         subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
             return f"{shortened_subject(subject, room - len(period) - 2)}, {period}"
@@ -104,9 +101,9 @@ def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
     if tail is not None:
         period = tail.group(0).removeprefix(",").strip()
     elif window is not None:
-        period = period_words(window.start_year, window.end_year)
+        period = span_words(window.start_year, window.end_year)
     elif move.drawn is not None:
-        period = period_words(*move.drawn)
+        period = span_words(*move.drawn)
     else:
         period = None
     return _composed_title(move.block, card, period, most=room)
@@ -169,30 +166,14 @@ def _renamed_places(title: str, move: ChangeMove, *, room: int) -> str | None:
 def _composed_title(
     block: Mapping[str, Any], card: UnitCard, period: str | None, *, most: int = _TITLE_CHARS
 ) -> str:
-    """A title from `block`'s facts: what it measures (the words its sentence
-    opens on, its `sentence_plan`'s `what` slot, else `concept_label`, else
-    `measure_label`, else its shape's label), the places `card` shows, and
+    """A title from `block`'s facts: what it measures (the label of the measure the
+    part it keeps serves, `served_measure`), the places `card` shows, and
     `period`, whole and last, in at most `most` characters. The places give way
     before the subject does: listed as far as they fit, then counted ("12
     places"), then left out, as they are when a place has no name
     (`_places_words`). The subject is cut, at a word, only when it alone
-    leaves no room for the period."""
-    resolved = block.get("resolved") or {}
-    heading = next(
-        (
-            part.get("text")
-            for part in resolved.get("sentence_plan") or ()
-            if isinstance(part, Mapping) and part.get("axis") == "what"
-        ),
-        None,
-    )
-    measure = (
-        (heading if isinstance(heading, str) and heading.strip() else None)
-        or resolved.get("concept_label")
-        or resolved.get("measure_label")
-        or (resolved.get("shape") or {}).get("label")
-    )
-    measure = str(measure) if measure else "The data"
+    leaves no room for the period. A part naming no measure is "The data"."""
+    measure = served_measure(block) or "The data"
     subject = measure[:1].upper() + measure[1:]
     tail = f", {period}" if period else ""
     room = most - len(tail)

@@ -170,7 +170,8 @@ env:
     resolve LANGFUSE_SECRET_KEY dfo-dev-langfuse-secret-key  optional
     resolve STUDIO_API_TOKEN    dfo-dev-studio-api-token     optional "studio auth stays open to any non-empty token until it is set"
     resolve MCP_API_TOKEN       dfo-dev-mcp-api-token        optional "the harness mints a per-process token and every external MCP client gets a 401"
-    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "Studio's cards spend one shared card allowance and a live share's redraw refuses refresh_not_configured"
+    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "Studio's cards spend one shared card allowance"
+    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "dfo-apis' /internal/ reads and frame refreshes are refused until it is set"
     echo ""
     echo "$TARGET is ready. Run 'just dev' to start the harness."
 
@@ -417,11 +418,33 @@ eval-planner-entry arm *args: _check-env
 eval-planner-entry-validate *args:
     uv run --package evals python -m evals.planner_entry.validate "$@"
 
-# Needs apis at DFO_APIS_URL (`just apis-proxy`).
+# No model and no network. Run after a change to what a reference plan compiles to. Exits 1
+# and writes nothing when a plan does not compile, naming the reason, such as an unset setting.
+# Write the reference plans' calculations that data-mcp's tests compile
+eval-planner-entry-calculations:
+    uv run --package evals python -m evals.planner_entry.plan_calculations
+
+# Needs a v2 API at DFO_APIS_URL and LIVE_REFRESH_PRINCIPAL in the environment file.
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis
+    V2_GRAPH_ENABLED=true V2_COMPONENTS_ENABLED=true V2_PRESENTATION_ENABLED=true \
     DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
         python -m evals.planner_entry.record "$@"
+
+# `origin` is a proxy to a dfo-apis whose `/v2` takes every form a verb compiles to, and
+# has no default, since the recording stores datasets and cards there. Paced under fifteen
+# requests a minute, and exits 1 naming what dfo-apis did not build or answer. The calculations
+# are recorded again each time. The parity rows send what their fixture lacks, or with `--fresh`
+# every request, after deleting the fixture.
+# Record the calculations and the chart parity rows the fixtures lack
+record-calculations origin *args:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=0
+    DFO_APIS_URL={{origin}} uv run --package testkit python -m testkit.derives.record forms || failed=1
+    uv run --package harness python \
+        services/harness/tests/support/cards/record_chart_parity.py --origin {{origin}} {{args}} || failed=1
+    exit $failed
 
 # Needs the LANGFUSE_* keys in .env; see evals/src/evals/planner_entry/README.md.
 # Push a planner-entry run directory's records to Langfuse
@@ -537,14 +560,14 @@ graph-models:
     GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/upstream/test_graph_wire.py -q
 
 # Reads DFO_APIS_URL (`just apis-proxy`) unless given a url.
-# Refresh the Graph API schema and capabilities snapshots from apis (then `just graph-models`)
+# Refresh the Graph v2 contract from the service's OpenAPI document.
 graph-schema url=DFO_APIS_URL: (_check-apis url)
+    curl -fsS "{{url}}/v2/openapi.json" | python3 services/data-mcp/scripts/snapshot_graph_contract.py > services/data-mcp/tests/fixtures/upstream/graph_v2_openapi.json
+
+# Keep the independently generated v1 models available while legacy reads remain in service.
+graph-schema-v1 url=DFO_APIS_URL: (_check-apis url)
     curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
     curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
-
-# Re-measure the digest corpus and rewrite the committed baseline
-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/search/test_digest_budget.py -q
 
 # Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
 analysis-digest-baseline:

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
@@ -80,7 +81,7 @@ from harness.pipeline.execution.statistics import (
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision, requirements_as_read
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.workflow import Workflow
 
@@ -238,7 +239,10 @@ async def load_submission(ledger: RunLedger, run_id: str) -> Submission:
     try:
         return Submission.model_validate(raw)
     except ValidationError as exc:
-        raise UnreadableRunError(f"run {run_id}'s stored submission is unreadable: {exc}") from exc
+        fields = render_validation_errors_without_input(exc, Submission)
+        raise UnreadableRunError(
+            f"run {run_id}'s stored submission is unreadable: {fields}"
+        ) from None
 
 
 async def resume_run(
@@ -642,7 +646,7 @@ def approved_work(
         revision=plan_revision(running),
         workflow=running.workflow,
         requirements=tuple(
-            r for r in running.evidence_requirements if isinstance(r, DatasetRequirement)
+            r for r in requirements_as_read(running).values() if isinstance(r, DatasetRequirement)
         ),
     )
     try:
@@ -662,7 +666,8 @@ def approved_work(
             refused=Refused(
                 revision=plan_revision(plan),
                 refusal=RefusalKind.NOT_APPROVED,
-                detail=f"this plan's approval cannot be authorised: {exc}",
+                detail="this plan's approval cannot be authorised: "
+                + render_validation_errors_without_input(exc, PlanApproval),
             ),
         )
     return ApprovedWork(
@@ -829,9 +834,10 @@ async def read_anchors(
 
     Takes a run's own path (`Run.read_anchors`): the surface check, the
     retrievals the groups rest on, checked against `requirements` as
-    evidence, and `resolve_anchor` for each group, over the same
-    populations and frames. Nothing is admitted to a ledger and nothing is
-    recorded, and no derived step runs. `revision` names the work in a stop's
+    evidence, and the calls that count each group's year
+    (`harness.pipeline.compilation.rolling.calculations`), whose answers state it.
+    dfo-apis keeps what they compute, so the run is answered from it. Nothing is
+    admitted to a ledger and nothing is recorded. `revision` names the work in a stop's
     outcome. The other arguments but the last are
     `execute_approved_plan`'s. No answer is written from the read, so it asks
     no names for its series (`no_label_refs`).
@@ -841,9 +847,9 @@ async def read_anchors(
 
     Returns:
         Each group's `AnchorRead`, in the order its run resolves them, empty
-        for a workflow with no rolling step, each holding the stop a run
-        would meet on the group's retrievals or its resolution, with no
-        `run_id`; or the outcome a run of `workflow` stops on before any
+        for a workflow with no rolling step and without a group whose calls found
+        no rows, each holding the stop a run would meet on a step the group's year
+        rests on, with no `run_id`; or the outcome a run of `workflow` stops on before any
         retrieval, on a retrieval whose stop names no step, or on a step
         reading only entities the retrievals left out.
     """

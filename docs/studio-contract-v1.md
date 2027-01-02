@@ -33,6 +33,7 @@ breaking structural change bumps the version and ships a migration note.
 | POST   | `/api/studio/composition` | the new composition manifest, as a JSON body                |
 | GET    | `/api/studio/state`       | the conversation as stored, as a JSON body; takes no lease  |
 | GET    | `/api/studio/places`      | the places a card's role can change to, as a JSON body      |
+| POST   | `/api/studio/erase`       | what was erased, as a JSON body; for the website's server   |
 
 The Studio's other routes (`/api/sources`, `/api/datasets/{spec_id}`,
 gallery, published views) are website/platform reads served outside the
@@ -47,8 +48,8 @@ Every studio request carries:
   shared-secret comparison when the `STUDIO_API_TOKEN` setting is present.
   **This is placeholder access control.** A server with the setting absent
   accepts any non-empty token and logs a warning at startup. The
-  verification check is one function in `harness/studio/auth.py`, where full JWT
-  validation plugs in later without touching routes.
+  check is in `harness/studio/auth.py`. The shared secret admits the website,
+  which decides who may open a conversation.
 - `conversation_id` in the body: client-minted, stable for one
   conversation. `session_id`, its earlier name, is an unknown member and
   is refused.
@@ -141,7 +142,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
   re-render from the current manifest and retry. Removing a block does not
   delete the component; it stays addressable.
 
-`/turn` reads at most 6,356,992 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
+`/turn` reads at most 6,356,992 bytes of body (six seeds of a version 1 spec block at 1,048,576 bytes each, and 65,536 bytes for the rest of the request), `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
 
 ## The SSE stream
 
@@ -171,6 +172,8 @@ pause; `plan.proposed` has a second showing a failed switch).
 `component.created.payload` / `component.revised.payload` are the platform's resolved revision, passed through verbatim as the envelope `{schema_version, catalog_version, component_id, revision, provenance, component}` that dfo-spec-kit's `envelope.schema.json` defines. `payload.component` is the resolved component for its type, points included, and `payload.provenance` is the platform's provenance for that revision, authoritative for the card's back. The member is opaque to this contract, which does not restate its shape.
 
 `fact_summary.unit` is the Presentation contract's unit slot, and this contract does not restate its shape either: a unit name string of 1 to 200 characters, or the platform's unit object forwarded with every member it states (an empty object included). The key is absent, or null, when the platform states no unit; the harness reads a null as absent. The harness refuses an empty or longer string and any other JSON type, and does not read the object's members, so a member the platform adds reaches the website unchanged.
+
+`component.created.description` / `component.revised.description` are the platform's account of the card, the `Description` of dfo-apis' `/v2` contract, passed through verbatim. The member is opaque to this contract and absent, never null, when the platform gives none. On `component.revised` it is the new revision's, and its absence means that revision has none, so the page drops the one it holds. No stored card and no model view holds it.
 
 `fact_summary.period_mode`, `fact_summary.period_start`, `fact_summary.period_end`, `fact_summary.latest_periods` and `fact_summary.period_grain` ride the `component.created` and `component.revised` frames alone, as the Presentation write reply states them. `period_mode` is `fixed` when the card's span of periods stays as published and `rolling` when it moves with newer data. `period_start` and `period_end` are the first and last period of the window the card draws, period labels in the frame's grain, on every card that draws a period: a chart's axis window, a table's first and last row period, an entity bar chart's one period, a stat card's period or its change's two periods. `period_grain` is that grain: `year`, `month` or `day`. `latest_periods` is N, a positive integer, for a card whose window is the latest N periods; a `rolling` card without such a window (no window, a one-sided window, data that stops before a stated end) carries none. Each key is absent when the reply states none or a value the harness does not know. presentation-mcp carries them to the harness in the `write_component` result's `_meta` (`PERIOD_META_KEY`), outside the text and `structuredContent` a model reads; `describe_component` passes the platform's read body to the model whole. A state read's stored cards carry none of the five; the component read (`GET /api/presentation/components/{id}`) states them for a card read back.
 
@@ -258,7 +261,9 @@ know are surfaced as `transient_unavailable` with the real reason in
 `/interrupt` and `/composition` on a `conversation_id` the store does not
 hold answer 404 `not_found`, `do_not_retry`, `pointer: "/conversation_id"`.
 So does `/turn` when its body carries `component_ref` (there is no card to
-edit or follow up on). A plain `/turn` on an unknown `conversation_id`
+edit or follow up on), save that with `authored` beside it, which opens a
+session with a recap, the `pointer` is `"/component_ref/component_id"`: the
+same message without the card is answered. A plain `/turn` on an unknown `conversation_id`
 carries no such signal on the wire, and the server starts a new
 conversation. `/cancel` on an unknown or idle conversation is a no-op
 204, and a second `/turn` while one is already claimed on that
@@ -303,6 +308,8 @@ when the earlier turn made no card. Context past either bound is served
 on demand by the agent's `recall` tool (three calls per turn, a
 mechanical store lookup: turn records, readings and fact summaries, never
 rows).
+Both digests and `recall` leave out the answers and cards that rest on a
+dataset version withdrawn since (`ConversationState.withdrawn`).
 Nothing about this appears on the wire: no new frames, no new request
 fields.
 
@@ -345,55 +352,56 @@ same words.
 
 ## Seeds from Search
 
-`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) `Seed`s, each
-`{spec, operations}`, or `null`. The reserved single
-`{spec_id, content_version}` reference shape still parses and seeds
-nothing, since a
-reference carries no Spec block to start from: the turn runs from the
-question, and the `seed` node reports the reference in a failed step,
-`seed_reference_unused`.
+`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) seeds, or `null`.
+The reserved single `{spec_id, content_version}` reference shape still
+parses and seeds nothing: the turn runs from the question, and the `seed`
+node reports the reference in a failed step, `seed_reference_unused`.
 
-- `spec` is a definite part's Search API Spec block (`SeedSpec`), capped
-  at `MAX_SEED_SPEC_BYTES` as posted. The harness keeps its `spec_id`,
-  its `definition`, and `resolved.entity_groups`, the sets a role's
-  places were asked for as, which it posts again beside the identity when
-  it resolves the seed. It keeps a set only on a role the identity binds
-  and with a name of 1 to 120 characters, drops any other set, and drops
-  every other member as it reads the seed. A client may leave `resolved`
-  out.
-- `operations` are the question's operations on it (`SeedOperation`):
-  `{verb, phrase, over, target_year}`, with no other member, at most
-  `MAX_SEED_OPERATIONS` (8) of them. `target_year` is the year a forecast
-  projects to, 1000 to 2200, set on a `forecast` alone.
+A seed takes one of two forms. A `Seed` is a definite `/v2` Search part's
+own members, copied verbatim: `{dataset, steps}`.
 
-A seed is browser input, so every member the harness keeps is bounded
-(`harness.wire.seed`'s and `harness.wire.requests`'s `MAX_SEED_*`, each stating the Search API limit it
-comes from). The harness reads nothing else of it. Every label,
-sentence, coverage count, headline, slot and summability flag a seeded
-turn uses comes from the Search API's own answer for the seed's
-identity, which is held to the same bounds (`SpecBlock`). A seed or an
-answer past a bound is refused whole.
+- `dataset` is the part's `dataset` member, `{id, href}`, its `href` at most 2,048 characters and its `id` `spec_`
+  and 32 lowercase hex digits.
+- `steps` are the part's steps Studio reads (`SeedStep`): `{verb, phrase,
+  over, period}`, with no other member, at most `MAX_SEED_OPERATIONS` (8) of
+  them, each phrase at most 200 characters. `period` is the year a forecast
+  projects to, 1000 to 2200, set on a `forecast` alone. The steps are the
+  one thing the harness reads of a seed that the Search API cannot give
+  from the id.
+
+A `VersionOneSeed` is the form an older Search page writes: `{spec,
+operations}`, the part's version 1 spec block and its operations
+(`SeedOperation`, `{verb, phrase, over, target_year}`, bounded as steps
+are). The harness reads the block's `spec_id` and the version 1 identity
+its `definition.identity` states, and asks the Search API's route 5 for the
+`/v2` dataset that identity imports to, as a stored conversation's
+conversion does, so the seed keeps the series the user saw. An import route
+5 refuses for good drops the seed (`seed_dropped`); one that fails for now
+fails its step `service_unavailable`. The block is at most 1,048,576 bytes of compact JSON and its identity at most 65,536; a seed past either fails its own step `seed_invalid`.
+
+A seed carries no other member: one with any other is refused. Every label,
+sentence, coverage count and definition a seeded turn uses comes from the
+Search API's own description of the dataset.
 
 The wire holds the items unparsed, and the route refuses a body past
 `MAX_TURN_REQUEST_BYTES` before parsing it. A seeded request cannot
 carry an `edit` `component_ref`. The workflow's `seed` node, the first of
 every turn, reads each item once as a `Seed` (`harness.graph.seeds.take_seeds`),
 so one the harness cannot use fails its own `seed-<n>` step
-(`seed_invalid`, `identity_mismatch`, or `seed_duplicate` for a `spec_id`
-an earlier usable seed names) and the others go on.
+(`seed_invalid`, or `seed_duplicate` for a dataset id an earlier usable
+seed names, or that an imported version 1 seed reads) and the others go on.
 
-The node then resolves every usable seed's identity again, all at once:
-one `resolve_definition` call per seed to data-mcp, in process, which posts the identity alone to the Search API's
-`dataset_resubmit` door and stores the definition Search answers with,
-so the `get_data` that retrieves the seed reads it wherever data-mcp
-runs. The turn waits for the slowest answer. A seed data-mcp or Search
-could not be reached for fails its step (`service_unavailable`); when
-that leaves no seed, the `seeds` step fails too. A seed whose identity
-Search refuses, no longer resolves to a definite part, or resolves to
-another `spec_id`, or whose answer the harness cannot read, is dropped:
-its step fails as `seed_dropped`, with the reason and a request to
-search for it again. The `seeds` step is recorded on every turn that
-posts a list of seeds, counting the seeds kept, none included.
+The node then describes every usable seed's dataset, all at once: one
+`resolve_definition` call per seed to data-mcp, in process, which posts
+the id alone to the Search API's route 4 (`{"base": id}`), and a read of
+the definition route 6 stores for it. The turn waits for the slowest
+answer. A seed data-mcp or Search could not be reached for fails its step
+(`service_unavailable`); when that leaves no seed, the `seeds` step fails
+too. A seed whose id Search refuses, no longer describes as a definite
+part, or describes as another dataset, or whose answer the harness cannot
+read, is dropped: its step fails as `seed_dropped`, with the reason and a
+request to search for it again. The `seeds` step is recorded on every turn
+that posts a list of seeds, counting the seeds kept, none included.
 
 The seeds kept become definite parts of one search, read from Search's
 answer, so the turn's agent holds them as it holds any search result,
@@ -405,7 +413,9 @@ reason, for the agent to tell the user. The agent fetches or plans with a
 kept seed's `spec_id` with no `search` call. With no seed kept, the turn
 goes on from the question alone. The node retrieves nothing.
 
-Fixture: `request-11-turn-seeded.json`.
+Fixtures: `request-11-turn-seeded.json`, `request-24-turn-seeded-forecast.json`
+(a forecast part's `dataset` and `steps`, its year in `period`) and
+`request-25-turn-seeded-version-1.json` (an older page's spec block).
 
 ## A question that names no place
 
@@ -612,7 +622,7 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 
 ### `GET /api/studio/state`
 
-`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing. An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
+`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing but the one conversion of a conversation stored before `/v2` datasets (see [A conversation stored before `/v2` datasets](#a-conversation-stored-before-v2-datasets)). An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
 
 | Member         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -722,14 +732,14 @@ A page that sends a closed turn's `new_question` as the next turn sends it autom
 A unit is a currency, a price basis, and for constant prices a base year. Three shapes carry it.
 
 ```
-UnitCurrency  {code, name, prices[], base_year_min?, base_year_max?}
+UnitCurrency  {code, name, prices[], base_years?: [{from, to}]}
 UnitChoice    {currency, prices, base_year?}
 UnitOffer     {currencies[], presets[], start}
 UnitChange    {spec_id, offer}
 ApplyUnit     {component_id, spec_id, turn, unit}
 ```
 
-- `prices` is `"current"` or `"constant"`. `UnitCurrency.prices` lists the bases the currency serves (at least one); `name` is the noun to show ("US dollars"). `base_year_min` and `base_year_max` are both set or both absent, and only when `constant` is among `prices`.
+- `prices` is `"current"` or `"constant"`. `UnitCurrency.prices` lists the bases the currency serves (at least one); `name` is the noun to show ("US dollars"). `base_years` is set when `constant` is among `prices`, and only then: at least one span `{from, to}` of base years, both years included, earliest first, with no overlap. A year between two spans has no exchange rate or deflator, and an answer or a change that names it is refused with the nearest years that work.
 - `UnitChoice.base_year` is set when `prices` is `"constant"` and absent otherwise.
 - `UnitOffer.currencies` holds every offered currency (at least one). `presets` lists the codes shown before "Change to any currency". `start` is the unit the chips open on.
 
@@ -749,8 +759,7 @@ ApplyUnit     {component_id, spec_id, turn, unit}
         "code": "USD",
         "name": "US dollars",
         "prices": ["current", "constant"],
-        "base_year_min": 1970,
-        "base_year_max": 2024
+        "base_years": [{"from": 1970, "to": 2024}]
       },
       { "code": "KES", "name": "Kenyan shillings", "prices": ["current"] }
     ],
@@ -818,6 +827,23 @@ After the user answers a unit question, the plan card states the unit in one row
   "unit": { "currency": "USD", "prices": "constant", "base_year": 2015 }
 }
 ```
+
+## Erasing conversations
+
+`POST /api/studio/erase` erases every copy the harness stores of the conversations it names, for good. The website's server sends it for a conversation whose account or whose saved copy was deleted. The website's proxy forwards no browser call to it, since the bearer token is shared by every user.
+
+```json
+{
+  "kind": "conversations.erase",
+  "schema_version": 1,
+  "conversation_ids": ["conv_01J9ZC3AB4YT9Q6WGX0S6H2K9E"],
+  "dry_run": true
+}
+```
+
+A request names 1 to 100 conversations. The answer is `{"dry_run", "erased", "absent", "busy"}`, each conversation in one of the three lists: `erased`, `absent` when nothing is stored under the id, or `busy` when a turn is running, which leaves the conversation whole for a later request. With `dry_run` true nothing is erased, and `erased` lists what a request would erase. Repeating a request is safe. A server with no `STUDIO_API_TOKEN` refuses with 403.
+
+The conversation's cards stay in dfo-apis, where a share or a page can still show them, and so do its traces in Langfuse.
 
 ## A Stop that names its turn, and a stored card's unit and slot
 
@@ -920,6 +946,20 @@ A page can hold a place for each card a turn is about to draw, so the canvas sho
 - A removal is reported at most once, whichever mode each request of a turn asks for, and exactly once except in the case above. A removal reported by a segment, at its drain or as it ends, is not sent again by a later `/interrupt` or `/resume` in either mode. A removal an earlier segment left marked goes out from the later stream at its first drain, ahead of that drain's frames, without `hold_removals`, and held to that stream's next drawing line or its end with it.
 
 Each member is left out when it has no value. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
+
+## A conversation stored before `/v2` datasets
+
+A conversation stored before Studio read `/v2` datasets holds version 1 dataset ids. The first request on it, `GET /api/studio/state` and `GET /api/studio/places` included, converts its records once: each version 1 dataset becomes the `/v2` dataset dfo-apis imports it to, and every read and stream after that names the `/v2` id. A turn left open on a version 1 dataset closes `abandoned`, so a plan it awaited approval for is set aside and the user asks again.
+
+| Case                                                                                                  | Answer                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| the conversion cannot finish yet, such as when dfo-apis does not answer                               | 503 `transient_unavailable`, `retry_after_delay`, `constraint_id: "conversation_converting"`, `retry_after_seconds: 2` |
+| the conversion can never finish                                                                       | 503 `capability_unavailable`, `do_not_retry`, `constraint_id: "conversation_unconvertible"`                            |
+| `apply_choice`, `apply_unit` or `apply_change` names a dataset the conversation holds as history only | 422 `constraint_violation`, `do_not_retry`, `constraint_id: "dataset_history_only"`, `pointer` the member              |
+
+On `conversation_converting`, send the same request again after `retry_after_seconds`; nothing of the conversation was served or changed. On `conversation_unconvertible`, start a new conversation.
+
+A dataset dfo-apis refuses to import stays in the conversation as history only: its turns keep their replies, and no chip, unit change or card change can name it. On `dataset_history_only`, search again for the data. A request naming a version 1 id the conversation converted reads the `/v2` dataset it became.
 
 ## The cards a turn is likely to draw
 

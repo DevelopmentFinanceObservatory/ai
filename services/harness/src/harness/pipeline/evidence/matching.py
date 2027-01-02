@@ -6,6 +6,7 @@ import unicodedata
 
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_source
+from harness.pipeline.evidence.source_checks import reads_as_asked
 from harness.pipeline.evidence.units import CAMEL_BOUNDARY, COMBINING_CATEGORIES, WORD_CHAR
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_constraint_matches
@@ -159,17 +160,33 @@ def source_requirement_matches(*, requirement: DatasetRequirement, source: Selec
     return not source_issues(requirement, evidence_from_source(source))
 
 
+def names_source(source: SelectedSource, text: str) -> bool:
+    """Whether `text` names the source of `source`: Search resolved it to that source, or
+    its provenance's ref or label states it."""
+    return (
+        source_constraint_matches(source.resolved_sources, text=text, ref=None, exclude=False)
+        or _mentions(source.provenance_ref, text)
+        or _mentions(source.provenance_label, text)
+    )
+
+
 def source_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
+    *,
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """`SOURCE_PIN_MISMATCH` when the evidence is not the definition the requirement pins.
 
-    A pin names one exact definition, so a differing `spec_id` is an error.
+    A pin names one exact definition, so a differing `spec_id` is an error. A retrieval that
+    read the `approved` source (`reads_as_asked`), summed or broken down where the plan asks it, is held to
+    the pin by the approved id.
     """
     issues: list[EvidenceIssue] = []
-    if requirement.source_spec_id is not None and evidence.spec_id != requirement.source_spec_id:
+    as_approved = approved is not None and reads_as_asked(evidence, approved, breakdown=breakdown)
+    read = approved.spec_id if approved is not None and as_approved else evidence.spec_id
+    if requirement.source_spec_id is not None and read != requirement.source_spec_id:
         issues.append(
             EvidenceIssue(
                 code=EvidenceIssueCode.SOURCE_PIN_MISMATCH,
@@ -185,7 +202,7 @@ def source_issues(
         )
     if requirement.source is not None:
         mentions = evidence.resolved_sources
-        if approved is not None and evidence.spec_id == approved.spec_id:
+        if approved is not None and as_approved:
             mentions = approved.resolved_sources
         # Search resolves aliases and collection names against its catalogue.
         # Only the constraints attached to this answer can confirm the ask.
@@ -215,7 +232,7 @@ def source_issues(
                     code=EvidenceIssueCode.SOURCE_UNVERIFIED,
                     severity=Severity.WARNING,
                     requirement_id=requirement.id,
-                    detail="the source states no provenance, so the requirement's stated source cannot be confirmed",
+                    detail="the evidence names no single source, so the requirement's stated source cannot be confirmed",
                     required=requirement.source,
                 )
             )

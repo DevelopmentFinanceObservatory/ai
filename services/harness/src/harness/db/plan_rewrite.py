@@ -1,7 +1,8 @@
 """Rewrites the plan revisions a conversation stores when the stored plans' form changes.
 
 `python -m harness.db.plan_rewrite [--count | --apply | --drop-backup] [--conversation PK ...]`
-walks the harness's conversations one transaction each.
+walks the harness's conversations one transaction each. `--release-backup PK [--apply]`
+deletes one conversation's before-images instead.
 
 A plan's revision is the hash of the plan as stored (`harness.plan.model.plan.plan_revision`).
 When a release changes the stored form of a plan, a run submission or a run record
@@ -64,16 +65,52 @@ Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
+refuses while any conversation is unconverted to `/v2` datasets, because loading
+one converts it and records the conversion in those tables.
 
-The tool has no restore. The before-images are for inspection, and
-`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
-wrote. A faulty apply is fixed forward.
+This tool's own rewrite has no restore: its before-images are for inspection,
+`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote,
+and a faulty apply is fixed forward. The `/v2` conversion's before-images, which
+`harness.db.price_key_rewrite` and a load write, are restored by
+`harness.db.conversion_restore`, the way back from `/v2`. So `--drop-backup` keeps
+every row of a conversation (`_HELD`) whose latest conversion is younger than
+`ROLLBACK_WINDOW_DAYS` (`rollback_window`), by the time its before-image was taken
+(`plan_rewrite_backup.taken_at`), or whose conversion refused a dataset
+(`conversion_refusals`, recorded under `CONVERSION_WITH_REFUSALS_TARGETS`, or a turn
+record holding a history stub), at any age, since its before-image is the one place
+the refused dataset's blocks survive. It refuses with exit 1, changing nothing,
+when `plan_rewrite_backup` holds rows and either other record table is missing. It
+reads and writes under a SHARE ROW
+EXCLUSIVE lock on the three tables, so no conversion writes them meanwhile, and
+gives up as `busy` (exit 3, nothing changed) when the lock is not granted within
+`DROP_LOCK_TIMEOUT_S` or the database ends it as a deadlock. With none kept it drops the tables. With any kept it deletes
+the `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other conversation,
+keeps `plan_rewrite_conversations` whole, so a restore names a conversation whose
+before-images it deleted `no_backup`, prints one line per kept conversation with
+its reason and the time it can be dropped (`droppable_at`, null for
+`conversion_refusals`), lists the kept ones in the summary's `remainder`, and exits
+1. No flag overrides the hold.
+
+`--release-backup PK` deletes the `plan_rewrite_backup` and `plan_rewrite_maps` rows of
+conversation `PK`, for a `conversion_refusals` hold whose refused datasets an operator
+has exported or given up. It runs in one transaction under the same locks, rolled back
+unless `--apply` is given, and prints the rows it deleted by table. It refuses with
+exit 1, changing nothing, when no before-image of a conversion is held for `PK`, or
+when its latest conversion's is not yet older than `ROLLBACK_WINDOW_DAYS`. Before-images
+other rewrites took do not count towards the age, and are deleted with the rest. It
+keeps the `plan_rewrite_conversations` row, so a restore names it `no_backup`.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id (`conversation`) and
-its public id (`conversation_id`), then one summary line. A conversation's
-line lists up to 20 problems in `details`, each with its reason, its row, and,
+conversation with a change or a problem, naming its row id (`conversation`),
+then one summary line. `--count` prints no conversation's line, and its summary's
+`remainder` counts the conversations left by reason. No mode prints a public id
+(`conversations.conversation_id`), which opens a guest's conversation. `--count
+--ids-to PATH` writes the conversations' lines, each with its `conversation_id`, to
+a new local file or a new `gs://` object, with one line for every conversation
+`--conversation` names; it exits 1 when that cannot be written. An error on stderr
+is named by its class and SQLSTATE, since its message can quote a stored value.
+A conversation's line lists up to 20 problems in `details`, each with its reason, its row, and,
 for `unreadable` and `model_drift`, the code and path or the
 hash and its prefixes. A path names only declared fields, with `[key]` for any
 other part, so none holds a user's text. An `extra_forbidden` error adds the
@@ -115,6 +152,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any, Final, NamedTuple, TextIO
 
@@ -122,11 +160,20 @@ import asyncpg
 import pydantic
 import rfc8785
 from common.canonical import canonical_digest
+from common.service.failure import describe_failure, headline
+from common.service.job import job
 from dfo_analysis_engine.spec.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness.db.conversation_lines import (
+    IDS_TO_HELP,
+    ConversationLines,
+    report,
+    with_ids,
+)
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
 from harness.db.legacy_steps import (
@@ -137,6 +184,7 @@ from harness.db.legacy_steps import (
     legacy_revision_content,
 )
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.db.version_1 import scope_names
 from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
 from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
@@ -219,6 +267,9 @@ class Reason(StrEnum):
     ERROR = "error"
     COMMIT_UNKNOWN = "commit_unknown"
     NOT_REACHED = "not_reached"
+    # The two reasons `--drop-backup` keeps a conversation's before-images (`_HELD`).
+    ROLLBACK_WINDOW = "rollback_window"
+    CONVERSION_REFUSALS = "conversion_refusals"
 
 
 class Mode(StrEnum):
@@ -869,7 +920,9 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
                 old = legacy_revision(plan)
                 target = targets.plan(plan)
                 new = legacy_revision(target)
-                live_plan = Plan.model_validate_json(json.dumps(target))
+                named = scope_names(target)
+                read_back = legacy_revision(named)
+                live_plan = Plan.model_validate_json(json.dumps(named))
                 live = plan_revision(live_plan)
             except _READ_ERRORS as exc:
                 found.refuse(
@@ -885,12 +938,17 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
                 found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
-            if new != live:
+            if read_back != live:
                 found.refuse(
                     Reason.MODEL_DRIFT,
                     (table, key, column),
                     found_at=route,
-                    **_drift("plan_revision", new, live, fields=_drifted_fields(target, live_plan)),
+                    **_drift(
+                        "plan_revision",
+                        read_back,
+                        live,
+                        fields=_drifted_fields(named, live_plan),
+                    ),
                 )
             elif new != old:
                 _move(found, old, new, (table, key, column))
@@ -1093,7 +1151,7 @@ def _check_runs(
         read = read_run(found, row.key, record, submission, request=request)
         if read is None:
             continue
-        digest, live, graph = read
+        digest, (read_back, live), graph = read
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
         except _READ_ERRORS as exc:
@@ -1110,11 +1168,11 @@ def _check_runs(
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
         elif not keyed_by_its_workflow:
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "submission"))
-        elif live != digest:
+        elif live != read_back:
             found.refuse(
                 Reason.MODEL_DRIFT,
                 ("runs", row.key, "submission"),
-                **_drift("submission_digest", digest, live),
+                **_drift("submission_digest", read_back, live),
             )
         else:
             runs.append(_Run(row.key, record, request))
@@ -1128,28 +1186,30 @@ def read_run(
     submission: Json,
     *,
     request: bool,
-) -> tuple[str, str, str | None] | None:
-    """A run's frozen digest, its live digest and, for a request run, its
-    workflow digest, or `None`, counted as `unreadable` against the column that
-    failed: the record, the submission, or both when the frozen digest reads
-    them together."""
+) -> tuple[str, tuple[str, str], str | None] | None:
+    """A run's frozen digest, the frozen and the live digest of its submission with its
+    scope axes under their `/v2` names and, for a request run, its workflow digest, or
+    `None`, counted as `unreadable` against the column that failed: the record, the
+    submission, or both when the frozen digest reads them together."""
     try:
         source_policy = stored_run(record).authorisation.source_policy
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "record"), **_unreadable(exc))
         return None
     try:
-        held = Submission.model_validate(submission)
+        named = scope_names(submission)
+        held = Submission.model_validate(named)
         graph = legacy_graph_digest(submission.get("workflow")) if request else None
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "submission"), **_unreadable(exc))
         return None
     try:
-        digest = legacy_digest(record, submission)
+        digest, read_back = legacy_digest(record, submission), legacy_digest(record, named)
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, None), **_unreadable(exc))
         return None
-    return digest, submission_digest(submission=held, source_policy=source_policy), graph
+    live = submission_digest(submission=held, source_policy=source_policy)
+    return digest, (read_back, live), graph
 
 
 def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
@@ -1340,12 +1400,12 @@ def _redigested(
     read = read_run(found, run.key, record, submission, request=run.request)
     if read is None:
         return False
-    digest, live, graph = read
-    if live != digest:
+    digest, (read_back, live), graph = read
+    if live != read_back:
         found.refuse(
             Reason.MODEL_DRIFT,
             ("runs", run.key, "submission"),
-            **_drift("submission_digest", digest, live),
+            **_drift("submission_digest", read_back, live),
         )
         return False
     if run.request and not (
@@ -1434,7 +1494,12 @@ async def read_rows(conn: Any, pk: int) -> list[Row]:
     return rows
 
 
-async def _ensure_tables(conn: Any) -> None:
+async def ensure_tables(conn: Any) -> None:
+    """Create the tables `record` writes where `--drop-backup` dropped them, with
+    the record's `written_xid`, which a table an earlier release created lacks. The
+    schema migrations create them (`0007_rewrite_record_tables.sql`,
+    `0008_conversation_last_write_xid.sql`); the jobs call this under the
+    migrations' advisory lock, the request path never."""
     await conn.execute(
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
@@ -1442,6 +1507,13 @@ async def _ensure_tables(conn: Any) -> None:
         f"CREATE TABLE IF NOT EXISTS {CONVERSATIONS_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, targets text NOT NULL, "
         "PRIMARY KEY (rewrite_id, conversation)); "
+        # Altered only where the column is missing, so a held table takes no lock.
+        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_attribute "
+        f"WHERE attrelid = '{CONVERSATIONS_TABLE}'::regclass AND attname = 'written_xid' "
+        f"AND NOT attisdropped) THEN ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ADD COLUMN written_xid xid8; "
+        f"ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ALTER COLUMN written_xid SET DEFAULT pg_current_xact_id(); END IF; END $$; "
         f"CREATE TABLE IF NOT EXISTS {MAP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, old_revision text NOT NULL, "
         "new_revision text NOT NULL, PRIMARY KEY (rewrite_id, conversation, old_revision))",
@@ -1458,11 +1530,14 @@ async def record(
     targets: str,
 ) -> None:
     """Record that run `rewrite_id` wrote conversation `pk` under the targets
-    named `targets`, moving `revisions` (none when only shapes moved)."""
-    await _ensure_tables(conn)
+    named `targets`, moving `revisions` (none when only shapes moved). The record's
+    `written_xid` is this transaction's id, named in the INSERT so that a table with
+    no such column, as an image older than 0008 recreates it, fails the write where
+    a default would leave it NULL. `harness.db.conversion_restore` compares it with
+    `conversations.last_write_xid`. The tables are the migrations' (`ensure_tables`)."""
     await conn.execute(
-        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
-        "VALUES ($1, $2, $3)",
+        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets, written_xid) "
+        "VALUES ($1, $2, $3, pg_current_xact_id())",
         rewrite_id,
         pk,
         targets,
@@ -1490,6 +1565,7 @@ async def _write(
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
     `targets`: its record (`record`) and its before-images, then its rows."""
+    await ensure_tables(conn)
     await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     # A cursor whose own row or any of its child rows changed: the first key part
     # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
@@ -1628,7 +1704,11 @@ class Summary:
             "references": dict(sorted(self.references.items())),
             "legacy_shapes": dict(sorted(self.legacy_shapes.items())),
             "token_refused": dict(sorted(self.token_refused.items())),
-            "remainder": {reason: [*sorted(pks)] for reason, pks in sorted(self.remainder.items())},
+            # A count names no conversation.
+            "remainder": {
+                reason: len(pks) if self.mode is Mode.COUNT else [*sorted(pks)]
+                for reason, pks in sorted(self.remainder.items())
+            },
         }
 
     def status(self) -> int:
@@ -1637,19 +1717,14 @@ class Summary:
         return 3 if self.remainder else 0
 
 
-def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
-    print(json.dumps(line), file=out, flush=True)
+_CONVERSATION_EVENT: Final = "plan_rewrite_conversation"
 
 
-def _bare_line(
-    pk: int, outcome: str, reason: Reason | None, *, public_id: str | None
-) -> dict[str, JsonValue]:
-    """A conversation's line: its row id, its public id (`conversations.conversation_id`,
-    `None` for one gone) and its outcome."""
+def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonValue]:
+    """A conversation's line: its row id and its outcome."""
     return {
-        "event": "plan_rewrite_conversation",
+        "event": _CONVERSATION_EVENT,
         "conversation": pk,
-        "conversation_id": public_id,
         "outcome": outcome,
         "reason": reason.value if reason is not None else None,
     }
@@ -1659,11 +1734,9 @@ def _bare_line(
 _DETAILS_SHOWN: Final = 20
 
 
-def _conversation_line(
-    pk: int, outcome: str, found: Analysis, *, public_id: str | None
-) -> dict[str, JsonValue]:
+def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
     line: dict[str, JsonValue] = {
-        **_bare_line(pk, outcome, found.reason, public_id=public_id),
+        **_bare_line(pk, outcome, found.reason),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
@@ -1680,6 +1753,11 @@ def _conversation_line(
 # --- the run ---------------------------------------------------------------------
 
 
+# The order every writer takes the record tables in (`record`, then the
+# before-images), so a lock on them and a conversion in flight cannot wait on each other.
+_RECORD_TABLES: Final = (CONVERSATIONS_TABLE, MAP_TABLE, BACKUP_TABLE)
+
+
 class _BusyError(Exception):
     pass
 
@@ -1691,10 +1769,8 @@ class _Pass:
     mode: Mode
     rewrite_id: str | None
     time_sql: str
-    out: TextIO
+    lines: ConversationLines
     summary: Summary
-    # Each conversation's public id by its row id, read when the run starts.
-    public_ids: dict[int, str] = field(default_factory=dict)
 
 
 async def run(
@@ -1702,42 +1778,43 @@ async def run(
     *,
     mode: Mode,
     conversations: Sequence[int] = (),
+    release: int | None = None,
     targets: Targets = CURRENT_TARGETS,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
+    ids: TextIO | None = None,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    print its report to `out`, and return the exit status.
+    print its report to `out`, and return the exit status. With `release`, delete that
+    conversation's before-images instead, committed under `Mode.APPLY` alone.
 
     `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
     expression a lease's expiry is compared with, the store's clock
     (`harness.db.engine.DATABASE_NOW`). The summary line prints however the
-    run ends.
+    run ends. `ids` gets the lines `Mode.COUNT` leaves out of `out`, with public ids.
     """
     if mode is Mode.DROP_BACKUP and conversations:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
     rewrite_id = uuid.uuid4().hex
     summary = Summary(mode=mode, rewrite_id=None if mode is Mode.COUNT else rewrite_id)
-    shared = _Pass(mode, rewrite_id, time_sql, out, summary)
-    _report(
+    lines = ConversationLines(out, counting=mode is Mode.COUNT, ids=ids)
+    shared = _Pass(mode, rewrite_id, time_sql, lines, summary)
+    report(
         out, {"event": "plan_rewrite_start", "mode": mode.value, "rewrite_id": summary.rewrite_id}
     )
     status: int | None = None
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             usable = True
             if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", RUN_LOCK_KEY):
                 print("plan_rewrite: another run holds the lock", file=sys.stderr)
                 return 1
             try:
-                if mode is Mode.DROP_BACKUP:
-                    await conn.execute(
-                        f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
-                    )
+                if release is not None:
+                    status = await _release_backup(conn, shared, release)
+                elif mode is Mode.DROP_BACKUP:
+                    status = await _drop_backup(conn, shared)
                 else:
                     named = list(dict.fromkeys(conversations))
                     records = await conn.fetch(
@@ -1745,11 +1822,13 @@ async def run(
                         "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
                         named,
                     )
-                    shared.public_ids.update(
-                        (record["id"], record["conversation_id"]) for record in records
-                    )
+                    if ids is not None:
+                        lines.public_ids.update(
+                            (record["id"], record["conversation_id"]) for record in records
+                        )
                     pks = named or [record["id"] for record in records]
                     usable = await _sweep(conn, shared, pks, targets=targets)
+                    lines.write_unchanged(_CONVERSATION_EVENT, named)
             finally:
                 if usable:
                     try:
@@ -1758,24 +1837,293 @@ async def run(
                         # Every conversation is settled by now, so the sweep's
                         # status stands. On a dead connection asyncpg raises
                         # `InternalClientError` as readily as `InterfaceError`.
-                        _log.warning("plan_rewrite: the unlock failed: %r", exc)
+                        _log.warning("plan_rewrite: the unlock failed: %s", headline(exc))
                         usable = False
                 if not usable:
                     # Closing the connection releases the session lock and
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
     except DATABASE_ERRORS as exc:
-        print(
-            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
-            file=sys.stderr,
-        )
+        print(f"plan_rewrite: refused: {describe_failure(exc)}", file=sys.stderr)
         status = 1
     finally:
-        _report(out, summary.line())
+        report(out, summary.line())
     return summary.status() if status is None else status
 
 
 DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+
+# The turn state key a conversation converted to `/v2` datasets is stamped with
+# (`harness.turn.conversation.store.serialize.KEY_CONVERTED`).
+CONVERSION_STAMP: Final = "v2_converted"
+# How many conversations are not stamped converted, each of which a load converts.
+UNCONVERTED: Final = (
+    f"SELECT count(*) FROM conversations WHERE turn_state -> '{CONVERSION_STAMP}' "
+    "IS DISTINCT FROM 'true'::jsonb"
+)
+# The targets a `/v2` conversion is recorded under in `plan_rewrite_conversations`
+# (`harness.db.price_key_rewrite.rewrite_conversation`): `CONVERSION_TARGETS`, or
+# `CONVERSION_WITH_REFUSALS_TARGETS` when dfo-apis refused one or more of its
+# datasets, whose blocks then survive only in the before-image.
+CONVERSION_TARGETS: Final = "v2_conversion"
+CONVERSION_WITH_REFUSALS_TARGETS: Final = "v2_conversion_with_refusals"
+# How long `--drop-backup` keeps a `/v2` conversion's before-images, counted from the
+# conversation's latest conversion. For this long after the `/v2` turn-on, the way
+# back is the previous image plus `harness.db.conversion_restore`, which puts a
+# converted conversation back from these before-images, so dropping them inside the
+# window would leave a rolled-back release unable to read the conversation.
+ROLLBACK_WINDOW_DAYS: Final = 7
+# The key a converted turn record keeps its history stubs under, one per reading of
+# a dataset dfo-apis refused (`harness.turn.conversation.store.convert.HISTORY_STUBS_KEY`).
+HISTORY_STUBS: Final = "history_stubs"
+# How long `--drop-backup` waits for each record table's lock before it gives up as
+# `busy`, so a writer stuck mid-transaction cannot hold it for ever. PostgreSQL bounds
+# each of the three locks apart, so the wait can reach three times this.
+DROP_LOCK_TIMEOUT_S: Final = 10.0
+# The conversations whose before-images `--drop-backup` keeps: each whose latest
+# conversion's before-image was taken within `ROLLBACK_WINDOW_DAYS` ($3) of the
+# database's clock, or, at any age, whose conversion was recorded with refusals ($2)
+# or whose turn records hold a history stub, as a conversion recorded before the
+# refusals' own targets existed leaves; with its latest conversion's
+# time, whether it holds a refusal, and whether that time is inside the window.
+_HELD: Final = (
+    "SELECT * FROM ("
+    "SELECT c.conversation, max(b.taken_at) AS converted_at, "
+    "bool_or(c.targets = $2) OR EXISTS (SELECT FROM conversation_turns t "
+    f"WHERE t.conversation = c.conversation AND t.record ? '{HISTORY_STUBS}') "
+    "AS with_refusals "
+    f"FROM {BACKUP_TABLE} b JOIN {CONVERSATIONS_TABLE} c "
+    "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
+    "WHERE b.table_name = 'conversations' AND c.targets IN ($1, $2) "
+    "GROUP BY c.conversation) held, "
+    "LATERAL (SELECT converted_at > now() - make_interval(days => $3) AS in_window) w "
+    "WHERE with_refusals OR in_window "
+    "ORDER BY conversation"
+)
+
+# When conversation $1's latest conversion (under either of $2) took its before-image,
+# and whether that is more than $3 days ago.
+_CONVERTED_AT: Final = (
+    "SELECT max(b.taken_at) AS converted_at, "
+    "max(b.taken_at) < now() - make_interval(days => $3) AS window_passed "
+    f"FROM {BACKUP_TABLE} b JOIN {CONVERSATIONS_TABLE} c USING (rewrite_id, conversation) "
+    "WHERE b.conversation = $1 AND b.table_name = 'conversations' "
+    "AND c.targets = ANY($2::text[])"
+)
+
+
+async def _lock_record_tables(conn: Any) -> None:
+    """Lock the record tables in SHARE ROW EXCLUSIVE mode, which blocks every writer
+    and lets readers through."""
+    await conn.execute(
+        f"LOCK TABLE {', '.join(_RECORD_TABLES)} IN SHARE ROW EXCLUSIVE MODE",
+        timeout=len(_RECORD_TABLES) * DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
+    )
+
+
+async def _bound_record_locks(conn: Any) -> None:
+    await conn.execute(
+        f"SET LOCAL lock_timeout = {round(DROP_LOCK_TIMEOUT_S * 1000)}",
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+
+
+def _record_tables_busy(flag: str) -> int:
+    print(
+        f"plan_rewrite: {flag} busy: another transaction holds the record tables "
+        f"(no lock within {DROP_LOCK_TIMEOUT_S:g} s per table, or a deadlock); nothing "
+        "changed, run it again",
+        file=sys.stderr,
+    )
+    return 3
+
+
+async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
+    """`--release-backup`, as the module states it. Prints the conversation's line and
+    returns the exit status."""
+
+    def refused(outcome: str, why: str, **extra: JsonValue) -> int:
+        print(
+            f"plan_rewrite: --release-backup refused: {why}; nothing changed",
+            file=sys.stderr,
+        )
+        shared.lines.write(pk, {**_bare_line(pk, outcome, None), **extra})
+        return 1
+
+    transaction = conn.transaction()
+    await transaction.start()
+    released = False
+    try:
+        await _bound_record_locks(conn)
+        if missing := await conn.fetchval(
+            "SELECT array_agg(name) FROM unnest($1::text[]) name WHERE to_regclass(name) IS NULL",
+            list(_RECORD_TABLES),
+        ):
+            return refused("not_held", f"{', '.join(missing)} is missing")
+        await _lock_record_tables(conn)
+        latest = await conn.fetchrow(
+            _CONVERTED_AT,
+            pk,
+            [CONVERSION_TARGETS, CONVERSION_WITH_REFUSALS_TARGETS],
+            ROLLBACK_WINDOW_DAYS,
+            timeout=MIGRATION_CALL_TIMEOUT_S,
+        )
+        if latest["converted_at"] is None:
+            return refused("not_held", f"no conversion's before-image is held for {pk}")
+        dates: dict[str, JsonValue] = {
+            "converted_at": latest["converted_at"].isoformat(),
+            "window_ends_at": (
+                latest["converted_at"] + timedelta(days=ROLLBACK_WINDOW_DAYS)
+            ).isoformat(),
+        }
+        if not latest["window_passed"]:
+            return refused(
+                "backup_kept",
+                f"conversation {pk} was converted within {ROLLBACK_WINDOW_DAYS} days, until "
+                f"{dates['window_ends_at']}",
+                **dates,
+            )
+        deleted: dict[str, JsonValue] = {}
+        for table in (MAP_TABLE, BACKUP_TABLE):
+            # The command tag, `DELETE <rows>`.
+            tag = await conn.execute(
+                f"DELETE FROM {table} WHERE conversation = $1",
+                pk,
+                timeout=MIGRATION_CALL_TIMEOUT_S,
+            )
+            deleted[table] = int(tag.split()[-1])
+        released = shared.mode is Mode.APPLY
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
+        return _record_tables_busy("--release-backup")
+    finally:
+        if released:
+            await transaction.commit()
+        else:
+            await transaction.rollback()
+    shared.lines.write(
+        pk,
+        {
+            **_bare_line(pk, "backup_released" if released else "would_release", None),
+            **dates,
+            "deleted": deleted,
+        },
+    )
+    return 0
+
+
+async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
+    """Drop the record tables, or, when `_HELD` keeps any conversation, delete the
+    `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other one and list
+    the kept ones in the summary's `remainder`, each with a line naming its reason
+    and when it can be dropped. Returns 1 when a conversation is unconverted and 3
+    when the tables' lock is not granted within `DROP_LOCK_TIMEOUT_S` or the
+    database ends it as a deadlock, each having
+    changed nothing; else `None`, and the summary decides.
+
+    One transaction takes the record tables in SHARE ROW EXCLUSIVE mode, which
+    blocks every writer and lets readers through, before it counts the unconverted
+    conversations, reads the kept ones and deletes or drops. A conversion writing
+    the tables meanwhile commits first and is read, or waits and then finds them
+    as this run left them."""
+    try:
+        async with conn.transaction():
+            await _bound_record_locks(conn)
+            # With no before-image table there is nothing to keep. Before-images
+            # beside a missing record table cannot be told held or not, since the
+            # holds are read through `plan_rewrite_conversations`: refuse.
+            present = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", BACKUP_TABLE)
+            missing = await conn.fetchval(
+                "SELECT array_agg(name ORDER BY name) FROM unnest($1::text[]) name "
+                "WHERE to_regclass(name) IS NULL",
+                [CONVERSATIONS_TABLE, MAP_TABLE],
+            )
+            if (
+                present
+                and missing
+                and await conn.fetchval(f"SELECT EXISTS (SELECT FROM {BACKUP_TABLE})")
+            ):
+                print(
+                    f"plan_rewrite: --drop-backup refused: {BACKUP_TABLE} holds before-images "
+                    f"and {', '.join(missing)} is missing, so which are held cannot be read; "
+                    "nothing changed",
+                    file=sys.stderr,
+                )
+                return 1
+            present = present and not missing
+            if present:
+                await _lock_record_tables(conn)
+            if unconverted := await conn.fetchval(UNCONVERTED):
+                # A load converting one of them records its rows in these tables
+                # (`harness.db.price_key_rewrite.convert_conversation`).
+                print(
+                    f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
+                    "are not converted to /v2 datasets; run "
+                    "`python -m harness.db.price_key_rewrite --apply` first",
+                    file=sys.stderr,
+                )
+                return 1
+            drop = f"DROP TABLE IF EXISTS {', '.join(_RECORD_TABLES)}"
+            if not present:
+                await conn.execute(drop)
+                return None
+            held = await conn.fetch(
+                _HELD,
+                CONVERSION_TARGETS,
+                CONVERSION_WITH_REFUSALS_TARGETS,
+                ROLLBACK_WINDOW_DAYS,
+                timeout=MIGRATION_CALL_TIMEOUT_S,
+            )
+            if not held:
+                await conn.execute(drop)
+                return None
+            kept = [record["conversation"] for record in held]
+            dropped = await conn.fetchval(
+                f"SELECT count(DISTINCT conversation) FROM {BACKUP_TABLE} "
+                "WHERE NOT (conversation = ANY($1::bigint[]))",
+                kept,
+            )
+            for table in (BACKUP_TABLE, MAP_TABLE):
+                await conn.execute(
+                    f"DELETE FROM {table} WHERE NOT (conversation = ANY($1::bigint[]))",
+                    kept,
+                    timeout=MIGRATION_CALL_TIMEOUT_S,
+                )
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
+        return _record_tables_busy("--drop-backup")
+    window = timedelta(days=ROLLBACK_WINDOW_DAYS)
+    for record in held:
+        reason = Reason.CONVERSION_REFUSALS if record["with_refusals"] else Reason.ROLLBACK_WINDOW
+        shared.summary.remainder[reason].append(record["conversation"])
+        window_ends = record["converted_at"] + window
+        droppable = None if record["with_refusals"] else window_ends
+        shared.lines.write(
+            record["conversation"],
+            {
+                **_bare_line(record["conversation"], "backup_kept", reason),
+                "converted_at": record["converted_at"].isoformat(),
+                "window_ends_at": window_ends.isoformat(),
+                "in_window": record["in_window"],
+                "droppable_at": None if droppable is None else droppable.isoformat(),
+            },
+        )
+    in_window = [record for record in held if record["in_window"]]
+    refused = sum(1 for record in held if record["with_refusals"])
+    earliest = min((record["converted_at"] for record in in_window), default=None)
+    windowed = (
+        f"{len(in_window)} converted within {ROLLBACK_WINDOW_DAYS} days, the first "
+        f"window ending at {(earliest + window).isoformat()}"
+        if earliest is not None
+        else f"none converted within {ROLLBACK_WINDOW_DAYS} days"
+    )
+    print(
+        f"plan_rewrite: --drop-backup kept the before-images of {len(held)} conversations "
+        f"and dropped those of {dropped}: {windowed}; {refused} hold a dataset their "
+        "conversion refused, kept with no end date until an operator has exported each "
+        "refused dataset or accepted its loss and, once its window has ended, released "
+        "the conversation with --release-backup",
+        file=sys.stderr,
+    )
+    return None
 
 
 def lost(conn: Any, exc: BaseException) -> bool:
@@ -1818,7 +2166,7 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
             summary.problems[reason] += 1
             summary.remainder[reason].append(pk)
             line: dict[str, JsonValue] = {
-                **_bare_line(pk, "skipped", reason, public_id=shared.public_ids.get(pk)),
+                **_bare_line(pk, "skipped", reason),
                 "error": type(cause).__name__,
             }
             if unknown:
@@ -1826,22 +2174,17 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
                     f"a {CONVERSATIONS_TABLE} row for this rewrite_id and conversation "
                     f"means the commit landed. Then rerun the dry run with --conversation {pk}"
                 )
-            _report(shared.out, line)
+            shared.lines.write(pk, line)
             if not ended:
                 continue
-            print(f"plan_rewrite: conversation {pk} ended the sweep: {cause!r}", file=sys.stderr)
+            named = "a conversation" if shared.mode is Mode.COUNT else f"conversation {pk}"
+            print(
+                f"plan_rewrite: {named} ended the sweep: {describe_failure(cause)}", file=sys.stderr
+            )
             rest = list(pks[index + 1 :])
             summary.remainder[Reason.NOT_REACHED].extend(rest)
             for unreached in rest:
-                _report(
-                    shared.out,
-                    _bare_line(
-                        unreached,
-                        "skipped",
-                        Reason.NOT_REACHED,
-                        public_id=shared.public_ids.get(unreached),
-                    ),
-                )
+                shared.lines.write(unreached, _bare_line(unreached, "skipped", Reason.NOT_REACHED))
             return False
     return True
 
@@ -1866,7 +2209,6 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     under `Mode.APPLY`. An exception the analysis or a target raises leaves the
     conversation as it is, as `error`."""
     summary, mode = shared.summary, shared.mode
-    public_id = shared.public_ids.get(pk)
     summary.conversations += 1
     transaction = (
         conn.transaction(isolation="repeatable_read", readonly=True)
@@ -1886,7 +2228,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         row = await locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
         if row is None:
             left = Reason.GONE
-            line = _bare_line(pk, "skipped", left, public_id=public_id)
+            line = _bare_line(pk, "skipped", left)
             return
         summary.idle += 1
         rows = await read_rows(conn, pk)
@@ -1900,14 +2242,14 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         except Exception as exc:
             left = Reason.ERROR
             line = {
-                **_bare_line(pk, "skipped", left, public_id=public_id),
+                **_bare_line(pk, "skipped", left),
                 "error": type(exc).__name__,
             }
             return
         if found.reason is not None or not found.changes:
             counted, left = found, found.reason
             if left is not None:
-                line = _conversation_line(pk, "skipped", found, public_id=public_id)
+                line = _conversation_line(pk, "skipped", found)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -1922,12 +2264,10 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             )
         counted = found
         committing = mode is Mode.APPLY
-        line = _conversation_line(
-            pk, "rewritten" if committing else "would_rewrite", found, public_id=public_id
-        )
+        line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):
         left = Reason.BUSY
-        line = _bare_line(pk, "skipped", left, public_id=public_id)
+        line = _bare_line(pk, "skipped", left)
     finally:
         if committing:
             try:
@@ -1951,7 +2291,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         if counted is not None:
             summary.add(counted)
         if line is not None:
-            _report(shared.out, line)
+            shared.lines.write(pk, line)
 
 
 # --- the command line ------------------------------------------------------------
@@ -1979,7 +2319,22 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="PK",
         help="limit the run to this conversations.id; repeatable",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--release-backup",
+        type=int,
+        metavar="PK",
+        help="delete this conversations.id's before-images, seven days after its "
+        "conversion; with --apply alone",
+    )
+    parser.add_argument("--ids-to", metavar="PATH", help=IDS_TO_HELP)
+    arguments = parser.parse_args(argv)
+    if arguments.ids_to is not None and not arguments.count:
+        parser.error("--ids-to goes with --count")
+    if arguments.release_backup is not None and (
+        arguments.count or arguments.drop_backup or arguments.conversation
+    ):
+        parser.error("--release-backup takes --apply alone")
+    return arguments
 
 
 def _mode(arguments: argparse.Namespace) -> Mode:
@@ -1992,6 +2347,7 @@ def _mode(arguments: argparse.Namespace) -> Mode:
     return Mode.DRY_RUN
 
 
+@job("plan_rewrite")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
@@ -2001,7 +2357,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     return run_job(
         "plan_rewrite",
-        lambda engine: run(engine, mode=mode, conversations=arguments.conversation),
+        lambda engine: with_ids(
+            "plan_rewrite",
+            arguments.ids_to,
+            lambda ids: run(
+                engine,
+                mode=mode,
+                conversations=arguments.conversation,
+                release=arguments.release_backup,
+                ids=ids,
+            ),
+        ),
     )
 
 

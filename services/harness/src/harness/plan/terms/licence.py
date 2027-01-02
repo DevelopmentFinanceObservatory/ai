@@ -9,7 +9,7 @@ name and whether they ask about the future, held for the conversation in
 `harness.pipeline.stated_scope.LICENCE_STATE_KEY` (`harness.pipeline.stated_scope.turn_licence`).
 
 Search and get_data state every run a series' sources hold, whatever the read's
-window (`resolved.coverage.held_back`), so a read's `include` is one function of
+window (a `/v2` part's `coverage.held_back_runs`), so a read's `include` is one function of
 its years, the licence and those runs (`include_for`). It is written at three
 sites: the windows a plan's retrievals pin (`harness.plan.model.plan.licensed_include`, read
 by `harness.agents.planner.submit.chain._window_pins` and `harness.pipeline.translation.discovery`),
@@ -34,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
-from common.apis.held_back import HeldBack, held_back_of
+from common.apis.held_back import HeldBack
 
 HeldKind = Literal["partial", "projected"]
 
@@ -48,16 +48,6 @@ class Licence(NamedTuple):
 
     named: tuple[int, ...] = ()
     projection: bool = False
-
-
-def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]:
-    """The runs of years the spec `block`'s coverage states its sources hold back
-    or served (`resolved.coverage.held_back`), empty for no block or no runs."""
-    coverage = ((block or {}).get("resolved") or {}).get("coverage")
-    if not isinstance(coverage, Mapping):
-        return ()
-    spec_id = (block or {}).get("spec_id")
-    return held_back_of(coverage, label=spec_id if isinstance(spec_id, str) else None)
 
 
 def closed_range(window: Mapping[str, Any]) -> tuple[int, int] | None:

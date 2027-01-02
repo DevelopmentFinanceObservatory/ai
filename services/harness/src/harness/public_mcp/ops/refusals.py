@@ -17,7 +17,9 @@ The public refusal is built from that value alone (`public_envelope`):
   every code each child tool behind a public tool can refuse with; a code outside it
   answers `UNMAPPED` and is logged. A macro or `chart` answers with the child's row
   only when it takes every argument that row names (`Row.arguments`), else with its own
-  (`OP_ROWS`, `row_of`);
+  (`OP_ROWS`, `row_of`). A calculation that forms no operation states why as a token in
+  its `fix.reason`, and the row of that reason (`REASON_ROWS`) answers in place of the
+  code's;
 - `fix` holds the child's values under the keys the row's `Row.data` names, each a list
   of ids, labels, numbers, units or columns a caller corrects a call with. `fix.argument`
   names the caller's own argument the refusal concerns: the public tool's, or the child's
@@ -33,10 +35,18 @@ The public refusal is built from that value alone (`public_envelope`):
 A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
 to refuse before any child call. When one arrives from a child,
 `harness.public_mcp.ops.answers.public_refusal` logs it as a public seam gap. A row whose fault
-no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
-child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
-caller's arguments set with itself, naming that argument, and a child pointing anywhere
-else, at a value DFO derived or into what the platform built, with `Row.minted`.
+no corrected call mends, or whose message calls for another mode than its child can state,
+states its own (`Row.retry_mode`) in place of the child's. A row with a `Row.minted`
+answers a child pointing at a value of the payload the caller's arguments set with itself,
+naming that argument, and a child pointing anywhere else, at a value DFO derived or into
+what the platform built, with `Row.minted`.
+
+A public refusal states only a code the code registry defines for a caller of a tool
+(`harness.public_mcp.codes.PublicCode`). A child's code whose definition speaks of
+the server's own request, such as `invalid_api_key`, is replaced by its row's
+(`Row.sends`), and a code with neither a row nor a definition by `sent_code`'s rule.
+`harness.public_mcp.ops.answers.public_refusal` keeps the child's own code as
+`upstream_code` in `_meta`.
 """
 
 from __future__ import annotations
@@ -65,6 +75,7 @@ from harness.public_mcp.catalogue import (
     PRESENTATION_TOOLS,
     VERBS,
 )
+from harness.public_mcp.codes import PublicCode, public_code
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +122,13 @@ class Row:
         arguments: The child tool's arguments the row tells a caller to set or leave out,
             by a data key or by its message. An op that runs the child answers with this
             row only when it takes every one of them (`row_of`).
-        retry_mode: The retry mode the public refusal states whatever the child's, for a
-            code whose fault no corrected call mends; `None` keeps the child's.
+        sends: The code the public refusal states in place of the child's, for a code
+            whose definition does not hold for a caller of a tool; `None` sends the
+            child's, which `PublicCode` then lists.
+        retry_mode: The retry mode the public refusal states whatever the child's: for a
+            fault no corrected call mends, and for a code whose child can state another
+            mode than the one the message and the code sent call for; `None` keeps the
+            child's.
         minted: The row answering instead when the child's pointer
             (`ChildRefusal.diagnostics`) is not at a value of the payload the caller's
             arguments set (`public_envelope`'s `sent`): a fault in a value DFO derived or
@@ -123,6 +139,7 @@ class Row:
     data: tuple[str, ...] = ()
     prevalidated: bool = False
     arguments: tuple[str, ...] = ()
+    sends: PublicCode | None = None
     retry_mode: RetryMode | None = None
     minted: Row | None = None
 
@@ -142,8 +159,67 @@ _DEFINITION = (
     "The data definition behind this call cannot be read as stated. Search again and "
     "pass a spec_id the new search returns."
 )
+# A definition that reads, over data dfo-apis serves to no caller.
+_UNSERVABLE = Row(
+    template=(
+        "The data behind this call cannot be served. Search again and pass a spec_id the "
+        "new search returns."
+    ),
+    sends="definition_not_servable",
+    retry_mode=RetryMode.CORRECT_AND_RETRY,
+)
+_UNHELD_DEFINITION = Row(
+    template=_DEFINITION, sends="definition_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY
+)
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
+_UNHELD_FRAME = Row(template=_LOST, sends="frame_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY)
+# dfo-apis no longer serves the dataset version a frame was read from.
+_GONE_VERSIONS: dict[str, str | Row] = {
+    "version_expired": (
+        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
+    ),
+    # `version_withdrawn` states the action `stop`, where a corrected version stands.
+    "version_replaced": Row(
+        template=(
+            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
+            f"stands in its place. {_FETCH_AGAIN}"
+        ),
+        sends="snapshot_revoked",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    "version_withdrawn": (
+        "The data behind a frame passed to {name} was withdrawn, so it cannot be used. "
+        "Search again for another source of the data."
+    ),
+}
+# Each way past a figure that counts amounts twice answers another question.
+_ASK_WHICH = "When the question does not say which it wants, ask the user."
+
+
+def _wrong_figure(template: str) -> Row:
+    """The row of a calculation that is well formed and whose figure would be wrong."""
+    return Row(template=template, sends="op_spec_invalid", retry_mode=RetryMode.CORRECT_AND_RETRY)
+
+
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
+_UNVOUCHED = Row(
+    template=(
+        "The chart service did not accept this server's credentials for {name}. The fault is "
+        "on DFO's side, not in the call's arguments."
+    ),
+    sends="internal_error",
+    retry_mode=RetryMode.DO_NOT_RETRY,
+)
+# A code that answers an edit, which a public chart never sends, so its arrival is DFO's
+# fault.
+_EDITED = Row(
+    template=(
+        "The chart service would not store the chart {name} sent. The fault is on DFO's side, "
+        "and repeating the call will not help."
+    ),
+    sends="internal_error",
+    retry_mode=RetryMode.DO_NOT_RETRY,
+)
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
     "combine. Check that both frames name the same entities."
@@ -166,10 +242,7 @@ _COMMON: dict[str, str | Row] = {
         ),
         prevalidated=True,
     ),
-    "internal_error": (
-        "{name} failed on the server with an unexpected error. Repeating the same call "
-        "is unlikely to help."
-    ),
+    "internal_error": "{name} failed on the server with an unexpected error. {retry}",
     "service_unavailable": _BUSY,
     "transient_unavailable": _BUSY,
     "timeout": "{name} did not finish before its deadline. Repeat the call, or narrow it.",
@@ -220,19 +293,27 @@ _EXECUTOR = _common("request_invalid", "internal_error", "capability_unavailable
 _DATA_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     **_common(
+        "allowance_exhausted",
         "service_unavailable",
         "upstream_error",
         "upstream_version_changed",
         "frame_ref_incomplete",
         "frame_integrity_failed",
         "frame_unavailable",
-        "rendering_not_recorded",
-        "allowance_exhausted",
         "over_ceiling",
         "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",
+    ),
+    "frame_not_held": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
+    "snapshot_revoked": (
+        "The data behind this call was withdrawn and a corrected version stands in its "
+        "place. Search again and pass a spec_id the new search returns."
+    ),
+    "version_withdrawn": (
+        "The data behind this call was withdrawn, so it cannot be used. Search again for "
+        "another source of the data."
     ),
     "entity_not_found": "A name {name} was given matches no entity DFO holds.",
     "entity_ambiguous": Row(
@@ -256,17 +337,21 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "skill_resource_not_found": "The skill publishes no file at this path.",
     "rollup_not_summable": "The data does not add up across the groups asked for.",
     "open_role_unavailable": _DEFINITION,
-    "provenance_unavailable": (
-        "The origins of this frame and their licences cannot be named, so no file is served."
-    ),
-    "licence_not_redistributable": (
-        "A licence behind this frame forbids redistribution, so no file is served."
-    ),
 }
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
+    "derived_dataset_unavailable": Row(
+        template=(
+            "One frame passed to {name} was fetched the earlier way, and no calculation "
+            "reads it beside a newer one. Search for its data again, call get_data on what "
+            "the search finds, repeat the steps made on it, and pass the new frame."
+        ),
+        data=("spec_id",),
+    ),
+    **_GONE_VERSIONS,
     **_common(
+        "allowance_exhausted",
         "service_unavailable",
         "timeout",
         "upstream_error",
@@ -312,6 +397,15 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The result of {name} is too large to store. Filter the frame first, or group by "
         "fewer columns."
     ),
+    "calculation_too_long": Row(
+        template=(
+            "The calculation of {name}, with the steps behind the frames it reads, is longer "
+            "than one result can hold. Start from data get_data returns already summed, for "
+            "the places and years needed, so that fewer steps stand behind each frame."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
     "unit_heterogeneous": Row(
         template=(
             "The frame holds several units. Pin one with unit, or filter the "
@@ -349,7 +443,10 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The frame mixes period grains, such as years and months, so no "
         "operation can read its periods."
     ),
-    "comparison_periods_disjoint": "The two frames passed to {name} share no period.",
+    "comparison_periods_disjoint": (
+        "The two frames passed to {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
+    ),
     "growth_gap_year": Row(
         template=(
             "No entity has a value at both ends of the window. Set "
@@ -377,7 +474,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The two frames passed to {name} read one StatVar under different facet values."
     ),
     "share_of_grain_mismatch": (
-        "The part and the whole share no period, so {name} has nothing to divide."
+        "The part and the whole of {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
     ),
     "filter_predicate_type_mismatch": (
         "A predicate of {name} does not fit the column it applies to."
@@ -444,6 +542,34 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "rolling_anchor_unresolved": (
         "The latest period the window counts from is not established. Name the window's years."
     ),
+    "period_ends_before_it_starts": Row(
+        template=(
+            "The window of {name} ends before it starts, counted from the latest year the data "
+            "holds. Change its first or last year, then repeat the call."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    # The code registry defines none of these three for a caller of a tool.
+    "series_counted_twice": _wrong_figure(
+        "Some of the series {name} would add cover the same amounts, so the figure would count "
+        "them twice. Use the series that includes the others alone, or the ones inside it "
+        f"without it. {_ASK_WHICH}"
+    ),
+    "stock_added_over_years": _wrong_figure(
+        "The values are amounts at one date, such as a debt owed at the end of a year, so "
+        "adding years counts the same money again. Read one year, or call growth for the "
+        f"change between two. {_ASK_WHICH}"
+    ),
+    "share_of_itself": _wrong_figure(
+        "{name} divides each amount by itself, so every share would be the whole. Pass a whole "
+        "that adds up the parts, with no column of the parts mapped to it."
+    ),
+    "share_part_outside": _wrong_figure(
+        "The whole {name} divides by does not include the part, so the result would be no "
+        "share. Pass a whole that includes the part, or ask share_of for the ratio of the two "
+        'with operation "quotient".'
+    ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."
     ),
@@ -456,10 +582,10 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "window's years."
     ),
     "artifact_expired": _LOST,
-    "snapshot_not_found": _LOST,
+    "snapshot_not_found": _UNHELD_FRAME,
     "snapshot_revoked": _LOST,
     "recipe_not_found": _LOST,
-    "spec_not_found": _LOST,
+    "spec_not_found": _UNHELD_FRAME,
     "recipe_frozen": f"A result passed to {{name}} can never be computed again. {_FETCH_AGAIN}",
     "recipe_not_migrated": ("A result passed to {name} cannot be computed again yet. {retry}"),
     "breakdown_label_ambiguous": Row(
@@ -494,14 +620,18 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "A frame passed to {name} names a dataset of several readings. Fetch one reading with "
         "get_data and pass that frame."
     ),
-    "verify_not_permitted": "{name} cannot run this check for this caller.",
+    "verify_not_permitted": Row(
+        template="{name} cannot run this check for this caller.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
     "collection_probe_ceiling": _DEFINITION,
     "definition_not_reproducible": _DEFINITION,
-    "excluded_by_registry": _DEFINITION,
+    "excluded_by_registry": _UNSERVABLE,
     "facet_binding_unsupported": _DEFINITION,
     "identity_collision": _DEFINITION,
     "identity_quarantined": _DEFINITION,
-    "members_not_held": _DEFINITION,
+    "members_not_held": _UNSERVABLE,
     "rate_coverage_gap": _DEFINITION,
     "recipe_not_declared": _DEFINITION,
     "role_signature_incompatible": _DEFINITION,
@@ -512,12 +642,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_common(
         "service_unavailable",
         "transient_unavailable",
-        "timeout",
         "upstream_error",
         "frame_ref_incomplete",
         "frame_unavailable",
         "allowance_exhausted",
     ),
+    # A narrowed call is a changed one, which can store a second chart.
+    "timeout": "{name} did not finish before its deadline. Repeat the call unchanged.",
     # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
     # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
@@ -528,7 +659,10 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(
-        template="{name} cannot reach the service that answers it.", prevalidated=True
+        template="{name} cannot reach the service that answers it.",
+        prevalidated=True,
+        sends="internal_error",
+        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     "binding_invalid": (
         "The chart names a column the frame does not hold, or a value the frame does not "
@@ -538,10 +672,9 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would break a rule of its type, such as mixing units across series. "
         "Narrow what it draws."
     ),
-    "edit_conflict": (
-        "The chart changed since its revision was read. Read it again with describe, "
-        "then revise it."
-    ),
+    # `edit_conflict` and `write_refused` answer a patch, which a public chart never
+    # sends; the rows cover every code `write_component` emits.
+    "edit_conflict": _EDITED,
     "release_mismatch": (
         "The chart was stored under a release this deployment does not read. Create it again."
     ),
@@ -560,23 +693,97 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
             "Correct the argument, or change the call, and repeat it."
         ),
         prevalidated=True,
+        sends="request_invalid",
         minted=Row(
             template=(
                 "The chart service could not store what {name} drew. The fault is on DFO's "
                 "side, not in the call's arguments, so the same call meets it again."
             ),
             prevalidated=True,
+            sends="internal_error",
             retry_mode=RetryMode.DO_NOT_RETRY,
         ),
     ),
-    "unsupported_schema_version": (
-        "The chart was stored in a form this deployment does not read. Create it again."
+    "unsupported_schema_version": Row(
+        template="The chart was stored in a form this deployment does not read. Create it again.",
+        sends="release_mismatch",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
-    "write_refused": (
-        "The write_token sent does not grant revising this component: it is not the "
-        "token its create returned, or the component predates write tokens. Call chart "
-        "without component_id to create a new one; describe on this component_id "
-        "returns the chart to start from."
+    "write_refused": Row(
+        template="The chart service refused to store this chart.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
+    # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
+    # code their contract lists, and the codes presentation-mcp states for them itself.
+    **_GONE_VERSIONS,
+    "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
+    "dataset_unknown": _UNHELD_DEFINITION,
+    "version_unknown": _UNHELD_DEFINITION,
+    "dataset_not_carried_over": _UNHELD_DEFINITION,
+    "identity_quarantined": _DEFINITION,
+    "select_limit_exceeded": (
+        "The chart would draw more values, series or points than one chart holds. "
+        "Narrow show, or filter the frame first."
+    ),
+    "payload_too_large": Row(
+        template=(
+            "The call to {name} is too large to store. Shorten the title or narrow what it draws."
+        ),
+        sends="chart_too_large",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    # The credential is this server's.
+    "unauthenticated": _UNVOUCHED,
+    "invalid_api_key": _UNVOUCHED,
+    # A visitor's sign-in that moved to another account, which a public chart never sends.
+    "subject_inactive": Row(
+        template="The sign-in behind this call is no longer in use, so {name} stored nothing.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
+    "forbidden": "This caller may not store or read this chart.",
+    "rate_limited": "This caller has sent too many requests. {retry}",
+    "capacity_exhausted": _BUSY,
+    "upstream_unavailable": _BUSY,
+    # `precondition_required` and `authentication_required` answer an edit or a signed-in
+    # visitor's create, which a public chart never sends.
+    "precondition_required": _EDITED,
+    "authentication_required": "Only the chart's owner can change it. Draw another chart.",
+    "idempotency_key_reused": Row(
+        template=(
+            "The chart service holds another chart for this call. Change the title or what the "
+            "chart draws, then repeat the call."
+        ),
+        sends="chart_call_conflict",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    # POST /v2/components and the component PATCH answer 415 to a body sent under
+    # another Content-Type, which presentation-mcp never sends.
+    "unsupported_media_type": Row(
+        template=(
+            "The chart service refused the form in which {name} sent the chart. The fault is on "
+            "DFO's side, and repeating the call is unlikely to help."
+        ),
+        sends="internal_error",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
+    # presentation-mcp's `stored_unread`: the write stands, and the caller's own component
+    # is named, so the caller reads it.
+    "component_stored_unread": Row(
+        template=(
+            "The chart {name} wrote is stored, but it could not be read back just now. "
+            "Pass it to describe as ref to read it. Do not call {name} for it again."
+        ),
+        data=("stored_component", "url"),
+    ),
+    "response_invalid": (
+        "The chart service answered {name} in a form it could not read. The fault is on "
+        "DFO's side, and repeating the call is unlikely to help."
+    ),
+    "not_configured": (
+        "This deployment is not set up to read charts, so {name} drew and stored nothing. "
+        "Repeating or changing the call will not help."
     ),
 }
 
@@ -692,6 +899,146 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+# The row of each reason analysis-mcp states for a calculation that forms no operation
+# (`analysis_mcp.derive.compile.Reason`), in place of the row of `op_spec_invalid`, which
+# answers a reason with no row here and an op that lacks an argument the row names.
+REASON_ROWS: Mapping[str, Row] = MappingProxyType(
+    {
+        "aggregation_unknown": Row(
+            template="{name} knows no such aggregation. Use one that aggregation lists.",
+            arguments=("aggregation",),
+        ),
+        "column_ambiguous": Row(
+            template=(
+                "Two of the columns {name} names are one column of the data. Name one of them."
+            )
+        ),
+        "column_unknown": Row(
+            template=(
+                "A column {name} needs is not in the frame it reads. Name columns the frame "
+                "has, and for two frames columns that both have."
+            ),
+            data=("columns", "open_roles", "spec_ids"),
+        ),
+        "filter_type": Row(
+            template=(
+                "A condition of {name} does not fit its column. Compare value with a number, "
+                "time_period with a year, and any other column with the members to keep."
+            )
+        ),
+        "frame_unknown": Row(
+            template=(
+                "A frame passed to {name} is neither one get_data returned nor the result of "
+                "an earlier step. Pass one of those."
+            )
+        ),
+        "join_with_itself": Row(
+            template=(
+                "{name} matches two different frames, and this call names one frame twice. "
+                "Pass another as right_frame_ref."
+            ),
+            arguments=("right_frame_ref",),
+        ),
+        "no_step": Row(
+            template="{name} changes nothing in the frame it reads. Use that frame as it is."
+        ),
+        "pairing_incomplete": Row(
+            template=(
+                "{name} pairs each column of numerator_by with one of the denominator's, and "
+                "denominator_by leaves one out. Name a partner for each there, or leave "
+                "denominator_by out to divide every group by one total."
+            ),
+            arguments=("denominator_by",),
+        ),
+        "leave_out_attribute": Row(
+            template=(
+                "leave_out of {name} names parties or places, and not a class or type of them. "
+                "Keep the other classes or types with a filter first, a category_match on that "
+                "column, and aggregate its result."
+            ),
+            arguments=("leave_out",),
+        ),
+        "partition_every_key": Row(
+            template=(
+                "{name} splits the frame by every column that tells its lines apart, which "
+                "leaves nothing to rank. Leave one of them out of partition_by."
+            ),
+            arguments=("partition_by",),
+        ),
+        "party_attribute": Row(
+            template=(
+                "{name} cannot read whether a party is a total or a whole group. Leave that "
+                "column out: a sum leaves out each group total that it would count twice."
+            )
+        ),
+        "period_not_year": Row(
+            template=(
+                "{name} reads calendar years only. Write each period as a year of four digits, "
+                "such as 2020."
+            )
+        ),
+        "rank_per_span": Row(
+            template=(
+                "Each line of the frame is one figure for a span of years, so {name} has no "
+                "single years to rank apart. Leave per_period out."
+            ),
+            arguments=("per_period",),
+        ),
+        "role_not_open": Row(
+            template=(
+                "The figures behind the frame are totals over a column {name} names. Search "
+                "again for the data broken down by it, and repeat the steps on that frame."
+            ),
+            data=("columns", "open_roles", "spec_ids"),
+        ),
+        "several_periods": Row(
+            template=(
+                "The frame may hold several years for each line, and {name} was given neither "
+                "one year nor a way to combine them. Set window_start and window_end to one "
+                "year, or set aggregation."
+            ),
+            arguments=("window_start", "window_end", "aggregation"),
+        ),
+        "several_series": Row(
+            template=(
+                "The frame holds several series for each group {name} reads. Filter it to one, "
+                "aggregate over them, or add to the group the columns that tell them apart."
+            ),
+            data=("differing_columns", "several_in"),
+        ),
+        "several_versions": Row(
+            template=(
+                "The frames passed to {name} come from two versions of the same data, and one "
+                f"calculation reads one. {_FETCH_AGAIN}"
+            )
+        ),
+        "span_periods": Row(
+            template=(
+                "Each line of the frame is one figure for a span of years, so {name} has no "
+                "year to read in it. Pass the frame it was made from, which holds the years."
+            )
+        ),
+        "stat_var": Row(
+            template=(
+                "{name} cannot read the stat_var column. Name the stat_var_ column of the "
+                "breakdown that tells the measures apart, or call get_data for one measure at "
+                "a time."
+            )
+        ),
+        "too_many_keys": Row(
+            template="{name} pairs its two sides by more columns than it takes. Name fewer."
+        ),
+        "unit_pin": Row(
+            template=(
+                "The frame's data is in another unit than the one {name} was given. Search "
+                "again for the data in that unit, and name no unit in this call."
+            ),
+            arguments=("unit",),
+        ),
+    }
+)
+
+
 # The verb a caller calls directly for the call each macro states, which the macro's
 # refusal names in `fix.verb` (`harness.public_mcp.tools.steps.macros`).
 DIRECT_VERBS: Mapping[str, str] = MappingProxyType(
@@ -747,28 +1094,22 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises, as `chart`
-# holds each write to the rules for a card whose period follows the latest data
-# (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each states there
-# (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of a window that is not stated
-# are in `_CHART_WINDOW_ROWS`.
+# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises for a
+# create, as `chart` holds each write to the rules for a card whose period follows the
+# latest data (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each
+# states there (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of
+# a window that is not stated are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out yet, "
-            "in time or because the data service is not ready. {retry}"
+            "The latest period of the data this chart shows could not be worked out yet. {retry}"
         )
     ),
     ("write_component", "rolling_replay_refused"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out, so "
-            "{name} did not draw it."
-        )
-    ),
-    ("write_component", "rolling_replay_not_configured"): Row(
-        template=(
-            "This deployment cannot work out the latest period of the series a chart shows, "
-            "so {name} did not draw it."
+            "This data was computed the earlier way, and its latest period does not hold for "
+            "the series this chart shows. Search for the data again, call get_data on what the "
+            "search finds, run the steps again on it, then pass that frame to {name}."
         )
     ),
     ("write_component", "title_quotes_rolling_period"): Row(
@@ -777,14 +1118,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
             "chart will move past it when newer data arrives. Give {name} a title that "
             "leaves that period out."
         ),
-        data=("period", "component_id", "write_token"),
-    ),
-    ("write_component", "rolling_select_needs_new_frame"): Row(
-        template=(
-            "The series now selected have another latest period than the chart's data was "
-            "computed for, so {name} cannot change it in place. Call {name} without "
-            "component_id to draw a new chart."
-        )
+        data=("period",),
     ),
     ("write_component", "relative_period_on_closed_window"): Row(
         template=(
@@ -792,8 +1126,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
             "the latest data would never move on it. Call get_data "
             'again with a scope window {"kind": "range", "start_year": Y} and no end_year '
             "(for a frame an analysis verb made, run the steps again on that new get_data "
-            "frame), then pass that frame to {name} without component_id, since a revise "
-            "keeps the stored chart's frame."
+            "frame), then pass that frame to {name}."
         ),
         data=("end_year",),
     ),
@@ -805,7 +1138,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
 CHART_WINDOW = "chart_window"
 
 # The codes dfo-apis states for a derived frame it does not serve and that trying again does
-# not mend, which `chart_window` answers as they are.
+# not mend, which `chart_window` words.
 WINDOW_UNREAD_CODES = frozenset(
     {
         "artifact_expired",
@@ -816,6 +1149,11 @@ WINDOW_UNREAD_CODES = frozenset(
     }
 )
 
+# The codes of those that say the frame is not held, which go out as `frame_not_held`. No
+# search returns the id of the derived frame `chart_window` reads, so
+# `definition_not_held`, which sends a caller to one, does not hold.
+_WINDOW_UNHELD = frozenset({"snapshot_not_found", "spec_not_found"})
+
 # The rows of those refusals, each corrected by stating the window's years.
 _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     **{
@@ -825,7 +1163,9 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
                 "fetched for cannot be read. Name the window's years in place of a period "
                 "counted back from the latest data. Otherwise run the steps again on a new "
                 "get_data frame and pass the frame that returns."
-            )
+            ),
+            sends="frame_not_held" if code in _WINDOW_UNHELD else None,
+            retry_mode=RetryMode.CORRECT_AND_RETRY if code in _WINDOW_UNHELD else None,
         )
         for code in sorted(WINDOW_UNREAD_CODES)
     },
@@ -847,8 +1187,8 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     ),
     (CHART_WINDOW, "recipe_not_found"): Row(
         template=(
-            "dfo-apis holds no recipe of the result passed to {name}, so the period its data was "
-            "fetched for cannot be read. Name the window's years in place of a period counted "
+            "Nothing stored says how the result passed to {name} was made, so the period its data "
+            "was fetched for cannot be read. Name the window's years in place of a period counted "
             "back from the latest data. Otherwise run the steps again on a new get_data frame "
             "and pass the frame that returns."
         )
@@ -890,16 +1230,47 @@ if _missing := _missing_op_rows():
     raise RuntimeError(f"OP_ROWS lacks the own row of {_missing}")
 
 
-def row_of(child: str, code: str, *, name: str) -> Row | None:
+def reason_row(code: str, reason: str | None) -> Row | None:
+    """The row of `reason`, which a child states beside `op_spec_invalid` (`REASON_ROWS`)."""
+    return REASON_ROWS.get(reason) if code == "op_spec_invalid" and reason else None
+
+
+def row_of(child: str, code: str, *, name: str, reason: str | None = None) -> Row | None:
     """The row `name`, a public tool or op, answers the refusal `code` of the child tool
-    `child` with: the child's row, unless `name` is an op of `OP_ARGUMENTS` that does not
-    take every argument that row names (`Row.arguments`), when it is the op's own
-    (`OP_ROWS`), which the module checks exists for every such op and code."""
+    `child` with: the row of the `reason` the child states, else the child's row. An op of
+    `OP_ARGUMENTS` that does not take every argument a row names (`Row.arguments`) passes
+    over the reason's row, and answers with its own (`OP_ROWS`) in place of the child's,
+    which the module checks exists for every such op and code."""
     row = PUBLIC_REFUSALS.get((child, code))
     takes = OP_ARGUMENTS.get(name)
+    told = reason_row(code, reason)
+    if told is not None and (takes is None or takes.issuperset(told.arguments)):
+        return told
     if row is None or takes is None or takes.issuperset(row.arguments):
         return row
     return OP_ROWS[(name, code)]
+
+
+def sent_code(
+    child: str, code: str, *, row: Row | None, mode: RetryMode
+) -> tuple[PublicCode, RetryMode]:
+    """The code and retry mode a public refusal states for the refusal `code`, in `mode`,
+    of the child tool `child`, which `row` answers: the row's own (`Row.sends`,
+    `Row.retry_mode`) where it states them, else the child's.
+
+    A code `PublicCode` does not list, and no row replaces, is logged as an error, so
+    that a row gets written. It goes out as `service_unavailable` when the child asks for
+    a wait, since `internal_error` is defined as not retryable, else as
+    `internal_error`, not to retry."""
+    if row is not None and row.retry_mode is not None:
+        mode = row.retry_mode
+    sends = row.sends if row is not None and row.sends is not None else public_code(code)
+    if sends is not None:
+        return sends, mode
+    logger.error("no public code stands for %s refusing %s", child, code)
+    if mode is RetryMode.RETRY_AFTER_DELAY:
+        return "service_unavailable", mode
+    return "internal_error", RetryMode.DO_NOT_RETRY
 
 
 def public_message(
@@ -911,12 +1282,13 @@ def public_message(
     retry_after_s: float | None = None,
 ) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
-    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged. A row that
-    defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
+    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged for a code
+    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry
+    mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
     row = row_of(child, code, name=name)
     if row is None:
-        logger.warning("no public message for %s refusing %s", child, code)
-    if row is None:
+        if public_code(code) is not None:
+            logger.warning("no public message for %s refusing %s", child, code)
         return _worded(UNMAPPED, name=name, mode=mode, wait=retry_after_s)
     return row.worded(name=name, mode=mode, wait=retry_after_s)
 
@@ -946,6 +1318,8 @@ class ChildRefusal:
             (`Row.data`).
         argument: The argument the child's `fix` names (`argument` or `parameter`),
             `None` when it names none as one string.
+        reason: The child's `fix.reason`, a token such as `several_periods` that picks the
+            row answering (`REASON_ROWS`), else `None`.
         limit_name: The limit a `resource_exhausted` refusal's `_meta` names, a token
             such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
             platform refused; `None` when it names none. It is never shown.
@@ -964,6 +1338,7 @@ class ChildRefusal:
     upstream_code: str | None
     data: Mapping[str, Any]
     argument: str | None
+    reason: str | None = None
     limit_name: str | None = None
     # Log-only, so two refusals that differ in it alone compare equal.
     diagnostics: Mapping[str, str] = field(default_factory=dict, compare=False)
@@ -982,7 +1357,9 @@ def narrowed(
     with no `detail` there, the envelope's `fix.detail` is read. The envelope's own
     fields are read by `_child_fields`."""
     code, retry_mode, retry_after_s, fix = _child_fields(envelope)
-    row = PUBLIC_REFUSALS.get((tool, code))
+    reason = fix.get("reason")
+    reason = reason if isinstance(reason, str) and _TOKEN.match(reason) else None
+    row = reason_row(code, reason) or PUBLIC_REFUSALS.get((tool, code))
     keys = row.data if row is not None else ()
     argument = next(
         (fix[key] for key in ("argument", "parameter") if isinstance(fix.get(key), str)), None
@@ -997,6 +1374,7 @@ def narrowed(
         else None,
         data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
         argument=argument,
+        reason=reason,
         limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
         diagnostics=_diagnostics(fix, detail=detail),
     )
@@ -1066,9 +1444,9 @@ def public_envelope(
     sent: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The refusal envelope `name`, a public tool or op, answers `child` with:
-    `{code, retry_mode, retry_after_s?, message, fix}`, `fix` holding the row's data and
-    `argument`. A caller-given `argument` wins; the child's is used only when the child
-    is the verb `name` names.
+    `{code, retry_mode, retry_after_s?, message, fix}`, its code and mode `sent_code`'s,
+    `fix` holding the row's data and `argument`. A caller-given `argument` wins; the
+    child's is used only when the child is the verb `name` names.
 
     `sent` holds the top-level keys of the payload `name` sent the child whose value the
     caller's arguments set, each with the argument that set it; `None` when no payload is
@@ -1076,7 +1454,7 @@ def public_envelope(
     a key of `sent`, whose argument then stands for an `argument` not given."""
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
-    row = row_of(child.tool, child.code, name=name)
+    row = row_of(child.tool, child.code, name=name, reason=child.reason)
     if row is not None and row.minted is not None:
         root = pointer_root(child.diagnostics.get("pointer"))
         set_by = None if sent is None or root is None else sent.get(root)
@@ -1084,8 +1462,8 @@ def public_envelope(
             row = row.minted
         elif argument is None:
             argument = set_by
-    mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
-    envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
+    code, mode = sent_code(child.tool, child.code, row=row, mode=child.retry_mode)
+    envelope: dict[str, Any] = {"code": code, "retry_mode": mode.value}
     # A wait means something only to a caller told to wait and repeat: under any other
     # mode, the row's or the child's, the envelope drops it, as the message never states it.
     if child.retry_after_s is not None and mode is RetryMode.RETRY_AFTER_DELAY:
@@ -1540,17 +1918,6 @@ def _whole(d: Mapping[str, Any], _: str) -> str:
     return f"{said}, and {beside} beside it may be part of it, so a sum would count them twice."
 
 
-def _stored_chart(d: Mapping[str, Any], name: str) -> str:
-    said = ""
-    if "component_id" in d:
-        said += f" The chart is stored as {_literal(d['component_id'])}."
-    if "write_token" in d:
-        said += f" Its write_token is {_literal(d['write_token'])}."
-    if said:
-        said += f" Call {name} with both and the new title to patch it."
-    return said
-
-
 def _matches(d: Mapping[str, Any], _: str) -> str:
     """The entities a name matches: each, when the child lists them all, else their
     count (`_whole_lists`) and how to narrow the name."""
@@ -1572,6 +1939,14 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("left_members", "left_member_count"), _members("left")),
     (("right_members", "right_member_count"), _members("right")),
     (("dcids",), lambda d, _: f" DFO holds nothing under {_values(d['dcids'])}."),
+    (
+        ("stored_component", "url"),
+        lambda d, _: (
+            " The chart is "
+            + " at ".join(_literal(d[key]) for key in ("stored_component", "url") if key in d)
+            + "."
+        ),
+    ),
     (
         ("spec_id", "content_version"),
         lambda d, _: (
@@ -1595,6 +1970,21 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
         lambda d, _: f" The frame holds these stat_var values: {_values(d['distinct_stat_vars'])}.",
     ),
     (("columns", "available", "retry_without"), _columns),
+    (
+        ("differing_columns", "several_in"),
+        lambda d, _: (
+            f" They differ in {_values(d['differing_columns'])}"
+            + (f", in the frame of dataset {d['several_in']}." if d.get("several_in") else ".")
+        ),
+    ),
+    (
+        ("spec_ids",),
+        lambda d, _: f" get_data on {_values(d['spec_ids'])} returns the figures by that column.",
+    ),
+    (
+        ("open_roles",),
+        lambda d, _: f" In the search, name {_values(d['open_roles'])} in open_roles.",
+    ),
     (("units", "pinned_unit"), _units),
     (("axis", "values"), _facet),
     (("realised_coverage_fraction", "floor", "skipped_cell_count"), _coverage),
@@ -1632,7 +2022,6 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("filters",), _filters),
     (("whole_total", "whole_class", "member_count", "example_members"), _whole),
     (("period",), lambda d, _: f" The title names {_literal(d['period'])}."),
-    (("component_id", "write_token"), _stored_chart),
     (("end_year",), lambda d, _: f" The data ends in {_literal(d['end_year'])}."),
 )
 
@@ -1671,7 +2060,11 @@ def _unstated() -> list[tuple[str, str, str]]:
     phrased = {key for keys, _ in _PHRASES for key in keys}
     return sorted(
         (tool, code, key)
-        for (tool, code), row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()
+        for (tool, code), row in {
+            **PUBLIC_REFUSALS,
+            **OP_ROWS,
+            **{("reason", reason): row for reason, row in REASON_ROWS.items()},
+        }.items()
         for key in row.data
         if key not in phrased
     )

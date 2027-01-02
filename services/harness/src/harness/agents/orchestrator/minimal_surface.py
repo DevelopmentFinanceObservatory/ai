@@ -46,7 +46,7 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
         "A name it lacks may still be held."
     ),
     "recall": (
-        "Read back in full an earlier turn's plan records or search readings, "
+        "Read back an earlier turn's plan records or search readings, "
         "or the conversation's canvas cards."
     ),
     "remove_cards": (
@@ -89,10 +89,17 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "parts.separate": "True on each part of a comparison.",
     },
     "fetch": {
-        "scope": "Replaces searched entities, window or facets.",
-        "scope.entities": 'Role -> names, e.g. {"recipient": ["Togo"]}.',
-        "scope.window": 'e.g. {"kind": "range", "start_year": 2015}.',
-        "scope.facets": 'Axis -> {"ref": "..."}, e.g. provenance.',
+        "edit": "Reads a copy with other places, years or facets.",
+        "edit.set": "Replaces named roles and facets; keeps the rest.",
+        "edit.set.roles": 'Node ids, e.g. {"recipient": ["country/GHA"]}.',
+        "edit.set.window": 'The years, e.g. {"kind": "range", "from": 2015}.',
+        "edit.set.open_roles": "Roles listed member by member.",
+        "edit.set.window.include": "Held-back years: partial, projected.",
+        "edit.set.facets": 'Axis -> node id, e.g. {"provenance": "..."}.',
+        "edit.set.facets.provenance": "Source node.",
+        "edit.set.facets.measurement_method": "Method node.",
+        "edit.set.facets.unit": "Unit node.",
+        "edit.clear": "Paths to unstate, e.g. roles.provider.",
         "breakdown": "One code axis to total by, at one level.",
         "breakdown.code_system": 'Code system, e.g. "crsPurpose".',
         "breakdown.level": "Hierarchy depth; 0 is the top level.",
@@ -101,6 +108,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "charts": "One chart from a fetched or planned frame.",
         "charts.frame": "Id of a frame returned this turn.",
         "charts.latest_periods": "Show the N latest periods, e.g. 5.",
+        "charts.period": "The one period to draw, e.g. 2019.",
         "charts.order": "Only an order the user asked for.",
         "charts.state_values_for": "Series the user asked to be told a value of.",
         "charts.state_span": "True to return first and last values.",
@@ -112,7 +120,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
+        "asks.across_years": "True to add up or average years; false per year, for a peak, or for a change.",
         "left_out": "Each part of the user's question no ask covers, as with no data; else [].",
         "left_out.text": "The part in the user's words, one line.",
         "left_out.why": "Why, as a short clause the user reads.",

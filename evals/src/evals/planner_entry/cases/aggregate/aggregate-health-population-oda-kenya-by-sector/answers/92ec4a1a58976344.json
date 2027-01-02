@@ -1,0 +1,92 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "key"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:41:12Z",
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2020,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_60f3bbf5ac480d668bfbd7388f4c474f",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:41:14Z",
+        "data_built_at": "2026-12-26T06:41:14Z",
+        "expires_at": "2027-01-25T06:16:14Z",
+        "href": "/v2/datasets/spec_60f3bbf5ac480d668bfbd7388f4c474f/versions/cv_3f6dc0f582801942267d5fa30d4ab4f3",
+        "id": "cv_3f6dc0f582801942267d5fa30d4ab4f3",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_60f3bbf5ac480d668bfbd7388f4c474f/versions"
+      },
+      "sentence": "Gross disbursements to Kenya for ODA for health and population policy, programme, and reproductive health",
+      "variables": 117
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_60f3bbf5ac480d668bfbd7388f4c474f {\"body\":null}"
+}

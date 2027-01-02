@@ -86,25 +86,6 @@ def _step_order(shown: Plan) -> list[str]:
     return [*stepped, *(r.id for r in shown.evidence_requirements if r.id not in stepped)]
 
 
-# The plan card's title when no ask of the user's titles it (`card_title`).
-_PLAN_TITLE = "Research plan"
-
-
-def card_title(plan: Plan) -> str:
-    """The plan card's title: the ask the answering step answers (`answer_step`), in the
-    user's words with its first letter raised; the first ask when that step answers
-    none by name; `_PLAN_TITLE` for a plan given no asks, or whose ask holds no
-    words."""
-    requirement_id = answer_requirement(plan, shown_plan(plan))
-    number = answering_results(plan).get(requirement_id) if requirement_id else None
-    if number is None and plan.asks:
-        number = 0
-    ask = plan.asks[number].strip() if number is not None else ""
-    if not ask:
-        return _PLAN_TITLE
-    return f"{ask[0].upper()}{ask[1:]}"
-
-
 def card_summary(plan: Plan) -> str | None:
     """One sentence saying what the answer counts, for whom, when and from which source.
 
@@ -117,8 +98,8 @@ def card_summary(plan: Plan) -> str | None:
     retrievals it reads would name each ratio's numerator alone and lose the
     "share of", so the card shows its title only. A fact
     every retrieval shares, the basis, the years or the source, is stated
-    once at the head; a retrieval then reads by its sector and its parties,
-    or "the total" for its parties when it names no sector. `None` before
+    once at the head; a retrieval then reads by its concept and its parties,
+    or "the total" for its parties when it names no concept. `None` before
     compile.
     """
     shown = shown_plan(plan)
@@ -146,9 +127,9 @@ def card_summary(plan: Plan) -> str | None:
     if len(facts) == 1:
         (only,) = facts
         # A basis whose label holds a comma ("gross disbursements, current USD")
-        # closes it before the sector.
+        # closes it before the concept.
         comma = "," if "," in only.basis else ""
-        what = f"{only.basis}{comma} for {only.sector}" if only.sector else only.basis
+        what = f"{only.basis}{comma} for {only.concept}" if only.concept else only.basis
         said = [what, only.who, *left_out, only.years, only.source]
         return _sentence_case(", ".join(filter(None, said)))
     shared_basis = len({fact.basis for fact in facts}) == 1
@@ -161,7 +142,7 @@ def card_summary(plan: Plan) -> str | None:
     ]
 
     def clause(fact: _Counted) -> str:
-        noun = fact.sector or (None if shared_basis else fact.basis) or "the total"
+        noun = fact.concept or (None if shared_basis else fact.basis) or "the total"
         return ", ".join(
             filter(
                 None,
@@ -204,10 +185,10 @@ def _reads_ratio(requirement: EvidenceRequirement, plan: Plan) -> bool:
 
 class _Counted(typing.NamedTuple):
     """What one retrieval counts, in words: the `basis` it is measured on, the
-    `sector` it covers, `who` it reads, the `years` it covers and its `source`."""
+    `concept` it covers within it, `who` it reads, the `years` it covers and its `source`."""
 
     basis: str
-    sector: str | None
+    concept: str | None
     who: str
     years: str
     source: str | None
@@ -217,8 +198,8 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     """What `requirement` counts, as `card_summary` states it.
 
     The basis is the one its basis decision chose, else its source's
-    `measure_label`, else the planner's `measure`; the sector the one its
-    sector decision governs (`_sector_concept`). The parties are those its
+    `measure_label`, else the planner's `measure`; the concept is what its source
+    covers (`_covered_concept`). The parties are those its
     source reads (`who`). The source is named by the tables Search says its
     figures are published in (`SelectedSource.published_tables`), else by its
     provenance label.
@@ -240,22 +221,20 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     provenance = (source.published_tables or source.provenance_label) if source else None
     return _Counted(
         basis=measure,
-        sector=_sector_concept(sector, source),
+        concept=_covered_concept(sector, source),
         who=who(requirement, plan),
         years=years,
         source=f"from the {provenance}" if provenance else None,
     )
 
 
-def _sector_concept(sector: Decision | None, source: SelectedSource | None) -> str | None:
-    """The sector a retrieval its `sector` decision governs counts, as `card_summary`
-    names it: Search's `concept_label` for its `source`, else the option the
-    decision holds, as Search labelled it; `None` where no sector decision governs."""
-    if sector is None:
-        return None
+def _covered_concept(sector: Decision | None, source: SelectedSource | None) -> str | None:
+    """What a retrieval covers within its measure, as `card_summary` names it: Search's
+    `concept_label` for its `source`, whether or not a decision settled it, else the
+    option its `sector` decision holds, as Search labelled it; `None` with neither."""
     if source is not None and source.concept_label is not None:
         return source.concept_label
-    return sector.chosen
+    return sector.chosen if sector is not None else None
 
 
 def who(
@@ -356,7 +335,7 @@ CHOICE_NAMES: dict[str, str] = {
     "sector": "Sector",
     "region": "Region",
     "measure_basis": "Basis",
-    "provider": "Provider",
+    "flow_scope": "Provider",
 }
 
 # A planner slug: lower-case words joined by underscores, with no space.
@@ -404,7 +383,7 @@ def card_decision_text(text: str, plan: Plan, *, decision: Decision | None = Non
 
     Each spec_id is named (`with_source_names`). A text the planner opened
     with a scope option's id reads with that id as the option's label and
-    the rest as the planner wrote it: "provider:inclusive because the user
+    the rest as the planner wrote it: "flow_scope:inclusive because the user
     asked for it" reads "<label> because the user asked for it". Two sources
     can give one option id different labels, so the label is the one
     `decision`, the decision the text is of, gives the option where it is a
@@ -859,10 +838,13 @@ def with_source_names(text: str, plan: Plan) -> str:
     """`text` with each spec_id in it replaced by the name of the source it identifies.
 
     A source the plan's workflow retrieves is named by its provenance label,
-    else its sentence; any other spec_id becomes "another source". A
+    else the tables its figures are published in, else its sentence; any other spec_id becomes "another source". A
     decision a model wrote can name a source by its spec_id in `chosen`,
     `options` or `rationale`, and the card and the plan record state no id.
     """
     sources = plan.workflow.sources if plan.workflow is not None else ()
-    names = {source.spec_id: source.provenance_label or source.sentence for source in sources}
+    names = {
+        source.spec_id: source.provenance_label or source.published_tables or source.sentence
+        for source in sources
+    }
     return SPEC_ID.sub(lambda match: names.get(match.group(), "another source"), text)

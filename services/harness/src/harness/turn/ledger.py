@@ -27,8 +27,9 @@ A Stop ends the runs of the turn it closes: `end_unfinished` records them
 failed on the connection of the transaction that closes the turn
 (`harness.turn.store.TurnStore.finish`).
 
-A stored run is read with `harness.pipeline.execution.ledger.stored_run`, so one another
-release wrote loads. A stored run this release cannot read is recorded
+A stored submission or plan names its scope axes as `/v2` does, whichever release wrote it
+(`harness.db.version_1.scope_names`). A stored run is read with
+`harness.pipeline.execution.ledger.stored_run`, so one another release wrote loads. A stored run this release cannot read is recorded
 failed (`run_record_unreadable`) where it is found unfinished or its key
 admits work again, its status and failure written over the stored record.
 
@@ -40,6 +41,7 @@ with `SegmentLost`.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -47,11 +49,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.db.jsonb import to_json_param
+from harness.db.version_1 import scope_names
 from harness.pipeline.execution.ledger import (
     TERMINAL_STATUSES,
     Admission,
@@ -98,6 +102,17 @@ class ApprovedRun:
     submission: JsonValue
     revision: str
     plan: JsonValue
+
+
+def _named_plan(stored: JsonValue) -> JsonValue:
+    """`stored`, a plan kept as JSON text or as an object, with its scope axes under their
+    `/v2` names; text that is no JSON as it is, for its reader to refuse."""
+    if not isinstance(stored, str):
+        return scope_names(stored)
+    try:
+        return json.dumps(scope_names(json.loads(stored)))
+    except ValueError:
+        return stored
 
 
 class StudioRunLedger:
@@ -186,7 +201,7 @@ class StudioRunLedger:
         return stored_run(raw) if raw is not None else None
 
     async def submission(self, run_id: str) -> JsonValue:
-        return await self._column("submission", run_id)
+        return scope_names(await self._column("submission", run_id))
 
     async def retrievals(self, run_id: str) -> JsonValue:
         return await self._column("retrievals", run_id)
@@ -211,7 +226,7 @@ class StudioRunLedger:
                     {"principal": key[0], "conversation_id": key[1], "revision": revision},
                 )
             ).scalar_one_or_none()
-        return value
+        return _named_plan(value)
 
     async def unfinished(self) -> tuple[RunRecord, ...]:
         key = current_conversation_key.get()
@@ -237,8 +252,9 @@ class StudioRunLedger:
             try:
                 runs.append(stored_run(raw))
             except ValidationError as exc:
-                logger.error("run ledger: stored run %s is unreadable: %s", run_id, exc)
-                unreadable[run_id] = f"the stored run is unreadable: {exc}"
+                fields = render_validation_errors_without_input(exc, RunRecord)
+                logger.error("run ledger: stored run %s is unreadable: %s", run_id, fields)
+                unreadable[run_id] = f"the stored run is unreadable: {fields}"
         if unreadable:
             await self._fail_unreadable(unreadable)
         return tuple(runs)

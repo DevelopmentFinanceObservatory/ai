@@ -9,11 +9,16 @@ declares is an `ArtifactError` for the run to stop on.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Mapping
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
-from data_mcp.get_data.manifest import Manifest
+from common.mcp.meta_keys import (
+    CARRIED_COLUMNS_META_KEY,
+    DIGEST_LIST_LINES_META_KEY,
+    LATEST_YEAR_META_KEY,
+)
+from dfo_analysis_engine.vocabulary.place_type import enrichment_columns
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
@@ -25,6 +30,7 @@ from harness.pipeline.execution.outcomes import (
 )
 from harness.pipeline.surface.capabilities import Extract
 from harness.pipeline.surface.frame_columns import FrameColumns, frame_columns
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +44,11 @@ def extract_frame_ref(
 ) -> FrameRef:
     """Read a frame reference from `structured_content` the way `extract` says to.
 
-    `get_data`'s result is a definition manifest with the frame's reference beside
-    it as `frame_ref`. The manifest's own pair names apis' materialisation, and
-    a frame minted with extra columns is held under a `content_version` of its own
-    (`common.materialisation.frame_name.frame_ref_for`), so the reference later steps
-    read is `frame_ref`. `manifest_frame_ref` reads the manifest's own pair.
+    `get_data`'s result is a version result (`read_retrieval`), whose `frame_ref` names
+    the pair the frame is held under, the reference later steps read. A frame that
+    carries the places' types is held under a pair of its own
+    (`common.materialisation.frame_name.frame_ref_for`), and `Retrieved.version_ref`
+    names the pair dfo-apis serves the version under.
 
     Raises:
         ArtifactError: If the content is missing, is not what the extractor
@@ -50,10 +56,9 @@ def extract_frame_ref(
     """
     if structured_content is None:
         raise ArtifactError("the tool returned no structured content")
+    if extract is Extract.FRAME_REF_FROM_MANIFEST:
+        return read_retrieval(structured_content).frame_ref
     try:
-        if extract is Extract.FRAME_REF_FROM_MANIFEST:
-            parse_manifest(structured_content)
-            return FrameRef.model_validate(structured_content.get("frame_ref"))
         if extract is Extract.FRAME_REF_PAIR:
             return FrameRef.model_validate(
                 {
@@ -67,25 +72,16 @@ def extract_frame_ref(
     raise ArtifactError(f"{extract.value!r} does not yield a frame reference")
 
 
-def manifest_frame_ref(structured_content: Mapping[str, object]) -> FrameRef:
-    """The manifest's own `{spec_id, content_version}` in `get_data`'s result.
-
-    apis serves the frame under this pair, so it is the pair a retrieval is
-    described and drawn by. A frame minted with extra columns is held by data-mcp
-    under a `content_version` of its own (`extract_frame_ref`), which apis
-    never minted and does not serve.
+def read_retrieval(structured_content: Mapping[str, object]) -> Retrieved:
+    """`get_data`'s structured result, read as the `Retrieved` it is.
 
     Raises:
-        ArtifactError: If the content is not a manifest, or its pair is not a
-            valid `FrameRef`.
+        ArtifactError: If the content is not a version result.
     """
-    manifest = parse_manifest(structured_content)
     try:
-        return FrameRef(
-            spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-        )
-    except ValidationError as exc:
-        raise ArtifactError(f"the manifest does not name a valid frame: {exc}") from exc
+        return parse_retrieved(structured_content)
+    except RetrievedError as exc:
+        raise ArtifactError(str(exc)) from exc
 
 
 def declared_shape(
@@ -94,9 +90,8 @@ def declared_shape(
     """`(rows, role_keys, stat_var_count)` as a successful call declared them
     in its own `structured_content` (`analysis_mcp.summary.result.VerbResult`'s wire
     fields), or `None` per field when the content carries none. `get_data`'s
-    structured result is a `Manifest`, which declares no `rows`, with the
-    frame's `role_keys` and `stat_var_count` beside it whenever data-mcp read
-    the frame; a verb result too large to state carries `role_keys: null`,
+    structured result is a version result (`Retrieved`), which declares no `rows`,
+    with the frame's `role_keys` and `stat_var_count`; a verb result too large to state carries `role_keys: null`,
     the keys unknown; and any of the three can be individually absent from a
     malformed payload.
 
@@ -135,6 +130,34 @@ def declared_shape(
     )
 
 
+def declared_carried_columns(meta: Mapping[str, object] | None) -> frozenset[str]:
+    """The role columns a result's `meta` says tell none of its rows apart
+    (`CARRIED_COLUMNS_META_KEY`). Empty when it names none, or not a list of names, and the
+    result's role keys then stand as declared."""
+    declared = (meta or {}).get(CARRIED_COLUMNS_META_KEY)
+    if not isinstance(declared, list) or not all(isinstance(name, str) for name in declared):
+        return frozenset()
+    return frozenset(declared)
+
+
+def holds_the_keys(
+    role_keys: tuple[str, ...], expected: tuple[str, ...], meta: Mapping[str, object] | None
+) -> bool:
+    """Whether the `role_keys` a result declares are the `expected` ones, beside any that its
+    `meta` says tell none of its rows apart (`declared_carried_columns`). The recipient on
+    every row of a ranking of Kenya's donors is one: the plan ranks by donor and need not
+    name it.
+
+    A result may also lack every column that describes a place or party `expected` names
+    (`enrichment_columns`: its type, kind, class and whole). `get_data` adds them to the frame a
+    plan retrieves with place types, and dfo-apis stores none of them on a calculated version. A
+    result that keeps some of them and lacks others is refused."""
+    carried = declared_carried_columns(meta) - set(expected)
+    held = tuple(key for key in role_keys if key not in carried)
+    described = {column for key in expected for column in enrichment_columns(key)}
+    return held in (expected, tuple(key for key in expected if key not in described))
+
+
 def declared_dropped_key_counts(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[int, int]:
@@ -146,7 +169,7 @@ def declared_dropped_key_counts(
     `join` that matched in no period, and the members of each side of a
     `compare` or `sum_of` with `on` that found no partner or shared period.
 
-    0 for a count the content does not carry, as `get_data`'s manifest
+    0 for a count the content does not carry, as `get_data`'s version result
     carries neither, and for a member that is not a count, read the way
     `declared_shape` reads a malformed `stat_var_count` as absent.
     """
@@ -172,15 +195,25 @@ def declared_ranked_before_limit(structured_content: Mapping[str, object] | None
     return count
 
 
+def declared_latest_year(meta: Mapping[str, object] | None) -> str | None:
+    """The year a call counted its relative years from, as `meta` declares it under
+    `LATEST_YEAR_META_KEY`, or `None` when it declares no calendar year."""
+    declared = (meta or {}).get(LATEST_YEAR_META_KEY)
+    period = declared.get("period") if isinstance(declared, Mapping) else None
+    if isinstance(period, str) and re.fullmatch(r"[0-9]{4}", period):
+        return period
+    return None
+
+
 def declared_list_lines(
     meta: Mapping[str, object] | None, text: str, *, step_id: str, tool: str
 ) -> tuple[ListLines, ...] | None:
     """The runs of list lines `text` holds, as `meta` declares them under
     `DIGEST_LIST_LINES_META_KEY`: `[start, end)` indexes into `text.splitlines()`, in
     order, each run non-empty and none overlapping the next. `()` means the digest
-    holds no list lines. `None` means the result declares none, as an analysis digest
-    does, or declares something other than such pairs, which logs a warning naming step
-    `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
+    holds no list lines. `None` means the result declares none, as the digest of a
+    version 1 analysis does, or declares something other than such pairs, which logs a
+    warning naming step `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
     (`harness.graph.nodes.plan_done._hand_back_text`)."""
     declared = (meta or {}).get(DIGEST_LIST_LINES_META_KEY)
     if declared is None:
@@ -232,7 +265,8 @@ def declared_warnings(
 ) -> tuple[AnalysisWarning, ...]:
     """The warnings a successful call's answer raised
     (`analysis_mcp.summary.result.VerbResult.warnings`), each once
-    (`unique_warnings`), or `()` when it raised none. A code this harness does not name is kept as sent. An
+    (`unique_warnings`), or `()` when it raised none. A code this harness does not name is
+    kept as sent. An
     entry `AnalysisWarning` does not read is left out and logged."""
     entries = (structured_content or {}).get("warnings")
     if not isinstance(entries, list | tuple):
@@ -251,36 +285,19 @@ def retrieved_frame_columns(
 ) -> FrameColumns | None:
     """Bind `compiled` to the columns of the frame `get_data`'s result names.
 
-    Reads the frame's `role_keys`, which `get_data` reports beside the
-    manifest whenever it read or parsed the frame, and the flow `axis` of
-    each of the manifest's coverage dimensions. `None` when the result
-    carries no `role_keys`: the frame's columns are unknown, and the plan's
-    own spelling stands.
+    Reads the frame's `role_keys` and the flow `axis` of each of the version's
+    dimensions (`Retrieved.axis_by_column`). `None` when the result carries no
+    `role_keys`: the frame's columns are unknown, and the plan's own spelling stands.
 
     Raises:
-        ArtifactError: If the content is not a manifest, or its `role_keys`
+        ArtifactError: If the content is not a version result, or its `role_keys`
             are not valid role columns (`declared_shape`).
     """
     _rows, role_keys, _stat_var_count = declared_shape(structured_content)
     if role_keys is None:
         return None
-    manifest = parse_manifest(structured_content)
     return frame_columns(
         role_keys=role_keys,
-        axis_by_column={
-            dimension.label: dimension.axis for dimension in manifest.coverage.dimensions
-        },
+        axis_by_column=read_retrieval(structured_content).axis_by_column,
         compiled=compiled,
     )
-
-
-def parse_manifest(structured_content: Mapping[str, object]) -> Manifest:
-    """Read `get_data`'s structured result as the `Manifest` it is.
-
-    Raises:
-        ArtifactError: If the content is not a manifest.
-    """
-    try:
-        return Manifest.model_validate(dict(structured_content))
-    except ValidationError as exc:
-        raise ArtifactError(f"the result is not a manifest: {exc}") from exc

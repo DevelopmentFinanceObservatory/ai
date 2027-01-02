@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from harness.pipeline.evidence import check as compiler_evidence
 from harness.plan.terms import records as planner_records
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import (
     ArtifactKind,
     Binding,
+    OpenAxis,
     OpenEntityAxis,
     SelectedSource,
     ToolId,
@@ -125,6 +127,17 @@ def test_a_source_states_whether_its_open_axes_were_read(
     # `None` is "never read"; an empty tuple is "read, none open".
     assert source().open_entity_axes is None
     assert source(open_entity_axes=[]).open_entity_axes == ()
+
+
+def test_only_a_bound_axis_writes_that_it_is_bound() -> None:
+    """A source saved before an axis stated it keeps its stored form and its hash."""
+    left_open = {"property": "crsPurpose", "summable": True}
+
+    axis = OpenAxis.model_validate(left_open)
+    bound = OpenAxis.model_validate(left_open | {"bound": True})
+
+    assert axis.model_dump(mode="json") == revision_content(axis) == left_open
+    assert bound.model_dump(mode="json") == revision_content(bound) == left_open | {"bound": True}
 
 
 def test_a_workflow_carries_the_caveats_it_was_compiled_with() -> None:

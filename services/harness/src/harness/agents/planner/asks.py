@@ -113,6 +113,7 @@ def user_why(answer: Mapping[str, Any]) -> str:
             translation.get("kind"),
             translation.get("constraint"),
             source_mismatch=translation.get("source_mismatch") is True,
+            gap=translation.get("gap"),
         )
     return refusal_clause(mapping(answer.get("submission")) or answer)
 
@@ -260,7 +261,9 @@ async def _refusal(
     if answer.get("outcome") == Outcome.OK.value:
         return None
     ids = tuple(step.id for step in draft.steps)
-    [found, *_] = admission_problems(answer, arguments, ids, unkeyed=part.unkeyed, serves=serves)
+    [found, *_] = admission_problems(
+        answer, arguments, ids, draft.steps, unkeyed=part.unkeyed, serves=serves
+    )
     found = next((each for each in own if each["code"] == found["code"]), found)
     return {**found, USER_WHY: user_why(answer)}
 

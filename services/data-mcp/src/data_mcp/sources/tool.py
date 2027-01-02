@@ -40,7 +40,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.sources.catalogue import CUT_CATALOGUE_NOTE, entry_lines, render_documentation
 from data_mcp.sources.named import (
-    CATALOGUE_ROUTE,
     RESULT_CAP_CHARS,
     CatalogueEntry,
     bounded,
@@ -56,6 +55,7 @@ from data_mcp.upstream.catalogue_counts import (
 )
 from data_mcp.upstream.deadline import within_current_call
 from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_v2 import NODE, Node, pages
 from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
@@ -189,14 +189,26 @@ async def _counts_line(
 async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalogue | ToolResult:
     """The Graph API's source catalogue, or the refusal for a read that failed;
     `deadline` bounds the read, retries included."""
+    client = get_client()
     try:
-        response = await get_client().request(
-            "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, deadline=deadline
-        )
+        if client.api_readers.native:
+            sources = []
+            async for group in pages(
+                client, NODE, params={"kind": "source", "page_size": 500}, deadline=deadline
+            ):
+                entries = [Node.model_validate(item) for item in group]
+                for entry in entries:
+                    card = CatalogueEntry.model_validate(entry.catalogue)
+                    if card.source.ref != entry.id:
+                        raise ValueError("a catalogue entry names another publisher")
+                    sources.append(card)
+            return _Catalogue(sources=sources)
+        from data_mcp.legacy.sources import read_source_catalogue  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        response = await read_source_catalogue(client, deadline=deadline)
+        return _Catalogue.model_validate(response.json())
     except UpstreamError as exc:
         return refusal_from_upstream(exc, None)
-    try:
-        return _Catalogue.model_validate(response.json())
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(

@@ -26,6 +26,14 @@ outside any MCP request. `vouched_caller_headers` forwards it to dfo-apis
 beside a `conversation:` caller, so dfo-apis logs each delivery with the turn
 that caused it.
 
+A Studio conversation also names whom it serves, the end caller: the caller
+the website identified for the turn's request, an `ip:` visitor or a `user:`
+account (`WEBSITE_CALLER`), which the harness reads from that request's
+`x-dfo-caller` and names with `set_supplied_end_caller`. `vouched_caller_headers`
+sends it to dfo-apis in `END_CALLER_HEADER` beside a `conversation:` caller, and
+dfo-apis's `/v2` routes count the call's allowance under it. The conversation
+stays the caller every log, lease and frame names.
+
 Work several requests join, such as a replay two Studio conversations wait on,
 runs in `shared_work_context` and names no caller and no turn. It names the
 surface of the request that started it instead (`current_surface`,
@@ -38,11 +46,15 @@ one, so an outside client cannot claim a surface.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import re
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
+from urllib.parse import unquote, urlsplit
 
 from common.service.supplied_call import HARNESS_MCP_CLIENT, in_process_call
 
@@ -56,6 +68,15 @@ CALLER_PRINCIPAL_HEADER = "x-dfo-caller-principal"
 # Sent beside `CALLER_HEADER` for a `CONVERSATION_CALLER`: the Studio turn the
 # call serves, by its wire trace id (`current_turn`).
 TURN_HEADER = "x-dfo-turn"
+
+# Sent beside `CALLER_HEADER` for a `CONVERSATION_CALLER`: the `WEBSITE_CALLER` the
+# Studio turn serves (`current_end_caller`), whose allowance dfo-apis's `/v2` routes
+# count the call under.
+END_CALLER_HEADER = "x-dfo-end-caller"
+VISITOR_TOKEN_HEADER = "x-dfo-visitor-token"
+_VISITOR_JWT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
+_VISITOR_TOKEN_MIN_TTL = 30
+
 
 # The form of a turn id: the trace id `harness.turn.conversation.state` mints per turn.
 TURN = re.compile(r"tr_[0-9a-f]{16}")
@@ -80,12 +101,10 @@ CONVERSATION_CALLER = re.compile(r"conversation:[0-9a-f]{32}")
 SURFACE_HEADER = "x-dfo-surface"
 MCP_SURFACE = "mcp"
 STUDIO_SURFACE = "studio"
-# A share the website shows, refreshed through the harness's live refresh route.
-WEBSITE_SURFACE = "website"
 
 # The surfaces shared work may name, each one dfo-apis accepts in
 # `SURFACE_HEADER` (`dfo_platform.caller.DeliverySurface`).
-SHARED_SURFACES = frozenset({STUDIO_SURFACE, WEBSITE_SURFACE, MCP_SURFACE})
+SHARED_SURFACES = frozenset({STUDIO_SURFACE, MCP_SURFACE})
 
 # Sent beside `CALLER_PRINCIPAL_HEADER` for a `WEBSITE_CALLER`: the MCP client's
 # `User-Agent` (`current_user_agent`). Distinct from x-dfo-client, which carries a
@@ -133,6 +152,10 @@ ANONYMOUS_WRITER = "anonymous"
 
 _supplied: ContextVar[str | None] = ContextVar("supplied_caller", default=None)
 _supplied_turn: ContextVar[str | None] = ContextVar("supplied_turn", default=None)
+_supplied_end_caller: ContextVar[str | None] = ContextVar("supplied_end_caller", default=None)
+current_visitor_token: ContextVar[str | None] = ContextVar("visitor_token", default=None)
+current_studio_address: ContextVar[str | None] = ContextVar("studio_address", default=None)
+
 # Set by `shared_work_context`: the context runs work several requests join, so
 # the current MCP request's headers name none of them.
 _shared_work: ContextVar[bool] = ContextVar("shared_work", default=False)
@@ -190,6 +213,16 @@ def current_turn() -> str | None:
             return None
         turn = values[0].strip()
     return turn if TURN.fullmatch(turn) else None
+
+
+def current_end_caller() -> str | None:
+    """The caller the current Studio conversation serves, `set_supplied_end_caller`'s,
+    or `None` when it names none or one outside the `WEBSITE_CALLER` form. `None`
+    inside `shared_work_context`, which serves no single caller."""
+    if _shared_work.get():
+        return None
+    caller = _supplied_end_caller.get()
+    return caller if caller is not None and WEBSITE_CALLER.fullmatch(caller) else None
 
 
 def current_user_agent() -> str | None:
@@ -270,8 +303,57 @@ def current_surface() -> str | None:
     return None
 
 
+def visitor_credential(path: str | None) -> str | None:
+    """The website-issued bearer for an API v2 request with time to complete."""
+    found = _visitor_token(path)
+    return None if found is None else found[0]
+
+
+def signed_in(path: str) -> bool:
+    """Whether dfo-apis reads the current caller of the `/v2` route `path` as an account
+    (`dfo_apis.v2.callers.TRUST_RULES`), as `vouched_caller_headers` names it there. For a
+    Studio conversation that is the tier of its visitor token, and with none whom it serves."""
+    caller = current_caller()
+    if caller is not None and CONVERSATION_CALLER.fullmatch(caller):
+        if (found := _visitor_token(path)) is not None:
+            return found[1] == "user"
+        caller = current_end_caller()
+    return caller is not None and caller.startswith("user:")
+
+
+def _visitor_token(path: str | None) -> tuple[str, str] | None:
+    """The website-issued bearer for a request to `path` and the tier it states."""
+    target = urlsplit(path or "").path
+    if not (path and path.startswith("/") and (target == "/v2" or target.startswith("/v2/"))):
+        return None
+    if any(segment in {".", ".."} for segment in unquote(target).split("/")):
+        return None
+    token = current_visitor_token.get()
+    if token is None or len(token) > 4096 or not _VISITOR_JWT.fullmatch(token):
+        return None
+    payload = token.split(".")[1]
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    if not isinstance(claims, dict) or (tier := claims.get("tier")) not in ("user", "guest"):
+        return None
+    expiry = claims.get("exp")
+    valid = type(expiry) is int and expiry > time.time() + _VISITOR_TOKEN_MIN_TTL
+    return (token, tier) if valid else None
+
+
+def is_v2_path(path: str | None) -> bool:
+    """Whether `path` is one of dfo-apis' `/v2` routes."""
+    return path is not None and (path == "/v2" or path.startswith("/v2/"))
+
+
 def vouched_caller_headers(
-    principal: str | None, *, caller_required: bool = False
+    principal: str | None,
+    *,
+    caller_required: bool = False,
+    path: str | None = None,
+    component_create: bool = False,
 ) -> dict[str, str]:
     """The headers that name the current request's caller to dfo-apis.
 
@@ -285,8 +367,9 @@ def vouched_caller_headers(
     `invalid`), which only a call whose `clientInfo` reached the server carries.
     dfo-apis counts that client's or account's allowance. For a
     `CONVERSATION_CALLER` from the harness: `CALLER_PRINCIPAL_HEADER` and
-    `CALLER_HEADER`, and `TURN_HEADER` when `current_turn` names the turn,
-    with no surface, user agent or MCP client, since
+    `CALLER_HEADER`, `TURN_HEADER` when `current_turn` names the turn, and
+    `END_CALLER_HEADER` when `current_end_caller` names whom the conversation
+    serves, with no surface, user agent or MCP client, since
     dfo-apis reads Studio from the caller's prefix and the User-Agent is the
     harness's own. For shared work (`current_shared_surface`):
     `CALLER_PRINCIPAL_HEADER` and `SURFACE_HEADER` as the shared surface, with
@@ -295,10 +378,10 @@ def vouched_caller_headers(
 
     `caller_required` marks a call to a door that names the caller an allowance
     counts against (`dfo_platform.caller.resolve_caller`): pins, new exports,
-    and presentation's card and share writes. Those doors refuse a vouched
-    request that names no caller, so shared work sends them nothing. The mint,
-    analysis and read doors only log the caller, so shared work names its
-    surface on them. A door that names the caller and is called without
+    and presentation's card and share writes. Every `/v2` path is such a door.
+    Those doors refuse a vouched request that names no caller, so shared work
+    sends them nothing. The other mint, analysis and read doors only log the
+    caller, so shared work names its surface on them. A door that names the caller and is called without
     `caller_required` refuses shared work's call 400 `request_invalid`, so a
     missing flag fails loudly.
     """
@@ -307,7 +390,7 @@ def vouched_caller_headers(
     caller = current_caller()
     if caller is None:
         surface = current_shared_surface()
-        if surface is None or caller_required:
+        if surface is None or caller_required or is_v2_path(path):
             return {}
         return {CALLER_PRINCIPAL_HEADER: principal, SURFACE_HEADER: surface}
     headers = {CALLER_PRINCIPAL_HEADER: principal, CALLER_HEADER: caller}
@@ -320,6 +403,14 @@ def vouched_caller_headers(
     elif CONVERSATION_CALLER.fullmatch(caller):
         if (turn := current_turn()) is not None:
             headers[TURN_HEADER] = turn
+        end_caller = current_end_caller()
+        credential = visitor_credential(path)
+        if credential is not None:
+            headers["Authorization"] = f"Bearer {credential}"
+        elif component_create and path == "/v2/components":
+            end_caller = current_studio_address.get() or end_caller
+        if end_caller is not None:
+            headers[END_CALLER_HEADER] = end_caller
     else:
         return {}
     return headers
@@ -366,6 +457,17 @@ def set_supplied_turn(turn: str | None) -> None:
     in process carry the turn its MCP calls name.
     """
     _supplied_turn.set(turn)
+
+
+def set_supplied_end_caller(caller: str | None) -> None:
+    """Make `current_end_caller` return `caller` for the rest of the current context.
+    `None` names no end caller.
+
+    The harness names the visitor or account a Studio turn serves this way, beside its
+    conversation (`set_supplied_caller`), so every dfo-apis call the turn makes counts
+    under that caller's allowance.
+    """
+    _supplied_end_caller.set(caller)
 
 
 def shared_work_context(*, surface: str | None) -> Context:

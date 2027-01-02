@@ -1,0 +1,121 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": true,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "DACOfficialDonors"
+          ],
+          "recipient": [
+            "country/AGO",
+            "country/BDI",
+            "country/BEN",
+            "country/BFA",
+            "country/BWA",
+            "country/CAF",
+            "country/CIV",
+            "country/CMR",
+            "country/COD",
+            "country/COG",
+            "country/COM",
+            "country/CPV",
+            "country/DJI",
+            "country/DZA",
+            "country/EGY",
+            "country/ERI",
+            "country/ETH",
+            "country/GAB",
+            "country/GHA",
+            "country/GIN",
+            "country/GMB",
+            "country/GNB",
+            "country/GNQ",
+            "country/KEN",
+            "country/LBR",
+            "country/LBY",
+            "country/LSO",
+            "country/MAR",
+            "country/MDG",
+            "country/MLI",
+            "country/MOZ",
+            "country/MRT",
+            "country/MUS",
+            "country/MWI",
+            "country/NAM",
+            "country/NER",
+            "country/NGA",
+            "country/RWA",
+            "country/SDN",
+            "country/SEN",
+            "country/SLE",
+            "country/SOM",
+            "country/SSD",
+            "country/STP",
+            "country/SWZ",
+            "country/SYC",
+            "country/TCD",
+            "country/TGO",
+            "country/TUN",
+            "country/TZA",
+            "country/UGA",
+            "country/ZAF",
+            "country/ZMB",
+            "country/ZWE"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2021,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_99f23ebbe1282ae0ea3b2e771b93e017/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_99f23ebbe1282ae0ea3b2e771b93e017 {\"body\":null}"
+}

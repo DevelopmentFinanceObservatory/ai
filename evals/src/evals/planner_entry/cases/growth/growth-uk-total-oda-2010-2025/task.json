@@ -19,7 +19,7 @@
       ]
     }
   ],
-  "brief": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_56c3a6dec2309168d31e7a565a7f4e47, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
+  "brief": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_b6b9a63f1075bdbd1eec18119e1e865b, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
   "asks": [
     {
       "across_years": false,
@@ -58,7 +58,7 @@
         "measure": "total ODA",
         "id": "uk_oda",
         "frequency": "annual",
-        "source_spec_id": "spec_56c3a6dec2309168d31e7a565a7f4e47"
+        "source_spec_id": "spec_b6b9a63f1075bdbd1eec18119e1e865b"
       },
       {
         "decision_ids": [
@@ -102,7 +102,7 @@
         "slot": "growth_change_type"
       }
     ],
-    "question": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_56c3a6dec2309168d31e7a565a7f4e47, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
+    "question": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_b6b9a63f1075bdbd1eec18119e1e865b, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
     "across_years": []
   }
 }

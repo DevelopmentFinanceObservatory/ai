@@ -2,14 +2,13 @@
 
 `ToolRefusal` is the stable code/retry-mode/fix/message contract a tool
 returns via `to_tool_result` instead of letting a raw `UpstreamError`
-propagate. Twenty-six codes span four retry modes (`RetryMode`), most with a
+propagate. Twenty-seven codes span four retry modes (`RetryMode`), most with a
 typed factory whose `fix` payload is the machine-readable detail a calling
 model needs to correct and retry, wait, refresh, or give up.
 
 `from_upstream_error` routes an apis service call failure onto this grammar.
-`entity_not_found`, `entity_ambiguous`, `definition_not_held`, and
-`node_not_held` come from resolver/lookup code instead, which already has
-the query/role/candidates/definition_id/dcids in hand. `definition_not_held`
+`definition_not_held` and `node_not_held` come from lookup code instead, which
+already has the definition_id/dcids in hand. `definition_not_held`
 in particular is what a caller should raise on catching an `UpstreamError`
 with `code="spec_not_found"` from the definitions door, using the id it
 requested itself: `SpecNotFound`'s wire body carries that id only in
@@ -20,16 +19,13 @@ dcid as a `not_held` entry, which `data_mcp.upstream.nodes` returns as data, so
 this code has no
 `UPSTREAM_CODE_MAP` entry -- it is unreachable there. `operation_still_processing`
 is never reached through `from_upstream_error` either: its one source is
-`data_mcp.upstream.operations.resolve_operation_response`, when the call deadline ends its
-wait on a 202 operation without a manifest. `service_unavailable` comes from
+`data_mcp.get_data.version_path`, when the call deadline ends its wait on a version
+request's job. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
-transport error), `mint_unanswered` (a mint POST sent that got no response),
-`mint_not_sent` (a mint POST that failed before it was sent) and
-`mint_rejoinable` (a mint POST still open that another call waits on), an
-unreachable definition store (`search` and `get_data`), `get_data`'s refusals
-for work the call deadline left no time for, or for a mint the mint ledger
-(`data_mcp.get_data.ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
-and `row_budget_full`, for a held pair or a fetched artifact whose rows the
+transport error), an unreachable definition store (`search`), a version build job
+dfo-apis no longer holds (`version_path`), `get_data`'s refusals for work
+the call deadline left no time for, and `row_budget_full`, for a held pair or a fetched
+artifact whose rows the
 process's frame row budget (`common.service.row_budget`) has no room for.
 
 `skill_not_found` and `skill_resource_not_found` bypass `from_upstream_error`
@@ -42,18 +38,24 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Self
 
 from common.apis.dcid import ENTITY_DCID_MARKER
+from common.apis.v2_problem import Action
+from common.mcp.allowance import allowance_named, allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
+    BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
+    RETRY_MODE_BY_ACTION,
+    SERIES_COUNTED_TWICE,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
     RefusalEnvelope,
     RetryMode,
     detail_sentence,
+    fenced_detail,
     is_upstream_error_without_wait,
 )
 from common.mcp.refusal_result import refusal_result
@@ -89,6 +91,7 @@ from data_mcp.refusals.upstream_map import (
 )
 from data_mcp.upstream.errors import (
     UpstreamError,
+    UpstreamNotConfigured,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
 )
@@ -118,7 +121,9 @@ _CEILING_NOUNS: dict[CeilingKind, str] = {
 
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
-    """A tool's structured refusal, built by one of its typed factories."""
+    """A tool's structured refusal, built by one of its typed factories. `action` is what
+    the `/v2` problem behind it says to do next, which its `retry_mode` then follows;
+    `None` for any other refusal."""
 
     code: ToolErrorCode
     message: str
@@ -128,9 +133,12 @@ class ToolRefusal:
     # `to_tool_result` logs it and leaves it out of the result.
     trace_id: str | None = None
     capability_version: str | None = None
+    action: Action | None = None
 
     @property
     def retry_mode(self) -> RetryMode:
+        if self.action is not None:
+            return RETRY_MODE_BY_ACTION[self.action]
         if is_upstream_error_without_wait(self.code, self.retry_after_s):
             # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits
             # the six other `upstream_error` instances: every one of them has a
@@ -210,9 +218,11 @@ class ToolRefusal:
         places: str | None = None,
         trace_id: str | None = None,
         capability_version: str | None = None,
+        correctable: bool = False,
     ) -> Self:
         # Relays apis' `detail`, `issues[]` (each with its own code and
-        # detail) and `retryable` in `fix`. The message names what was asked
+        # detail) and `retryable` in `fix`. `correctable` is a `/v2` problem's
+        # `fix`, which a changed request gets past whatever it lists. The message names what was asked
         # for; `get_data` adds the spec_id and the places it was minting, which
         # the operation-poll path does not have.
         sentences = [
@@ -231,6 +241,8 @@ class ToolRefusal:
                 f'Call get_data again with one of them in scope.facets, e.g. {{"{offered.axis}": '
                 f'{{"ref": "{offered.alternatives[0].ref}"}}}}.'
             )
+        elif correctable:
+            sentences.append("Change scope.facets, or search again, before calling get_data again.")
         else:
             sentences.append("Repeating the request will not help.")
         message = " ".join(sentences)
@@ -357,9 +369,13 @@ class ToolRefusal:
 
     @classmethod
     def upstream_version_changed(
-        cls, *, capability_version: str | None, trace_id: str | None = None
+        cls,
+        *,
+        capability_version: str | None,
+        trace_id: str | None = None,
+        retry_after_s: float | None = None,
     ) -> Self:
-        # apis raises it when a source's revision, or a rate table's
+        # `retry_after_s` is the wait a `/v2` problem asks for. apis raises it when a source's revision, or a rate table's
         # provenance, moved during materialisation and its own retry did not
         # converge (`materialise/revision.py`, `materialise/rate_tables.py`).
         # This is the synchronous mint's refusal; a queued operation that fails
@@ -368,108 +384,13 @@ class ToolRefusal:
             code=ToolErrorCode.UPSTREAM_VERSION_CHANGED,
             message=(
                 "The source data refreshed while it was being retrieved, so the frame could "
-                "not be built from one consistent version. Run the request again."
+                "not be built from one consistent version. Run the request again"
+                f"{'' if retry_after_s is None else f' after {retry_after_s:.1f}s'}."
             ),
             fix={"capability_version": capability_version},
+            retry_after_s=retry_after_s,
             capability_version=capability_version,
             trace_id=trace_id,
-        )
-
-    @classmethod
-    def entity_not_found(
-        cls,
-        *,
-        role: str,
-        query: str,
-        near_matches: Sequence[str],
-        not_held: bool = False,
-        memberless_kind: str | None = None,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # `not_held` is `data_mcp.upstream.resolution`'s `NotHeld` outcome: `query` names a real
-        # entity, but this deployment's graph holds no node for it, so no data can bind it.
-        # `memberless_kind` is a group or region of that kind that resolved with no member
-        # country, so it scopes nothing. Both set `fix.not_held`, which makes "resolved, but
-        # unusable here" machine-readable the way `had_near_matches` makes the
-        # near-miss/total-whiff distinction readable, and `entity_type` names the kind where
-        # the door gave one; a `not_held` entity has none.
-        near = list(near_matches)
-        if memberless_kind is not None:
-            message = (
-                f"{query!r} as {role} resolved to a {memberless_kind} with no member "
-                "countries, so it names no entity to fetch data for."
-            )
-        elif not_held:
-            message = (
-                f"{query!r} as {role} names a real place or organisation, but this "
-                "deployment's graph holds no node for it, so it has no data here -- "
-                "distinct from matching nothing at all."
-            )
-        elif near:
-            message = f"No match for {query!r} as {role}. Nearest: {near}."
-        else:
-            message = f"No match for {query!r} as {role}, and nothing close."
-        fix: dict[str, Any] = {
-            "role": role,
-            "near_matches": near,
-            "had_near_matches": bool(near),
-            "not_held": not_held or memberless_kind is not None,
-        }
-        if memberless_kind is not None:
-            fix["entity_type"] = memberless_kind
-        return cls(
-            code=ToolErrorCode.ENTITY_NOT_FOUND,
-            message=message,
-            fix=fix,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def entity_ambiguous(
-        cls,
-        *,
-        role: str,
-        query: str,
-        candidates: Sequence[EntityCandidate],
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # `candidates` arrives here uncapped (`resolution.Ambiguous.candidates`), so `total` is the real count this refusal can see --
-        # counted before `ENTITY_CANDIDATE_CAP` narrows what's actually shown. Interpolating
-        # `len(capped)` here instead would state the capped count as if it were the true one:
-        # a name matching nine held countries would tell the model "ambiguous among 5
-        # candidates" with nothing marking the list partial, and the correct entity could be
-        # the uncounted seventh.
-        total = len(candidates)
-        capped = list(candidates)[:ENTITY_CANDIDATE_CAP]
-        # True when `ENTITY_CANDIDATE_CAP` cut the list, so the model is picking from a list
-        # that may not include the entity it meant.
-        list_truncated = total > len(capped)
-        shown = f"{len(capped)} of {total}" if len(capped) < total else str(len(capped))
-        # Each candidate's `entity`, its dcid behind `ENTITY_DCID_MARKER`, rides beside its
-        # label in the message itself, not only in `fix["candidates"]`: a client that shows the
-        # model only `content` (an external caller with no `structuredContent` surface, see the
-        # module docstring) still needs the exact string `get_data` takes in place of the name.
-        named = [f"{c.label} ({ENTITY_DCID_MARKER}{c.dcid})" for c in capped]
-        return cls(
-            code=ToolErrorCode.ENTITY_AMBIGUOUS,
-            message=(
-                f"{query!r} as {role} is ambiguous among {shown} candidates: "
-                f"{named}. Retry with the one meant in place of {query!r}, written as shown "
-                f"with its {ENTITY_DCID_MARKER} prefix."
-            ),
-            fix={
-                "role": role,
-                "candidates": [
-                    {**asdict(c), "entity": f"{ENTITY_DCID_MARKER}{c.dcid}"} for c in capped
-                ],
-                "candidate_count": total,
-                "truncated": list_truncated,
-            },
-            trace_id=trace_id,
-            capability_version=capability_version,
         )
 
     @classmethod
@@ -481,25 +402,29 @@ class ToolRefusal:
         retry_after_s: float | None,
         service_failure: bool,
         cause: str | None = None,
-        alternatives: Sequence[Mapping[str, str]] = (),
+        alternatives: Sequence[Mapping[str, Any]] = (),
         trace_id: str | None = None,
         capability_version: str | None = None,
+        action: Action | None = None,
     ) -> Self:
         """An upstream call that failed. `service_failure` is true when the service
         itself failed, and `fix.kind` then says so (`SERVICE_FAILURE`). `cause` and
         `alternatives` are the refusal's own `cause.code` and `alternatives`
-        (`{ref, label}`), carried in `fix` where it states them, as a whole request's
-        refusal does."""
-        message = (
-            f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. "
-            f"Retry after {retry_after_s:.1f}s."
-            if retry_after_s is not None
-            else f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. "
-            "Upstream marked this non-retryable; a repeated call is unlikely to succeed unmodified."
-        )
+        (`{ref, label}`, or a `/v2` alternative with its ready request), carried in
+        `fix` where it states them, as a whole request's refusal does. `action` is a
+        `/v2` problem's own, which the message's last sentence follows."""
+        if retry_after_s is not None:
+            next_step = f"Retry after {retry_after_s:.1f}s."
+        elif action == "fix":
+            next_step = "Correct the request, then call again."
+        else:
+            next_step = (
+                "Upstream marked this non-retryable; a repeated call is unlikely to succeed "
+                "unmodified."
+            )
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
-            message=message,
+            message=f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. {next_step}",
             fix={
                 "detail": detail,
                 **({"kind": SERVICE_FAILURE} if service_failure else {}),
@@ -510,6 +435,7 @@ class ToolRefusal:
             retry_after_s=retry_after_s,
             trace_id=trace_id,
             capability_version=capability_version,
+            action=action,
         )
 
     @classmethod
@@ -581,6 +507,94 @@ class ToolRefusal:
         )
 
     @classmethod
+    def allowance_exhausted(
+        cls,
+        *,
+        allowance: str | None,
+        wait_s: float | None,
+        trace_id: str | None = None,
+        capability_version: str | None = None,
+    ) -> Self:
+        """The caller's `allowance` is used up (`allowance_spent`), and starts
+        again in `wait_s`."""
+        message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
+        return cls(
+            code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
+            message=message,
+            fix=fix,
+            trace_id=trace_id,
+            capability_version=capability_version,
+        )
+
+    @classmethod
+    def entity_not_found(
+        cls,
+        *,
+        role: str,
+        query: str,
+        near_matches: Sequence[str],
+        not_held: bool = False,
+        memberless_kind: str | None = None,
+    ) -> Self:
+        """A `get_data` scope name that binds no place. `not_held` says that the name is a
+        known entity the graph holds no node for, and `memberless_kind` that it is a group of
+        that kind with no member country. Both set `fix.not_held`."""
+        near = list(near_matches)
+        if memberless_kind is not None:
+            message = (
+                f"{query!r} as {role} resolved to a {memberless_kind} with no member "
+                "countries, so it names no entity to fetch data for."
+            )
+        elif not_held:
+            message = (
+                f"{query!r} as {role} names a real place or organisation, but this "
+                "deployment's graph holds no node for it, so it has no data here -- "
+                "distinct from matching nothing at all."
+            )
+        elif near:
+            message = f"No match for {query!r} as {role}. Nearest: {near}."
+        else:
+            message = f"No match for {query!r} as {role}, and nothing close."
+        fix: dict[str, Any] = {
+            "role": role,
+            "near_matches": near,
+            "had_near_matches": bool(near),
+            "not_held": not_held or memberless_kind is not None,
+        }
+        if memberless_kind is not None:
+            fix["entity_type"] = memberless_kind
+        return cls(code=ToolErrorCode.ENTITY_NOT_FOUND, message=message, fix=fix)
+
+    @classmethod
+    def entity_ambiguous(
+        cls, *, role: str, query: str, candidates: Sequence[EntityCandidate]
+    ) -> Self:
+        """A `get_data` scope name that matches several entities. The message shows each
+        candidate's dcid behind `ENTITY_DCID_MARKER`, the string `get_data` takes in place of
+        the name, since a client may show the model the text alone. The count is that of every
+        candidate, of which at most `ENTITY_CANDIDATE_CAP` are listed."""
+        total = len(candidates)
+        capped = list(candidates)[:ENTITY_CANDIDATE_CAP]
+        shown = f"{len(capped)} of {total}" if len(capped) < total else str(total)
+        named = [f"{c.label} ({ENTITY_DCID_MARKER}{c.dcid})" for c in capped]
+        return cls(
+            code=ToolErrorCode.ENTITY_AMBIGUOUS,
+            message=(
+                f"{query!r} as {role} is ambiguous among {shown} candidates: "
+                f"{named}. Retry with the one meant in place of {query!r}, written as shown "
+                f"with its {ENTITY_DCID_MARKER} prefix."
+            ),
+            fix={
+                "role": role,
+                "candidates": [
+                    {**asdict(c), "entity": f"{ENTITY_DCID_MARKER}{c.dcid}"} for c in capped
+                ],
+                "candidate_count": total,
+                "truncated": total > len(capped),
+            },
+        )
+
+    @classmethod
     def definition_not_held(
         cls,
         *,
@@ -637,28 +651,32 @@ class ToolRefusal:
         pointer: str | None,
         detail: str | None,
         role: str | None = None,
+        parameter: str | None = None,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
         # `pointer` is a JSON Pointer into `tool`'s arguments, naming the one at
-        # fault. `role` is `invalid_role_ref`/`role_incompatible`'s own addition
-        # (`mint.py`), which the message names. `fix` takes the shape of the
-        # combined server's validation refusal: the tool, one `field: problem`
-        # line, and the arguments the tool accepts (`TOOL_ARGUMENTS`).
+        # fault. `parameter` is the query parameter or header of a `/v2` problem
+        # with no `pointer`, which names the field instead. `role` is
+        # `invalid_role_ref`/`role_incompatible`'s own addition (`mint.py`), which
+        # the message names. `fix` takes the shape of the combined server's
+        # validation refusal: the tool, one `field: problem` line, and the
+        # arguments the tool accepts (`TOOL_ARGUMENTS`).
         stated = detail_sentence(str(detail))
+        at = pointer or parameter
         if pointer and pointer.startswith(_FACETS_POINTER):
             close = _FACETS_CLOSE
-        elif pointer:
+        elif at:
             close = "Correct that argument and retry."
         else:
             close = "Correct the argument and retry."
-        if pointer and role:
-            message = f"The request was invalid at {pointer} (role {role!r}): {stated} {close}"
-        elif pointer:
-            message = f"The request was invalid at {pointer}: {stated} {close}"
+        if at and role:
+            message = f"The request was invalid at {at} (role {role!r}): {stated} {close}"
+        elif at:
+            message = f"The request was invalid at {at}: {stated} {close}"
         else:
             message = f"The request was invalid: {stated} {close}"
-        field = ".".join(pointer.strip("/").split("/")) if pointer else None
+        field = ".".join(pointer.strip("/").split("/")) if pointer else parameter
         return cls(
             code=ToolErrorCode.REQUEST_INVALID,
             message=message,
@@ -675,12 +693,14 @@ class ToolRefusal:
     def spec_not_registered(
         cls, *, tool: str, spec_id: str, upstream_code: str | None, detail: str | None
     ) -> Self:
-        """dfo-apis refused to register the definition of `spec_id`, which `tool` was
-        passed alone (`data_mcp.definitions.registration`). Its message names `tool`, whose
-        caller never asked for a registration. The same id reaches the same refusal, so
-        it names no delay. It shares `upstream_error` with an upstream service's own
+        """dfo-apis' importer refused the version 1 definition of `spec_id`, which `tool`
+        was passed alone, so no `/v2` dataset reads it. Its message names `tool`, whose
+        caller never asked for an import. The same id reaches the same refusal, so
+        it names no delay. `detail`, the problem's own, is fenced
+        (`common.mcp.refusal.fenced_detail`). It shares `upstream_error` with an upstream service's own
         failures, and `fix.kind` (`SPEC_NOT_REGISTERED`) tells it apart. Another
         definition gets past it, and waiting on the service does not."""
+        detail = None if detail is None else fenced_detail(detail)
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
             message=(
@@ -719,7 +739,7 @@ class ToolRefusal:
 
     @classmethod
     def frame_integrity_failed(cls, *, spec_id: str, content_version: str, reason: str) -> Self:
-        # Raised by `data_mcp.frames.register.materialise_and_register`'s own cache check:
+        # Raised by `data_mcp.frames.register._check_store`:
         # the frame store already holds an object under this exact
         # `{spec_id, content_version}` pair, and reading it back failed an integrity
         # check. The store is content-addressed and insert-only (`GcsMaterialisationStore`'s
@@ -773,6 +793,7 @@ class ToolRefusal:
         *,
         axes: Sequence[str],
         detail: str | None,
+        counted_twice: bool = False,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
@@ -788,7 +809,8 @@ class ToolRefusal:
         # `over_ceiling`'s: it offers a breakdown by each axis other than `stat_var`
         # the sum failed on, and apis names `provenance` when the rows span
         # several sources. The message's last sentence is for a caller that sets
-        # `stat_vars` itself.
+        # `stat_vars` itself. `counted_twice` says that two of the series share amounts,
+        # which `fix.kind` states for the caller that words the refusal for the user.
         axis_list = list(axes)
         remedy = "Ask about one of the series it combines instead of the total"
         breakdown_axes = [
@@ -797,15 +819,24 @@ class ToolRefusal:
         if breakdown_axes:
             remedy = f"{remedy}, or for the figures broken down by {' or '.join(breakdown_axes)}"
         remedy = f"{remedy}."
+        reason = (
+            "some of them cover the same amounts, which a total would count twice"
+            if counted_twice
+            else "a total could count the same amount twice or merge different measures"
+        )
         return cls(
             code=ToolErrorCode.ROLLUP_NOT_SUMMABLE,
             message=(
-                "The series in this dataset can't be added into one total: a total could "
-                f"count the same amount twice or merge different measures. {remedy} "
+                f"The series in this dataset can't be added into one total: {reason}. {remedy} "
                 "Repeating the call refuses the same way. A get_data call with stat_vars "
                 '"separate" returns the series one by one.'
             ),
-            fix={"axes": axis_list, "detail": detail, "remedy": remedy},
+            fix={
+                "axes": axis_list,
+                "detail": detail,
+                "remedy": remedy,
+                **({"kind": SERIES_COUNTED_TWICE} if counted_twice else {}),
+            },
             trace_id=trace_id,
             capability_version=capability_version,
         )
@@ -822,9 +853,9 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `data_mcp.upstream.operations.resolve_operation_response` once a mint's own
-        # 202 operation has not produced a manifest within its share of the call
-        # deadline (`CallBudget.post_mint_reserve_s` is kept back). apis'
+        # Raised by `data_mcp.get_data.version_path` once a version request's job has
+        # not ended within its share of the call deadline
+        # (`CallBudget.post_mint_reserve_s` is kept back). apis'
         # `datasets_api.operation_store.compute_operation_id` hashes
         # `{request_identity, coverage_stamp, rendering}`, so a repeat `get_data` call
         # for this spec_id and scope rejoins the same operation while the dataset's
@@ -877,199 +908,19 @@ class ToolRefusal:
         )
 
     @classmethod
-    def mint_unanswered(
-        cls,
-        *,
-        spec_id: str,
-        elapsed_s: float,
-        retry_after_s: float,
-        waits_out_sync_mint: bool,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # Raised by `data_mcp.get_data.mint._send_mint` on an `UpstreamTransportError` after the mint
-        # POST's body was written out: a timeout, whether its own
-        # `CallBudget.mint_timeout_s` cap or the call deadline ended it, or a connection
-        # that broke before the answer. A POST that failed before its body was written
-        # refuses `mint_not_sent`. A mint within apis' sync budget runs inline and keeps
-        # running after its client leaves, with no operation record. Only a mint over
-        # that budget becomes an operation a repeat submit rejoins
-        # (`datasets_api.operations.submit.submit_over_budget`). A repeat call is
-        # therefore safe but may run the request again. `waits_out_sync_mint` is
-        # `CallBudget.waits_out_sync_mint`: when the call's mint cap is shorter than
-        # apis' own synchronous mint timeout, the mint ledger holds the mint until that
-        # timeout and `retry_after_s` is the time left.
-        # apis' mint route materialises a repeat from the start, so a slow inline
-        # mint runs out of time on every repeat, and the message names a narrower scope
-        # as the way through.
-        prefix = f"The mint for {spec_id!r} got no answer after {elapsed_s:.0f}s. "
-        if waits_out_sync_mint:
-            message = (
-                f"{prefix}dfo-apis may still be running it. Calling get_data again with the "
-                "same spec_id and scope is safe: a mint dfo-apis moved to a background "
-                "operation is picked up while the dataset's coverage is unchanged, and "
-                f"otherwise the request runs again. Retry after {retry_after_s:.1f}s."
-            )
-        else:
-            message = (
-                f"{prefix}dfo-apis may still be running it upstream for up to "
-                f"{retry_after_s:.0f}s more, and this server instance refuses the same "
-                "spec_id and scope until then. A call after that, or one that reaches "
-                "another instance, runs the request again from the start, and a request "
-                "this large can run out of time the same way on every call. A narrower "
-                "scope, such as fewer entities or a shorter window, mints faster. Retry "
-                f"after {retry_after_s:.1f}s."
-            )
+    def file_pending(cls, *, file_name: str, retry_after_s: float) -> Self:
+        # Raised by `data_mcp.export.version_file` when dfo-apis' rows route (route 11)
+        # answers `503 file_pending`: the version is built and the job writing this
+        # file is still running, so the same `download_data` call links it once the
+        # file is stored.
         return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
-            message=message,
-            fix={"service": "dfo-apis", "spec_id": spec_id, "elapsed_s": round(elapsed_s, 1)},
-            retry_after_s=retry_after_s,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def mint_not_sent(
-        cls,
-        *,
-        spec_id: str,
-        retry_after_s: float,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # Raised by `data_mcp.get_data.mint._send_mint` when the mint POST failed before its body was
-        # written out: a refused or timed-out connection, a pool timeout, or a call
-        # cancelled first. dfo-apis received nothing, so no build started, the mint
-        # ledger frees the call's slot at once, and a repeat after a short wait is safe.
-        # Also raised by `_post_mint` and `posted_in_background` for a call made once
-        # the process lifecycle's gate has shut, which sends and joins no POST.
-        return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            code=ToolErrorCode.OPERATION_STILL_PROCESSING,
             message=(
-                f"The mint for {spec_id!r} did not reach dfo-apis, so no build "
-                "started. Calling get_data again with the same spec_id and scope is safe. "
-                f"Retry after {retry_after_s:.1f}s."
+                f"The file {file_name} is still being written. Call download_data again "
+                f"with the same frame_ref and format after {retry_after_s:.0f}s."
             ),
-            fix={"service": "dfo-apis", "spec_id": spec_id},
+            fix={"file_name": file_name},
             retry_after_s=retry_after_s,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def mint_rejoinable(
-        cls,
-        *,
-        spec_id: str,
-        waited_s: float,
-        retry_after_s: float,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # Raised by `get_data.mint._OpenPost.left_unanswered` for a call, the POST's
-        # sender or one that joined it, whose own deadline ended while the mint POST of
-        # the same request stays open because another call waits on it, and by
-        # `_post_mint` for an outside call refused a seat among the calls joining one.
-        # This server instance does not refuse a repeat call: it joins the POST while it
-        # runs, and once it has ended finds the frame the mint built or meets the ledger.
-        # `waited_s` is how long this call waited on the POST.
-        return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
-            message=(
-                f"The mint for {spec_id!r} with this scope is still running: this call "
-                f"waited {waited_s:.0f}s for its answer, and another call waiting on it "
-                "keeps it open. Calling get_data again with the same spec_id and scope "
-                "joins it while it runs; once it has ended, a repeat finds the frame it "
-                "built or says how long to wait before the request can run again. Retry "
-                f"after {retry_after_s:.1f}s."
-            ),
-            fix={"service": "dfo-apis", "spec_id": spec_id, "waited_s": round(waited_s, 1)},
-            retry_after_s=retry_after_s,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def mint_still_running(
-        cls,
-        *,
-        spec_id: str,
-        started_s_ago: float,
-        retry_after_s: float,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # Raised by `MintLedger.admit_within` for a mint whose request matches one the
-        # ledger holds: a repeat call would start the same work in apis a second time.
-        return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
-            message=(
-                f"A get_data call with spec_id {spec_id!r} and this scope started a mint "
-                f"{started_s_ago:.0f}s ago that dfo-apis may still be running, and this "
-                "server instance does not start the same mint twice. A call after the "
-                "wait, or one that reaches another instance, runs the request again from "
-                "the start, and a request this large can run out of "
-                "time the same way on every call. A narrower scope, such as fewer entities "
-                f"or a shorter window, mints faster. Retry after {retry_after_s:.1f}s."
-            ),
-            fix={
-                "service": "dfo-apis",
-                "spec_id": spec_id,
-                "started_s_ago": round(started_s_ago, 1),
-            },
-            retry_after_s=retry_after_s,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def mint_slots_full(
-        cls,
-        *,
-        limit: int,
-        retry_after_s: float,
-        waiting_ahead: int = 0,
-        post_open: bool = False,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # Raised by `MintLedger.admit_within` when no slot came free for the call within
-        # its wait. `post_open` says a held mint's POST was still open then, so a mint is
-        # in flight and may answer at any moment. Otherwise every held mint got no
-        # answer and keeps its place until dfo-apis finishes it. `waiting_ahead` is the
-        # calls queued before it when it gave up: with any, the free slots went to them,
-        # which the message and `fix` say.
-        fix: dict[str, Any] = {"service": "dfo-apis", "limit": limit, "post_open": post_open}
-        if post_open:
-            message = (
-                f"This server runs at most {limit} dataset mints in dfo-apis at once, and a "
-                "mint is in flight, so no place came free in time. "
-                f"Retry after {retry_after_s:.1f}s."
-            )
-        elif waiting_ahead:
-            message = (
-                f"This server runs at most {limit} dataset mints in dfo-apis at once, and "
-                f"{waiting_ahead} earlier "
-                f"{'call is' if waiting_ahead == 1 else 'calls are'} waiting for the next "
-                "free places. "
-                f"Retry after {retry_after_s:.1f}s."
-            )
-        else:
-            message = (
-                "This server is already running as many dataset mints in dfo-apis as it "
-                f"allows at once ({limit}). A mint that got no answer keeps its place until "
-                f"dfo-apis finishes it. Retry after {retry_after_s:.1f}s."
-            )
-        if waiting_ahead:
-            fix["waiting_ahead"] = waiting_ahead
-        return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
-            message=message,
-            fix=fix,
-            retry_after_s=retry_after_s,
-            trace_id=trace_id,
-            capability_version=capability_version,
         )
 
     @classmethod
@@ -1107,48 +958,6 @@ class ToolRefusal:
         )
 
     @classmethod
-    def export_over_ceiling(cls, *, export_format: str, count: int | None, cap: int | None) -> Self:
-        """A CSV or xlsx export of a frame with more rows than either holds. Parquet has no
-        row ceiling, so `fix` names it."""
-        size = f" ({count:,} rows; at most {cap:,})" if count is not None and cap else ""
-        return cls(
-            code=ToolErrorCode.OVER_CEILING,
-            message=(
-                f"This frame has too many rows for {export_format}{size}. "
-                'Call export_data again with format="parquet".'
-            ),
-            fix={"format": "parquet"},
-        )
-
-    @classmethod
-    def allowance_exhausted(cls, *, retry_after_s: float | None, detail: str | None) -> Self:
-        """The caller has spent today's allowance of new exported files."""
-        return cls(
-            code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
-            message=(
-                "This client has used today's allowance of new exported files"
-                f"{f': {detail}' if detail else ''}. It resets at the next UTC midnight; "
-                "files exported earlier keep their links."
-            ),
-            fix={},
-            retry_after_s=retry_after_s,
-        )
-
-    @classmethod
-    def provenance_unavailable(cls, *, spec_id: str) -> Self:
-        """A derived frame stored without a recipe, so its sources cannot be named. The
-        caller's `spec_id` is echoed capped (`echoed_text.truncate_value`)."""
-        return cls(
-            code=ToolErrorCode.PROVENANCE_UNAVAILABLE,
-            message=(
-                f"{truncate_value(spec_id)!r} was stored without the record of how it was "
-                "made, so its "
-                "sources and their licences cannot be named, and it cannot be exported."
-            ),
-            fix={},
-        )
-
-    @classmethod
     def frame_unavailable(cls, *, spec_id: str, upstream_code: str) -> Self:
         """dfo-apis cannot find or read back the frame `spec_id` names (`upstream_code`).
         A fetched frame comes back from `get_data` and a derived one from the verb calls
@@ -1168,31 +977,54 @@ class ToolRefusal:
         )
 
     @classmethod
-    def rendering_not_recorded(
-        cls, *, spec_id: str, content_version: str, options: Sequence[str]
+    def version_withdrawn(
+        cls,
+        *,
+        replaced: bool,
+        trace_id: str | None = None,
+        capability_version: str | None = None,
     ) -> Self:
-        """The frame's mint record holds `options` no stored version's file is read with,
-        so no stored version is known to hold its rows."""
+        """The data the call reads were withdrawn, so the same call never answers.
+        `replaced` says that a corrected version stands in their place."""
         return cls(
-            code=ToolErrorCode.RENDERING_NOT_RECORDED,
+            code=ToolErrorCode.SNAPSHOT_REVOKED if replaced else ToolErrorCode.VERSION_WITHDRAWN,
             message=(
-                f"The frame {spec_id}, {content_version} was fetched with {', '.join(options)}, "
-                "which cannot be exported. Call get_data for the same data without those "
-                "options and pass that frame_ref."
+                "The data behind this dataset was withdrawn and replaced with a corrected "
+                "version. Search again to find it."
+                if replaced
+                else "The data behind this dataset was withdrawn, so it cannot be used. Search "
+                "again for another source of the data."
             ),
-            fix={"next_step": "get_data", "options": list(options)},
+            fix={"next_step": "search"},
+            trace_id=trace_id,
+            capability_version=capability_version,
         )
 
     @classmethod
-    def licence_not_redistributable(cls, *, detail: str | None) -> Self:
-        """A source of the frame is listed as one whose licence forbids redistribution."""
+    def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
+        """No stored file holds the frame `{spec_id, content_version}`: an `ops_` frame
+        is a computed result, which DFO keeps no file of, and a `spec_` pair is one no
+        `/v2` dataset version holds, such as a frame fetched before the `/v2` cutover.
+        The caller's ids are echoed capped (`echoed_text.truncate_value`)."""
+        frame = f"{truncate_value(spec_id)!r}, {truncate_value(content_version)!r}"
+        if spec_id.startswith("ops_"):
+            return cls(
+                code=ToolErrorCode.FRAME_NOT_HELD,
+                message=(
+                    f"The frame {frame} is a computed result, and DFO keeps no file of "
+                    "one. Download the datasets it was computed from instead, each by the "
+                    "{spec_id, content_version} pair get_data returned for it."
+                ),
+                fix={"kind": "computed"},
+            )
         return cls(
-            code=ToolErrorCode.LICENCE_NOT_REDISTRIBUTABLE,
+            code=ToolErrorCode.FRAME_NOT_HELD,
             message=(
-                "A source of this frame does not allow its data to be redistributed, so "
-                f"the frame cannot be exported{f': {detail}' if detail else ''}."
+                f"No stored dataset version holds the frame {frame}. Call get_data with "
+                "the spec_id to read the current version, then pass the frame_ref it "
+                "returns."
             ),
-            fix={},
+            fix={"kind": "no_version", "next_step": "get_data"},
         )
 
     @classmethod
@@ -1277,11 +1109,15 @@ def _facet_issue_sentence(issue: FacetIssue) -> str:
 
 
 def _derive_retry_after_s(exc: UpstreamError) -> float:
-    """Wait at least as long as the failed attempt sequence already took.
+    """The wait dfo-apis named (`UpstreamError.retry_after_s`: a `/v2` problem's
+    `retry_after` or the `Retry-After` header), else at least as long as the failed
+    attempt sequence already took.
 
     Heuristic: `elapsed_s` (filled in by the retry loop, per `errors.py`'s own
     docstring) floored at 1.0s so a first-attempt failure still gets a sane wait.
     """
+    if exc.retry_after_s is not None:
+        return exc.retry_after_s
     return max(1.0, round(exc.elapsed_s, 1))
 
 
@@ -1334,8 +1170,10 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     carrying the offending scope role instead in a single-entry `issues[]`
     (`mint.py`'s `InvalidRoleRef`/`RoleIncompatible` branches) — `role` stays
     unset for the plain shape, which names no axis. The pointer is rebased onto
-    the tool's own arguments (`argument_pointer`).
+    the tool's own arguments (`argument_pointer`). A `/v2` query fault names its
+    query parameter or header in `parameter`, with no `pointer`.
     """
+    parameter = exc.extensions.get("parameter")
     pointer = exc.extensions.get("pointer")
     role = None
     if pointer is None:
@@ -1348,6 +1186,7 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         tool=tool,
         pointer=pointer,
         role=role,
+        parameter=parameter if isinstance(parameter, str) else None,
         detail=exc.detail,
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
@@ -1442,6 +1281,24 @@ def _member_not_resolvable_refusal(exc: UpstreamError) -> ToolRefusal:
     )
 
 
+def _over_anonymous_cap_refusal(exc: UpstreamError) -> ToolRefusal:
+    """A build too large for a caller who is not signed in, as the ceiling it is over: the
+    rows, or the source requests where the rows are within theirs. `fix.kind` says that a
+    signed-in caller has a larger one."""
+    raw = exc.extensions.get("params")
+    params = raw if isinstance(raw, Mapping) else {}
+    rows = int_member(params, "rows_estimated")
+    refusal = ToolRefusal.over_ceiling(
+        detail=exc.detail or "the build is too large for a caller who is not signed in",
+        ceiling_kind="requests" if rows is None else "rows",
+        count=int_member(params, "requests_estimated") if rows is None else rows,
+        cap=int_member(params, "requests_cap" if rows is None else "cap"),
+        trace_id=exc.trace_id,
+        capability_version=exc.capability_version,
+    )
+    return replace(refusal, fix={**refusal.fix, "kind": BUILD_OVER_ANONYMOUS_CAP})
+
+
 def _map_known_upstream_code(
     code: str | None, exc: UpstreamError, *, tool: str
 ) -> ToolRefusal | None:
@@ -1474,6 +1331,7 @@ def _map_known_upstream_code(
             retryable=exc.retryable,
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
+            correctable=exc.action == "fix",
         ),
         ToolErrorCode.OVER_CEILING: lambda: ToolRefusal.over_ceiling(
             # `OverCeilingError` and `ParquetSizeBoundError`
@@ -1494,7 +1352,9 @@ def _map_known_upstream_code(
             detail=exc.detail, trace_id=exc.trace_id, capability_version=exc.capability_version
         ),
         ToolErrorCode.UPSTREAM_VERSION_CHANGED: lambda: ToolRefusal.upstream_version_changed(
-            capability_version=exc.capability_version, trace_id=exc.trace_id
+            capability_version=exc.capability_version,
+            trace_id=exc.trace_id,
+            retry_after_s=_derive_retry_after_s(exc) if exc.action is not None else None,
         ),
         ToolErrorCode.SERVICE_UNAVAILABLE: lambda: ToolRefusal.service_unavailable(
             # Every raise site for this code emits the same generic body
@@ -1506,6 +1366,12 @@ def _map_known_upstream_code(
             service="a dfo-apis dependency",
             retry_after_s=_derive_retry_after_s(exc),
             detail=exc.detail,
+            trace_id=exc.trace_id,
+            capability_version=exc.capability_version,
+        ),
+        ToolErrorCode.ALLOWANCE_EXHAUSTED: lambda: ToolRefusal.allowance_exhausted(
+            allowance=allowance_named(exc.extensions.get("params")),
+            wait_s=exc.retry_after_s,
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
         ),
@@ -1527,6 +1393,12 @@ def _map_known_upstream_code(
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
         ),
+        ToolErrorCode.VERSION_WITHDRAWN: lambda: ToolRefusal.version_withdrawn(
+            replaced=False, trace_id=exc.trace_id, capability_version=exc.capability_version
+        ),
+        ToolErrorCode.SNAPSHOT_REVOKED: lambda: ToolRefusal.version_withdrawn(
+            replaced=True, trace_id=exc.trace_id, capability_version=exc.capability_version
+        ),
     }
     factory = factories.get(tool_code) if tool_code is not None else None
     return factory() if factory is not None else None
@@ -1544,7 +1416,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     an `upstream_error` refusal relayed under that code, and its `retryable`
     flag says whether submitting the mint again could succeed. A failed
     operation whose cause is in `FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE` is
-    relayed the same way, always with a wait.
+    relayed the same way, always with a wait. A `/v2` problem's `action` sets the
+    refusal's retry mode, mapped or not (`ToolRefusal.action`).
     """
     if isinstance(exc, UpstreamSurfaceUnavailable):
         # An unmounted surface counts as `capability_unavailable` —
@@ -1553,6 +1426,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         return ToolRefusal.capability_unavailable(
             detail=exc.detail, trace_id=exc.trace_id, capability_version=exc.capability_version
         )
+    if isinstance(exc, UpstreamNotConfigured):
+        return ToolRefusal.capability_unavailable(detail=exc.detail)
     if isinstance(exc, UpstreamTransportError):
         # No response ever came back — closer to "the store is unreachable"
         # than to a graph/SDMX 502, so it gets `retry_after_delay` rather than
@@ -1565,6 +1440,9 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
             capability_version=exc.capability_version,
         )
 
+    if refusal_cause(exc) == BUILD_OVER_ANONYMOUS_CAP:
+        return _over_anonymous_cap_refusal(exc)
+
     code = refusal_code(exc)
     retried_in_place = (
         exc.code == OPERATION_FAILED_CODE and code in FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE
@@ -1572,14 +1450,14 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     if not retried_in_place:
         mapped = _map_known_upstream_code(code, exc, tool=tool)
         if mapped is not None:
-            return mapped
+            return replace(mapped, action=exc.action)
     # The refusal's code — the explicit `upstream_error` entry or any other,
     # including `None` — survives verbatim as `upstream_code`. `retry_mode`
     # reads a fixed `retry_after_delay` from `RETRY_MODE_BY_CODE` regardless
     # of `exc.retryable`, since the static per-code table can't vary by
     # instance. The mapped codes avoid this gap because their `retryable`
     # value is a fixed upstream constant per code, verified against real
-    # apis raise sites. A failed operation records `retryable: false` for
+    # apis raise sites, and a `/v2` problem's `action` overrides both. A failed operation records `retryable: false` for
     # a refusal whose own flag is false (apis `operations/worker.py`), so
     # a mapped cause keeps it too.
     retry_after_s = _derive_retry_after_s(exc) if exc.retryable or retried_in_place else None
@@ -1600,4 +1478,5 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         alternatives=ref_alternatives(exc.extensions.get("alternatives")),
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
+        action=exc.action,
     )

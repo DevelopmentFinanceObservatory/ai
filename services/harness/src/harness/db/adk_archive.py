@@ -76,10 +76,18 @@ from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
+from common.service.failure import describe_failure
+from common.service.job import job
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db.engine import run_job
-from harness.db.migrate import MIGRATIONS_DIR, bound_and_lock, record_applied, sha256
+from harness.db.errors import driver_connection, own_refusal
+from harness.db.migrate import (
+    MIGRATIONS_DIR,
+    bound_and_lock,
+    record_applied,
+    sha256,
+)
 
 ARCHIVE_MIGRATION = MIGRATIONS_DIR / "0005_rename_adk_tables.sql"
 PREFIX = "adk_archive_"
@@ -157,7 +165,7 @@ _LEDGER_APP = "dfo_analyst_graph.ledger"
 # Otherwise the check reads `conversations`, `sessions` and `turn_cursors`
 # whatever the current user's grants, and any failure of that read refuses
 # `archive` before 0005 renames anything; a user that lacks SELECT on a
-# column the read needs gets SQLSTATE 42501 with a message naming the check.
+# column the read needs gets SQLSTATE 42501 with `_OPEN_TURNS_UNREADABLE`.
 # Startup does not run it.
 _OPEN_TURNS_ON_ADK = r"""
 DO $$
@@ -165,9 +173,7 @@ DECLARE
     sessions_table regclass := to_regclass('sessions');
     ids bigint[];
     turns numeric[];
-    keys text[];
     open_turns bigint;
-    open_keys text[];
 BEGIN
     IF sessions_table IS NULL OR to_regclass('conversations') IS NULL OR EXISTS (
         SELECT 1 FROM unnest(ARRAY[
@@ -179,51 +185,59 @@ BEGIN
     ) THEN
         RETURN;
     END IF;
-    BEGIN
-        EXECUTE format(
-            'WITH open AS ('
-            '  SELECT c.id, c.principal, c.conversation_id, '
-            '    CASE WHEN jsonb_typeof(c.turn_state -> ''turn_index'') = ''number'' '
-            '    THEN (c.turn_state ->> ''turn_index'')::numeric END AS turn_index '
-            '  FROM conversations c '
-            '  WHERE coalesce(c.turn_state -> ''turn_recorded'', ''false''::jsonb) <> ''true''::jsonb) '
-            'SELECT array_agg(o.id ORDER BY o.principal, o.conversation_id), '
-            '  array_agg(o.turn_index ORDER BY o.principal, o.conversation_id), '
-            '  array_agg(o.principal || ''/'' || o.conversation_id ORDER BY o.principal, o.conversation_id) '
-            'FROM open o WHERE o.turn_index > 0 '
-            'AND EXISTS (SELECT 1 FROM %s s WHERE s.app_name::text = %L '
-            '  AND s.user_id::text = o.principal '
-            '  AND s.id::text = o.conversation_id || ''#t'' || o.turn_index::text)',
-            sessions_table, 'dfo_analyst_graph')
-        INTO ids, turns, keys;
-        IF ids IS NULL THEN
-            RETURN;
-        END IF;
-        IF to_regclass('turn_cursors') IS NULL THEN
-            open_turns := cardinality(ids);
-            open_keys := keys[1:10];
-        ELSE
-            SELECT count(*), (array_agg(u.key ORDER BY u.key))[1:10]
-            INTO open_turns, open_keys
-            FROM unnest(ids, turns, keys) AS u(id, turn_index, key)
-            WHERE NOT EXISTS (
-                SELECT 1 FROM turn_cursors t
-                WHERE t.conversation = u.id AND t.turn_index = u.turn_index);
-        END IF;
-    EXCEPTION WHEN insufficient_privilege THEN
-        RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = format(
-            'archive renames nothing, because its check for turns left open on ADK cannot read what it needs: %s. Grant the user that runs archive SELECT on these columns, or run archive as a user that holds it, then run archive again: `conversations` (id, principal, conversation_id, turn_state), `sessions` (app_name, user_id, id) and `turn_cursors` (conversation, turn_index).',
-            SQLERRM);
-    END;
+    EXECUTE format(
+        'WITH open AS ('
+        '  SELECT c.id, c.principal, c.conversation_id, '
+        '    CASE WHEN jsonb_typeof(c.turn_state -> ''turn_index'') = ''number'' '
+        '    THEN (c.turn_state ->> ''turn_index'')::numeric END AS turn_index '
+        '  FROM conversations c '
+        '  WHERE coalesce(c.turn_state -> ''turn_recorded'', ''false''::jsonb) <> ''true''::jsonb) '
+        'SELECT array_agg(o.id ORDER BY o.id), array_agg(o.turn_index ORDER BY o.id) '
+        'FROM open o WHERE o.turn_index > 0 '
+        'AND EXISTS (SELECT 1 FROM %s s WHERE s.app_name::text = %L '
+        '  AND s.user_id::text = o.principal '
+        '  AND s.id::text = o.conversation_id || ''#t'' || o.turn_index::text)',
+        sessions_table, 'dfo_analyst_graph')
+    INTO ids, turns;
+    IF ids IS NULL THEN
+        RETURN;
+    END IF;
+    IF to_regclass('turn_cursors') IS NULL THEN
+        open_turns := cardinality(ids);
+    ELSE
+        SELECT count(*) INTO open_turns
+        FROM unnest(ids, turns) AS u(id, turn_index)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM turn_cursors t
+            WHERE t.conversation = u.id AND t.turn_index = u.turn_index);
+    END IF;
     IF open_turns > 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'DFA07', MESSAGE = format(
-            '%s conversation(s) hold a turn left open on ADK that `python -m harness.adk_import close-open-turns` closes, and archiving ADK''s tables would lose its source blocks: %s%s. Run that job''s guarded `close-open-turns --apply` until it exits 0, as deploy/README.md gives it for restored history (DFA05), then run `archive` again.',
-            open_turns, array_to_string(open_keys, ', '),
-            CASE WHEN open_turns > 10 THEN ', ...' ELSE '' END);
+            '%s conversation(s) hold a turn left open on ADK that `python -m harness.adk_import close-open-turns` closes, and archiving ADK''s tables would lose its source blocks. The query below lists them; run it in a SQL session, since a job''s output is kept in a log. Run that job''s guarded `close-open-turns --apply` until it exits 0, as deploy/README.md gives it for restored history (DFA05), then run `archive` again.',
+            open_turns);
     END IF;
 END
 $$;
 """
+# Lists the conversations `_OPEN_TURNS_ON_ADK` counts, by the keys the import job takes.
+# `archive` prints it with the count, since a public id opens a guest's conversation. The
+# database holds `turn_cursors` whenever the harness's migrations ran.
+OPEN_TURNS_QUERY = """\
+SELECT c.principal || '/' || c.conversation_id AS conversation, c.turn_state ->> 'turn_index' AS turn
+FROM conversations c
+JOIN sessions s ON s.app_name = 'dfo_analyst_graph' AND s.user_id = c.principal
+  AND s.id = c.conversation_id || '#t' || (c.turn_state ->> 'turn_index')
+WHERE coalesce(c.turn_state -> 'turn_recorded', 'false') <> 'true'
+  AND c.turn_state ->> 'turn_index' <> '0'
+  AND NOT EXISTS (SELECT 1 FROM turn_cursors t
+    WHERE t.conversation = c.id AND t.turn_index::text = c.turn_state ->> 'turn_index')
+ORDER BY 1;"""
+_OPEN_TURNS_UNREADABLE = (
+    "archive renames nothing, because its check for turns left open on ADK cannot read what it "
+    "needs. Grant the user that runs archive SELECT on these columns, or run archive as a user "
+    "that holds it, then run archive again: `conversations` (id, principal, conversation_id, "
+    "turn_state), `sessions` (app_name, user_id, id) and `turn_cursors` (conversation, turn_index)."
+)
 
 # The schema-qualified, quoted name `$1` resolves to on `search_path`.
 _RESOLVED = """
@@ -294,10 +308,7 @@ async def live_adk_tables(engine: AsyncEngine) -> list[str]:
     """The schema-qualified name of each of ADK's tables that resolves on
     `search_path` under its own name with ADK's columns, the tables an image
     that reads ADK's tables serves from."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await _adk_tables(conn)
 
 
@@ -307,10 +318,7 @@ async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
     the columns of the table they archived, the archive 0005 or `archive`
     left. `foreign` holds those without, tables of another service that
     `restore` and `drop-archive` refuse."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         archived: list[str] = []
         foreign: list[str] = []
         for name in ARCHIVED:
@@ -325,10 +333,7 @@ async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
 async def ledger_resolves(engine: AsyncEngine) -> bool:
     """Whether `adk_ledger_imports` resolves on `search_path` under its own
     name with the ledger's columns, as the import job needs it."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await conn.fetchval(_RESOLVED, "adk_ledger_imports") is not None and not (
             await conn.fetchval(_MISSING_COLUMNS, "adk_ledger_imports", list(_LEDGER_COLUMNS))
         )
@@ -346,7 +351,10 @@ async def _archive(conn: Any) -> list[str]:
             "the harness's database."
         )
     before = await _relations(conn, ARCHIVED)
-    await conn.execute(_OPEN_TURNS_ON_ADK)
+    try:
+        await conn.execute(_OPEN_TURNS_ON_ADK)
+    except asyncpg.InsufficientPrivilegeError as exc:
+        raise ArchiveRefusedError(f"SQLSTATE {exc.sqlstate}: {_OPEN_TURNS_UNREADABLE}") from exc
     await conn.execute(ARCHIVE_MIGRATION.read_text())
     after = {
         row["oid"]: row["relname"] for row in await conn.fetch(_DESCRIBE, [r.oid for r in before])
@@ -541,10 +549,7 @@ async def run(
         if verb == "restore"
         else _VERBS[verb]
     )
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         transaction = conn.transaction()
         await transaction.start()
         try:
@@ -556,10 +561,11 @@ async def run(
             return 1
         except asyncpg.PostgresError as exc:
             await transaction.rollback()
-            print(
-                f"adk_archive {verb}: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
-                file=sys.stderr,
-            )
+            stated = own_refusal(exc)
+            why = "SQLSTATE {}: {}".format(*stated) if stated else describe_failure(exc)
+            print(f"adk_archive {verb}: refused, {why}", file=sys.stderr)
+            if stated and stated[0] == "DFA07":
+                print(OPEN_TURNS_QUERY, file=sys.stderr)
             return 1
         except BaseException:
             await transaction.rollback()
@@ -612,6 +618,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job("adk_archive")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the verb and print what it ran. Returns the exit status."""
     arguments = _arguments(argv)

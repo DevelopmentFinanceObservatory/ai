@@ -145,7 +145,7 @@ def search_part(step: DraftStep) -> dict[str, Any]:
     """
     # The part sends no time, so the requirement's years are any year it validates.
     body = unpinned_read(step, (2000, 2000))
-    unit = body.pop("unit", None)
+    unit = body.pop("unit", None) or body.pop("search_unit", None)
     requirement = DatasetRequirement.model_validate(body)
     part = dict(discovery_search_part(requirement, requirement.measure))
     part.pop("time", None)
@@ -206,9 +206,11 @@ def _settled_entries(settled: Sequence[Problem]) -> list[dict[str, str]]:
 
 def _settled_alone(problem: Problem, *, kind: EntryKind) -> bool:
     """Whether the server writes `problem`'s fix itself: the one legal value is the
-    step without the fields it may not state, or, on an amendment, without a pick the
-    user's change left nothing to apply to."""
-    codes = {"field_not_taken", "picked_not_used"} if kind == "amendment" else {"field_not_taken"}
+    step without the fields it may not state, or, on an amendment, the step without a pick
+    the user's change left nothing to apply to."""
+    codes = {"field_not_taken"}
+    if kind == "amendment":
+        codes.add("picked_not_used")
     return (
         problem.code in codes and len(problem.fix) == 1 and problem.fix[0].get("id") == problem.step
     )

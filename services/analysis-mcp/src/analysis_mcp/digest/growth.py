@@ -21,6 +21,7 @@ from analysis_mcp.digest.shared import (
     finish_sections,
     key_text,
     list_prints,
+    ordinal_text,
     result_warnings_block,
     span_text,
     unit_of,
@@ -28,17 +29,6 @@ from analysis_mcp.digest.shared import (
 from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 
 _PLAIN = unit_reading(None)
-
-
-def _ordinal(value: float) -> str:
-    """`12th`, `1st`, `22nd`: a rank position as an ordinal."""
-    number = int(value)
-    suffix = (
-        "th"
-        if 10 <= number % 100 <= 20
-        else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")  # codespell:ignore
-    )
-    return f"{number}{suffix}"
 
 
 def _places_text(growth: EntityGrowth) -> str:
@@ -53,7 +43,7 @@ def _places_text(growth: EntityGrowth) -> str:
         if growth.growth_rate > 0
         else "no change"
     )
-    return f"{moved} ({_ordinal(growth.value_start)} to {_ordinal(growth.value_end)})"
+    return f"{moved} ({ordinal_text(growth.value_start)} to {ordinal_text(growth.value_end)})"
 
 
 # What a relative growth states in place of a rate when its start prints as zero, as
@@ -131,8 +121,8 @@ def _one_sentence(
     start, end = window
     if ordinal:
         return (
-            f"The rank went from {_ordinal(growth.value_start)} in {start} to "
-            f"{_ordinal(growth.value_end)} in {end}, {_places_text(growth).split(' (')[0]}."
+            f"The rank went from {ordinal_text(growth.value_start)} in {start} to "
+            f"{ordinal_text(growth.value_end)} in {end}, {_places_text(growth).split(' (')[0]}."
         )
     moved, first, latest = _change_text(growth, change=change, unit=unit)
     went = f"The value went from {first} in {start} to {latest} in {end}"

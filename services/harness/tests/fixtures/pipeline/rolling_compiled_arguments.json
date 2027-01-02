@@ -2,15 +2,13 @@
   "compare-below": {
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -143,15 +141,13 @@
     },
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -172,15 +168,13 @@
   "quotient_of-below": {
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -316,15 +310,13 @@
     },
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -343,15 +335,13 @@
   "share_of-below": {
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -484,15 +474,13 @@
     },
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },
@@ -513,15 +501,13 @@
   "sum_of-below": {
     "debt": {
       "args": {
-        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "without_party_totals": true
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "tool": "get_data"
     },
     "gdp": {
       "args": {
-        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "without_party_totals": true
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "tool": "get_data"
     },

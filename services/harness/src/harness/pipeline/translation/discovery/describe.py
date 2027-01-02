@@ -35,18 +35,18 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
     measures, by `search`'s label; `measure_count` says how many StatVars
     it holds (`harness.plan.search.families.stat_var_count`), "at least" that many when
     the count is a floor; and `varies_by`, present only when the source has
-    open axes, names the slots its StatVars vary along. The description
+    axes its definition leaves open, names them; an axis it binds is left out. The description
     names no StatVar.
     `open_entity_axes`, present only when
     the source leaves an entity axis open, names each one and how many members
     it holds, the population a requirement's `across` covers. `definition` carries
-    whatever `fetch_definitions` has already fetched for this source --
-    `None` until it has, never fetched here.
+    the source's recorded StatVar description (`SelectedSource.definition`).
     """
     open_entity_axes = [
         {"column": axis.column, "members": axis.member_count}
         for axis in source.open_entity_axes or ()
     ]
+    varies_by = [axis.property for axis in source.open_axes if not axis.bound]
     return {
         **({"spec_id": source.spec_id} if selectable else {}),
         "sentence": source.sentence,
@@ -55,7 +55,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
         "has_data": source.has_data,
         "measure": source.measure_label,
         "measure_count": _measure_count(source),
-        **({"varies_by": [axis.property for axis in source.open_axes]} if source.open_axes else {}),
+        **({"varies_by": varies_by} if varies_by else {}),
         "entities": [{"label": e.label, "role": e.role} for e in source.entities],
         **({"open_entity_axes": open_entity_axes} if open_entity_axes else {}),
         "unit": source.unit_label or source.unit_ref,
@@ -175,7 +175,7 @@ def requirement_revision(requirement: DatasetRequirement) -> str:
     """Return the content hash identifying this dataset requirement's own searched content.
 
     Covers exactly what `search_part` sends to `search` -- `measure`,
-    `entities`, `period`, `unit`, the open role `across` asks for
+    `entities`, `period`, `unit` or `search_unit`, the open role `across` asks for
     (`requirement_open_roles`), the `source` the question names and the
     `source_code`, each stated only when there is one -- plus `source_spec_id`,
     the pin `selectable` honours. Never `decision_ids`, `coverage` or `id`, none of
@@ -192,6 +192,8 @@ def requirement_revision(requirement: DatasetRequirement) -> str:
     )
     if open_roles := requirement_open_roles(requirement):
         content["open_roles"] = open_roles
+    if requirement.search_unit is not None:
+        content["search_unit"] = requirement.search_unit.model_dump(mode="json")
     if requirement.source is not None:
         content["source"] = requirement.source
     if requirement.source_ref is not None:

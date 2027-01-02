@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -27,6 +27,7 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
 from harness.agents.host.events import PlannerStarted, StepProgress, StepSettled
+from harness.agents.host.surface import child_executor
 from harness.cards.charts.binding import (
     FrameColumns,
     SeriesCount,
@@ -38,21 +39,20 @@ from harness.cards.charts.binding import (
     series_bound,
 )
 from harness.cards.plan_card.display import decision_option_id
-from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
 from harness.cards.plan_card.sentences import failure_cause
-from harness.cards.records.chips import basis_line
-from harness.cards.records.text import SearchReading
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
+from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.execute import (
     _each_stop,
     _failed_step,
+    _log_stop,
     _planner_refusal,
     _replan_refusal,
-    record_served_scopes,
 )
 from harness.graph.nodes.plan_done import (
     _REST_UNANSWERED,
+    _stopped_steps,
     authored_report,
     frame_unavailable_reason,
     plan_done_node,
@@ -73,7 +73,6 @@ from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import (
     ISSUE_REMEDIES,
     Accepted,
-    EvidenceRecord,
     MethodChoiceNeeded,
     RediscoveryNeeded,
     RefusalKind,
@@ -95,7 +94,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurface,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.pins import PartFault, PartNotResolvedError
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import (
@@ -115,7 +113,7 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.state.held_plan import save_decision_pick
-from harness.plan.state.plan_slots import ASKS_STATE_KEY, WINDOWED_PINS_STATE_KEY, WindowedPin
+from harness.plan.state.plan_slots import ASKS_STATE_KEY, PRICES_MOVED_SLOT
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -139,9 +137,9 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.studio.translate.fatal import failure_detail
 from harness.turn.events import NodeDone, Paused, TurnEvent
 from harness.turn.node import Next
+from harness.turn.price_gate import plan_money
 from harness.turn.slots.frames import frame_id_for, frame_store_ref
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
@@ -149,12 +147,13 @@ from harness.turn.slots.keys import (
     FRAME_PLAN_STEP,
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
+    ORCHESTRATOR_MONEY_SHOWN_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PICK_REPLAN_KEY,
 )
 from harness.turn.slots.searches import UNREADABLE_PLAN_NOTE, UNREADABLE_PLAN_UNPLANNED_NOTE
+from harness.turn.slots.units import with_money
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -167,14 +166,8 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import no_executor
 
 from ..support.agents.planner_host import node_ctx
-from ..support.cards.turn_records import (
-    example_part,
-    served_identity,
-    served_manifest,
-)
 from ..support.graph.graph_runs import (
     PAUSE_KINDS,
-    ManifestSurface,
     PlanTurn,
     output_of,
     plan_runner,
@@ -205,7 +198,7 @@ async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
@@ -268,95 +261,6 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 
 
 # --- execute's served scopes ---------------------------------------------------
-
-
-def test_a_runs_retrieval_keeps_how_it_was_served_on_the_turns_scoped_reading() -> None:
-    """A plan step's retrieval is kept on the reading of its spec_id with
-    scope choices, as a fetch of it would be; a reading without any, and
-    state no retrieval touched, are left as they are."""
-    scoped = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
-    other = SearchReading(text="life", status="definite", spec_id="spec_" + "c" * 32)
-    frame = FrameRef(spec_id=SPEC_A, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="aid",
-                step_id="aid_op",
-                frame_ref=frame,
-                spec_id=SPEC_A,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="CRS",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    surface = ManifestSurface(frame, served_manifest(served_identity(residuals=False)))
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SEARCHES_KEY: [r.model_dump(mode="json") for r in (scoped, other)]
-    }
-    untouched: dict[str, Any] = {ORCHESTRATOR_SEARCHES_KEY: [other.model_dump(mode="json")]}
-
-    record_served_scopes(cast("Any", state), cast("Any", surface), outcome)
-    record_served_scopes(cast("Any", untouched), cast("Any", surface), outcome)
-
-    kept, unchanged = (SearchReading.model_validate(r) for r in state[ORCHESTRATOR_SEARCHES_KEY])
-    assert kept.fetch is not None and kept.fetch.served is not None
-    assert kept.fetch.served.residuals("destination") == frozenset()
-    assert unchanged == other
-    assert untouched == {ORCHESTRATOR_SEARCHES_KEY: [other.model_dump(mode="json")]}
-    assert basis_line(state[ORCHESTRATOR_SEARCHES_KEY], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
-    )
-
-
-def test_a_windowed_copys_retrieval_is_kept_on_the_reading_it_was_copied_from() -> None:
-    """A search over 2024 found the part; the plan reads 2015 to 2024 from
-    its windowed copy. The copy's retrieval is kept on the search's reading,
-    and the plan's source names the reading it was copied from, so the
-    basis line states how the copy's figures were counted."""
-    copy_id = "spec_" + "d" * 32
-    searched = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
-    frame = FrameRef(spec_id=copy_id, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="aid",
-                step_id="aid_op",
-                frame_ref=frame,
-                spec_id=copy_id,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="CRS",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    surface = ManifestSurface(
-        frame, served_manifest(served_identity(residuals=False), spec_id=copy_id)
-    )
-    pin = WindowedPin(spec_id=copy_id, identity={}, windowed_from=SPEC_A)
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SEARCHES_KEY: [searched.model_dump(mode="json")],
-        WINDOWED_PINS_STATE_KEY: [pin.model_dump(mode="json")],
-    }
-
-    record_served_scopes(cast("Any", state), cast("Any", surface), outcome)
-
-    plan = {"sources": [{"spec_id": copy_id, "windowed_from": SPEC_A}]}
-    assert basis_line(state[ORCHESTRATOR_SEARCHES_KEY], specs={}, plans=[plan]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
-    )
 
 
 # --- execute's run: progress relay and cancellation ---------------------------
@@ -812,9 +716,11 @@ _CHANGE_REFUSAL = ToolCallResult(
 )
 
 
-def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurface:
+def _stopping_at_growth_surface(
+    real_schemas: list[ToolSchema], *, computed: dict[str, Any]
+) -> FixtureSurface:
     """get_data and totals (aggregate) succeed; change (growth) always
-    refuses. A run against this surface completes a retrieval and a derived
+    refuses. `computed` is the pair of totals' frame. A run against this surface completes a retrieval and a derived
     step before exhausting the replan budget."""
     named = {schema.name: schema for schema in real_schemas}
     return FixtureSurface(
@@ -824,7 +730,9 @@ def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurfac
                 is_error=False, structured_content=_get_data_manifest(), text="fetched"
             ),
             "aggregate": ToolCallResult(
-                is_error=False, structured_content=_analysis_result(), text="computed"
+                is_error=False,
+                structured_content={**_analysis_result(), **computed},
+                text="computed",
             ),
             "growth": _CHANGE_REFUSAL,
         },
@@ -950,31 +858,43 @@ async def _never_publishes(frame: FrameRef) -> PublishFault:
     ("build_plan", "publisher", "handed"),
     [
         # totals feeds change, the one terminal step.
-        (_planner_plan_with_intermediate_step, scripted_publish_result, False),
+        (_planner_plan_with_intermediate_step, scripted_publish_result, ()),
         # totals is a terminal step of its own, finished beside the failed change.
-        (_planner_plan_with_two_terminal_steps, scripted_publish_result, True),
-        (_planner_plan_with_two_terminal_steps, _never_publishes, False),
+        (_planner_plan_with_two_terminal_steps, scripted_publish_result, ("ops_", "spec_")),
+        # A version 2 dataset needs no publication, since dfo-apis stored it.
+        (_planner_plan_with_two_terminal_steps, _never_publishes, ("spec_",)),
     ],
     ids=["intermediate", "sibling_terminal", "sibling_terminal_unpublished"],
+)
+@pytest.mark.parametrize(
+    "computed",
+    [
+        {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32},
+        {"spec_id": "spec_" + "3" * 32, "content_version": "cv_" + "3" * 32},
+    ],
+    ids=["version-1", "version-2"],
 )
 async def test_a_stopped_plan_hands_back_only_its_published_derived_answers(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
     build_plan: Callable[..., PlannerPlan],
     publisher: ResultPublisher,
-    handed: bool,
+    handed: tuple[str, ...],
+    computed: dict[str, Any],
 ) -> None:
     """change fails past the replan budget, leaving get_data's and totals'
     frames in `completed`. totals' derived frame and digest reach the agent
-    only when totals is a terminal step of its own and its frame is published.
-    The retrieval's digest always does."""
+    only when totals is a terminal step of its own and its frame is published or
+    is a version 2 dataset. `handed` is the id prefixes that reach it. The
+    retrieval's digest always does."""
+    shown = computed["spec_id"].startswith(handed)
     plan = build_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     executor = ScriptedExecutor()
     runner, model = plan_runner(
         pg_engine,
         planner,
-        tool_surface=_stopping_at_growth_surface(real_schemas),
+        tool_surface=_stopping_at_growth_surface(real_schemas, computed=computed),
         executor=executor,
         publisher=publisher,
     )
@@ -987,12 +907,12 @@ async def test_a_stopped_plan_hands_back_only_its_published_derived_answers(
 
     executed = output_of(events, "execute")
     assert executed["failed_step"]["step_id"] == "change"
-    steps = ["get_data", "totals"] if handed else ["get_data"]
-    digests = ["fetched", "computed"] if handed else ["fetched"]
+    steps = ["get_data", "totals"] if shown else ["get_data"]
+    digests = ["fetched", "computed"] if shown else ["fetched"]
     assert [step["step_id"] for step in executed["frame_ref_steps"]] == steps
     assert [step["digest"] for step in executed["step_summaries"]] == digests
     _, body = handed_back(model)
-    assert len(executor.calls) == len(body["frames"]) == int(handed)
+    assert len(executor.calls) == len(body["frames"]) == int(shown)
     assert body["step_summaries"] == digests
 
 
@@ -1944,6 +1864,12 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
                         "plan_revision": "rev_ran",
                         "steps": [_FINAL_RETRIEVAL | {"frame_ref": REF_A, "digest": "fetched"}],
                         "totals": [],
+                        "money": [
+                            {
+                                "part": {"key": "part:us_oda", "spec_id": "spec_us"},
+                                "shown": {"unit": {"currency": "USD", "prices": "current"}},
+                            }
+                        ],
                     }
                 },
             },
@@ -1970,10 +1896,15 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
             "view": {},
             FRAME_PLAN_STEP: _FINAL_RETRIEVAL["step_id"],
             FRAME_PLAN_REVISION: "rev_ran",
+            "years_asked": True,
         }
     }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
     assert frame_store_ref(entry) == REF_A
+    # The money of a kept ask counts as shown once the ask is handed back.
+    kept = state.get(ORCHESTRATOR_KEPT_ASKS_KEY, {}).get("0", {}).get("money", ())
+    shown = ctx.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY, ())
+    assert [each["unit"] for each in shown] == [each["shown"]["unit"] for each in kept]
 
 
 @pytest.mark.parametrize(
@@ -2032,6 +1963,14 @@ async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     assert frames[frame_id_for(_REF_GROWTH)]["change_of"] == frame_id_for(REF_A)
     assert "change_of" not in frames[frame_id_for(REF_A)]
+    # The value's unit is the money the turn showed.
+    money = plan_money(ctx.state, _VALUE_AND_GROWTH, ())
+    assert ctx.state[ORCHESTRATOR_MONEY_SHOWN_KEY] == with_money((), [each.shown for each in money])
+
+    # A run that stopped before its answers showed none.
+    stopped = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
+    await plan_done.run(stopped, {"frame_refs": [], "frame_ref_steps": []})
+    assert not stopped.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY)
 
 
 def test_a_report_names_an_added_sum_by_the_whole_it_sums(
@@ -2061,26 +2000,45 @@ def test_a_report_names_an_added_sum_by_the_whole_it_sums(
     }
 
 
+@pytest.mark.parametrize("edited", [True, False], ids=["edited", "since-the-last-answer"])
 async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    edited: bool,
 ) -> None:
-    """`execute` hands `plan_done` the sentences `_stat_var_totals` writes,
+    """`execute` hands `plan_done` the notes `answer_notes` writes, after what is said of figures
+    in other prices than an edited plan's or the last answer's and of the prices of its shares,
     and `plan_done` gives each to the agent under `totals`."""
+    moved = (
+        "The change to the plan moved the figures from constant 2024 US dollars to current ones."
+    )
     sentence = (
         'By default, the figures for "OECD Creditor Reporting System (CRS)" are the '
         "sum of 74 indicators."
     )
-    monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [sentence])
+    monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [sentence])
+    shares = "The share is calculated in current prices."
+    monkeypatch.setattr(execute_module, "share_prices", lambda *a: (shares,))
+    if not edited:
+        monkeypatch.setattr(execute_module, "moved_prices", lambda *a: (moved,))
     plan = _planner_plan(schemas=real_schemas)
-    planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
+
+    class _Repricing(_Planner):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            if edited:
+                PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved])
+            return await super().__call__(**kwargs)
+
+    planner = _Repricing([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     runner, model = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
     await start_graph(runner)
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
-    assert output_of(events, "execute")["stat_var_totals"] == [sentence]
+    assert output_of(events, "execute")["stat_var_totals"] == [moved, shares, sentence]
     _, body = handed_back(model)
-    assert body["totals"] == [sentence]
+    assert body["totals"] == [moved, shares, sentence]
 
 
 async def test_a_none_tool_surface_refuses_loudly_rather_than_executing_nothing(
@@ -2450,7 +2408,6 @@ async def test_an_over_ceiling_rows_refusal_still_replans(
     assert planner.calls[-1]["refusal"]["code"] == "over_ceiling"
 
 
-_MOVED = (EvidenceIssueCode.STAT_VAR_FAMILY_MOVED, Severity.ERROR)
 _REBOUND = (EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT, Severity.ERROR)
 _UNCONFIRMED = (EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT, Severity.WARNING)
 _SHORT = (EvidenceIssueCode.COVERAGE_GAPS, Severity.ERROR)
@@ -2495,26 +2452,18 @@ def _stop(revision: str, step_id: str, spec: _StopSpec) -> Refused:
 
 
 @pytest.mark.parametrize(
-    ("primary", "also", "closed_on"),
+    ("primary", "also", "closed_on", "wave_remedy"),
     [
-        ((_MOVED,), (), "stat_var_family_moved"),
-        ((_REBOUND,), (), "stat_var_membership_drift"),
-        ((_MOVED, _UNCONFIRMED), (), "stat_var_family_moved"),
-        ((_MOVED, _REBOUND), (), "stat_var_family_moved"),
-        ((_MOVED, _SHORT), (), "stat_var_family_moved"),
-        ((_MOVED,), ((_SHORT,),), "stat_var_family_moved"),
-        (None, ((_SHORT,),), None),
-        (None, ((_MOVED,), None), "stat_var_family_moved"),
+        ((_REBOUND,), (), "stat_var_membership_drift", "user"),
+        ((_REBOUND, _UNCONFIRMED), ((_SHORT,),), "stat_var_membership_drift", "user"),
+        (None, ((_SHORT,),), None, None),
+        (None, (None,), "spec_not_exportable", "replan"),
     ],
     ids=[
-        "family-moved",
         "binding-rebound",
-        "family-moved-beside-a-caveat",
-        "family-grown-past-one-series",
-        "family-moved-and-coverage-short",
-        "family-moved-beside-a-replannable-stop",
+        "binding-rebound-beside-a-replannable-stop",
         "tool-stop-beside-a-replannable-stop",
-        "tool-stop-beside-dead-ends",
+        "tool-stops",
     ],
 )
 async def test_a_wave_of_dead_ends_closes_the_turn(
@@ -2524,18 +2473,14 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
     primary: _StopSpec,
     also: tuple[_StopSpec, ...],
     closed_on: str | None,
+    wave_remedy: str | None,
 ) -> None:
     """A wave whose every stop is a dead end, or whose remedy is the user's,
     closes the turn on the stop that decides its remedy, the first of the
-    most severe, with no replan. An evidence stop is a dead end when the
-    StatVar family's digest moved since Search approved it and that move
-    explains every error, a family grown past the one series approved
-    included: a replan in the same turn approves the digest the turn already
-    holds, so the turn closes on the source-gone sentence, which asks the user
-    to ask again. A tool's `STOP` refusal is another. A moved family is the
-    user's however the rest of its wave fails, and so is a binding that fails
-    the same way for every search. A wave of stops a new plan gets past
-    (`closed_on` None) replans."""
+    most severe, with no replan. A tool's `STOP` refusal is a dead end: a wave
+    of them closes with its own remedy. A binding that fails the same way for
+    every search is the user's however the rest of its wave fails. A wave of
+    stops a new plan gets past (`closed_on` None) replans."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
 
@@ -2557,13 +2502,8 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
         return
     assert _pending_interrupt(events) is None
     failed = output_of(events, "execute")["failed_step"]
-    # Another spec avoids `spec_not_exportable`, and the user has to accept a
-    # moved family, so the family decides the wave wherever it stands.
     assert failed["code"] == closed_on
-    assert failed["wave_remedy"] == "user"
-    if closed_on == "stat_var_family_moved":
-        gone = FAILURE_SENTENCES[FailureClass.SOURCE_GONE]
-        assert failure_detail(failed) == f"{gone.cause}, {gone.advice}."
+    assert failed["wave_remedy"] == wave_remedy
 
 
 @pytest.mark.parametrize(
@@ -2728,6 +2668,33 @@ def test_a_rediscovery_stop_names_the_spec_it_read_whatever_the_origins() -> Non
     payload = _replan_refusal(rediscovery, origins={SPEC_A: SPEC_B})
 
     assert payload["spec_id"] == SPEC_A
+
+
+def test_a_stop_is_logged_by_its_step_and_codes_alone(caplog: pytest.LogCaptureFixture) -> None:
+    issues = tuple(
+        EvidenceIssue(
+            code=code, severity=severity, requirement_id="aid", detail="words of the user"
+        )
+        for code, severity in (
+            (EvidenceIssueCode.SOURCE_DRIFT, Severity.ERROR),
+            (EvidenceIssueCode.COVERAGE_GAPS, Severity.WARNING),
+        )
+    )
+    with caplog.at_level("WARNING", logger="harness.graph.nodes.execute"):
+        _log_stop(
+            Refused(
+                revision="rev1",
+                run_id="run_1",
+                refusal=RefusalKind.REQUIREMENT_UNMET,
+                detail="words of the user",
+                step_id="r1",
+                issues=issues,
+            )
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "execute: run run_1 stopped at step r1 with requirement_unmet, source_drift"
+    ]
 
 
 def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> None:
@@ -3153,6 +3120,20 @@ async def test_a_stop_on_a_copy_names_the_requirement_the_model_wrote(
         ),
     ]
     assert ctx.state[ORCHESTRATOR_UNAVAILABLE_KEY] == unavailable
+
+
+def test_a_step_with_its_own_stop_is_told_by_it_and_not_by_the_step_it_reads(
+    decision: Callable[..., Decision],
+) -> None:
+    plan = _with_a_second_rolling_reader(decision)
+    assert plan.workflow is not None
+    reader = next(step for step in plan.workflow.steps if step.bindings)
+    read = next(iter(reader.bindings.values())).from_step
+    stops = [{"step_id": read, "code": "first"}, {"step_id": reader.id, "code": "second"}]
+
+    told = _stopped_steps(plan, stops)
+
+    assert [told[step].stop["code"] for step in (read, reader.id)] == ["first", "second"]
 
 
 async def test_each_failed_ask_is_told_its_own_stop(decision: Callable[..., Decision]) -> None:

@@ -10,9 +10,11 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from typing import Any, Final
 
+from common.mcp.search_gap import Gap
 from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.agents.planner.translate.repairs import (
     left_out_ambiguous,
     not_compiled,
@@ -41,7 +43,6 @@ from harness.pipeline.translation.discovery.definitions import (
     ResolveEntities,
     apply_definitions,
     fetch_code_paths,
-    fetch_definitions,
     graph_describe,
     graph_resolve,
     resolve_entity_refs,
@@ -66,6 +67,7 @@ from harness.pipeline.translation.referral import (
     Referral,
     ReferralKind,
     StalePin,
+    UnitRefused,
     WithheldSource,
     load_referral,
     save_referral,
@@ -77,9 +79,9 @@ from harness.plan.model.requirements import (
     members_beneath,
     members_named,
 )
-from harness.plan.model.text import Restatement
+from harness.plan.model.text import Restatement, authored_words
 from harness.plan.state.held_plan import save_plan
-from harness.plan.state.plan_slots import discovery_time_left
+from harness.plan.state.plan_slots import PRICES_MOVED_SLOT, discovery_time_left
 from harness.plan.state.slot import SessionState, Slot, valid_entries
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import EntityKey, LeftOut
@@ -277,13 +279,13 @@ def build_translator_core(
 
         A workflow with a rolling step has its newest years read as its run
         reads them (`harness.pipeline.execution.entry.read_anchors`), over its own
-        retrievals, before the user approves anything, within the time the planner
+        steps up to the ones that count them, before the user approves anything, within the time the planner
         entry has left (`harness.plan.state.plan_slots.discovery_time_left`). Every group on
         or after the year its rolling years state keeps them, and so does
         every group when the read runs out of time, and a group whose read
         meets a method choice or a source to discover again, since the run
         meets those as it does any plan and refuses a newest year before the
-        stated one (`harness.pipeline.execution.run.Run._check_anchor_held`). Otherwise the
+        stated one (`harness.pipeline.execution.run.Run._behind_plan`). Otherwise the
         restated plan and translation (`restated_to_the_data`) are compiled
         again. A read that stops otherwise answers `run_would_stop`, and a
         restatement a plan rule refuses, or one that does not compile,
@@ -364,28 +366,8 @@ def build_translator_core(
                 across=across,
             )
 
-        # The log read that decides what to describe takes `discovery_lock`,
-        # the same discipline `discover_source`'s own body follows; the
-        # `describe` round trip `fetch_definitions` runs does not, so the
-        # lock is released for it and re-taken only to apply what it found.
         async with discovery_lock(state):
             log = load_log(state)
-            discovered = settled(log)
-            definite_ids = log.definite_source_ids(requirement_keys=requirement_keys, pinned=pinned)
-            definite_sources = {
-                requirement_id: source
-                for requirement_id, source in discovered.items()
-                if requirement_id in definite_ids
-            }
-        if definite_sources:
-            pairs = await fetch_definitions(
-                surface,
-                log,
-                revision=plan_revision(plan),
-                requirement_keys=requirement_keys,
-                sources=definite_sources,
-            )
-            log = await apply_definitions(state, pairs)
             discovered = settled(log)
         datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
         resolved = await resolve_entity_refs(
@@ -469,8 +451,11 @@ def build_translator_core(
                 )
 
             result = compiled(plan, translation)
+            # The state holds the plan unpriced, so what is told of the priced one names a
+            # share's copies by the requirements they copy.
+            of_share = {copy.copy_id: copy.origin_id for copy in plan.share_copies}
             if result.workflow is None:
-                return not_compiled(result, translation, state)
+                return authored_words(not_compiled(result, translation, state), of_share)
             stated = await stated_from_the_data(
                 plan,
                 translation,
@@ -479,7 +464,7 @@ def build_translator_core(
                 state=state,
             )
             if isinstance(stated, dict):
-                return stated
+                return authored_words(stated, of_share)
             # Nothing awaits between this comparison and the record.
             if not (moved := priced.moved(state)):
                 break
@@ -499,6 +484,8 @@ def build_translator_core(
 
         plan = plan.with_translation(translation=translation, workflow=result.workflow)
         priced.keep(state, plan)
+        if apart := prices_not_as_asked(state, plan):
+            PRICES_MOVED_SLOT.write(state, [*PRICES_MOVED_SLOT.read(state), *apart])
         save_plan(state, plan)
         return ok(
             **_restated_answer(restated),
@@ -530,6 +517,8 @@ def build_translator_core(
         source_mismatch: bool = False,
         stop_code: str | None = None,
         partners: Sequence[str] = (),
+        unreconciled: str | None = None,
+        unit_refused: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
         """Save a referral of the draft back to the planner and answer with it.
 
@@ -579,12 +568,14 @@ def build_translator_core(
         withheld: tuple[WithheldSource, ...] = ()
         scope_repair: str | None = None
         no_data_reason: str | None = None
+        gap: Gap | None = None
         if kind in MAY_CARRY_CANDIDATES and requirement_id is not None and requirement is not None:
             key = requirement_revision(requirement)
             log = load_log(state)
             if kind is ReferralKind.NO_DATA:
                 candidates = log.nearest_for(key, requirement_id)
                 no_data_reason = log.no_data_reason(key, requirement_id)
+                gap = log.no_data_gap(key, requirement_id)
             elif kind is ReferralKind.PINNED_SOURCE_NOT_FOUND:
                 candidates, withheld, scope_repair = log.scope_kept(
                     plan, requirement, log.pinnable_for(key, requirement_id)
@@ -651,6 +642,7 @@ def build_translator_core(
                 ambiguous_sources=ambiguous_sources,
                 ambiguous_entities=ambiguous_entities,
                 no_data_reason=no_data_reason,
+                gap=gap,
                 constraint=constraint,
                 repair=REPAIR_OF.get(kind) or repair or scope_repair,
                 reference=(
@@ -666,6 +658,10 @@ def build_translator_core(
                 stale_pins=stale_pins,
                 withheld=withheld,
                 partners=tuple(partners),
+                unreconciled=unreconciled,
+                unit_refused=(
+                    UnitRefused.model_validate(unit_refused) if unit_refused is not None else None
+                ),
             )
         except ValidationError as exc:
             return problem(

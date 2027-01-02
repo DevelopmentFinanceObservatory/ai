@@ -63,7 +63,7 @@
           "level": 0
         },
         "stat_vars": "separate",
-        "source_spec_id": "spec_639066eae7326cde2740c4e568c90dfa"
+        "source_spec_id": "spec_dbf53477d655ebe3b82aad9785b2a154"
       },
       {
         "kind": "rank",
@@ -116,7 +116,7 @@
               "level": 0
             },
             "stat_vars": "separate",
-            "source_spec_id": "spec_639066eae7326cde2740c4e568c90dfa"
+            "source_spec_id": "spec_dbf53477d655ebe3b82aad9785b2a154"
           },
           {
             "kind": "aggregate",

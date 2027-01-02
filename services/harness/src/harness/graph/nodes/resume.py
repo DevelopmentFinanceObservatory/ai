@@ -58,6 +58,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from harness.agents.host.events import GraphEvent
+from harness.agents.planner.translate.asked_prices import share_prices
 from harness.cards.plan_card.display import change_inputs
 from harness.cards.plan_card.populations import left_out_clauses, share_wholes
 from harness.graph.answer import (
@@ -89,6 +90,8 @@ from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.executor import Executor
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import moved_prices, plan_money
+from harness.turn.slots.units import keep_shown_defaults, show_money
 
 logger = logging.getLogger(__name__)
 
@@ -241,12 +244,20 @@ def run_resumer(
         await link_accepted_run(
             surface, outcome, workflow=submission.workflow, ledger=run_ledger, plan=plan
         )
+        # The turn that ran the plan left no word of prices that changed, so they are compared
+        # with the money shown last.
+        money = plan_money(ctx.state, plan, ()) if plan is not None else []
+        moved = moved_prices(ctx.state, money)
+        if plan is not None:
+            moved = (*moved, *share_prices(ctx.state, plan))
+        show_money(ctx.state, money)
+        keep_shown_defaults(ctx.state, money)
         hand_back = HandBack(
             executor,
             summaries=[
                 StepSummary.of_record(step) for step in presentable_steps(outcome) if step.digest
             ],
-            totals=answer_notes(surface, outcome, plan=plan) if plan is not None else [],
+            totals=[*moved, *answer_notes(surface, outcome, plan=plan)] if plan is not None else [],
         )
         tools = {record.step_id: record.tool.name for record in outcome.steps}
         wholes = share_wholes(plan) if plan is not None else {}

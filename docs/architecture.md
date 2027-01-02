@@ -146,8 +146,8 @@ compiler and `execute` node through `harness.pipeline.surface.parent.ParentSurfa
 and `harness.studio.clients.resolver.McpResolver` and `harness.studio.clients.executor.McpExecutor` (search, fetch,
 early mint, card writes), under the vouched argument profile, with each
 tool's deadline, the caller, turn and `_meta` (`harness.pipeline.surface.parent.call_child`).
-Live refresh's analysis verbs run through the same surface as Studio's. This
-traffic never transits the public website's proxy. The three servers have no
+This traffic
+never transits the public website's proxy. The three servers have no
 path of their own: outside MCP clients reach them only through the combined
 server at `/mcp/`, and `/mcp/presentation` serves presentation-mcp's theme
 stylesheet alone.
@@ -172,11 +172,11 @@ return value.
 `structuredContent` to decide an outcome and return the workflow's own
 `frame_refs` and one-line `summary`, or a typed `refusal` merging the
 refusal's `code`, `retry_mode` and `fix` into the workflow's grammar. A
-successful `search` puts its upstream envelope in the result's `_meta`
-(`data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`) and a small answer in
-`structuredContent`; the harness reads the envelope from `_meta`.
-`harness.pipeline.translation.discovery.discover_source` reads a `search` envelope
-through `harness.plan.search.envelope.outcome_from_envelope` and answers with
+successful `search` puts dfo-apis' `/v2` answer in the result's `_meta`
+(`common.mcp.meta_keys.SEARCH_ANSWER_META_KEY`) and a small answer in
+`structuredContent`; the harness reads the answer from `_meta`.
+`harness.pipeline.translation.discovery.discover_source` reads a `search` answer
+through `harness.plan.search.answer.outcome_from_answer` and answers with
 `compact_source`'s own field set, and keeps one `definition` string per
 source out of a `describe` answer. `harness.pipeline.execution.run` keeps each server's digest
 text as its step's `StepRecord.digest`, which the workflow's `plan_done`
@@ -247,10 +247,10 @@ Every studio stream calls `common.telemetry.tracing.flush_telemetry` after its s
 
 A tool result has three places for information: `content`, `structuredContent` and `_meta`. The services return all three to the harness, which reads their envelopes in process. The public server at `/mcp/` answers outside clients with model text and host `_meta` only (`harness.public_mcp.server.middleware.shape_result`).
 
-- `content` is the text a model reads. `search` renders its digest again there from the envelope in `_meta`. `get_data` and `export_data` print the frame they name through `common.mcp.frame_line` (`Frame: spec_id=..., content_version=...`), and a `get_data` result and each frame a `run_steps` call returns end with a `Next:` line.
+- `content` is the text a model reads. `search` renders its digest again there from the envelope in `_meta`. `get_data` and `download_data` print the frame they name through `common.mcp.frame_line` (`Frame: spec_id=..., content_version=...`), and a `get_data` result and each frame a `run_steps` call returns end with a `Next:` line.
 - `structuredContent` is stripped from every public result and `outputSchema` from `tools/list`. A `chart` success keeps it only while `presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT` allows it, and the flag is off.
 - `_meta` passes as an allow-list. `common.mcp.meta_keys` declares every key with its audience (`harness`, `host` or `request`), and the public server keeps the keys whose audience is host (`HOST_KEYS`). It drops every other key. A key no one declared is dropped and logged once per process.
-- A refusal is an error result with no `structuredContent`. Its `content` is the message, which names the call to send next and states each id or value the fix carries in words. Its envelope (`code`, `retry_mode`, `fix`, and `retry_after_s` or `upstream_code` when set) sits in `_meta` under `REFUSAL_META_KEY`.
+- A refusal is an error result with no `structuredContent`. Its `content` is the message, which names the call to send next and states each id or value the fix carries in words. Its envelope (`code`, `retry_mode`, `fix`, and `retry_after_s` or `upstream_code` when set) sits in `_meta` under `REFUSAL_META_KEY`. Its `code` is one the code registry maps to `mcp.tools` (`harness.public_mcp.codes.PublicCode`). A child's code whose definition does not hold for a caller of a tool is replaced (`harness.public_mcp.ops.refusals.sent_code`) and kept as `upstream_code`.
 
 The host keys include:
 
@@ -258,7 +258,7 @@ The host keys include:
 - `dfo/steps` (`STEPS_META_KEY`), which lists each step of a `run_steps` call as `{id, op, state, code, expansion, handle}`. The answer's `content` prints the whole digest of every step no other step reads.
 - `org.one.dfo/view_shell` and `org.one.dfo/view_state` (`VIEW_SHELL_META_KEY`, `VIEW_STATE_META_KEY`), the layout and the bound values of an MCP App view, which the renderer page merges into the view's state.
 
-The harness keys never reach an outside client. `org.one.dfo/search_envelope` (`SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
+The harness keys never reach an outside client. `org.one.dfo/search_answer` (`SEARCH_ANSWER_META_KEY`) holds dfo-apis' `/v2` answer from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
 
 Every figure in model text prints through `common.reading.figures`: `printed` and `printed_operands` format a value with its unit, and `difference`, `total`, `relative_change`, `annual_rate` and `share` derive a figure from printed operands, so the text and the amount behind it agree. A share below 100% that would round to 100% widens until it reads below it, and a rank digest leaves out a share of a part below its whole that still reads 100%. A rank digest prints its kept total from the exact sum beside the ranked total, the two widened until they differ, so the kept total need not equal the sum of the printed ranks above it.
 

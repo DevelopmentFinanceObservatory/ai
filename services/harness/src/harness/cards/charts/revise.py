@@ -43,8 +43,8 @@ class Edit:
 
     `select`, `window` and `order` each say one of three things: None, not named, so
     the stored one stays; `CLEARED`, cleared (every series, no window, no order stated, so
-    a ranked frame orders the chart); or a value, which replaces the stored one whole. An
-    `order` of `UNORDERED` asks for the members in no order. `type` is a type other than the
+    a ranked frame orders the chart); or a
+    value, which replaces the stored one whole. `type` is a type other than the
     stored one, None for the stored one. `new_frame` says the chart is drawn on
     another frame than the stored one. Either makes the revise a create
     (`revised_request`).
@@ -130,7 +130,11 @@ def stored_order(stored: Mapping[str, Any], *, chosen: ChosenOrder | None = None
     if direction not in ("ascending", "descending"):
         return None
     period = order.get("period")
-    return Order(direction, None if period is None else str(period), chosen=direction == chosen)
+    return Order(
+        direction,
+        None if period is None else str(period),
+        chosen=direction == chosen,
+    )
 
 
 # The change a headline built new states unless its request names one: the percent
@@ -260,8 +264,8 @@ def revised_change(
     return {key: value for key, value in change.items() if key != "basis"}
 
 
-# The order DFO gives a bar chart no order is stated for: largest first, where its
-# frame's plan holds no one ranking to follow (`ChartRequest.stated_direction`).
+# The order DFO gives a bar chart no order is stated for: largest first, where the plan
+# behind its frame holds no one ranking to follow (`ChartRequest.stated_direction`).
 BAR_ORDER = Order("descending", chosen=False)
 
 
@@ -273,10 +277,9 @@ def members_order(
     alike (by value at the platform's own period, or by label), so it stays (None, not
     named). One that ranks at a period ranked the old members there, and none stored
     is none chosen. An order the user chose (`chosen`, as `stored_order` takes it) keeps
-    its direction and drops that period; any other takes the order DFO gives a create of
-    the members: largest first on a bar chart, none on any other. Studio's Edit Card and
-    `/mcp`'s `chart` both name it (`harness.studio.edit`,
-    `harness.public_mcp.tools.chart`)."""
+    its direction and drops that period; any other takes the order a create of the members
+    takes: largest first on a bar chart, none on any other. Studio's Edit Card names it
+    (`harness.studio.edit`)."""
     order = stored.get("order")
     if isinstance(order, Mapping) and order.get("period") is None:
         return None
@@ -429,9 +432,9 @@ def revised_request(
     frame are the stored ones and no `compare` is named without a `show`; otherwise it
     drops, and the platform ranks at its own period. A new type keeps it, since the
     series ranked and the period labels they hold are the same. A period the edit
-    names afresh stands; one equal to the stored period counts as stored. `chosen` is the
-    order the card's user chose (`stored_order`).
+    names afresh stands; one equal to the stored period counts as stored.
 
+    `chosen` is the order the card's user chose (`stored_order`).
     `change` is None: each surface sets a headline's change from its own recipe.
 
     Raises:

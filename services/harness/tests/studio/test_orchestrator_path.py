@@ -8,7 +8,6 @@ scripted Gemini client, on Postgres (`testkit.harness.turn_driver.TurnDriver`).
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 from collections.abc import Callable
@@ -19,12 +18,10 @@ import pytest
 from common.materialisation.frame_ref import FrameRef
 from google.genai import types
 from harness.agents.host.events import AgentStatus
-from harness.agents.planner.call import CallSession
 from harness.agents.planner.entry_ends import PlannerAdapterError
-from harness.agents.planner.session import SessionCall
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.plan_card import steps
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, YEARS_APART
 from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.plan_done import _DROPPED, _REST_UNANSWERED, _refusal_step
@@ -41,6 +38,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_SLOT,
     ASKS_STATE_KEY,
+    PRICES_MOVED_SLOT,
 )
 from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
@@ -52,7 +50,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
@@ -250,193 +247,6 @@ def _answers(**answers: dict[str, Any]) -> dict[str, Any]:
     return {"answers": answers}
 
 
-# Search's answer to "Bilateral plus imputed multilateral aid from France to
-# Kenya": gross disbursements in current prices, offering net disbursements.
-_FRANCE_KENYA = json.loads(
-    (
-        Path(__file__).parents[3]
-        / "data-mcp"
-        / "tests"
-        / "fixtures"
-        / "definitions"
-        / "resolve_aid_france_kenya.json"
-    ).read_text()
-)["parts"][0]["spec"]
-_FK_GROSS = _FRANCE_KENYA["spec_id"]
-_FK_NET = "spec_c67524ce5da3bfd4d94994a76c560b28"
-_FK_CONSTANT = "spec_" + "e" * 32
-
-
-def _priced(alternative: dict[str, Any], qualifier: str) -> dict[str, Any]:
-    """`alternative` with its measure in `qualifier` prices."""
-    priced = copy.deepcopy(alternative)
-    priced["definition"]["identity"]["shape"]["measurement_qualifier"] = qualifier
-    for value in priced["measure_axis_values"]:
-        if value["axis"] == "measurementQualifier":
-            value["value"] = {"ref": qualifier, "label": qualifier}
-    return priced
-
-
-def _france_kenya_with_constant_prices(*, net_qualifier: str) -> dict[str, Any]:
-    """The France to Kenya block offering, besides net disbursements in
-    `net_qualifier` prices, the gross count in constant prices as dfo-apis
-    lists it: axis "unit", labelled by its prices."""
-    block = copy.deepcopy(_FRANCE_KENYA)
-    resolved = block["resolved"]
-    (net,) = resolved["alternative_measures"]
-    gross = {
-        "definition": copy.deepcopy(block["definition"]),
-        "measure_axis_values": resolved["measure_axis_values"],
-    }
-    constant = _priced(gross, "RealValue")
-    constant["definition"]["spec_id"] = _FK_CONSTANT
-    resolved["alternative_measures"] = [
-        _priced(net, net_qualifier),
-        {**constant, "label": "constant prices", "axis": "unit"},
-    ]
-    return block
-
-
-_COUNT_AND_PRICES = [
-    {
-        "question": "How should aid be counted?",
-        "options": [
-            {"label": "Gross disbursements", "spec_id": _FK_GROSS},
-            {"label": "Net disbursements", "spec_id": _FK_NET},
-        ],
-    },
-    {
-        "question": "In which prices?",
-        "options": [
-            {"label": "Current US dollars"},
-            {"label": "Constant US dollars", "spec_id": _FK_CONSTANT},
-        ],
-    },
-]
-_NET_LINE = f"1. How should aid be counted? The user chose: Net disbursements ({_FK_NET})"
-_CONSTANT_LINE = f"2. In which prices? The user chose: Constant US dollars ({_FK_CONSTANT})"
-
-
-@pytest.mark.parametrize(
-    ("net_qualifier", "answer", "expected", "elected"),
-    [
-        (
-            "RealValue",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                _NET_LINE,
-                _CONSTANT_LINE,
-                "Together the answers ask for net disbursements in constant prices. Fetch "
-                f"{_FK_NET}, which this search listed with both.",
-            ],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                _NET_LINE,
-                _CONSTANT_LINE,
-                "Together the answers ask for net disbursements in constant prices, which this "
-                "search did not list. Search once for that reading.",
-            ],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET}, q2={"kind": "option", "spec_id": "o1"}
-            ),
-            [_NET_LINE, "2. In which prices? The user chose: Current US dollars"],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(q1={"kind": "skipped"}, q2={"kind": "option", "spec_id": _FK_CONSTANT}),
-            [
-                "1. How should aid be counted? The user left this to you. Go on with Gross "
-                "disbursements.",
-                _CONSTANT_LINE,
-            ],
-            set(),
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_GROSS},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                f"1. How should aid be counted? The user chose: Gross disbursements ({_FK_GROSS})",
-                _CONSTANT_LINE,
-                "Together the answers ask for gross disbursements in constant prices. Fetch "
-                f"{_FK_CONSTANT}, which this search listed with both.",
-            ],
-            {_FK_GROSS, _FK_CONSTANT},
-        ),
-        (
-            "RealValue",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET}, q2={"kind": "option", "spec_id": "o1"}
-            ),
-            [
-                _NET_LINE,
-                "2. In which prices? The user chose: Current US dollars",
-                "This search listed net disbursements only in constant prices. For other "
-                "prices, search once for that reading.",
-            ],
-            {_FK_NET},
-        ),
-    ],
-    ids=[
-        "both_resolved",
-        "both_unlisted",
-        "only_count",
-        "only_prices",
-        "elected_picked",
-        "count_only_in_other_prices",
-    ],
-)
-async def test_a_count_and_prices_picked_together_name_the_one_reading_with_both(
-    pg_engine: AsyncEngine,
-    net_qualifier: str,
-    answer: dict[str, Any],
-    expected: list[str],
-    elected: set[str],
-):
-    """A count picked in one answer, search's own reading included, and
-    other prices in another, both of one search result, name the listed
-    reading measuring both, or ask for one search when none is listed. A
-    count listed only at the other price basis is said to be. Any other pair
-    reads answer by answer."""
-    block = _france_kenya_with_constant_prices(net_qualifier=net_qualifier)
-    runner, model = orchestrator_runner(
-        pg_engine, call("ask_user", questions=_COUNT_AND_PRICES), text_part("Done.")
-    )
-    await open_session(runner, **{ORCHESTRATOR_SPECS_KEY: {_FK_GROSS: block}})
-    single_pause(await run_turn(runner, "Aid from France to Kenya?"))
-
-    events = await answer_turn(runner, answer)
-
-    assert not [e for e in events if isinstance(e, TurnFailed)]
-    assert "\n".join(["You asked the user:", *expected, _SETTLED]) in request_text(
-        model.requests[-1]
-    )
-    assert runner.driver is not None and runner.last is not None
-    records = await runner.driver.records(runner.last.cursor)
-    specs = await runner.driver.turns.specs(runner.last.cursor)
-    state = {**turn_state(runner), ORCHESTRATOR_SPECS_KEY: specs}
-    session = SessionCall(records=records, state=state, call_id=None)
-    chosen = CallSession(session).elected_spec_ids()
-    assert {spec_id for spec_id in chosen if spec_id.startswith("spec_")} == elected
-
-
 async def test_a_planner_that_refuses_hands_back_and_the_agent_keeps_the_question(
     pg_engine: AsyncEngine,
 ):
@@ -510,19 +320,33 @@ async def test_a_failed_plan_gives_the_plan_call_back_once(pg_engine: AsyncEngin
     assert len(third) == 1 and "limit" in third[0]["error"]
 
 
-@pytest.mark.parametrize("final", [False, True])
-async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
-    pg_engine: AsyncEngine, final: bool
+@pytest.mark.parametrize(
+    ("final", "code", "offered"),
+    [
+        (False, None, "A brief that avoids the problem may be planned once more."),
+        # Not final only where a search ran out of time.
+        (False, "nothing_to_plan", "The same brief may be planned once more."),
+        (True, "nothing_to_plan", None),
+    ],
+    ids=["avoidable", "search-timed-out", "final"],
+)
+async def test_only_a_refusal_another_plan_could_get_past_offers_one(
+    pg_engine: AsyncEngine, final: bool, code: str | None, offered: str | None
 ):
     """A final refusal (an internal or repeated failure, or a question declined
     whole) fails the same way for any brief, so the plan call is not given back
-    and the hand-back does not offer one. Either says what each ask came to, in
-    the ask's own words, when the planner says it."""
+    and the hand-back does not offer one. Either names the code the planner's
+    last draft was refused on and says what each ask came to, in the ask's own words."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's aid as a share of GDP", asks=["Kenya's aid as a share of GDP"]),
         text_part("Could not be calculated."),
-        planner=RefusingPlanner(final=final, asks_planned=[{"number": 0, "code": "unknown_spec"}]),
+        planner=RefusingPlanner(
+            final=final,
+            last_refusal="unknown_spec",
+            code=code,
+            asks_planned=[{"number": 0, "code": "unknown_spec"}],
+        ),
     )
     await open_session(runner)
 
@@ -531,10 +355,63 @@ async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
     state = turn_state(runner)
     calls = state[ORCHESTRATOR_CALLS_KEY]
     assert bool(calls.get("plan_given_back")) is not final
-    assert ("planned once more" in request_text(model.requests[-1])) is not final
-    assert _the_hand_back(model.requests[-1], "plan")["asks_planned"] == [
+    read = request_text(model.requests[-1])
+    assert ("planned once more" in read) is not final
+    assert offered is None or offered in read
+    handed = _the_hand_back(model.requests[-1], "plan")
+    assert handed["last_refusal"] == "unknown_spec"
+    assert handed["asks_planned"] == [
         {"ask": "Kenya's aid as a share of GDP", "code": "unknown_spec"}
     ]
+
+
+@pytest.mark.parametrize(
+    ("last", "judged"),
+    [("ask_role_dropped", False), ("requirement_unmeetable", True)],
+    ids=["the-drafts-form", "the-data"],
+)
+async def test_a_refusal_of_the_drafts_form_judges_no_figure(
+    pg_engine: AsyncEngine, last: str, judged: bool
+):
+    """The hand-back says no plan was made and why. Only where the draft's own form was
+    refused does it add that the figures were not judged."""
+    ask = "Health aid less education aid to Kenya"
+    runner, model = orchestrator_runner(
+        pg_engine,
+        call("plan", brief=ask, asks=[ask]),
+        text_part("Here are the two."),
+        planner=RefusingPlanner(last_refusal=last, code="plan_not_ready"),
+    )
+    await open_session(runner)
+
+    await run_turn(runner, f"{ask}?")
+
+    read = request_text(model.requests[-1])
+    assert "No plan was made" in read
+    assert ("says nothing about whether the figures can be compared" in read) is not judged
+
+
+async def test_a_planner_out_of_drafts_with_a_reason_hands_it_back_to_be_told(
+    pg_engine: AsyncEngine,
+):
+    """The reason the calculation asked for is refused stands in place of the last draft's
+    fault, which says nothing of what the user asked."""
+    ask = "Aid of the last five years as a share of all aid since 2000"
+    runner, model = orchestrator_runner(
+        pg_engine,
+        call("plan", brief=ask, asks=[ask]),
+        text_part("Here are the two."),
+        planner=RefusingPlanner(
+            last_refusal="ask_role_dropped", code="plan_not_ready", because=YEARS_APART
+        ),
+    )
+    await open_session(runner)
+
+    await run_turn(runner, f"{ask}?")
+
+    read = request_text(model.requests[-1])
+    assert "Give the user that reason" in read
+    assert "says nothing about whether the figures can be compared" not in read
 
 
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):
@@ -1213,7 +1090,6 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
     assert f"({SCRIPTED_SPEC}, sum)" in after_plan
     assert "Wide_StatVar_" not in after_plan
     state = turn_state(runner)
-    assert state[ORCHESTRATOR_READINGS_KEY] == {SCRIPTED_SPEC: "sum"}
     (stored,) = state[ORCHESTRATOR_PLAN_RECORDS_KEY]
     record = PlanRecord.model_validate(stored)
     assert record.revision == revision
@@ -1562,23 +1438,38 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
+    """The first ask names euros, which the plan does not serve, so it comes back as the card
+    of the plan that computed it showed it, by its step."""
+    shown = "Fetch life expectancy at birth for Kenya"
+    moved = "The change to the plan moved the figures to current US dollars."
+
+    class _Repricing(_RefusingReplanner):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            found = await super().__call__(**kwargs)
+            PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved] if "plan" in found else [])
+            if "plan" in found:
+                found["plan"]["asks"][0] = f"{_TWO_ASKS[0]}, in euros"
+            return found
+
     model, planner = await _approved_two_asks(
-        pg_engine, _EmptyAggregateSurface(), _RefusingReplanner(declined)
+        pg_engine, _EmptyAggregateSurface(), _Repricing(declined)
     )
 
     text, body = handed_back(model)
     (series,) = (frame["frame"] for frame in body["frames"])
     not_computed, charted = _first_ask(declined)
+    assert body["totals"] == [moved]
     assert planner.refusals[-1] is not None
     assert body["asks"] == [
         {
-            "ask": _TWO_ASKS[0],
+            "ask": shown,
             "answered_by": [{"step": "retrieve", "status": "data", "frame": series}],
             **not_computed,
             "earlier_plan": True,
         }
     ]
     assert "The planner could not make a plan: no plan avoids the empty mean" in text
+    charted = charted.replace(_TWO_ASKS[0], shown)
     assert f"can be charted: {charted}." in text
     assert _REST_UNANSWERED in text
     assert _refusal_step() not in text

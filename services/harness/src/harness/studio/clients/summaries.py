@@ -6,15 +6,20 @@ import dataclasses
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.derive import derivation_of
+from common.apis.errors import ApisCallError
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.apis.held_back import held_back_of
+from common.apis.versions import VersionUnread, read_version
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RefusalEnvelope, refusal_code
-from common.mcp.warning_audience import ONE_YEAR_MEMBERS, warning_key
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -22,9 +27,11 @@ from common.reading.held_note import (
     reaches,
 )
 from common.reading.periods import period_year
+from common.service.call_limit import CallDeadline, current_call_deadline
+from data_mcp.upstream.holder import get_client as data_client
 
-from harness.cards.frames.derived import derived_warnings
-from harness.cards.frames.provenance import Lineage, data_artifact
+from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
+from harness.cards.frames.readers import derived_warnings
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_SERVICE,
@@ -33,6 +40,7 @@ from harness.pipeline.contracts import (
     float_or_none,
     harness_refusal,
 )
+from harness.pipeline.surface.retrieved import held_coverage, parse_retrieved
 from harness.studio.clients.resolver import (
     LICENCE_NOT_STATED,
     UNKNOWN_SOURCE,
@@ -42,7 +50,7 @@ from harness.studio.clients.resolver import (
 from harness.wire.frames import log_unreadable_card, stored_card_fault
 
 logger = logging.getLogger(__name__)
-# The `spec_id` prefix of a frame an analysis verb computed.
+# The `spec_id` prefix of a frame dfo-apis' version 1 analysis runner computed.
 _DERIVED_PREFIX = "ops_"
 
 
@@ -295,19 +303,24 @@ def _first_line(text: str, *, limit: int = 160) -> str | None:
     return line if len(line) <= limit else line[: limit - 1] + "\u2026"
 
 
-def manifest_summary(manifest: dict[str, Any]) -> str | None:
+def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
     """A one-line human result for the Activity feed ("64 observations,
-    1960\u20132023 \u00b7 WorldDevelopmentIndicators"), read off the wire
-    manifest's coverage, series count and citation, with no model involved."""
-    coverage = manifest.get("coverage") or {}
-    window = coverage.get("window") or {}
-    start, end = window.get("start_year"), window.get("end_year")
-    citation = manifest.get("citation")
-    citation_text = citation.get("text") if isinstance(citation, dict) else citation
-    series_count = manifest.get("series_count")
+    1960\u20132023 \u00b7 World Development Indicators"), read off the version a
+    `get_data` result read: its coverage's rows and years, its cited sources
+    (`Retrieved.citation_text`) and its series count, with no model involved. `None`
+    for a version that states none of them.
+
+    Raises:
+        RetrievedError: If `structured_content` is not a version result.
+    """
+    retrieved = parse_retrieved(structured_content)
+    coverage = retrieved.version.coverage
+    start, end = coverage.start, coverage.end
+    citation_text = retrieved.citation_text
+    series_count = retrieved.version.series_total
 
     extent = []
-    if rows := coverage.get("rows"):
+    if rows := coverage.rows:
         extent.append(f"{rows} observations")
     if start is not None and end is not None:
         extent.append(str(start) if start == end else f"{start}\u2013{end}")
@@ -421,12 +434,6 @@ def _endpoint_periods(component: dict[str, Any]) -> dict[str, dict[str, str]]:
     return periods
 
 
-def manifest_stat_vars(manifest: dict[str, Any] | None) -> list[str]:
-    """The distinct StatVar refs the manifest resolved (manifests may repeat one)."""
-    entries = ((manifest or {}).get("trace") or {}).get("resolved_stat_vars") or []
-    return list(dict.fromkeys(str(entry["ref"]) for entry in entries if entry.get("ref")))
-
-
 def _platform_source(platform_facts: dict[str, Any]) -> str | None:
     for entry in platform_facts.get("series") or []:
         source = (entry.get("coordinates") or {}).get("provenance")
@@ -452,20 +459,21 @@ def envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
 
 
 def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The partial and projected runs the manifests of `lineage` state that
+    """The partial and projected runs the versions of `lineage` state that
     the card reaches, as wire `HeldPeriod` dicts.
 
-    Each retrieval's runs are read from its own manifest
-    (`common.reading.held_note.held_runs`), so a projected run ends where that
-    retrieval's frame ends it. A run the card does not reach
+    Each retrieval's runs are read from its own version's coverage
+    (`harness.pipeline.surface.retrieved.held_coverage`,
+    `common.reading.held_note.held_runs`), so a served run ends where that
+    version's years end. A run the card does not reach
     (`common.reading.held_note.reaches`, against `drawn`, the window the card draws
     as `{start, end}` period labels) is dropped, and a drawn (`served`) run
     is cut to the years of `drawn`. A card stating no window end reads the
-    span of its manifests' windows instead (`common.reading.held_note.drawn_window`).
+    span of its versions' years instead (`common.reading.held_note.drawn_window`).
     The reply reads the runs the turn's card entry keeps, each from its own
     first year (`harness.turn.conversation.digest.card_runs`).
     """
-    manifests = [member.manifest for member in lineage]
+    manifests = [{"coverage": held_coverage(member.manifest)} for member in lineage]
     drawn = drawn_window(drawn, manifests)
     first, last = period_year(drawn.get("start")), period_year(drawn.get("end"))
     held: list[dict[str, Any]] = []
@@ -484,22 +492,22 @@ def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[st
 
 def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     """The latest reported year of the frame: the year before the earliest
-    projected run a retrieval of `lineage` serves (`coverage.held_back`), at
-    most the window's end, else the window's end. A card drawing projected
+    projected run a retrieval of `lineage` serves (its version's
+    `coverage.held_back_runs`, `harness.pipeline.surface.retrieved.held_coverage`),
+    at most the window's end, else the window's end. A card drawing projected
     years only, such as 2028 to 2030 of a served 2026 to 2030 run, states
     2025, a year its rows do not hold, as its label "Reported to 2025 ·
     projected 2026 to 2030" reads.
 
-    The manifest's `coverage.window.end_year` is the served end: dfo-apis
-    clamps a range's requested end to the last year the frame's rows hold
-    (`materialise.window.compute_applied_window`), and the rows a read holds
-    back are cut before that count, so a partial or projected run left out
-    does not extend it."""
+    The window's end is `manifest`'s `coverage.window.end_year`, the earliest last
+    year the lineage's versions cover (`merged_manifest`). A version's last year is
+    the last year its rows hold, and the rows a read holds back are cut before that
+    count, so a partial or projected run left out does not extend it."""
     window_end = str(((manifest.get("coverage") or {}).get("window") or {}).get("end_year") or "")
     firsts = [
         run.start_year
         for member in lineage
-        for run in held_back_of(member.manifest.get("coverage") or {})
+        for run in held_back_of(held_coverage(member.manifest))
         if run.served and run.kind == "projected"
     ]
     if not firsts:
@@ -509,25 +517,64 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     return str(min(last_actual, window_year) if window_year is not None else last_actual)
 
 
-async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The warnings dfo-apis serves for the derived (`ops_`) frame `frame_ref`
-    (`harness.cards.frames.derived.derived_warnings`), one read per card. Empty for a
-    retrieval's frame or a pair that is not complete.
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class CalculatedFrame:
+    """What dfo-apis states of a calculated frame: its warnings, and the day of the oldest
+    stored data under it (`data_date`), `None` where it states none."""
+
+    warnings: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    data_date: date | None = None
+
+
+async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
+    """What dfo-apis states of the calculated frame `frame_ref`, one read per card. Its
+    `data_date` is the `data_built_at` that the version of a derived `/v2` dataset states,
+    and its warnings are those the version states with a `detail`, both from the trace the
+    store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
+    or the exact certified version facts of a saved calculation. With the v2 graph disabled,
+    an `ops_` frame uses its original manifest. Empty for a retrieval's frame or a
+    pair that is not complete.
 
     A failed read logs the frame at WARNING and leaves the card to render
     with its retrievals' warnings and those the step that produced the frame
     raised (`harness.cards.frames.provenance.ProvenanceStore.warnings`).
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
-    if not (
-        isinstance(spec_id, str)
-        and spec_id.startswith(_DERIVED_PREFIX)
-        and isinstance(content_version, str)
-        and content_version
-    ):
-        return []
+    if not (isinstance(spec_id, str) and isinstance(content_version, str) and content_version):
+        return CalculatedFrame()
+    if not spec_id.startswith(_DERIVED_PREFIX):
+        derivation = await stored_derivation(spec_id, content_version, logger=logger)
+        return _calculation_facts(derivation)
+    ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    client = data_client()
+    if client.api_readers.native:
+        try:
+            canonical = certified_saved_frame(spec_id, content_version)
+            if canonical is None:
+                canonical = await read_saved_frame(client, ref)
+            derivation = await stored_derivation(
+                canonical.spec_id, canonical.content_version, logger=logger
+            )
+            if not derivation:
+                facts = await read_version(
+                    client,
+                    canonical.spec_id,
+                    canonical.content_version,
+                    deadline=current_call_deadline() or CallDeadline.after(client.read_timeout_s),
+                    allow_redirect=False,
+                )
+                derivation = derivation_of(facts) or {}
+            return _calculation_facts(derivation)
+        except (ApisCallError, VersionUnread) as exc:
+            logger.warning(
+                "the version facts for saved frame %s/%s were not read: %s",
+                spec_id,
+                content_version,
+                exc,
+            )
+            return CalculatedFrame()
     try:
-        return await derived_warnings(FrameRef(spec_id=spec_id, content_version=content_version))
+        return CalculatedFrame(warnings=await derived_warnings(ref))
     except DerivedUnread as exc:
         logger.warning(
             "card over derived frame spec_id=%r content_version=%r states no frame "
@@ -537,19 +584,32 @@ async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str,
             exc.code,
             exc.detail,
         )
-        return []
+        return CalculatedFrame()
+
+
+def _calculation_facts(derivation: Mapping[str, Any]) -> CalculatedFrame:
+    built = derivation.get("data_built_at")
+    return CalculatedFrame(
+        warnings=[
+            {**warning, "message": warning["detail"]}
+            for warning in derivation.get("warnings") or ()
+            if warning.get("detail")
+        ],
+        data_date=None if built is None else datetime.fromisoformat(built).date(),
+    )
 
 
 def _key(warning: Mapping[str, Any]) -> tuple[str, str]:
-    """The `warning_key` of a warning as a manifest or a step states it."""
-    return warning_key(str(warning.get("code", "unspecified")), str(warning.get("message", "")))
+    """The code and message of a warning as a manifest or a step states it. One code can state
+    several things, as `members_left_out` does for each reason a member is left out."""
+    return str(warning.get("code", "unspecified")), str(warning.get("message", ""))
 
 
 def _wire_warnings(
     manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """The card's wire warnings: every warning of `manifest`, the retrievals',
-    then each of `frame_warnings` none of those states (`warning_key`), each once. The
+    then each of `frame_warnings` none of those states, each code and message once. The
     one that a change rests on members with a figure in one year alone
     (`ONE_YEAR_MEMBERS`) comes before them all, since it is read beside the figure."""
     stated = list(manifest.get("warnings") or [])
@@ -579,21 +639,23 @@ def wire_provenance(
     partial_period: bool = False,
     drawn: Mapping[str, Any] | None = None,
     frame_warnings: Sequence[Mapping[str, Any]] = (),
+    data_date: date | None = None,
 ) -> dict[str, Any]:
-    """Wire provenance built from the manifests actually linked to `frame_ref`.
+    """Wire provenance built from the version results linked to `frame_ref`.
 
     `lineage` is never empty and `manifest` is `merged_manifest(lineage)`.
     `_assemble_component` calls this only for a frame that has a lineage,
     since a card that states a source it does not have is worse than no card.
 
-    A frame resting on one retrieval lists itself as the one input, and a
-    manifest with no creation time gets today's date as `last_refreshed`. A
-    frame resting on several lists itself first, then each retrieval it rests
-    on. Its `last_refreshed` is `""` when any retrieval's manifest states no
-    creation time, as `data_through` is `""` when the end year is missing.
+    A frame resting on one retrieval lists itself as the one input. A frame
+    resting on several lists itself first, then each retrieval it rests on.
+    `last_refreshed` is the date of the oldest data the card rests on: `data_date`, which
+    dfo-apis states for a calculated frame (`CalculatedFrame.data_date`), else that of the
+    retrievals (`lineage_retrieval_date`), and empty where neither is known.
 
-    Each source's `licence` is the `license` its manifest citation states, or
-    `LICENCE_NOT_STATED` when the field is absent or blank.
+    `sources` and `citation` are the cited sources and citation text of the versions
+    the lineage read (`merged_manifest`). Each source's `licence` is the licence its
+    version's citation states, or `LICENCE_NOT_STATED` when it states none.
 
     A retrieval, the card's own frame among them, is listed under
     `ProvenanceInput.served_ref`, the pair the datasets door serves, while the
@@ -603,13 +665,16 @@ def wire_provenance(
     true when the card's own resolved revision states a partial period
     (`envelope_partial_period`) or a partial period the card draws is held
     in `held`. `held` lists the partial and projected runs each retrieval's
-    manifest states (`_held_periods`), the drawn ones cut to `drawn`, the
+    version states (`_held_periods`), the drawn ones cut to `drawn`, the
     window the card draws; `data_through` is the latest reported year of the
     frame (`_data_through`).
 
     `warnings` are the retrievals' (`manifest`'s), then each warning of
     `frame_warnings`, the derived frame's own, whose code they do not hold
     (`_wire_warnings`).
+
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
     """
     now = datetime.now(UTC)
     served = {(member.spec_id, member.content_version): member.served_ref for member in lineage}
@@ -625,13 +690,7 @@ def wire_provenance(
                 inputs.append(member_ref)
     citation = manifest.get("citation") or {}
     held = _held_periods(lineage, drawn=drawn or {})
-    created_at = data_artifact(manifest.get("artifacts") or []).get("created_at")
-    if created_at:
-        last_refreshed = str(created_at).split("T", maxsplit=1)[0]
-    elif len(lineage) > 1:
-        last_refreshed = ""
-    else:
-        last_refreshed = now.isoformat().split("T", maxsplit=1)[0]
+    refreshed = data_date or lineage_retrieval_date(lineage)
     return {
         "inputs": inputs,
         "sources": [
@@ -644,7 +703,7 @@ def wire_provenance(
         ],
         "freshness": {
             "data_through": _data_through(manifest, lineage),
-            "last_refreshed": last_refreshed,
+            "last_refreshed": "" if refreshed is None else refreshed.isoformat(),
             "partial_period": partial_period
             or any(entry["served"] and entry["status"] == "partial" for entry in held),
             "held": held,

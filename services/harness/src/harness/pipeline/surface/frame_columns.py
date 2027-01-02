@@ -435,7 +435,7 @@ def _key_frames(
     name: str, side: Sequence[JsonValue], *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> list[FrameColumns | None]:
     """The retrieved frames a pairing's key `name` is read from on one `side`,
-    as `analysis_mcp.tools.resolve_anchor` reads it: the frames of each flat population
+    as `analysis_mcp.runner.legacy.resolve_anchor` reads it: the frames of each flat population
     on the side, and on a pairing nested there, the frames of its left side,
     and of its right side too unless `name` is one of its keys, which its
     right side holds under the column the nested pairing maps it to. Of a
@@ -477,7 +477,8 @@ def bound_role_keys(
     party's kind, class and whole columns) that its input carries
     (`dfo_analysis_engine.kernel.common.frame_keeping_role_types`), so the keys
     take them too when `input_role_keys` holds them. With neither known,
-    `expected` stands as compiled.
+    `expected` stands as compiled. A `/v2` result may leave the enrichment columns out
+    (`harness.pipeline.execution.artifacts.holds_the_keys`).
 
     Args:
         tool: The step's tool.

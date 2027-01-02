@@ -194,8 +194,10 @@ from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentence_tables import (
     PlanWords,
     StopCode,
+    declined_because,
     refusal_reason,
     refusal_sentence,
+    search_timed_out,
 )
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
@@ -209,6 +211,7 @@ from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    EDITED_PRICES_SLOT,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PLAN_ROUNDS_SLOT,
     clear_plan,
@@ -218,6 +221,7 @@ from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import plan_prices
 from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 
 logger = logging.getLogger(__name__)
@@ -849,6 +853,7 @@ class PlannerAdapter:
         state = cast(SessionState, ctx.state)
         prior = Plan.model_validate(prior_plan)
         save_plan(state, prior)
+        EDITED_PRICES_SLOT.write(state, plan_prices(state, prior))
         PLAN_ROUNDS_SLOT.write(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
         view = RevisionSession(
@@ -911,8 +916,9 @@ class PlannerAdapter:
 
     # Refusal codes after which no other plan for the same ask can succeed
     # in this turn: a fault in the system, a plan that failed the same way
-    # twice, a question whose every ask is declined, a data service that is
-    # not answering, or a request that spent a bound of its budget.
+    # twice, a question whose every ask is declined (save on a search that ran out
+    # of time, `search_timed_out`), a data service that is not answering, or a
+    # request that spent a bound of its budget.
     _FINAL_CODES = frozenset(
         {
             StopCode.TURN_MODEL_TIME_SPENT,
@@ -945,18 +951,27 @@ class PlannerAdapter:
         the orchestrator read, whether another plan for the same ask could
         succeed (`final` or a code of `_FINAL_CODES` says none may), and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
-        as asking the new question, when it named one, and a run that planned
-        nothing, under `asks_planned`, what each ask came to
-        (`harness.agents.host.answers.asks_said`). `note` follows the sentence."""
+        as asking the new question, when it named one, and a run that
+        made no plan, under `last_refusal`, the code its last draft was refused on
+        (`ended`), and one that declines every ask, or that ran out of drafts on an ask whose
+        calculation stays refused for its years, under `because`, the one cause its declines
+        share (`declined_because`). A run that planned nothing says, under `asks_planned`, what
+        each ask came to (`harness.agents.host.answers.asks_said`). `note` follows the sentence."""
         detail = refused.get("detail")
         detail = detail if isinstance(detail, Mapping) else {}
-        source = detail.get("new_question_in")
+        source, last = detail.get("new_question_in"), detail.get("last_refusal")
         return {
             "refused": {
                 "text": f"{refusal_sentence(refused)} {note}".rstrip(),
-                "final": final or refused.get("code") in PlannerAdapter._FINAL_CODES,
+                "final": final
+                or (
+                    refused.get("code") in PlannerAdapter._FINAL_CODES
+                    and not search_timed_out(detail)
+                ),
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
+                **({"last_refusal": last} if isinstance(last, str) else {}),
+                **({"because": because} if (because := declined_because(detail)) else {}),
                 **({"asks_planned": list(asks)} if asks else {}),
             }
         }
@@ -985,7 +1000,9 @@ class PlannerAdapter:
             detail.get("reason"),
         )
         answer = PlannerAdapter._refused(refused)
-        answer["refused"]["reason"] = refusal_reason(refused, words=words)
+        answer["refused"]["reason"] = refusal_reason(
+            refused, words=words, switched=stage == "translation"
+        )
         if stage is not None:
             answer["refused"]["stage"] = stage
         return answer

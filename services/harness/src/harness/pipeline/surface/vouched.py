@@ -5,6 +5,8 @@ Studio calls data-mcp, analysis-mcp and presentation-mcp in process through a
 `harness.pipeline.surface.parent.ParentSurface` and for `McpResolver` and `McpExecutor` in
 `harness.studio.clients`), which sends its arguments as the child takes them and answers
 with the child's whole result. It implements `harness.pipeline.surface.parent.ChildCaller`.
+Each tool runs as the child lists it to outside clients, so data-mcp's `search` reads the
+route data-mcp's own settings choose.
 The public `/mcp` surface runs its ops through its own executor
 (`harness.public_mcp.ops.executor.ChildExecutor`), which applies the public call helpers.
 """

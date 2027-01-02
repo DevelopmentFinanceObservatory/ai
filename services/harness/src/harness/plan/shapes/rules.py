@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import wraps
+from types import FunctionType
 from typing import Final, Literal, Protocol
 
 from harness.plan.terms.parties import across_party, flow_side
@@ -12,10 +14,13 @@ from harness.plan.terms.records import (
     DenominatorScope,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     Period,
     RankAmong,
     Reduction,
     RollingWindow,
+    key_phrases,
+    share_denominator_axis,
 )
 
 
@@ -141,13 +146,12 @@ class EndDrift(StrEnum):
 
     `FIXED` is a fixed year: a fixed bound, or the end a retrieval states.
     `ANCHOR` is a bound that follows the newest data. At run time it is the
-    anchor, the newest year at least half the series hold
-    (`harness.pipeline.execution.run`, analysis-mcp's `resolve_anchor`), moved by the bound's
-    offset; the run resolves one anchor per group of rolling years
-    (`harness.plan.model.requirements.rolling_groups`), and every step of one group counts
-    from it. That anchor is the plan's stated newest year or later.
+    anchor, the newest year at least half the series hold, moved by the bound's
+    offset. The steps computed as one calculation count from one anchor
+    (`harness.pipeline.compilation.rolling.calculations`). That anchor is the plan's
+    stated newest year or later.
     Translation states the rolling years from the anchor it reads, and the
-    run refuses an earlier one (`harness.pipeline.execution.run.Run._check_anchor_held`). `DATA`
+    run refuses an earlier one (`harness.pipeline.execution.run.Run._behind_plan`). `DATA`
     is each series' own newest year, which a retrieval stating no end year
     holds, so a series reporting past the anchor holds years after it.
     """
@@ -265,8 +269,11 @@ class FrameShape:
     may not sum over (empty when it may sum over every one), or `None` where
     no source is known to say; a single-measure verb's refusal reads it to
     say whether summing the family would give it one measure.
+    `binds_unsummable_axis` is whether the source's definition binds one of them
+    (`harness.pipeline.compilation.shapes.binds_unsummable_axis`), so the refusal
+    asks the user for no value of it.
     `sum_unstated` is whether that family's source states nothing apis may
-    sum it over, no open axis and no declared sum of its components
+    sum it over, no axis and no declared sum of its components
     (`harness.pipeline.compilation.shapes.sum_unstated`), so no reading gives it one measure.
 
     `mixed_levels` is whether the frame holds places at more than one level:
@@ -321,6 +328,7 @@ class FrameShape:
     limited: bool
     roots: tuple[Identifier, ...]
     unsummable_axes: tuple[str, ...] | None = None
+    binds_unsummable_axis: bool = False
     sum_unstated: bool = False
     retrieval: bool = False
     composed_unit: bool = False
@@ -483,6 +491,13 @@ def role_named[R: NamedRole](roles: Sequence[R], phrase: str) -> R | None:
     return named[0] if len(named) == 1 else None
 
 
+def roles_keyed[R: NamedRole](roles: Sequence[R], phrases: Sequence[str]) -> tuple[R, ...]:
+    """The one dimension of `roles` each of `phrases` names (`role_named`), less a phrase naming
+    none or several."""
+    named = (role_named(roles, phrase) for phrase in phrases)
+    return tuple(role for role in named if role is not None)
+
+
 def axis_phrases(roles: Sequence[NamedRole]) -> list[str]:
     """The phrases that name each of `roles`, for a refusal to list: its role, or the place word."""
     return sorted({PLACE_PHRASE if role.role is None else role.role for role in roles})
@@ -507,6 +522,15 @@ def _names_no_role(
         f"{field} {phrase!r} names more than one dimension {side} carries, {held}; name "
         "that side's places one way, all with no role or all in `across`"
     )
+
+
+def _keys_no_role(
+    field: str, axis: KeyPhrases | None, side: str, roles: Sequence[RoleDimension]
+) -> str | None:
+    """Why a phrase of `axis`, stated as `field`, selects no one dimension of `side`'s `roles`
+    (`_names_no_role`), or `None`."""
+    reasons = (_names_no_role(field, phrase, side, roles) for phrase in key_phrases(axis))
+    return next((reason for reason in reasons if reason is not None), None)
 
 
 def select_role(roles: Sequence[RoleDimension], axis: str | None) -> RoleDimension | None:
@@ -749,7 +773,7 @@ def stays(year: MovingYear, bound: MovingYear, *, after: bool, same_series: bool
     year moves only later, since translation states a plan's rolling years
     from the newest year its run will read (`harness.agents.planner.translate.tool`) and the run
     refuses a newest year before the stated one
-    (`harness.pipeline.execution.run.Run._check_anchor_held`). Every rolling year of one
+    (`harness.pipeline.execution.run.Run._behind_plan`). Every rolling year of one
     group counts from one newest year (`harness.plan.model.requirements.check_rolling_years_agree`),
     and the years compared here always fall in one group, since a step reading both
     merges their groups. So the years held today order two years that both
@@ -833,6 +857,33 @@ class YearFilter:
 
 # --- rejects: the single place a verb's *in* rule is written ---------------
 
+
+class ShapeRefusal(str):
+    """A reader-facing reason a frame shape is refused. `rule` names the check that gave
+    it (`named_rule`), which a log line can state where the reason may quote the plan."""
+
+    rule: str
+
+
+def named_rule[**P](check: Callable[P, str | None]) -> Callable[P, str | None]:
+    """`check`, its reason stating the check's own name as its `rule`. A reason a
+    named check inside it gave keeps the inner name."""
+
+    assert isinstance(check, FunctionType)
+    rule = check.__name__.strip("_").removeprefix("rejects_")
+
+    @wraps(check)
+    def checked(*args: P.args, **kwargs: P.kwargs) -> str | None:
+        reason = check(*args, **kwargs)
+        if reason is None or isinstance(reason, ShapeRefusal):
+            return reason
+        refusal = ShapeRefusal(reason)
+        refusal.rule = rule
+        return refusal
+
+    return checked
+
+
 # Why a reader that follows one entity across periods refuses a
 # `cut_per_period` frame; each rule appends the order that works.
 _CUT_PER_PERIOD = (
@@ -845,6 +896,7 @@ _CUT_PER_PERIOD = (
 _PICKED = "this input holds each entity's max or min at the year it fell in, one year per entity"
 
 
+@named_rule
 def _mixed_levels(step: str, shape: FrameShape) -> str | None:
     """Why `step`, which sets places side by side, refuses `shape`, or `None` when it does not."""
     if not shape.mixed_levels:
@@ -857,6 +909,7 @@ def _mixed_levels(step: str, shape: FrameShape) -> str | None:
     )
 
 
+@named_rule
 def _several_measures(verb: str, shape: FrameShape) -> str | None:
     """Why `verb`, which reads one measure, refuses `shape`, or `None` when it does not.
 
@@ -898,14 +951,17 @@ def _several_measures(verb: str, shape: FrameShape) -> str | None:
         )
     if not axes:
         return f"{reason}; read the family summed (stat_vars='sum') to give it one"
-    one_value = "one value for it" if len(axes) == 1 else "one value for each"
-    return (
+    repair = (
         f"{reason}; it cannot be summed over {', '.join(axes)}, so read one series: set the "
-        "requirement's `source_code` to the code of one series of the family, or ask the user "
-        f"for {one_value}"
+        "requirement's `source_code` to the code of one series of the family"
     )
+    if shape.binds_unsummable_axis:
+        return repair
+    one_value = "one value for it" if len(axes) == 1 else "one value for each"
+    return f"{repair}, or ask the user for {one_value}"
 
 
+@named_rule
 def _missing_group_roles(
     shape: FrameShape,
     *,
@@ -952,6 +1008,7 @@ def _missing_group_roles(
     return None
 
 
+@named_rule
 def _rejects_summed_rate(step: str, shape: FrameShape, reduction: Reduction | None) -> str | None:
     """Why `step` may not reduce `shape` by `reduction`, or `None` when it may.
 
@@ -973,6 +1030,7 @@ def _rejects_summed_rate(step: str, shape: FrameShape, reduction: Reduction | No
     )
 
 
+@named_rule
 def _rejects_aggregate(
     shape: FrameShape,
     *,
@@ -1013,6 +1071,7 @@ def _rejects_aggregate(
     return None
 
 
+@named_rule
 def _rejects_growth_time(shape: FrameShape) -> str | None:
     """Return why `shape`'s periods are no series for growth to read, or `None` when they are."""
     if shape.time is TimeLabel.PICKED:
@@ -1028,6 +1087,7 @@ def _rejects_growth_time(shape: FrameShape) -> str | None:
     return None
 
 
+@named_rule
 def _rejects_growth_window(shape: FrameShape, window: Period | None) -> str | None:
     """Return why `window` leaves a growth no endpoint, or `None` when it keeps both.
 
@@ -1050,6 +1110,7 @@ def _rejects_growth_window(shape: FrameShape, window: Period | None) -> str | No
     )
 
 
+@named_rule
 def _rejects_growth(
     shape: FrameShape, *, change: GrowthChange, window: Period | None = None
 ) -> str | None:
@@ -1071,24 +1132,22 @@ def _rejects_growth(
         if shape.value is ValueKind.ORDINAL
         else []
     )
-    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
-        narrowing = (
-            f" and add a filter narrowing {unnarrowed!r} before this growth" if unnarrowed else ""
-        )
-        return (
-            f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
-            f"{narrowing}"
-        )
     if unnarrowed:
+        # A place depends on which entities reported that year, so a change in place across a
+        # population mixes movement with reporting.
+        absolute = " and state change='absolute'" if change is GrowthChange.RELATIVE else ""
         return (
-            "an absolute growth over a rank position has to be about one entity, because "
-            "each year's rank position depends on which entities reported that year, so a "
-            "change in position across a population mixes movement with reporting; add a "
-            f"filter narrowing {unnarrowed!r} before this growth"
+            "a change in rank is for one entity alone; leave this step out and answer with the "
+            "yearly ranking, which holds every place each year, so the moves are read from it; "
+            "for one entity's move, add a filter narrowing "
+            f"{unnarrowed!r} before this growth{absolute}"
         )
+    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
+        return f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
     return None
 
 
+@named_rule
 def _rejects_rank_axis(shape: FrameShape, axis: str | None) -> str | None:
     """Return why `axis` cannot select a role dimension of `shape`, or `None` when it can."""
     if not shape.roles:
@@ -1103,6 +1162,7 @@ def _rejects_rank_axis(shape: FrameShape, axis: str | None) -> str | None:
     return _names_no_role("axis", axis, "this input", shape.roles)
 
 
+@named_rule
 def _rejects_rank_rows(shape: FrameShape) -> str | None:
     """Return why the rows `shape` holds give a rank nothing true to order, or `None` when they do."""
     if shape.value is ValueKind.ORDINAL:
@@ -1120,6 +1180,7 @@ def _rejects_rank_rows(shape: FrameShape) -> str | None:
     return None
 
 
+@named_rule
 def _rejects_rank_picked(shape: FrameShape) -> str | None:
     """Return why a rank refuses a `PICKED` input, in either mode, or `None` for any other.
 
@@ -1192,6 +1253,7 @@ def _window_drift(rolling: RollingWindow | None) -> PeriodDrift:
     )
 
 
+@named_rule
 def _rejects_rank_window(
     shape: FrameShape, window: Period | None, rolling: RollingWindow | None = None
 ) -> str | None:
@@ -1239,6 +1301,7 @@ def _rejects_rank_window(
     )
 
 
+@named_rule
 def _rejects_moving_span(
     shape: FrameShape, window: Period, rolling: RollingWindow | None
 ) -> str | None:
@@ -1255,6 +1318,7 @@ def _rejects_moving_span(
     )
 
 
+@named_rule
 def _rejects_rank(
     shape: FrameShape,
     *,
@@ -1287,6 +1351,7 @@ def _rejects_rank(
     return None
 
 
+@named_rule
 def _rejects_filter(
     shape: FrameShape,
     *,
@@ -1354,6 +1419,60 @@ def _picked_year_leaves(shape: FrameShape, years: YearFilter) -> Literal["first"
     return None
 
 
+# The rule of a refusal of two sides over different years (`_rejects_years_apart`).
+YEARS_APART_RULE: Final = "years_apart"
+
+# What to do about two results over different years a join would match on their years: the
+# rows of the years one side lacks drop out of any join of them.
+_LEFT_UNJOINED = (
+    "leave the two unjoined; for an amount's change use change_over on a read of both years, "
+    "for places moved rank all with per_period"
+)
+
+
+@named_rule
+def _rejects_years_apart(verb: str, shape: FrameShape, other: FrameShape) -> str | None:
+    """Return why `verb`'s two bounded sides cover different years, or `None` when it can match them.
+
+    Two sides that share no year, or share only years a filter removed from
+    either (`paired_years`), match no period today, so analysis-mcp writes no
+    row, and a step reading the result has no years to be checked against.
+    Two spans match only over the same years.
+    """
+    if shape.period is None or other.period is None:
+        return None
+    if paired_years(shape, other)[0] is None:
+        removed = (
+            ", less the years a filter removed"
+            if shape.drift.excluded or other.drift.excluded
+            else ""
+        )
+        remedy = _LEFT_UNJOINED if verb == "join" else "read both sides over years they both hold"
+        return (
+            f"{verb} matches the two sides on their periods, and one side holds "
+            f"{_years_text(shape.period)} while the other holds {_years_text(other.period)}"
+            f"{removed}, so they share no year today; {remedy}"
+        )
+    spans = _labels_a_span(shape) and _labels_a_span(other)
+    if not spans or shape.drift.decided_by_data or other.drift.decided_by_data:
+        return None
+    if shape.period == other.period or (
+        shape.span_of is not None and shape.span_of == other.span_of
+    ):
+        return None
+    remedy = (
+        _LEFT_UNJOINED
+        if verb == "join"
+        else _paired_spans_remedy(verb, "collapse both sides over the same years")
+    )
+    return (
+        f"{verb} matches the two sides on their periods, and the two sides carry spans "
+        f"over different years ({shape.period.start}-{shape.period.end} against "
+        f"{other.period.start}-{other.period.end}), so no period matches; {remedy}"
+    )
+
+
+@named_rule
 def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | None) -> str | None:
     """Return why `verb`'s two sides share no period label, or `None` when they may.
 
@@ -1363,28 +1482,13 @@ def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | No
     analysis-mcp refuses (`share_of_grain_mismatch`,
     `comparison_periods_disjoint`) or, for a join, matches no row. A span whose years are unknown here (`period` is
     `None`) is known to match no span. A `PICKED` side is read by
-    `_rejects_paired_picked`. Two bounded sides that share no year, or
-    share only years a filter removed from either (`paired_years`), match
-    no period today, so analysis-mcp writes no row, and a step reading the
-    result has no years to be checked against.
+    `_rejects_paired_picked`, and two bounded sides over different years by
+    `_rejects_years_apart`.
     """
     if other is None:
         return None
-    if (
-        shape.period is not None
-        and other.period is not None
-        and paired_years(shape, other)[0] is None
-    ):
-        removed = (
-            ", less the years a filter removed"
-            if shape.drift.excluded or other.drift.excluded
-            else ""
-        )
-        return (
-            f"{verb} matches the two sides on their periods, and one side holds "
-            f"{_years_text(shape.period)} while the other holds {_years_text(other.period)}"
-            f"{removed}, so they share no year today; read both sides over years they both hold"
-        )
+    if (reason := _rejects_years_apart(verb, shape, other)) is not None:
+        return reason
     if TimeLabel.PICKED in (shape.time, other.time):
         return _rejects_paired_picked(verb, shape, other)
     if _labels_a_span(shape) is not _labels_a_span(other):
@@ -1416,8 +1520,11 @@ def _paired_spans_remedy(verb: str, remedy: str) -> str:
     )
 
 
+@named_rule
 def _rejects_paired_spans(verb: str, shape: FrameShape, other: FrameShape) -> str | None:
     """Return why two sides labelled with intervals carry different spans, today or once newer data arrives, or `None` when equal.
+
+    Two spans over different years today are read by `_rejects_years_apart` first.
 
     Two spans named for the same step carry its one label in every future
     (`FrameShape.span_of`). Otherwise both labels have to be known and
@@ -1439,13 +1546,6 @@ def _rejects_paired_spans(verb: str, shape: FrameShape, other: FrameShape) -> st
             "whose years only the data decides, such as a total of each entity's max or min, "
             "so no other span is known to match it; "
             f"{_paired_spans_remedy(verb, 'collapse both sides over the same stated years')}"
-        )
-    if shape.period != other.period:
-        return (
-            f"{verb} matches the two sides on their periods, and the two sides carry spans "
-            f"over different years ({shape.period.start}-{shape.period.end} against "
-            f"{other.period.start}-{other.period.end}), so no period matches; "
-            f"{_paired_spans_remedy(verb, 'collapse both sides over the same years')}"
         )
     if not _spans_move_together(shape, other):
         return (
@@ -1496,6 +1596,7 @@ def _spans_move_together(shape: FrameShape, other: FrameShape) -> bool:
     return True
 
 
+@named_rule
 def _rejects_paired_picked(verb: str, shape: FrameShape, other: FrameShape) -> str | None:
     """Return why a `PICKED` side cannot pair with `other`, or `None` when `other` covers it.
 
@@ -1611,6 +1712,7 @@ def _labels_a_span(shape: FrameShape) -> bool:
     return shape.time is TimeLabel.SPAN and shape_spans_years(shape)
 
 
+@named_rule
 def _rejects_one_sided_rate(verb: str, shape: FrameShape, other: FrameShape | None) -> str | None:
     """Why `verb` may not pair a side in a composed unit with one that is not, or `None` when it may.
 
@@ -1628,13 +1730,18 @@ def _rejects_one_sided_rate(verb: str, shape: FrameShape, other: FrameShape | No
     )
 
 
+@named_rule
 def _rejects_pooled_rate(
-    shape: FrameShape, *, axis: str | None, scope: DenominatorScope | None, other: FrameShape
+    shape: FrameShape,
+    *,
+    axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None,
+    other: FrameShape,
 ) -> str | None:
     """Why a share_of adds per-unit figures on one of its sides, or `None` when it adds none.
 
     `shape` is the numerator, keyed by `axis`, and `other` the denominator,
-    keyed by `axis` too when `scope` divides per axis. analysis-mcp sums
+    keyed by `denominator_axis` when it divides per axis. analysis-mcp sums
     each side's rows per key and period and refuses a side in a composed
     unit whose sum reads more than one row
     (`composed_unit_sum_unsupported`). A side reads one row where it is
@@ -1645,14 +1752,16 @@ def _rejects_pooled_rate(
     """
     sides = (
         ("numerator", shape, axis),
-        ("denominator", other, axis if scope is DenominatorScope.PER_AXIS else None),
+        ("denominator", other, denominator_axis),
     )
     for side, side_shape, keyed in sides:
         if not side_shape.composed_unit:
             continue
-        key = role_named(side_shape.roles, keyed) if keyed is not None else None
+        keys = roles_keyed(side_shape.roles, key_phrases(keyed))
         summed = [
-            role for role in side_shape.roles if role is not key and (role.open or role.breakdown)
+            role
+            for role in side_shape.roles
+            if all(role is not key for key in keys) and (role.open or role.breakdown)
         ]
         if summed:
             return (
@@ -1665,20 +1774,7 @@ def _rejects_pooled_rate(
     return None
 
 
-def _rejects_share_of_axis(
-    shape: FrameShape, *, axis: str | None, scope: DenominatorScope | None, other: FrameShape | None
-) -> str | None:
-    """Return why `axis` cannot key a share_of reading `shape` (paired with `other`), or `None`."""
-    if axis is None:
-        return None
-    reason = _names_no_role("axis", axis, "this side", shape.roles)
-    if reason is None and scope is DenominatorScope.PER_AXIS and other is not None:
-        reason = _names_no_role("axis", axis, "the other side", other.roles)
-        if reason is not None:
-            return f"{reason}, so a per-axis share has no counterpart to divide by"
-    return reason
-
-
+@named_rule
 def _rejects_picked_share(shape: FrameShape, other: FrameShape | None) -> str | None:
     """Return why `share_of` refuses a `PICKED` side, either one, or `None` when neither is.
 
@@ -1702,10 +1798,12 @@ def _rejects_picked_share(shape: FrameShape, other: FrameShape | None) -> str | 
     )
 
 
+@named_rule
 def _rejects_share_of(
     shape: FrameShape,
     *,
-    axis: str | None,
+    axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None = None,
     scope: DenominatorScope | None = None,
     other: FrameShape | None = None,
     entity: str | None = None,
@@ -1751,18 +1849,22 @@ def _rejects_share_of(
         )
     # Only a numerator descending from the same limited frame is sure to hold
     # nothing the limit dropped, and it would divide each entity's value by
-    # itself, so every per-axis share over a limited denominator is refused.
-    # analysis-mcp leaves out each numerator entity the limit dropped.
-    if scope is DenominatorScope.PER_AXIS and other is not None and other.limited:
+    # itself, so a per-axis share over a limited denominator is refused.
+    # analysis-mcp leaves out each numerator entity the limit dropped. A denominator with its
+    # own axis, as aid over the largest economies' GDP, keeps the members asked for, as
+    # `quotient_of` does.
+    per_axis = scope is DenominatorScope.PER_AXIS
+    if per_axis and denominator_axis is None and other is not None and other.limited:
         return (
             "a per-axis share_of divides each entity by its own denominator group, and a rank "
             "limit kept only some entities on the denominator side, so analysis-mcp leaves out "
             "every numerator entity the limit dropped; compute the share_of over the unlimited "
             f"denominator, then rank the shares with the limit{by_share}"
         )
-    reason = _rejects_share_of_axis(shape, axis=axis, scope=scope, other=other)
+    keyed = share_denominator_axis(axis, denominator_axis, scope)
+    reason = _rejects_key_axes(shape, axis=axis, denominator_axis=keyed, other=other)
     if reason is None and other is not None:
-        reason = _rejects_pooled_rate(shape, axis=axis, scope=scope, other=other)
+        reason = _rejects_pooled_rate(shape, axis=axis, denominator_axis=keyed, other=other)
     return reason
 
 
@@ -1787,33 +1889,35 @@ def _no_quotient_part(shape: FrameShape) -> str | None:
     return _NO_QUOTIENT_PART.get(shape.value)
 
 
-def _rejects_quotient_of_axis(
-    shape: FrameShape, *, axis: str | None, denominator_axis: str | None, other: FrameShape | None
+@named_rule
+def _rejects_key_axes(
+    shape: FrameShape,
+    *,
+    axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None,
+    other: FrameShape | None,
 ) -> str | None:
-    """Return why a quotient_of's keys name no role of its sides, or `None` when they do.
+    """Return why a share_of's or quotient_of's keys name no role of its sides, or `None` when they do.
 
     `shape` is the numerator, looked up under `axis`, and `other` the
     denominator, looked up under `denominator_axis`, its own phrase for the
     same entities. With `axis` alone every key divides by the denominator's
     one total, and the denominator's roles are not read.
     """
-    if axis is None:
-        return None
-    reason = _names_no_role("axis", axis, "the numerator", shape.roles)
-    if reason is None and denominator_axis is not None and other is not None:
-        reason = _names_no_role(
-            "denominator_axis", denominator_axis, "the denominator", other.roles
-        )
+    reason = _keys_no_role("axis", axis, "the numerator", shape.roles)
+    if reason is None and other is not None:
+        reason = _keys_no_role("denominator_axis", denominator_axis, "the denominator", other.roles)
         if reason is not None:
             return f"{reason}, so no key has a counterpart to divide by"
     return reason
 
 
+@named_rule
 def _rejects_quotient_of(
     shape: FrameShape,
     *,
-    axis: str | None = None,
-    denominator_axis: str | None = None,
+    axis: KeyPhrases | None = None,
+    denominator_axis: KeyPhrases | None = None,
     other: FrameShape | None = None,
 ) -> str | None:
     reason = (
@@ -1828,11 +1932,10 @@ def _rejects_quotient_of(
             "quotient_of divides one measured value by another, and this side holds "
             f"{held}; divide the measured series it was computed from"
         )
-    return _rejects_quotient_of_axis(
-        shape, axis=axis, denominator_axis=denominator_axis, other=other
-    )
+    return _rejects_key_axes(shape, axis=axis, denominator_axis=denominator_axis, other=other)
 
 
+@named_rule
 def _rejects_compare(shape: FrameShape, *, other: FrameShape | None = None) -> str | None:
     return (
         _several_measures("compare", shape)
@@ -1841,6 +1944,7 @@ def _rejects_compare(shape: FrameShape, *, other: FrameShape | None = None) -> s
     )
 
 
+@named_rule
 def _rejects_sum_of(shape: FrameShape, *, other: FrameShape | None = None) -> str | None:
     reason = _several_measures("sum_of", shape) or _rejects_paired_periods("sum_of", shape, other)
     if reason is not None:
@@ -1859,6 +1963,7 @@ def _rejects_sum_of(shape: FrameShape, *, other: FrameShape | None = None) -> st
     return None
 
 
+@named_rule
 def _rejects_join_keys(shape: FrameShape, other: FrameShape | None) -> str | None:
     """Why `join` cannot match `shape`'s rows one to one with `other`'s, or `None` when it can.
 
@@ -1908,6 +2013,7 @@ def _rejects_join_keys(shape: FrameShape, other: FrameShape | None) -> str | Non
     )
 
 
+@named_rule
 def _rejects_join(shape: FrameShape, *, other: FrameShape | None = None) -> str | None:
     return (
         _several_measures("join", shape)
@@ -1947,7 +2053,7 @@ def rejects(verb: ShapeVerb, shape: FrameShape, **options: object) -> str | None
         options: The verb's own options -- see each rule function for which
             it reads (`by_entity`/`by_period`/`by_breakdown`/`by`/`reduction` for aggregate,
             `change`/`window` for growth, `axis`/`among`/`window`/`rolling`/`per_period`/`reduction` for rank,
-            `axis`/`scope`/`other`/`entity` for share_of, where `entity` is
+            `axis`/`denominator_axis`/`scope`/`other`/`entity` for share_of, where `entity` is
             the one entity the side passed as `shape` narrows to,
             `axis`/`denominator_axis`/`other` for quotient_of, and
             `other` for compare, sum_of and join), and `place_level`,

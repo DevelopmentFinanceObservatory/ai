@@ -23,11 +23,16 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.search_gap import UNREAD_IN_FULL, Gap
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
 from fastmcp import FastMCP
+from harness.agents.host.surface import child_executor
+from harness.agents.planner.entry_ends import not_ready
+from harness.agents.planner.prompt.refusals import no_series_words, translation_problems
 from harness.agents.planner.translate.core import build_translator_core
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.plan_card.sentence_tables import refusal_sentence
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
@@ -35,7 +40,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation import mechanical
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
@@ -58,17 +62,19 @@ from harness.pipeline.translation.referral import (
     save_referral,
 )
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
     DatasetRequirement,
+    Entity,
     GrowthRequirement,
     JoinRequirement,
     RankRequirement,
     RequirementSide,
+    SumOfRequirement,
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.held_plan import load_plan, save_plan
@@ -105,7 +111,7 @@ from ...support.plan.requirement_builders import (
     quotient_of,
     share_of,
 )
-from .conftest import FakeCall, _spec
+from .conftest import DEFINITION, FakeCall, held_block
 
 RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
@@ -137,7 +143,7 @@ async def combined_surface(data_server: FastMCP) -> ParentSurface:
     data_server.local_provider.remove_tool("get_data")
     data_server.add_tool(await real_data_mcp.get_tool("get_data"))
     data_server.add_tool(await real_data_mcp.get_tool("resolve_definition"))
-    return ParentSurface(servers=(data_server, analysis_mcp), executor=vouched_executor)
+    return ParentSurface(servers=(data_server, analysis_mcp), executor=child_executor)
 
 
 @pytest.fixture
@@ -226,6 +232,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
                 "b",
                 axis="debtor",
                 denominator_scope=DenominatorScope.PER_AXIS,
+                denominator_axis="country",
             ),
             ShareOfOperation(
                 id="share",
@@ -234,6 +241,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
                 denominator=Side(input="b"),
                 axis="debtor",
                 denominator_scope=DenominatorScope.PER_AXIS,
+                denominator_axis="country",
             ),
             id="share_of",
         ),
@@ -475,6 +483,40 @@ async def test_a_no_data_referral_reaches_the_caller_with_its_nearest_sources_un
     assert "spec_id" not in nearest
 
 
+@pytest.mark.parametrize(
+    ("measure", "gap"),
+    [
+        ("nearly aid", "no_data"),
+        ("unicorn horns", "place_not_found"),
+        ("slow ask", "timed_out"),
+        ("unread ask", "unread"),
+        ("withheld ask", "withheld"),
+    ],
+)
+async def test_a_no_data_referral_says_why_search_gave_no_series(
+    measure: str,
+    gap: str,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    decision: DecisionFactory,
+    combined_surface: ParentSurface,
+    context_holding: ContextHolding,
+) -> None:
+    """The planner's problem and the plan card's sentence claim there is no data only where
+    Search read it all, and Search's own words that none has data reach neither."""
+    plan = _ranking_plan(requirement, derived_requirement, decision, measure=measure)
+
+    referral = await _planner_reads(plan, combined_surface, context_holding)
+
+    assert (referral["kind"], referral["gap"]) == ("no_data", gap)
+    [problem] = translation_problems(referral, ("gdp_gtm",))
+    ended = refusal_sentence(not_ready(referral))
+    assert problem["say"].startswith(no_series_words(Gap(gap)))
+    assert ("no data" in problem["say"], "no data" in ended) == (gap == "no_data",) * 2
+    if gap in UNREAD_IN_FULL:
+        assert not any(said in problem["say"] for said in ("none has data", "no_data"))
+
+
 async def test_a_compiled_plan_answers_the_outcome_alone(
     draft: DraftFactory, combined_surface: ParentSurface, context_holding: ContextHolding
 ) -> None:
@@ -527,7 +569,8 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
     `population_gtm` resolves clean, `gdp_gtm` comes back with two
     candidates and no pin. The one translation closes on a
     `choice_required` referral carrying both, each with the spec_id and
-    coverage the planner chooses by, and nothing ranks them.
+    sentence the planner chooses by (a route 4 candidate states no coverage), and
+    nothing ranks them.
     """
     population = requirement(id="population_gtm", measure="population total")
     population_total = derived_requirement(id="population_total", input_id="population_gtm")
@@ -551,7 +594,7 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
         "gdp_gtm",
     )
     assert {c["spec_id"] for c in referral["candidates"]} == {SPEC_OTHER, SPEC_THIRD}
-    assert all(c["coverage_window"] for c in referral["candidates"])
+    assert {c["sentence"] for c in referral["candidates"]} == {"aid from France", "aid to Togo"}
     assert "recommendation" not in referral
 
 
@@ -1100,7 +1143,11 @@ async def test_a_settled_requirement_is_not_rediscovered_on_a_later_round(
     assert _retrieved_spec_id(captured[0], requirement.id) == SPEC_OTHER
 
 
-@pytest.mark.parametrize(("entity", "compiles"), [("Kenya", True), ("Ghana", False)])
+@pytest.mark.parametrize(
+    ("entity", "node", "compiles"),
+    [("Kenya", "country/KEN", True), ("Ghana", "country/GHA", False)],
+    ids=["Kenya-True", "Ghana-False"],
+)
 async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_compile(
     draft: DraftFactory,
     requirement: RequirementFactory,
@@ -1110,6 +1157,7 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
     context_holding: ContextHolding,
     search_calls: list[dict[str, Any]],
     entity: str,
+    node: str,
     compiles: bool,
 ) -> None:
     """Reuse checks no entity: compiling refuses a shown block resolving
@@ -1122,17 +1170,16 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
             evidence_requirements=[requirement(source_spec_id=SPEC_KENYA), derived_requirement()],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         f"debt service paid by {entity}",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        entities=[{"role": "recipient", "label": entity, "ref": "country/X"}],
+        years=(2015, 2024),
+        places=[(entity, node)],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 
@@ -1166,25 +1213,19 @@ async def test_a_pin_listing_a_shared_code_ends_in_the_refusal_the_code_search_r
             ],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         "debt service paid by Kenya",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        stat_vars={
-            "member_count": 1,
-            "member_count_exact": True,
-            "served_count": 1,
-            "source_codes": [
-                {"provenance": "provenance/IDS", "code": "DT.NFL.MIDA.CD"},
-                {"provenance": "provenance/IDS", "code": "DT.NFL.IMFC.CD"},
-            ],
-        },
+        years=(2015, 2024),
+        names=[
+            {"kind": "code", "origin": "served", "text": "DT.NFL.MIDA.CD"},
+            {"kind": "code", "origin": "served", "text": "DT.NFL.IMFC.CD"},
+        ],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 
@@ -1218,17 +1259,16 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
             evidence_requirements=[requirement(source_spec_id=SPEC_KENYA), derived_requirement()],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         "debt service paid by the Republic of Kenya",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        entities=[{"role": "recipient", "label": "Republic of Kenya", "ref": "country/KEN"}],
+        years=(2015, 2024),
+        places=[("Republic of Kenya", "country/KEN")],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 
@@ -1236,6 +1276,116 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
     workflow = load_plan(context.state).workflow
     assert workflow is not None
     assert [source.entity_refs for source in workflow.sources] == [{"kenya": "country/KEN"}]
+
+
+@pytest.mark.parametrize(
+    ("other", "of_all"),
+    [
+        (("India", "country/IND"), False),
+        (("India", "country/IND"), True),
+        (("Kenya", "country/KEN"), False),
+        (("Middle East (DAC)", "DACMiddleEast"), False),
+    ],
+    ids=["outside", "of-every-recipient", "inside", "another-region"],
+)
+async def test_a_region_and_another_place_are_summed_wherever_the_place_lies(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    decision: DecisionFactory,
+    core: TranslatorCore,
+    context_holding: ContextHolding,
+    other: tuple[str, str],
+    of_all: bool,
+) -> None:
+    """Of the aid to Africa and one place, the share to Africa: two datasets of one family,
+    Africa's read as its published total. The sum compiles with the place inside the region
+    or outside it, since the two are different figures and dfo-apis warns where one holds
+    the other. A share of the aid to every recipient (`of_all`) reads a third total."""
+    name, node = other
+    bound = {
+        SPEC_KENYA: "DACAfrica",
+        SPEC_OTHER: node,
+        SPEC_THIRD: "DACDevelopingCountries",
+    }
+    pins = [
+        decision(slot=slot, fixes=DecisionFixes(source_spec_id=spec))
+        for slot, spec in (
+            ("africa_source", SPEC_KENYA),
+            ("other_source", SPEC_OTHER),
+            *([("all_source", SPEC_THIRD)] if of_all else []),
+        )
+    ]
+    reads = [
+        requirement(
+            id=id_,
+            decision_ids=("measure", slot),
+            entities=[Entity(name=place, role="recipient")],
+            source_spec_id=spec,
+        )
+        for id_, slot, place, spec in (
+            ("africa", "africa_source", "Africa (DAC)", SPEC_KENYA),
+            ("other", "other_source", name, SPEC_OTHER),
+            *([("all", "all_source", "Developing countries", SPEC_THIRD)] if of_all else []),
+        )
+    ]
+    total = SumOfRequirement(
+        id="total",
+        decision_ids=("measure",),
+        left=RequirementSide(input_id="africa"),
+        right=RequirementSide(input_id="other"),
+    )
+    context = context_holding(
+        draft(
+            decisions=[decision(), *pins],
+            evidence_requirements=[
+                *reads,
+                total,
+                share_of("share", *(("total", "all") if of_all else ("africa", "total"))),
+            ],
+        )
+    )
+    africa = [
+        {
+            "about": "where:",
+            "kind": "recipient",
+            "label": "Africa (DAC)",
+            "node": "DACAfrica",
+            "origin": "asked",
+            "total_of": "africa",
+        },
+        {"kind": "recipient", "label": "Africa (DAC)", "node": "africa", "origin": "asked"},
+    ]
+    named = {
+        "kind": "recipient",
+        "label": "Developing countries",
+        "node": "DACDevelopingCountries",
+        "origin": "asked",
+    }
+    every = [{**named, "about": "where:", "total_of": "DACDevelopingCountries"}, named]
+    blocks = {
+        SPEC_KENYA: held_block(
+            SPEC_KENYA, "aid to Africa", years=(2015, 2024), places=(), names=africa
+        ),
+        SPEC_OTHER: held_block(SPEC_OTHER, f"aid to {name}", years=(2015, 2024), places=[other]),
+        SPEC_THIRD: held_block(
+            SPEC_THIRD, "aid to all", years=(2015, 2024), places=(), names=every
+        ),
+    }
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {
+            spec: PinSource(
+                block=block,
+                definition={**DEFINITION, "roles": {"recipient": [bound[spec]]}},
+                settled=True,
+            )
+            for spec, block in blocks.items()
+        },
+    )
+
+    result = await run_translate(context.state, core=core)
+
+    assert result["outcome"] == "ok", result
 
 
 @pytest.mark.parametrize(

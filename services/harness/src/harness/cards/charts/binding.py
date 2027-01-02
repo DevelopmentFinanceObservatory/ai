@@ -16,6 +16,7 @@ from typing import Any
 
 import pyarrow as pa
 from analysis_mcp.opspec.units import coordinate_text
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
@@ -46,8 +47,13 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
-from harness.cards.charts.cuts import Cut, RankedMembers, Ranking
-from harness.cards.frames.derived import Direction
+from harness.cards.charts.cuts import (
+    ANOTHER_MEASURE,
+    Cut,
+    RankedMembers,
+    Ranking,
+)
+from harness.cards.frames.ranking import Direction
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.
@@ -740,7 +746,7 @@ def empty_select_refusal(
 
 
 def pick_is_unfollowed(*, rolling: bool) -> bool:
-    """Whether a list of the largest members of a dimension, picked from today's data,
+    """Whether a list of the members of a dimension that rank first, picked from today's data,
     would not follow a card on a `rolling` frame, whose period moves with the data. Such
     a chart is not cut to a pick, and an over-cap one is refused instead, as is a chart
     whose window counts from the latest (`harness.cards.charts.intent._moves`)."""
@@ -750,7 +756,7 @@ def pick_is_unfollowed(*, rolling: bool) -> bool:
 def cut_dimension_of(
     *, select: dict[str, Any], view: dict[str, Any], compare: str | None = None
 ) -> tuple[str, int] | None:
-    """The one dimension a cut of `select` lists the largest members of, with how many
+    """The one dimension a cut of `select` lists the first members of, with how many
     members it lists, or leaves unbound where the view counts them: the chart's named
     `compare`, whatever other dimension multiplies its series, unless it is a facet
     column (`_FACET_DIMENSIONS`), whose members a cut would rank across units, methods
@@ -789,18 +795,18 @@ def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple
     return None if name in _FACET_DIMENSIONS else (name, factor)
 
 
-def compares_only(*, select: dict[str, Any], view: dict[str, Any], dimension: str) -> bool:
-    """Whether `dimension` is the one thing that tells the series of `select` apart by
-    the view: its one multiplying dimension (`over_cap_dimension`), with no facet the
-    select leaves unbound or lists several values of splitting a series beside it."""
+def compares_only(*, select: dict[str, Any], view: dict[str, Any], word: str) -> bool:
+    """Whether the dimension a derived definition names `word` (`column_word`) is the one
+    thing that tells the series of `select` apart by the view: its one multiplying dimension
+    (`over_cap_dimension`), with no facet the select leaves unbound splitting a series
+    beside it (`unsplit_facets`)."""
     multiplying = over_cap_dimension(select=select, view=view)
     declared = _declared_dimensions(view)
-    split = {
-        name
-        for name in _FACET_DIMENSIONS & declared.keys() - unsplit_facets(view)
-        if name not in select and declared[name] > 1
-    }
-    return multiplying is not None and multiplying[0] == dimension and not split
+    split = any(
+        name not in select and declared[name] > 1
+        for name in (_FACET_DIMENSIONS & declared.keys()) - unsplit_facets(view)
+    )
+    return multiplying is not None and column_word(multiplying[0]) == word and not split
 
 
 def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int]) -> dict[str, int]:
@@ -830,12 +836,13 @@ def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int])
 
 @dataclass(frozen=True)
 class TopMembers:
-    """The `members` of one dimension that rank first by `ranking` at `period`,
-    first place first, out of the `holding` compared members that hold a value
-    there. `by_own_value` is False for members a plan's ranking places by another
-    value than the one they hold at `period`. `unvalued` are the compared members
-    with no value at `period`, and `other_kinds` counts the members left uncompared
-    as group totals, unallocated amounts or members of another level."""
+    """The `members` of one dimension that rank first by `ranking` at `period`, in
+    rank order, out of the `holding` compared members that hold a value
+    there. `by_own_value` is False for members a plan places by another value than the one
+    they hold at `period`. `unvalued` are the compared members with no value at `period`, and
+    `other_kinds` counts the members left uncompared as group totals, unallocated
+    amounts or members of another level. `ranking` decides the members listed, the
+    order the card draws them in and the words that state the cut."""
 
     members: list[str]
     period: str
@@ -855,6 +862,23 @@ class TopMembers:
             period=self.period,
             by_own_value=self.by_own_value,
         )
+
+    def stated(self) -> dict[str, Any]:
+        """What the cut draws and leaves out, as counts. `ranking` is given for any but
+        the largest, `ANOTHER_MEASURE` for members ranked by a value the card does not
+        draw."""
+        counts = {
+            "drawn": len(self.members),
+            "with_a_value": self.holding,
+            "period": self.period,
+            "other_kinds": self.other_kinds,
+            "unvalued": len(self.unvalued),
+        }
+        if not self.by_own_value:
+            return counts | {"ranking": ANOTHER_MEASURE}
+        if self.ranking is Ranking.LARGEST:
+            return counts
+        return counts | {"ranking": self.ranking.words}
 
 
 # The frame columns that are not coordinates of a series.
@@ -876,15 +900,15 @@ def top_members(
     dimension: str,
     limit: int,
     cells: Mapping[str, str] | None = None,
-    ranked: RankedMembers | None = None,
     direction: Direction | None = None,
+    ranked: RankedMembers | None = None,
 ) -> TopMembers | None:
-    """The members of `dimension` among `rows` matching `select` with the
-    largest values at one period, at most `limit` of them, or the smallest where
-    `direction`, the order the request states, is ascending; or, with `ranked`, the
-    members a plan's ranking places first, in its order. A member that ranking does not
-    place comes after those it does, and a ranking that places none of the members is
-    not followed.
+    """The members of `dimension` among `rows` matching `select` that rank
+    first by value at one period, at most `limit` of them, by the `Ranking` that the
+    signs of the values compared and `direction`, the order the request names, give. With
+    `ranked`, the plan's ranking of those members, they rank in its direction, and in the
+    order of its own `members` where it states them: one it does not place comes after
+    those it does, and a ranking that places none of them is not followed.
 
     The period is the one period the members compared hold a value at, a
     year, a span or any other label, when they hold only one between them.
@@ -936,39 +960,36 @@ def top_members(
     held = set().union(*observed.values())
     period = held.pop() if len(held) == 1 else latest_anchor([observed]).period
     values = {member: periods[period] for member, periods in observed.items() if period in periods}
-    if ranked is not None and values.keys().isdisjoint(ranked.members):
-        ranked = None
-    if ranked is not None:
+    first_to_last = () if ranked is None else ranked.members or ()
+    places = {member: at for at, member in enumerate(first_to_last)}
+    if ranked is not None and (ranked.members is None or not values.keys().isdisjoint(places)):
         direction = ranked.direction
-    sign = 1 if direction == "ascending" else -1
-    order = sorted(values, key=lambda member: (sign * values[member], member))
-    by_own_value = True
-    if ranked is not None:
-        places = {member: place for place, member in enumerate(ranked.members)}
-        order.sort(key=lambda member: places.get(member, len(places)))
-        by_own_value = all(
-            sign * values[first] <= sign * values[then] for first, then in pairwise(order)
-        )
+    if all(value >= 0 for value in values.values()):
+        ranking = Ranking.SMALLEST if direction == "ascending" else Ranking.LARGEST
+    elif direction is None:
+        by_size = sorted(values, key=lambda member: (-abs(values[member]), member))
+        falls = any(values[member] < 0 for member in by_size[:limit])
+        ranking = Ranking.LARGEST_OF_EITHER_SIGN if falls else Ranking.LARGEST
+    else:
+        ranking = Ranking.LOWEST if direction == "ascending" else Ranking.HIGHEST
+
+    def rank(member: str) -> tuple[float, str]:
+        value = values[member]
+        if ranking is Ranking.LARGEST_OF_EITHER_SIGN:
+            return -abs(value), member
+        return (value if ranking.direction == "ascending" else -value), member
+
+    by_value = sorted(values, key=rank)
+    order = sorted(by_value, key=lambda member: places.get(member, len(places)))
     return TopMembers(
         members=order[:limit],
         period=period,
         holding=len(values),
         unvalued=[member for member in observed if member not in values],
         other_kinds=len(by_member) - len(compared),
-        ranking=_ranking_of(values.values(), direction),
-        by_own_value=by_own_value,
+        ranking=ranking,
+        by_own_value=all(rank(first)[0] <= rank(then)[0] for first, then in pairwise(order)),
     )
-
-
-def _ranking_of(values: Iterable[float], direction: Direction | None) -> Ranking:
-    """The `Ranking` of a cut of members holding `values` that ranks them in `direction`,
-    the largest first for None."""
-    if direction is None:
-        return Ranking.LARGEST
-    lowest_first = direction == "ascending"
-    if any(value < 0 for value in values):
-        return Ranking.LOWEST if lowest_first else Ranking.HIGHEST
-    return Ranking.SMALLEST if lowest_first else Ranking.LARGEST
 
 
 def _matching_rows(

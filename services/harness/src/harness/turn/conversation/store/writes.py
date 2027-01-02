@@ -12,6 +12,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.cards.frames.provenance import CardLineage
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.units.price_decisions import lasting, merged_decisions, merged_links
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.jsonb import json_or_none, to_json_param
@@ -46,6 +47,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_CHARTED_KEY,
+    ORCHESTRATOR_CHARTED_SLOT,
+    ORCHESTRATOR_COPY_BLOCKS_SLOT,
+    ORCHESTRATOR_CURRENCIES_SLOT,
+    ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_MONEY_SHOWN_KEY,
+    ORCHESTRATOR_MONEY_SHOWN_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -55,6 +63,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
+    ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
 from harness.turn.store import Cursor, TurnStatus
 
@@ -299,7 +308,18 @@ async def write_delta(
     """Write `delta`'s flat keys to their columns and rows (`_delta_write`),
     bump the turn state's version, and return the new version and the
     stored lease expiry. The caller holds the row lock and decided the
-    write is allowed."""
+    write is allowed.
+
+    Every write of a conversation's `turn_state`, turn records and component entries
+    is made here, and bumps `conversations.version` with it; a card lineage is
+    inserted (`insert_card_lineage`) only beside the delta write of the card that
+    lands, and a cursor's state is written only with its own `version` bumped
+    (`harness.turn.store`). `test_every_write_a_restore_puts_back_bumps_a_version`
+    holds the code to this rule. `harness.db.conversion_restore` tells a
+    conversation written since its conversion by `conversations.last_write_xid`,
+    which triggers set on each of these writes and never on `version`
+    (`0008_conversation_last_write_xid.sql`), so the version returned here is the
+    one the next write's compare-and-swap expects."""
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 
@@ -328,6 +348,39 @@ _INSERT_CARD_LINEAGE = text(
     ":requested_content_version, CAST(:members AS json), :stat_var_count, "
     "CAST(:warnings AS json)) "
     "ON CONFLICT (conversation, component_id) DO NOTHING"
+)
+
+# The `/v2` versions a conversation's turns and cards name: the frames each turn fetched or built
+# (`harness.turn.slots.frames.frame_store_keys`), which a closed turn keeps, what the runs of its
+# plans read, and each card's frame, the one its write named and its retrievals'. Newest first.
+# A name with no `cv_` is from before stored versions.
+SELECT_CITED_VERSIONS = text(
+    "SELECT DISTINCT turn, component_id, dataset_id, content_version FROM ("
+    "SELECT t.turn_index AS turn, NULL AS component_id, named.ref ->> 'spec_id' AS dataset_id, "
+    "named.ref ->> 'content_version' AS content_version "
+    "FROM turn_cursors t "
+    "CROSS JOIN LATERAL json_each(CASE json_typeof(t.state -> CAST(:frames AS text)) "
+    "WHEN 'object' THEN t.state -> CAST(:frames AS text) ELSE '{}' END) entry "
+    "CROSS JOIN LATERAL (VALUES (entry.value -> 'ref'), (entry.value -> 'store_ref')) named(ref) "
+    "WHERE t.conversation = :pk "
+    "UNION ALL "
+    "SELECT t.position + 1, NULL, entry ->> 'spec_id', entry ->> 'content_version' "
+    "FROM conversation_turns t "
+    "CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.record -> 'plans', '[]')) plan "
+    "JOIN runs r ON r.conversation = t.conversation AND r.run_id = plan ->> 'run_id' "
+    "CROSS JOIN LATERAL jsonb_array_elements("
+    "COALESCE(r.record #> '{manifest,entries}', '[]')) entry "
+    "WHERE t.conversation = :pk "
+    "UNION ALL "
+    "SELECT NULL, c.component_id, named.dataset_id, named.content_version "
+    "FROM conversation_card_lineage c "
+    "CROSS JOIN LATERAL (VALUES (c.spec_id, c.content_version), "
+    "(c.requested_spec_id, c.requested_content_version) "
+    "UNION ALL SELECT member ->> 'spec_id', member ->> 'content_version' "
+    "FROM json_array_elements(c.members) member) named(dataset_id, content_version) "
+    "WHERE c.conversation = :pk) cited "
+    "WHERE dataset_id IS NOT NULL AND starts_with(content_version, 'cv_') "
+    "ORDER BY turn DESC NULLS LAST, component_id, dataset_id, content_version"
 )
 
 # A card's stored lineage in conversation `:pk`: the row of card
@@ -401,10 +454,14 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, skill descriptions, spec blocks,
+    """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
+    those of the copies its fetches read among them (`ORCHESTRATOR_COPY_BLOCKS_KEY`),
     the spec ids the planner's programs read,
-    the turn's lasting decisions on prices and the series its fetches
-    defaulted, and applied chip `state`, a turn's state, holds, for
+    the turn's lasting decisions on prices, the units of money it showed, the series its fetches
+    defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
+    as `turn.identities`), the currencies route 7 lists for the datasets it read
+    (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a
+    turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`TurnDraft.projection_asked`), the
@@ -427,6 +484,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
         conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
+    if ORCHESTRATOR_CHARTED_KEY in state:
+        conversation.turn.charted = list(ORCHESTRATOR_CHARTED_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
         conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
     # The spec blocks, price decisions and defaulted series are read as stored,
@@ -436,14 +495,43 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
     if PLANNED_SPECS_STATE_KEY in state:
         conversation.turn.planned_specs = PLANNED_SPECS_SLOT.read(state)
-    # A card's unit change may have added to them this turn.
+    # The copies the turn's fetches read, which a card drawn on one offers its changes from.
+    # A dataset a search found too keeps the search's block.
+    if copies := ORCHESTRATOR_COPY_BLOCKS_SLOT.read(state):
+        conversation.turn.specs = {**copies, **conversation.turn.specs}
+    # A card's unit change may have added to them this turn. A default a plan decided is kept
+    # once an answer shows its figures.
+    unshown = set(ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state))
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,
-        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+        {
+            part: decision
+            for part, decision in lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}).items()
+            if part not in unshown or decision["source"] == "user"
+        },
     )
     conversation.turn.unit_defaults = merged_links(
         conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
+    if ORCHESTRATOR_MONEY_SHOWN_KEY in state:
+        conversation.turn.money_shown = list(ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state))
+    # The definitions this turn's fetches read are kept as identities the turn
+    # holds with no block (`harness.turn.conversation.digest.turn_identities`).
+    if definitions := ORCHESTRATOR_DEFINITIONS_SLOT.read(state):
+        conversation.turn.identities = {
+            **conversation.turn.identities,
+            **{
+                spec_id: RecordedIdentity(identity=dict(definition)).model_dump(mode="json")
+                for spec_id, definition in definitions.items()
+            },
+        }
+    # The currencies of the datasets the turn read route 7 for only grow: each
+    # dataset's are read once a conversation.
+    if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
+        conversation.turn.currencies = {
+            **conversation.turn.currencies,
+            **{key: list(items) for key, items in currencies.items()},
+        }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
     if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):

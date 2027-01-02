@@ -1,11 +1,11 @@
 name: Build and deploy
 
-# The build and deploy steps deploy-dev.yml and deploy-prod.yml share. It
-# builds the ai image from the checked-out commit, pushes it to the target
-# environment's Artifact Registry, and points that environment's existing
-# Cloud Run service at it. Every project, region, registry, and service name
-# comes from the GitHub Environment named by `environment`, so dev and
-# production run the same steps against their own values. See
+# The build and deploy steps deploy-dev.yml, deploy-prod.yml and
+# deploy-v2.yml share. It builds the ai image from the checked-out commit,
+# pushes it to the target environment's Artifact Registry, and points that
+# environment's existing Cloud Run service at it. Every project, region,
+# registry, and service name comes from the GitHub Environment named by
+# `environment`, so each runs the same steps against its own values. See
 # deploy/README.md for the vars and secrets each environment needs.
 
 on:
@@ -15,13 +15,6 @@ on:
         description: GitHub Environment to read vars and secrets from and deploy to.
         required: true
         type: string
-      recipe_gate_override:
-        description: >-
-          Skips the recipe gate when it equals `environment`. Only a
-          workflow_dispatch run of deploy-dev.yml or deploy-prod.yml sets it.
-        required: false
-        type: string
-        default: ""
 
 jobs:
   deploy:
@@ -59,18 +52,6 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
           echo "image=$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-ai:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          # The one recipe schema version this image replays
-          # (.github/scripts/recipe_gate.sh): deploy/recipe-reader-version, or 1
-          # where the file is absent, as on every image built before it.
-          level=1
-          if [ -f deploy/recipe-reader-version ]; then
-            level="$(tr -d '[:space:]' < deploy/recipe-reader-version)"
-          fi
-          if ! [[ "$level" =~ ^[0-9]+$ ]]; then
-            echo "::error::deploy/recipe-reader-version holds '$level', not an integer."
-            exit 1
-          fi
-          echo "recipe_level=$level" >> "$GITHUB_OUTPUT"
 
       - id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -81,9 +62,15 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # The image tag is the commit it was built from. This step compares
-      # this commit with the commit of the image the latest ready revision
-      # serves, and runs the rest of the job only when the service lacks an
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      # The image's revision label is the commit it was built from. This step
+      # compares this commit with the commit of the image the latest ready
+      # revision serves, and runs the rest of the job only when the service lacks an
       # image or deploy change this commit carries. A serving commit that
       # contains this one skips, so a re-run of an older run cannot roll the
       # service back. A manual dispatch always deploys. See
@@ -100,13 +87,6 @@ jobs:
       - if: steps.order.outputs.deploy == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - if: steps.order.outputs.deploy == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ vars.REGION }}-docker.pkg.dev
-          username: oauth2accesstoken
-          password: ${{ steps.auth.outputs.access_token }}
-
       # Layers cache in the GitHub Actions cache under the `dfo-ai` scope,
       # which ci.yml's docker job writes too, so a dev push deploys from the
       # cache its own CI run left. mode=max keeps the builder stage's layers,
@@ -118,27 +98,43 @@ jobs:
           file: deploy/Dockerfile.ai
           push: true
           tags: ${{ steps.target.outputs.image }}
-          labels: org.developmentfinance.ai.recipe-reader-version=${{ steps.target.outputs.recipe_level }}
+          # deploy_needed.sh reads it, since Cloud Run reports no tag.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=dfo-ai
           # The cache is an optimisation, so an export failure warns and the build continues.
           cache-to: type=gha,mode=max,scope=dfo-ai,ignore-error=true
 
-      # Refuses to move the service onto an image that replays recipe version
-      # 2 alone while any serving revision runs one that does not, until
-      # dfo-apis' reference gate job exits 0 for this environment. See
-      # .github/scripts/recipe_gate.sh and deploy/README.md.
-      - name: Recipe gate
+      # infra's one-off conversation tools run the serving release's code.
+      # vars.JOBS_HARNESS_MAINTENANCE names their jobs, and an Environment
+      # without it moves none. After a rollback by hand the jobs keep the image
+      # this step gave them. See .github/scripts/move_maintenance_jobs.sh.
+      - name: Point the maintenance jobs at the new image
         if: steps.order.outputs.deploy == 'true'
-        timeout-minutes: 75
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          OVERRIDE: ${{ inputs.recipe_gate_override }}
-          TARGET_LEVEL: ${{ steps.target.outputs.recipe_level }}
+          IMAGE: ${{ steps.target.outputs.image }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
-          SERVICE_AI: ${{ vars.SERVICE_AI }}
-          JOB_DATASETS_REFERENCE_GATE: ${{ vars.JOB_DATASETS_REFERENCE_GATE }}
-        run: .github/scripts/recipe_gate.sh
+          JOBS: ${{ vars.JOBS_HARNESS_MAINTENANCE }}
+        run: .github/scripts/move_maintenance_jobs.sh
+
+      # The Langfuse export job runs `python -m harness.langfuse_export` on the
+      # same image. infra defines it in production only and sets
+      # vars.JOB_LANGFUSE_EXPORT there, so an Environment without the var skips
+      # this step. It runs before the service moves, as the step above does,
+      # since a re-run skips once the service has this commit.
+      - name: Point the Langfuse export job at the new image
+        if: steps.order.outputs.deploy == 'true' && vars.JOB_LANGFUSE_EXPORT != ''
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          JOB_LANGFUSE_EXPORT: ${{ vars.JOB_LANGFUSE_EXPORT }}
+        run: |
+          gcloud run jobs update "$JOB_LANGFUSE_EXPORT" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
+            --quiet
 
       # Image-only update against the service infra already defined.
       # Deliberately not `gcloud run services replace` -- that takes a full
@@ -153,24 +149,6 @@ jobs:
           SERVICE_AI: ${{ vars.SERVICE_AI }}
         run: |
           gcloud run services update "$SERVICE_AI" \
-            --image="$IMAGE" \
-            --region="$REGION" \
-            --project="$PROJECT_ID" \
-            --quiet
-
-      # The Langfuse export job runs `python -m harness.langfuse_export` on the
-      # same image. infra defines it in production only and sets
-      # vars.JOB_LANGFUSE_EXPORT there, so an Environment without the var skips
-      # this step.
-      - name: Point the Langfuse export job at the new image
-        if: steps.order.outputs.deploy == 'true' && vars.JOB_LANGFUSE_EXPORT != ''
-        env:
-          IMAGE: ${{ steps.target.outputs.image }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          JOB_LANGFUSE_EXPORT: ${{ vars.JOB_LANGFUSE_EXPORT }}
-        run: |
-          gcloud run jobs update "$JOB_LANGFUSE_EXPORT" \
             --image="$IMAGE" \
             --region="$REGION" \
             --project="$PROJECT_ID" \

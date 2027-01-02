@@ -16,6 +16,21 @@
       }
     }
   },
+  "warnings": [
+    {
+      "code": "places_or_donors_overlap",
+      "severity": "warn",
+      "detail": "A figure here adds up or averages World (Earth) and Kenya (country/KEN) for 2016. The two overlap: World (Earth) includes Kenya (country/KEN), so the same amounts are counted twice.",
+      "params": {
+        "members": [
+          {"id": "Earth", "label": "World"},
+          {"id": "country/KEN", "label": "Kenya"}
+        ],
+        "shared": {"id": "country/KEN", "label": "Kenya"},
+        "period": "2016"
+      }
+    }
+  ],
   "fact_summary": {
     "component_id": "cmp_01j9zc3aqw",
     "revision": 1,

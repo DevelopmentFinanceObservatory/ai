@@ -1,0 +1,144 @@
+{
+  "comment": "A real `/api/search/resolve` response from the local apis on the dev graph (engine build 821724342debef44bc33ccb699796097c4b5936c), for the parsed-door part {\"variable_text\": \"number of lighthouses\", \"entities\": [{\"text\": \"Malawi\"}], \"time_text\": \"1850\"}: it refused `variable_not_resolved` with a message and offered nothing nearby. Unchanged apart from this comment.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "raw_query": "number of lighthouses in Malawi in 1850",
+    "extract_skipped": true
+  },
+  "diagnostics": {
+    "engine_build": "821724342debef44bc33ccb699796097c4b5936c",
+    "trace_id": "7caedbdc4f7f4ace8cdcfcda08183e9b",
+    "warnings": [],
+    "timing_ms": {
+      "total": 407,
+      "by_step": {
+        "coverage": 1,
+        "confirm_pins": 0,
+        "interpret_parts": 0,
+        "sources": 0
+      }
+    },
+    "llm_usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cached_tokens": 0,
+      "jev_input_tokens": 815,
+      "jev_output_tokens": 158
+    },
+    "timed_out": false
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "number of lighthouses",
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "severity": "warn",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+      ],
+      "timing_ms": {
+        "total": 401,
+        "by_step": {
+          "recall": 208,
+          "phase_resolve_places": 0,
+          "phase_check_entities": 0,
+          "shape_arcs": 1,
+          "shape_probe": 165,
+          "shape_groups": 4,
+          "shape_labels": 13,
+          "shape_admission": 2,
+          "phase_derive_shapes": 0,
+          "shape_denominators": 0,
+          "shape_quantity": 0,
+          "shape": 193,
+          "phase_prune_and_rank": 0
+        }
+      },
+      "rendered_sentence": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator.",
+      "sentence_plan": [
+        {
+          "kind": "text",
+          "text": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator.",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        }
+      ],
+      "restatement": {
+        "variable_text": "number of lighthouses",
+        "entities": [
+          {
+            "text": "Malawi"
+          }
+        ],
+        "time_text": "1850",
+        "sources": [],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "Malawi",
+          "refs": [
+            "country/MWI"
+          ]
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "placeholder",
+        "variable_text": "number of lighthouses",
+        "status": "no_data",
+        "reason": "variable_not_resolved",
+        "operations": [],
+        "warnings": [
+          {
+            "code": "skills_not_matchable",
+            "severity": "warn",
+            "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+          }
+        ],
+        "restatement": {
+          "variable_text": "number of lighthouses",
+          "entities": [
+            {
+              "text": "Malawi"
+            }
+          ],
+          "time_text": "1850",
+          "sources": [],
+          "operations": []
+        }
+      },
+      "status": "no_data",
+      "no_data": {
+        "reason": "variable_not_resolved",
+        "category": "unresolved",
+        "message": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator.",
+        "entity_terms": [],
+        "ambiguous_entities": [],
+        "source_terms": [],
+        "ambiguous_sources": [],
+        "unbound_qualifiers": [],
+        "options": []
+      }
+    }
+  ],
+  "rendered_sentence": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator.",
+  "sentence_plan": [
+    {
+      "kind": "text",
+      "text": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator.",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

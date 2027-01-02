@@ -115,13 +115,17 @@ class EntryAsks:
 def as_briefed(
     problems: Sequence[dict[str, Any]], numbers: Mapping[int, int]
 ) -> list[dict[str, Any]]:
-    """`problems` with the asks each names numbered as the brief lists them, where `numbers` are
-    those `EntryAsks.taken` gave the left-out ones."""
+    """`problems` with the asks each names, and those the steps of its fix answer, numbered as
+    the brief lists them, where `numbers` are those `EntryAsks.taken` gave the left-out ones."""
     briefed = {taken: listed for listed, taken in numbers.items()}
+
+    def renumbered(held: Mapping[str, Any], key: str) -> dict[str, Any]:
+        asks = held.get(key)
+        return {**held, key: [briefed.get(ask, ask) for ask in asks]} if asks else dict(held)
+
     return [
-        each | {"asks": [briefed.get(ask, ask) for ask in each["asks"]]}
-        if each.get("asks")
-        else each
+        renumbered(each, "asks")
+        | ({"fix": [renumbered(step, "ask") for step in each["fix"]]} if each.get("fix") else {})
         for each in problems
     ]
 

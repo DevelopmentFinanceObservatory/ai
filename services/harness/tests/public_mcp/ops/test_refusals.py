@@ -31,19 +31,18 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import httpx2
-import presentation_mcp
 import pytest
+from analysis_mcp.derive.compile import Reason
+from analysis_mcp.derive.refusals import _MISUSED_VALUES, _TOO_LONG
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
-from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
-from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, REFUSAL_META_KEY, STEPS_META_KEY
+from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
@@ -51,7 +50,6 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
-from data_mcp.refusals.upstream_map import EntityCandidate
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -69,6 +67,7 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     read_catalogue,
 )
+from harness.public_mcp.codes import PUBLIC_CODES
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops.answers import as_tool_result, public_refusal
 from harness.public_mcp.ops.executor import (
@@ -83,10 +82,12 @@ from harness.public_mcp.ops.refusals import (
     DIRECT_VERBS,
     OP_ROWS,
     PUBLIC_REFUSALS,
+    REASON_ROWS,
     RESERVED,
     UNMAPPED,
     ChildRefusal,
     Row,
+    narrowed,
     public_envelope,
     row_of,
     stamped,
@@ -101,7 +102,9 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
+from testkit.v2_contract import contract, route_codes
 
+from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
@@ -112,7 +115,6 @@ _PRESENTATION_ENDPOINTS = frozenset(
 )
 # What `/mcp` lists: its tools, and the ops of a `run_steps` step.
 _CALLABLE = frozenset((*TOOL_ORDER, *OPS))
-_SERVICES = Path(__file__).resolve().parents[4]
 
 
 def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
@@ -150,28 +152,37 @@ def _executor_codes() -> set[str]:
     }
 
 
+_V2_ROUTES = (
+    ("POST", "/v2/components"),
+    ("GET", "/v2/components/{id}"),
+    ("GET", "/v2/datasets/{id}/versions/{cv}"),
+)
+
+
 def _presentation_codes() -> set[str]:
-    source = Path(presentation_mcp.__file__).parent
-    built = set().union(
-        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.rglob("*.py"))
-    )
     passed = {
         entry.code
         for entry in REGISTRY
         if entry.classification == "refusal"
         and any(mapping.endpoint in _PRESENTATION_ENDPOINTS for mapping in entry.mappings)
     }
-    return built | passed
+    # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
+    # A rebuild's refusal reaches the caller under one of them.
+    return (
+        presentation_refusal_codes()
+        | passed
+        | set().union(*(route_codes(*route) for route in _V2_ROUTES))
+    )
 
 
-def _emitted() -> dict[str, set[str]]:
+def _emitted(runner_codes: Collection[str] = ()) -> dict[str, set[str]]:
     """Every code each child tool behind a public tool can refuse with."""
     executor = _executor_codes()
     unregistered = str(
         ToolRefusal.spec_not_registered(tool="t", spec_id="s", upstream_code=None, detail=None).code
     )
     data = {str(code) for code in DataCode} | executor
-    analysis = {str(code) for code in AnalysisCode} | set(RUNNER_CODES) | executor | {unregistered}
+    analysis = {str(code) for code in AnalysisCode} | set(runner_codes) | executor | {unregistered}
     presentation = _presentation_codes() | executor | {unregistered}
     return {
         **dict.fromkeys(DATA_TOOLS, data),
@@ -180,69 +191,11 @@ def _emitted() -> dict[str, set[str]]:
     }
 
 
-def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
-    """Each refusal dfo-apis' runner answered in the recorded replies, with the verb
-    the request ran."""
-    found = []
-    for path in sorted(_SERVICES.glob("*/tests/fixtures/runner_replies.json")):
-        for key, reply in json.loads(path.read_text()).items():
-            route, _, body = key.partition(" ")
-            if route != "/api/datasets/analysis" or not isinstance(reply, Mapping):
-                continue
-            if reply.get("status", 200) < 400 or not isinstance(reply.get("body"), Mapping):
-                continue
-            verb = json.loads(body)["tree"]["verb"]
-            found.append((verb, httpx2.Response(reply["status"], json=reply["body"])))
-    return found
-
-
-# The keys of each recorded runner refusal's `fix` its row does not carry: prose, the
-# child's own argument names and pointers, and values a caller already holds.
-_NOT_CARRIED = {
-    "composed_unit_sum_unsupported": {"side", "verb"},
-    "cross_frame_unit_mismatch": set(),
-    "growth_gap_year": set(),
-    "place_levels_mixed": set(),
-    "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
-    "role_ambiguous": {"parameter"},
-    "snapshot_not_found": {"spec_id", "content_version", "latest"},
-    "stat_var_unresolved": {"groupby", "reason"},
-    "unit_heterogeneous": {"parameter", "disambiguation"},
-    "coverage_insufficient": set(),
-}
-
-
-async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() -> None:
-    """Each data key a code's row names reaches the op's public refusal whole, labels
-    with spaces in them included, and the keys of the recorded refusals it leaves out
-    are the ones `_NOT_CARRIED` lists, so a new recorded key fails here until it is
-    placed. A runner verb `/mcp` runs no op of, such as `quotient_of`, is served as
-    `rank`: the op names the message, not the data."""
-    recorded = _recorded_runner_refusals()
-    left_out: dict[str, set[str]] = {}
-    for verb, response in recorded:
-        child = analysis_result(await refusal_for(response, refs_by_root={}))
-        op = verb if verb in VERBS else "rank"
-        served = public_refusal(await verb_handler(op)({}, _Answering(child)), name=op)
-        child_fix = (child.structured_content or {})["fix"]
-        code = (child.structured_content or {})["code"]
-        public_fix = (served.refusal or {})["fix"]
-        data = PUBLIC_REFUSALS[(op, code)].data
-        # A place type column and its types cross as the levels they name, in nouns.
-        worded = {"column", "types"} if "place_levels" in public_fix else set()
-        for key in data:
-            if key in child_fix and key not in worded:
-                assert public_fix[key] == child_fix[key], (verb, key)
-        left_out.setdefault(code, set()).update(set(child_fix) - set(data))
-
-    assert len(recorded) >= 10
-    assert left_out == _NOT_CARRIED
-
-
 # Values for the constructor arguments whose value picks a branch, each tried.
 _CONSTRUCTOR_VALUES: dict[str, tuple[Any, ...]] = {
     "column": ("place", "financingProvider_party_kind"),
     "types": ((), ("Country", "Continent")),
+    "action": ("retry", "fix", "stop"),
     "available": ((), ("financingProvider_type",)),
     "code": (AnalysisCode("compare_no_key_matched"), AnalysisCode("sum_of_no_key_matched")),
 }
@@ -291,6 +244,9 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # caller's own ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
+    "allowance_exhausted": {"resets_in"},
+    "calculation_too_long": {"detail", "reason"},
+    "derived_dataset_unavailable": {"content_version"},
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
@@ -341,7 +297,6 @@ def test_the_enumeration_reads_every_source() -> None:
         "write_component"
     ]
     assert "skill_not_found" in emitted["get_skill"]
-    assert "recipe_frozen" in emitted["growth"]
 
 
 def test_every_code_a_child_tool_behind_mcp_emits_has_a_public_refusal() -> None:
@@ -477,6 +432,8 @@ _DATA_SAMPLES: dict[str, Any] = {
     "value": "GBS",
     "period": "2024",
     "component_id": "cmp_01SAMPLECOMPONENT0000000000",
+    "stored_component": "comp_01SAMPLECOMPONENT000000000",
+    "url": "https://apis.example/v2/components/comp_01SAMPLECOMPONENT000000000",
     "write_token": "cmw_sampletokensampletoken",
     "end_year": 2019,
     "member": "country/LUX",
@@ -691,7 +648,7 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     ("code", "mode", "retry_after_s"),
     [
         pytest.param("schema_invalid", "do_not_retry", None, id="row-states-another-mode"),
-        pytest.param("edit_conflict", "retry_after_delay", 5.0, id="no-row-mode"),
+        pytest.param("upstream_error", "retry_after_delay", 5.0, id="no-row-mode"),
     ],
 )
 def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
@@ -712,6 +669,30 @@ def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
     envelope = public_envelope(child, name="chart")
 
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == (mode, retry_after_s)
+
+
+def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> None:
+    """A write presentation-mcp stored but could not read back names the caller's own
+    component, its id and URL, in the fix and the message, and the public read tool."""
+    component = "comp_" + "7" * 26
+    url = f"https://apis.example/v2/components/{component}"
+    child = narrowed(
+        "write_component",
+        {
+            "code": "component_stored_unread",
+            "retry_mode": "do_not_retry",
+            "message": "stored",
+            "fix": {"stored_component": component, "url": url, "tool": "describe_component"},
+        },
+        upstream_code=None,
+    )
+
+    envelope = public_envelope(child, name="chart")
+
+    assert envelope["retry_mode"] == "do_not_retry"
+    assert envelope["fix"] == {"stored_component": component, "url": url}
+    assert f"The chart is {component} at {url}." in envelope["message"]
+    assert "describe as ref" in envelope["message"]
 
 
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
@@ -847,28 +828,30 @@ def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
 
 
 def _ambiguous(count: int | None) -> ToolResult:
-    """data-mcp's `entity_ambiguous` refusal of a name matching `count` entities, or,
-    with `count` None, a refusal listing five that states no count."""
+    """An `entity_ambiguous` refusal of a name matching `count` entities, listing at most
+    five, or, with `count` None, a refusal listing five that states no count."""
+    shown = min(count or 5, 5)
     candidates = [
-        EntityCandidate(dcid=f"country/C{n}", label=f"Congo {n}", type="Country")
-        for n in range(count or 5)
-    ]
-    refused = ToolRefusal.entity_ambiguous(role="to", query="Congo", candidates=candidates)
-    result = data_result(refused)
-    if count is None:
-        envelope = dict(result.structured_content or {})
-        fix = {
-            k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
+        {
+            "dcid": f"country/C{n}",
+            "label": f"Congo {n}",
+            "type": "Country",
+            "entity": f"dcid:country/C{n}",
         }
-        result = refusal_result(
-            RefusalEnvelope(
-                code=envelope["code"],
-                retry_mode=RetryMode(envelope["retry_mode"]),
-                message=envelope["message"],
-                fix=fix,
-            )
+        for n in range(shown)
+    ]
+    named = [f"{one['label']} ({one['entity']})" for one in candidates]
+    fix: dict[str, Any] = {"role": "to", "candidates": candidates}
+    if count is not None:
+        fix |= {"candidate_count": count, "truncated": count > shown}
+    return refusal_result(
+        RefusalEnvelope(
+            code=DataCode.ENTITY_AMBIGUOUS.value,
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"'Congo' as to is ambiguous among {shown} candidates: {named}.",
+            fix=fix,
         )
-    return result
+    )
 
 
 @pytest.mark.parametrize(
@@ -896,25 +879,160 @@ def test_an_ambiguous_name_lists_its_candidates_whole_or_counts_them(
     assert ("Congo" in refusal["message"]) is (listed > 0)
 
 
-def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
-    refused = op_result(
-        "rank",
+def _refused(
+    tool: str,
+    code: str,
+    *,
+    mode: RetryMode,
+    retry_after_s: float | None = None,
+) -> OpResult:
+    """`tool`'s refusal of `code`, which names an upstream service's code of its own."""
+    return op_result(
+        tool,
         refusal_result(
             RefusalEnvelope(
-                code="new_runner_code",
-                retry_mode=RetryMode.DO_NOT_RETRY,
-                message="rank refused.",
+                code=code,
+                retry_mode=mode,
+                message="refused.",
                 fix={},
+                retry_after_s=retry_after_s,
+                upstream_code="upstream_gone",
             )
         ),
     )
 
-    served = public_refusal(refused, name="chart")
 
-    assert (served.refusal or {})["message"] == (
-        "chart could not complete this call. Repeating the call will not help."
-    )
-    assert served.code == "new_runner_code"
+@pytest.mark.parametrize(
+    ("code", "mode", "wait", "sent", "upstream"),
+    [
+        pytest.param(
+            "title_empty",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("title_empty", "correct_and_retry", None),
+            "upstream_gone",
+            id="registered-for-tools",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            12.0,
+            ("service_unavailable", "retry_after_delay", 12.0),
+            "new_runner_code",
+            id="to-repeat-after-a-wait",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("internal_error", "do_not_retry", None),
+            "new_runner_code",
+            id="any-other-mode",
+        ),
+    ],
+)
+def test_a_code_outside_the_table_goes_out_only_when_registered_for_tools(
+    code: str,
+    mode: RetryMode,
+    wait: float | None,
+    sent: tuple[str, str, float | None],
+    upstream: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    refused = _refused("rank", code, mode=mode, retry_after_s=wait)
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        served = public_refusal(refused, name="chart")
+
+    refusal = served.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"], refusal.get("retry_after_s")) == sent
+    assert (served.child_code, served.upstream_code) == (code, upstream)
+    assert refusal["message"].startswith("chart could not complete this call.")
+    # One record names a code no row answers, an error when `/mcp` cannot send it.
+    levels = [r.levelno for r in caplog.records if "no public" in r.getMessage()]
+    assert levels == [logging.WARNING if sent[0] == code else logging.ERROR]
+
+
+_CALLERS = "correct_and_retry"
+_FOR_GOOD = "do_not_retry"
+# Each child code whose definition does not hold for a caller of a tool, with the code and
+# the retry mode that go out in its place.
+_REPLACED = {
+    ("write_component", "invalid_api_key"): ("internal_error", _FOR_GOOD),
+    ("write_component", "unauthenticated"): ("internal_error", _FOR_GOOD),
+    ("write_component", "unsupported_media_type"): ("internal_error", _FOR_GOOD),
+    ("write_component", "method_not_allowed"): ("internal_error", _FOR_GOOD),
+    ("write_component", "schema_invalid"): ("internal_error", _FOR_GOOD),
+    ("write_component", "edit_conflict"): ("internal_error", _FOR_GOOD),
+    ("write_component", "precondition_required"): ("internal_error", _FOR_GOOD),
+    ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
+    ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
+    ("rank", "verify_not_permitted"): ("forbidden", _FOR_GOOD),
+    ("rank", "version_replaced"): ("snapshot_revoked", _CALLERS),
+    ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
+    ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
+    ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),
+    ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
+    ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
+    ("write_component", "version_unknown"): ("definition_not_held", _CALLERS),
+    ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
+    ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
+    ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
+    ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_of_itself"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
+    ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
+    ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
+    ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
+    ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),
+    ("rank", "spec_not_found"): ("frame_not_held", _CALLERS),
+    ("chart_window", "snapshot_not_found"): ("frame_not_held", _CALLERS),
+    ("chart_window", "spec_not_found"): ("frame_not_held", _CALLERS),
+}
+
+
+@pytest.mark.parametrize("verb", VERBS)
+def test_each_cause_of_a_refused_calculation_has_a_row_of_every_verb(verb: str) -> None:
+    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
+
+    assert [cause for cause in causes if (verb, cause) not in PUBLIC_REFUSALS] == []
+
+
+@pytest.mark.parametrize(("tool", "code"), sorted(_REPLACED))
+def test_a_child_code_not_defined_for_tools_is_replaced_and_kept_upstream(
+    tool: str, code: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The mode is the row's whatever the child states, and the child's own code takes the
+    place of the upstream service's, which is logged."""
+    refused = _refused(tool, code, mode=RetryMode.REFRESH_THEN_RETRY)
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
+        served = public_refusal(refused, name="chart")
+
+    refusal = served.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == _REPLACED[(tool, code)]
+    assert (served.child_code, served.upstream_code) == (code, code)
+    assert any("upstream_gone" in r.getMessage() for r in caplog.records)
+    wire = as_tool_result(served, tool=CHART, accepted=[])
+    assert (wire.structured_content or {})["code"] == refusal["code"]
+    assert (wire.meta or {})[REFUSAL_META_KEY] == {"code": refusal["code"], "upstream_code": code}
+
+
+def test_every_row_sends_a_code_registered_for_tools() -> None:
+    """A row either replaces its child's code or sends one the registry defines for a
+    caller of a tool, and the codes replaced are the ones `_REPLACED` lists."""
+    rows = {**PUBLIC_REFUSALS, **OP_ROWS}
+    answering = [
+        (code, one)
+        for (_, code), row in rows.items()
+        for one in (row, row.minted)
+        if one is not None
+    ]
+
+    assert {code for code, row in answering if (row.sends or code) not in PUBLIC_CODES} == set()
+    assert {code for code, row in answering if row.sends is not None} == {
+        code for _, code in _REPLACED
+    }
 
 
 @pytest.mark.parametrize(
@@ -1008,6 +1126,62 @@ def test_a_message_that_defers_to_the_retry_mode_states_it_in_words(
     assert public_envelope(child, name="rank")["message"] == said
 
 
+def _calculation_refused(verb: str, reason: str, **fix: Any) -> OpResult:
+    """`verb`'s refusal of a calculation that forms no operation, for `reason`."""
+    return op_result(
+        verb,
+        refusal_result(
+            RefusalEnvelope(
+                code="op_spec_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="The op-spec was invalid.",
+                fix={"detail": "The op-spec was invalid.", "reason": reason, **fix},
+            )
+        ),
+    )
+
+
+def test_each_reason_a_calculation_forms_no_operation_has_a_row() -> None:
+    assert set(REASON_ROWS) == set(Reason) - _MISUSED_VALUES - _TOO_LONG
+
+
+def test_a_refused_calculation_says_why_and_logs_no_gap(caplog: pytest.LogCaptureFixture) -> None:
+    refusals = [
+        ("rank", _calculation_refused("rank", "several_periods")),
+        ("growth", _calculation_refused("growth", "several_series", differing_columns=["origin"])),
+        (
+            "sum_of",
+            _calculation_refused(
+                "sum_of", "several_series", differing_columns=["origin"], several_in="spec_a"
+            ),
+        ),
+        (
+            "rank",
+            _calculation_refused("rank", "column_unknown", columns=["origin"], spec_ids=["s"]),
+        ),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        [years, series, side, column] = [
+            public_refusal(r, name=n).refusal or {} for n, r in refusals
+        ]
+
+    assert {years["code"], series["code"], column["code"]} == {"op_spec_invalid"}
+    assert "window_start" in years["message"] and "aggregation" in years["message"]
+    assert series["fix"] == {"differing_columns": ["origin"]} and "origin" in series["message"]
+    assert "spec_a" not in series["message"] and "spec_a" in side["message"]
+    assert column["fix"] == {"columns": ["origin"], "spec_ids": ["s"]}
+    assert caplog.records == []
+
+
+def test_a_reason_that_names_an_argument_the_op_lacks_gives_way_to_the_codes_row() -> None:
+    """`chart` ranks for its caller, who sets no `aggregation`."""
+    refusal = public_refusal(_calculation_refused("rank", "several_periods"), name=CHART).refusal
+
+    assert refusal is not None
+    assert "aggregation" not in refusal["message"]
+
+
 @pytest.mark.parametrize(("code", "logged"), [("request_invalid", True), ("frame_not_held", False)])
 def test_a_prevalidated_code_from_a_child_is_logged_as_a_seam_gap(
     code: str, logged: bool, caplog: pytest.LogCaptureFixture
@@ -1044,9 +1218,9 @@ class _WriteServer:
     """A child server serving `write_component`, recording the writes noted by the time
     each of its calls arrives."""
 
-    def __init__(self, noted: list[tuple[str, str | None]]) -> None:
+    def __init__(self, noted: list[str]) -> None:
         self.noted = noted
-        self.seen: list[list[tuple[str, str | None]]] = []
+        self.seen: list[list[str]] = []
 
     async def get_tool(self, name: str) -> object | None:
         return object() if name == "write_component" else None
@@ -1056,36 +1230,29 @@ class _WriteServer:
         return ToolResult(content=[TextContent(type="text", text="written")])
 
 
-@pytest.mark.parametrize(
-    ("arguments", "kind"),
-    [
-        ({"intent": {"type": "line_chart"}}, ("create", None)),
-        (
-            {"intent": {"title": "t"}, "component_id": "cmp_1", "write_token": "cmw_1"},
-            ("patch", "cmp_1"),
-        ),
-    ],
-)
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
-    arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A step cut while the executor still checks a write, such as while it registers
+    """A step cut while the executor still checks a write, such as while it imports
     the write's bare frames, sent nothing, so the write is noted only as the call goes
-    to the child, a patch with the component it names."""
-    noted: list[tuple[str, str | None]] = []
-    at_registration: list[list[tuple[str, str | None]]] = []
+    to the child."""
+    noted: list[str] = []
+    at_import: list[list[str]] = []
 
-    async def registering(tool: str, sent: Mapping[str, Any]) -> None:
-        at_registration.append(list(noted))
+    async def importing(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
+        at_import.append(list(noted))
+        return dict(sent)
 
-    monkeypatch.setattr(public_mcp.ops.executor, "register_bare_specs", registering)
+    monkeypatch.setattr(public_mcp.ops.executor, "import_bare_specs", importing)
     server = _WriteServer(noted)
 
-    with recording_writes(lambda written, component_id: noted.append((written, component_id))):
-        await ChildExecutor(servers=[server]).call("write_component", arguments)
+    with recording_writes(lambda: noted.append("write")):
+        await ChildExecutor(servers=[server]).call(
+            "write_component", {"intent": {"type": "line_chart"}}
+        )
 
-    assert at_registration == [[]]
-    assert server.seen == [[kind]]
+    assert at_import == [[]]
+    assert server.seen == [["write"]]
 
 
 # ----------------------------------------------------------------------------
@@ -1135,20 +1302,6 @@ def _verb_frame(pair: Mapping[str, str]) -> ToolResult:
     )
 
 
-_STORED = ToolResult(
-    content=[TextContent(type="text", text="Line chart.")],
-    meta={
-        COMPONENT_REPLY_META_KEY: {
-            "component_id": _COMPONENT,
-            "stored_intent": {
-                "type": "line_chart",
-                "frame_ref": _PAIR,
-                "select": {_PROVIDER: _DONORS[:2]},
-                "title": "Before",
-            },
-        }
-    },
-)
 _WRITTEN = _text(f"Line chart (`{_COMPONENT}`, revision 2).")
 _WHOLE_MARKED = _text(
     {
@@ -1165,10 +1318,7 @@ _CHART_CREATE = (
     ("describe_frame", _frame_view(_DONORS)),
     ("write_component", _WRITTEN),
 )
-# The child calls a revise of a chart's title sends.
-_CHART_REVISE = (("describe_component", _STORED), ("write_component", _WRITTEN))
 _CREATE_ARGS = {"frame_ref": _PAIR}
-_REVISE_ARGS = {"component_id": _COMPONENT, "write_token": _TOKEN, "title": "After"}
 _VERB_ARGS: dict[str, dict[str, Any]] = {
     "filter": {"frame_ref": _PAIR},
     "aggregate": {"frame_ref": _PAIR, "aggregation": "sum"},
@@ -1303,9 +1453,7 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
         _step("share_of_total", {**_SHARE_ARGS, "whole_frame_ref": _WHOLE}),
     ),
     "chart tool create": (_CHART_CREATE, _chart_tool(_CREATE_ARGS)),
-    "chart tool revise": (_CHART_REVISE, _chart_tool(_REVISE_ARGS)),
     "chart step create": (_CHART_CREATE, _step("chart", _CREATE_ARGS)),
-    "chart step revise": (_CHART_REVISE, _step("chart", _REVISE_ARGS)),
     **{
         f"describe {json.dumps(ref)}": (((tool, _text("{}")),), _describe_tool(ref))
         for ref, tool in (
@@ -1449,8 +1597,12 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
                     # The upstream service's code reaches `_meta` with the child's own
                     # code, on a plan too.
                     stated = wire["_meta"][REFUSAL_META_KEY]
-                    if stated["code"] == code:
-                        assert stated.get("upstream_code") == "upstream_gone", (boundary, code)
+                    kept = "upstream_gone" if stated["code"] == code else code
+                    assert stated["code"] in PUBLIC_CODES, (boundary, code)
+                    assert stated.get("upstream_code") == kept, (boundary, code)
+                    assert (wire["structuredContent"] or stated)["code"] == stated["code"]
+                    for account in wire["_meta"].get(STEPS_META_KEY, []):
+                        assert account["code"] == stated["code"], (boundary, code)
                     wires.append(wire)
                     served += 1
                 first, second = wires
@@ -1613,13 +1765,15 @@ _CHART_ARGS = {
     "window": {"start": "2015", "end": "2020"},
     "title": "Aid",
 }
-# The chart calls its own checks refuse past its schema, with the code each answers.
+# The chart calls its own checks refuse past its schema, and the revise handles its
+# schema refuses, which no `_mutations` call names, with the code each answers.
 _CHART_ID_FAULTS = [
     ({"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}, "frame_invalid"),
     ({"frame_ref": _PAIR, "show": {"spec_id": "ops_1", "content_version": "x"}}, "frame_invalid"),
-    ({"component_id": "cmp_ bad id", "write_token": _TOKEN}, "component_invalid"),
-    ({"component_id": _COMPONENT}, "write_token_missing"),
-    ({"component_id": _COMPONENT, "write_token": "token"}, "write_token_invalid"),
+    ({"frame_ref": _PAIR, "component_id": _COMPONENT}, "request_invalid"),
+    ({"frame_ref": _PAIR, "write_token": _TOKEN}, "request_invalid"),
+    ({"frame_ref": {"spec_id": _PAIR["spec_id"]}}, "frame_ref_incomplete"),
+    ({"frame_ref": _PAIR["spec_id"]}, "frame_ref_incomplete"),
     ({"frame_ref": _PAIR, "window": {"start": "2015-01"}}, "request_invalid"),
     ({"frame_ref": _PAIR, "window": {"end": {"anchor": "latest", "offset": 1}}}, "request_invalid"),
 ]

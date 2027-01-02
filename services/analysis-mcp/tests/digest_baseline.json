@@ -178,7 +178,7 @@
     },
     {
       "id": "vector_aggregate_over_budget",
-      "digest_chars": 100
+      "digest_chars": 71
     },
     {
       "id": "vector_aggregate_ties",
@@ -302,7 +302,7 @@
     },
     {
       "id": "vector_rank_party_totals_long_keys",
-      "digest_chars": 162
+      "digest_chars": 133
     },
     {
       "id": "vector_rank_per_period",

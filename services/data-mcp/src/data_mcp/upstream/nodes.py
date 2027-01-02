@@ -1,6 +1,8 @@
-"""Node lookup client: dcids to node envelopes, via apis' `POST /api/graph/nodes`.
+"""Node lookup client: dcids to node envelopes, via apis' typed node batch.
 
-`describe_nodes` reads every dcid it is given through the node batch route, up to
+`describe_nodes` reads every dcid it is given through the node batch route,
+`GET /internal/graph/nodes?id=` (each item's `detail`) with the v2 graph on and
+`POST /api/graph/nodes` with it off, up to
 `_MAX_DCIDS_PER_REQUEST` per request, and validates each entry through the generated
 `data_mcp.upstream.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
 `types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
@@ -20,13 +22,12 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
-import httpx2
 from common.apis.dcid import bare_dcid, is_dcid
-from pydantic import ValidationError
 
-from data_mcp.upstream.client import GRAPH_PREFIX
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.graph_v2 import TYPED_NODES, NotHeldNode, TypedNodeBatch
 from data_mcp.upstream.graph_wire import (
     AggregateNode,
     CodeNode,
@@ -37,7 +38,7 @@ from data_mcp.upstream.graph_wire import (
     DatasetNode,
     GroupNode,
     NodeRef,
-    NodesResponse,
+    NodeResponse,
     NotHeldEntry,
     OrganisationNode,
     OtherNode,
@@ -51,10 +52,7 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.holder import get_client
 
-_NODES_ROUTE = f"{GRAPH_PREFIX}/nodes"
-
-# The door's own published limit on `POST /api/graph/nodes`' `dcids` list
-# (`caps.max_node_batch_dcids`).
+# The batch limit of the native and rollback node routes.
 _MAX_DCIDS_PER_REQUEST = 50
 
 HeldNode = (
@@ -79,13 +77,32 @@ HeldNode = (
 NodeOutcome = HeldNode | NotHeldEntry
 
 
-async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
+async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
+    if not client.api_readers.native:
+        from data_mcp.legacy.graph import read_nodes  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        return await read_nodes(client, dcids)
+
+    response = await client.request("GET", TYPED_NODES, route=TYPED_NODES, params={"id": dcids})
+    items = TypedNodeBatch.model_validate(response.json()).items
+    return [
+        NotHeldEntry(ref=item.id, status="not_held")
+        if isinstance(item, NotHeldNode)
+        else NodeResponse.model_validate(item.detail).root
+        for item in items
+    ]
+
+
+async def describe_nodes(
+    dcids: Sequence[str], *, client: UpstreamClient | None = None
+) -> dict[str, NodeOutcome]:
     """Read every dcid in `dcids` through the node batch route, keyed by dcid.
 
     Args:
         dcids: The refs to look up. Deduplicated order-preservingly before dispatch, so
             the returned mapping carries one entry per unique ref, in that order. Only
             refs that are dcids are sent, each without its `dcid:` marker.
+        client: An explicit upstream client for an offline replay.
 
     Returns:
         ref, as given -> the node's envelope, or a `NotHeldEntry` for a dcid the graph does
@@ -102,24 +119,16 @@ async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
     bare = {ref: bare_dcid(ref) for ref in unique_refs}
     unique_dcids = list(dict.fromkeys(dcid for dcid in bare.values() if is_dcid(dcid)))
     chunks = list(itertools.batched(unique_dcids, _MAX_DCIDS_PER_REQUEST, strict=False))
+    if not chunks:
+        return {ref: NotHeldEntry(ref=ref, status="not_held") for ref in unique_refs}
+    client = client or get_client()
     responses = await asyncio.gather(
-        *(
-            get_client().request(
-                "POST", _NODES_ROUTE, route=_NODES_ROUTE, json={"dcids": list(chunk)}
-            )
-            for chunk in chunks
-        ),
-        return_exceptions=True,
+        *(_batch(client, list(chunk)) for chunk in chunks), return_exceptions=True
     )
-    successful_responses: list[httpx2.Response] = []
-    for response in responses:
-        if isinstance(response, BaseException):
-            raise response
-        successful_responses.append(response)
-
     outcomes: dict[str, NodeOutcome] = {}
-    for chunk, response in zip(chunks, successful_responses, strict=True):
-        entries = NodesResponse.model_validate(response.json()).nodes
+    for chunk, entries in zip(chunks, responses, strict=True):
+        if isinstance(entries, BaseException):
+            raise entries
         # `strict=True` turns a length mismatch into a `ValueError` instead of attributing
         # one dcid's entry to another.
         for dcid, entry in zip(chunk, entries, strict=True):
@@ -140,16 +149,6 @@ def variable_text(node: StatVarNode) -> str | None:
     """The line that stands for `node` in planner text: its `description`, else one line
     composed from its definition; `None` when it has neither."""
     return node.description or definition_line(node.stat_var.definition)
-
-
-def described_variable_text(entry: Mapping[str, object]) -> str | None:
-    """`variable_text` of one entry of a `describe` answer's `nodes`, which the tool dumps
-    from the envelopes `describe_nodes` returns; `None` for an entry that is no variable."""
-    try:
-        node = StatVarNode.model_validate(entry)
-    except ValidationError:
-        return None
-    return variable_text(node)
 
 
 def definition_line(definition: VariableDefinition) -> str | None:

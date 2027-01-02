@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.upstream import resolution
 from evals.planner_entry import entry, recordings
 from harness.agents.host.answers import said
@@ -22,7 +22,7 @@ from harness.agents.planner.offer import (
     STOP,
     left_out_words,
 )
-from harness.agents.planner.prompt.choices import choice_question, unasked, with_picks
+from harness.agents.planner.prompt.choices import choice_question, choices, unasked, with_picks
 from harness.agents.planner.run import note_answer
 from harness.agents.planner.tools import AcceptedAsk
 from harness.cards.plan_card.sentence_tables import referral_reason
@@ -59,7 +59,9 @@ _TOTAL, _GAP, _CHANGE = (
     "The change in the total from 2018 to 2022",
 )
 _ASKS = [_TOTAL, _GAP, _CHANGE]
-_WHY = "the system cannot calculate further on a comparison or a combined table"
+_WHY = "the plan drafted for this has no step that works it out"
+# The recorded dataset in constant prices, which a plan comparing its years reads.
+_CONSTANT_PRICES = "spec_0ca8c5b3eb8a608fb31c374b0ea6d12b"
 
 
 def _steps(*, total: int | None = 0, gap: int | None = 1, change: int | None = 2) -> dict[str, Any]:
@@ -68,7 +70,7 @@ def _steps(*, total: int | None = 0, gap: int | None = 1, change: int | None = 2
     [spec] = {
         word
         for word in str(recordings.load_recording(_TASK)).replace("'", " ").split()
-        if word.startswith("spec_d8a6cf4") and len(word) == 37
+        if word.startswith("spec_af1bf0f") and len(word) == 37
     }
     over = {"op": "change_over", "change": "absolute", "from": "2018", "to": "2022"}
 
@@ -593,24 +595,24 @@ async def test_a_left_out_ask_put_in_other_words_is_answered_by_the_steps_marked
 def _two_sources(monkeypatch: pytest.MonkeyPatch) -> str:
     """Search offers two datasets for any read by measure: the recorded one, whose id this
     gives, and another."""
-    [spec] = [
-        part["spec"]
-        for search in recordings.load_recording(_TASK)["searches"]
-        for part in search["envelope"]["parts"]
-        if part["spec"]["spec_id"] == _steps()["steps"][0]["spec"]
-    ][:1]
-    other = {**spec, "spec_id": f"spec_{'0' * 32}"}
-    part = {"part_id": 0, "status": "candidates", "candidates": {"specs": [other, spec]}}
+    [search] = recordings.load_recording(_TASK)["searches"]
+    [found] = search["answer"]["parts"]
+    spec_id = found["dataset"]["id"]
+    assert spec_id == _steps()["steps"][0]["spec"]
+    dataset = {key: found[key] for key in ("dataset", "sentence", "names", "coverage")}
+    other_id = f"spec_{'0' * 32}"
+    other = {**dataset, "dataset": {"id": other_id, "href": f"/v2/datasets/{other_id}"}}
+    part = {"index": 0, "status": "candidates", "candidates": [other, dataset]}
     answered = entry.TranslationCalls.call_tool
 
     async def answering(self: Any, *, op: str, arguments: Mapping[str, object], **rest: Any) -> Any:
         if op != "search":
             return await answered(self, op=op, arguments=arguments, **rest)
-        envelope = {"status": "ok", "parts": [part]}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+        answer = {**search["answer"], "status": "candidates", "parts": [part]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
     monkeypatch.setattr(entry.TranslationCalls, "call_tool", answering)
-    return str(spec["spec_id"])
+    return str(spec_id)
 
 
 @pytest.mark.parametrize("unplanned", [True, False], ids=["beside-a-failed-ask", "every-ask"])
@@ -651,7 +653,7 @@ async def test_a_choice_of_datasets_is_put_to_the_user_and_the_pick_reaches_the_
     pins = {
         r.source_spec_id for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)
     }
-    assert pins == {_two_sources}
+    assert pins == {_CONSTANT_PRICES}
 
 
 _FOUND = [{"spec_id": "spec_a", "sentence": "Aid", "searched_as": "aid"}]
@@ -713,6 +715,44 @@ def test_each_referral_that_lists_options_is_a_choice_and_its_pick_is_stated_on_
     assert unasked(state, referral) is None
     stated = {"steps": [{"id": "aid", "op": "read", **(read or {})}]}
     assert with_picks(draft, state, referral) == Draft.model_validate(stated)
+
+
+@pytest.mark.parametrize(
+    ("turns", "read", "asks_again"),
+    [
+        (["spec_a"], "spec_a", False),
+        (["spec_a", "spec_b"], "spec_b", False),
+        (["spec_a", None], None, True),
+        (["spec_a", None, "spec_b"], "spec_b", False),
+    ],
+    ids=["picked", "picked-again", "amended", "picked-after-the-amendment"],
+)
+def test_only_a_pick_the_user_has_not_taken_back_is_read(
+    turns: list[str | None], read: str | None, asks_again: bool
+) -> None:
+    """`turns` are the user's picks of the two datasets and, as `None`, an amendment."""
+    referral = {
+        "kind": "source_ambiguous",
+        "requirement_id": "aid",
+        "candidates": [
+            {"spec_id": spec, "sentence": spec, "searched_as": "aid"}
+            for spec in ("spec_a", "spec_b")
+        ],
+    }
+    draft = Draft.model_validate({"steps": [{"id": "aid", "op": "read", "measure": "aid"}]})
+    state: dict[str, Any] = {}
+    [choice] = choices(referral)
+    for pick in turns:
+        if pick is None:
+            amended = {"result": {"amendment": "No, use the other dataset"}}
+            note_step(state, SessionStep(kind="answer", body=amended))
+            continue
+        note_step(state, SessionStep(kind="call", call_id=pick, args=choice_question(choice)))
+        note_answer(state, "", reply=_pick(pick)["answers"]["q1"])
+
+    [step] = with_picks(draft, state, referral).steps
+    assert step.spec == read
+    assert (unasked(state, referral) is not None) is asks_again
 
 
 def test_asks_left_out_for_one_reason_share_a_sentence_and_a_sound_one_is_not_said_to_fail() -> (

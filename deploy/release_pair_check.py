@@ -1,7 +1,7 @@
 """Run the ai commit prod serves against dev apis, and fail if any analysis call breaks.
 
     uv run --package harness python deploy/release_pair_check.py \
-        --expect-apis <apis release sha> [--ai-ref SHA]
+        --expect-apis <apis release sha> [--ai-ref SHA] [--v2-presentation]
 
 Run it before merging an apis release to main, once dev apis serves the release
 commit. Dev apis then serves the tree prod apis is about to get, and prod ai
@@ -16,9 +16,10 @@ The check:
    made, whose image tag names it; any other serving revision stops the run.
    With `--ai-ref` the serving commits are printed beside it.
 2. Starts `gcloud run services proxy dfo-dev-apis` on a free port and prints
-   the commit dev apis reports in its health check's `build` field. With
-   `--expect-apis`, a build that is unknown or does not start with that sha
-   stops the run.
+   the commit dev apis reports in the probe's `x-dfo-commit` header. The
+   probe uses `/api/presentation/release` by default and `/v2` with
+   `--v2-presentation`. It must return HTTP 200 with a full commit SHA. With
+   `--expect-apis`, the commit must start with that sha.
 3. Runs a control: the same flow against the deployed dev ai service.
 4. Makes a detached worktree of the ai commit beside the other ai worktrees (a
    reused one must hold no change or untracked file outside .gitignore), runs
@@ -32,8 +33,8 @@ The check:
    the surface offers, on the fetched frame: as tools on the 16-tool surface,
    one `run_steps` call per op on the 7-tool one. Each of growth, aggregate,
    rank, share_of, compare and filter must be offered, and a listed tool or op
-   the check does not know fails the run. join, chart, export_data and every
-   tool that writes are never called.
+   the check does not know fails the run. join, chart, export_data (download_data
+   on the 7-tool surface) and every tool that writes are never called.
 
 The run writes to dev apis through the calls the harness makes, as Studio and
 public /mcp clients do: get_data's `POST /api/datasets` mints a dataset version
@@ -86,7 +87,7 @@ import threading
 import time
 import traceback
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -116,9 +117,11 @@ PG_HOST_PORT = 55432
 PG_URL = "postgresql+asyncpg://postgres:postgres@127.0.0.1:{port}/{database}"
 
 CLIENT_NAME = "dfo-release-pair-check"
-# A GET every harness makes at startup; a 200 through the proxy proves its IAM.
+# Readiness and build identity of the API behind the gcloud proxy.
 APIS_PROBE_PATH = "/api/presentation/release"
-APIS_HEALTH_PATH = "/api/search/healthz"
+V2_APIS_PROBE_PATH = "/v2"
+COMMIT_HEADER = "x-dfo-commit"
+_FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 PROXY_READY_S = 60.0
 HARNESS_READY_S = 240.0
 CALL_TIMEOUT_S = 180.0
@@ -238,7 +241,7 @@ def prod_ai_commits() -> dict[str, str]:
     ) or [{}]
     image = containers[0].get("image") or ""
     tag = image.rsplit(":", 1)[-1] if "@" not in image else ""
-    if not re.fullmatch(r"[0-9a-f]{40}", tag):
+    if _FULL_COMMIT.fullmatch(tag) is None:
         raise SetupError(f"{PROD_AI_SERVICE}'s template image {image!r} carries no commit tag")
     template_revision = status.get("latestCreatedRevisionName")
     unreadable = [revision for revision in revisions if revision != template_revision]
@@ -422,14 +425,25 @@ def start_server(
     return server
 
 
-def apis_build(apis_url: str) -> str | None:
-    """The commit apis reports in its search health check's `build` field, or None."""
+def apis_build(apis_url: str, *, probe_path: str) -> str:
+    """Reads the full commit from the selected readiness probe."""
+    url = f"{apis_url}{probe_path}"
     try:
-        body = httpx2.get(f"{apis_url}{APIS_HEALTH_PATH}", timeout=10.0).json()
-    except (httpx2.HTTPError, ValueError):
-        return None
-    build = body.get("build") if isinstance(body, dict) else None
-    return str(build) if build else None
+        response = httpx2.get(url, timeout=10.0, follow_redirects=False)
+    except httpx2.HTTPError as exc:
+        raise SetupError(
+            f"dev apis probe {probe_path} did not answer ({type(exc).__name__})"
+        ) from exc
+    if response.status_code != 200:
+        raise SetupError(f"dev apis probe {probe_path} returned HTTP {response.status_code}")
+    build = response.headers.get(COMMIT_HEADER)
+    if build is None:
+        raise SetupError(f"dev apis probe {probe_path} is missing {COMMIT_HEADER}")
+    if _FULL_COMMIT.fullmatch(build) is None:
+        raise SetupError(
+            f"dev apis probe {probe_path} has invalid {COMMIT_HEADER} (expected a full SHA)"
+        )
+    return build
 
 
 def _answers(url: str) -> bool:
@@ -464,7 +478,9 @@ def wait_ready(server: Server, url: str, *, timeout_s: float, ready: set[int]) -
     )
 
 
-def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server, str]:
+def start_apis_proxy(
+    stack: contextlib.ExitStack, log_dir: Path, *, probe_path: str = APIS_PROBE_PATH
+) -> tuple[Server, str]:
     port = free_port()
     gcloud = shutil.which("gcloud")
     if gcloud is None:
@@ -486,7 +502,7 @@ def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server
         env=dict(os.environ),
     )
     url = f"http://127.0.0.1:{port}"
-    wait_ready(server, f"{url}{APIS_PROBE_PATH}", timeout_s=PROXY_READY_S, ready={200})
+    wait_ready(server, f"{url}{probe_path}", timeout_s=PROXY_READY_S, ready={200})
     return server, url
 
 
@@ -502,7 +518,6 @@ _HOP_HEADERS = frozenset(
         "upgrade",
     }
 )
-COMMIT_HEADER = "x-dfo-commit"
 # An id in a route, printed as its kind: spec_<hex> as {spec}, sha256:<hex> as {sha256}.
 _ID_SEGMENT = re.compile(r"\b(spec|cv|ops|ocv|sha256)[_:][0-9a-f]+")
 
@@ -679,10 +694,24 @@ def start_harness(
     database_url: str,
     token: str,
     log_dir: Path,
+    v2_presentation: bool = False,
 ) -> tuple[Server, str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = harness_env(env_file)
+    # The harness derives its chart write tokens from this secret and refuses to
+    # start without it, and apis refuses a principal it does not hold, so no
+    # placeholder serves.
+    if not env.get("DFO_CALLER_PRINCIPAL"):
+        raise SetupError(
+            f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
+            "add the line by hand, with the value `just _secret dfo-dev-caller-principal` prints"
+        )
+    if v2_presentation and not env.get("LIVE_REFRESH_PRINCIPAL"):
+        raise SetupError(
+            f"{env_file} sets no LIVE_REFRESH_PRINCIPAL, which the harness needs to start "
+            "with --v2-presentation; run `just env` to fill it from Secret Manager"
+        )
     env |= {
         "PORT": str(port),
         "DFO_APIS_URL": apis_url,
@@ -690,6 +719,9 @@ def start_harness(
         "DATABASE_URL": database_url,
         "PRESENTATION_PUBLIC_URL": f"{base}/mcp/presentation",
         "MCP_API_TOKEN": token,
+        "V2_GRAPH_ENABLED": "true" if v2_presentation else "false",
+        "V2_PRESENTATION_ENABLED": "true" if v2_presentation else "false",
+        "V2_COMPONENTS_ENABLED": "true" if v2_presentation else "false",
     }
     # The harness refuses to start on a model it has no surface for, and the
     # .env names today's models. Public /mcp calls no model, so the commit's own
@@ -732,24 +764,34 @@ VERB_ARGS: dict[str, dict[str, Any]] = {
 # Ops a run_steps plan may hold that are no analysis verb over one frame.
 NOT_VERBS = frozenset({"chart", "join"})
 # Tools this check may call; calling any other raises ToolRefusedError.
-READ_ONLY_TOOLS = frozenset({"search", "get_data", "get_skill", "describe", "run_steps"}) | set(
-    VERB_ARGS
-)
+READ_ONLY_TOOLS = frozenset(
+    {"search", "get_data", "get_methodology", "describe", "run_steps"}
+) | set(VERB_ARGS)
 # Listed tools the check knows and leaves alone: they write, take two frames, or
 # describe. Any listed tool in neither set fails the run.
 KNOWN_OTHER_TOOLS = frozenset(
     {
         "chart",
+        # The 16-tool surface lists `export_data`; the 7-tool one `download_data`.
         "export_data",
+        "download_data",
         "write_component",
         "describe_component",
         "describe_frame",
         "sources",
         "join",
+        # The guide tool: `get_methodology` on the 7-tool surface, `get_skill` on the
+        # 16-tool one and on 7-tool builds before the rename.
+        "get_methodology",
         "get_skill",
         "describe",
     }
 )
+
+
+def unknown_tools(names: Iterable[str]) -> list[str]:
+    """The listed tool names in neither READ_ONLY_TOOLS nor KNOWN_OTHER_TOOLS, sorted."""
+    return sorted(set(names) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
 
 
 @dataclass
@@ -982,9 +1024,8 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
     else:
         offered = [name for name in tools if name not in KNOWN_OTHER_TOOLS]
         via = "tool"
-    unknown_tools = sorted(set(tools) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
-    if unknown_tools:
-        detail = f"listed tools this check does not know: {', '.join(unknown_tools)}"
+    if unknown := unknown_tools(tools):
+        detail = f"listed tools this check does not know: {', '.join(unknown)}"
         outcomes.append(Outcome("surface", False, "tool", detail))
     for verb in VERBS:
         if verb not in offered:
@@ -1075,6 +1116,11 @@ def _arguments() -> argparse.Namespace:
         metavar="SHA",
         help="the apis release commit; exit 2 unless dev apis reports a build starting with it",
     )
+    parser.add_argument(
+        "--v2-presentation",
+        action="store_true",
+        help="probe /v2 and enable v2 Presentation in the harness (requires the refresh grant)",
+    )
     return parser.parse_args()
 
 
@@ -1094,17 +1140,18 @@ def _control_url() -> str:
     return f"{url}/mcp/"
 
 
-def _check_apis_build(build: str | None, expected: str | None) -> None:
-    if expected is None:
-        return
-    if build is None:
-        raise SetupError(f"dev apis reports no build, so it cannot be checked against {expected}")
-    if not build.startswith(expected.lower()):
+def _check_apis_build(build: str, expected: str | None) -> None:
+    if expected is not None and not build.startswith(expected.lower()):
         raise SetupError(f"dev apis serves {build[:9]}, not the expected apis {expected}")
 
 
 def _pair_fault(
-    message: str, *, proxy: Server, apis_url: str, forwarder: ApisForwarder
+    message: str,
+    *,
+    proxy: Server,
+    apis_url: str,
+    forwarder: ApisForwarder,
+    probe_path: str = APIS_PROBE_PATH,
 ) -> Exception:
     """A pair-phase failure: exit 1, unless apis answered from another build or the
     proxy stopped answering."""
@@ -1112,7 +1159,7 @@ def _pair_fault(
         forwarder.check_faults()
     except SetupError as exc:
         return exc
-    if not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
+    if not _answers(f"{apis_url}{probe_path}"):
         return SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
     return PairBrokenError(message)
 
@@ -1151,13 +1198,12 @@ def check(arguments: argparse.Namespace) -> int:
     run_dir = Path(tempfile.mkdtemp(prefix="release-pair-check-"))
     _say(f"transcripts and logs: {run_dir}")
 
+    probe_path = V2_APIS_PROBE_PATH if arguments.v2_presentation else APIS_PROBE_PATH
     with contextlib.ExitStack() as stack:
-        proxy, apis_url = start_apis_proxy(stack, run_dir)
-        build = apis_build(apis_url)
-        _say(f"dev apis build reached: {build or 'unknown'}")
+        proxy, apis_url = start_apis_proxy(stack, run_dir, probe_path=probe_path)
+        build = apis_build(apis_url, probe_path=probe_path)
+        _say(f"dev apis build reached: {build}")
         _check_apis_build(build, arguments.expect_apis)
-        if build is None:
-            raise SetupError("dev apis reports no build, so the run cannot be bound to one")
 
         try:
             control = asyncio.run(
@@ -1194,6 +1240,7 @@ def check(arguments: argparse.Namespace) -> int:
                 database_url=database,
                 token=token,
                 log_dir=run_dir,
+                v2_presentation=arguments.v2_presentation,
             )
         except SetupError as exc:
             if "bucket" in str(exc).lower():
@@ -1205,6 +1252,7 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             ) from exc
         try:
             pair = asyncio.run(
@@ -1224,6 +1272,7 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             ) from exc
         if not pair.ok:
             print_table(pair)
@@ -1231,10 +1280,11 @@ def check(arguments: argparse.Namespace) -> int:
             _recheck_prod(sha, arguments.ai_ref, strict=False)
             _say(f"\ntranscripts and logs: {run_dir}")
             raise _pair_fault(
-                f"ai {sha[:9]} cannot serve every call against dev apis {(build or '')[:9]}.",
+                f"ai {sha[:9]} cannot serve every call against dev apis {build[:9]}.",
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             )
         forwarder.verdict()
         routes = ", ".join(f"{route} x{n}" for route, n in sorted(forwarder.routes.items()))

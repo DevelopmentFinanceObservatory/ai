@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_v2 import DETAIL
 from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
@@ -30,9 +31,6 @@ def _utc_today() -> date:
 # The clock that decides whether a next release is overdue. Tests replace it.
 today: Callable[[], date] = _utc_today
 _LEADING_DATE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})(?:-(?P<day>\d{2}))?")
-
-CATALOGUE_ROUTE = "/api/graph/sources"
-_DOCUMENTATION_ROUTE = "/api/graph/documentation/{dcid}"
 
 # One result, catalogue or documentation, stays under this many characters,
 # the same bound `get_skill` puts on a skill body. A catalogue over it drops
@@ -96,7 +94,7 @@ class _Details(BaseModel):
     citation: str | None = None
 
 
-class _License(BaseModel):
+class _Licence(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     type: str | None = None
@@ -161,7 +159,7 @@ class _Documentation(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     details: _Details
-    license: _License
+    licence: _Licence
     scope_and_units: _ScopeAndUnits = _ScopeAndUnits()
     methodology: _Methodology = _Methodology()
     data_notes: list[str] = []
@@ -270,7 +268,7 @@ def superseded_line(entry: CatalogueEntry) -> str | None:
     return f"- {held} served through DFO's own version instead."
 
 
-def release_dates(licence: _License, *, today: date) -> str:
+def release_dates(licence: _Licence, *, today: date) -> str:
     """The licence's dates, each labelled for what it is: the day DFO downloaded
     the data, and when the publisher's next release is expected. The expected
     date is marked overdue once it falls before `today`, by day for a
@@ -293,17 +291,32 @@ async def read_documentation(
     ref: str, *, deadline: CallDeadline | None
 ) -> _Documentation | ToolResult:
     """One dataset's documentation, or the refusal for a read that failed."""
+    client = get_client()
     try:
-        response = await get_client().request(
-            "GET",
-            f"/api/graph/documentation/{ref}",
-            route=_DOCUMENTATION_ROUTE,
-            deadline=deadline,
-        )
-    except UpstreamError as exc:
-        return refusal_from_upstream(exc, ref)
-    try:
+        if client.api_readers.native:
+            response = await client.request(
+                "GET", DETAIL, route=DETAIL, params={"id": ref}, deadline=deadline
+            )
+            body = response.json()
+            if isinstance(body, dict) and body.get("id") == ref and body.get("kind") == "source":
+                return _Documentation.model_validate(body.get("documentation"))
+            return to_tool_result(
+                ToolRefusal.request_invalid(
+                    tool="sources",
+                    pointer="/ref",
+                    detail="The ref is not a dataset with documentation.",
+                )
+            )
+        from data_mcp.legacy.sources import read_source_documentation  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        response = await read_source_documentation(client, ref, deadline=deadline)
         return _Documentation.model_validate(response.json())
+    except UpstreamError as exc:
+        if exc.action is not None and exc.code == "not_found":
+            # A `/v2` problem. The routing 404 of a deployment that mounts no `/v2` route
+            # carries no `action`.
+            return to_tool_result(ToolRefusal.node_not_held(dcids=[ref], trace_id=exc.trace_id))
+        return refusal_from_upstream(exc, ref)
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(

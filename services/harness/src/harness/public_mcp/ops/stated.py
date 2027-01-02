@@ -52,11 +52,13 @@ from typing import Any, Literal
 
 from common.apis.move_facts import UNREAD_CODE, MoveFacts
 from common.mcp.echoed_text import quoted_value
+from common.mcp.refusal import RetryMode
 from common.reading.lists import joined
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from pydantic import JsonValue
 
-from harness.public_mcp.ops.refusals import row_of
+from harness.public_mcp.codes import PublicCode
+from harness.public_mcp.ops.refusals import retry_sentence, row_of, sent_code
 from harness.public_mcp.ops.roles import ROLE_WORDS
 
 type Verb = Literal["rank", "growth", "aggregate", "share_of"]
@@ -112,11 +114,14 @@ class PickedCall:
 
 @dataclass(frozen=True, kw_only=True)
 class PickRefusal:
-    """Why no stated call runs: the refusal `code`, a `message` and its `fix`."""
+    """Why no stated call runs: the refusal `code`, a `message`, its `fix` and its retry
+    mode, with the code the facts state as `upstream_code` where `code` stands for it."""
 
-    code: str
+    code: PublicCode
     message: str
     fix: dict[str, Any] = field(default_factory=dict)
+    retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY
+    upstream_code: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -494,7 +499,9 @@ def _no_sums(refusal: PickRefusal, verb: Verb) -> PickRefusal:
 def _stated_refusal(code: str, *, verb: Verb, over: str) -> PickRefusal:
     """A stated entry's own refusal `code`, worded as `verb`'s row words it, and naming
     `verb` to call directly. A mix of place levels under a macro that takes
-    `place_level` asks for it."""
+    `place_level` asks for it. The code sent is the one a child's refusal of `code` goes
+    out with (`harness.public_mcp.ops.refusals.sent_code`), and one no corrected call
+    mends names no verb."""
     if code == PLACE_LEVELS_MIXED and verb in ("rank", "aggregate"):
         return PickRefusal(
             code=code,
@@ -507,14 +514,19 @@ def _stated_refusal(code: str, *, verb: Verb, over: str) -> PickRefusal:
         )
     row = row_of(verb, code, name=verb)
     reason = "" if row is None else " " + row.worded(name=verb)
+    sent, mode = sent_code(verb, code, row=row, mode=RetryMode.CORRECT_AND_RETRY)
+    corrected = mode is not RetryMode.DO_NOT_RETRY
+    closing = _direct(verb) if corrected else retry_sentence(mode)
     return PickRefusal(
-        code=code,
-        message=f"A {over} over this frame was refused.{reason} {_direct(verb)}",
-        fix={"verb": verb},
+        code=sent,
+        message=f"A {over} over this frame was refused.{reason} {closing}",
+        fix={"verb": verb} if corrected else {},
+        retry_mode=mode,
+        upstream_code=None if sent == code else code,
     )
 
 
-def _unstated(code: str, verb: Verb, over: str) -> PickRefusal:
+def _unstated(code: PublicCode, verb: Verb, over: str) -> PickRefusal:
     """The refusal of a macro whose `over`, what `verb` computes over this frame, has no
     record of whether it runs: it names `verb` to call directly."""
     return PickRefusal(

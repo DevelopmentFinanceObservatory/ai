@@ -5,7 +5,7 @@ client
 at `EXTERNAL_CALL_LIMIT_S` and refuses it. Its outermost middleware starts the call's
 deadline `EXTERNAL_CALL_MARGIN_S` before that limit (`data_mcp.upstream.deadline.use_call_budget`),
 so a tool that bounds its work by `current_call_deadline` writes its own refusal before the
-call is cancelled: `export_data` (`data_mcp.export.tool`) and a public analysis call
+call is cancelled: `download_data` (`data_mcp.export.tool`) and a public analysis call
 (`analysis_mcp.runner.pipeline`). `get_data` starts a deadline of its own, sized from the
 same budget (`data_mcp.upstream.deadline.current_call_budget`), when its tool body starts.
 """
@@ -24,6 +24,10 @@ EXTERNAL_CALL_LIMIT_S = 45.0
 # Writing a refusal takes well under a second, so this leaves room for it to reach
 # the caller before the combined server cancels the call.
 EXTERNAL_CALL_MARGIN_S = 3.0
+
+# Seconds of a public chart's deadline kept for the write that follows its reads
+# (`harness.public_mcp.tools.chart`), so a read made for one answers before they start.
+WRITE_RESERVE_S = 10.0
 
 Clock = Callable[[], float]
 

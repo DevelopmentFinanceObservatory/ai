@@ -3,16 +3,12 @@
 The bearer token is opaque: presence is required on every studio request,
 and when the `STUDIO_API_TOKEN` setting is set the token must equal it (the
 dev-time shared secret). `principal_for` is the only place a token is read,
-so a stronger check (JWT validation) replaces it without touching a route.
+so a stronger check of the calling service replaces it without touching a route.
 
-`POST /api/studio/refresh` is the one studio route that does not go through
-`principal_for`. It takes the live-refresh principal alone
-(`live_refresh_admits`), and that value opens no other route.
-
-The returned principal is a stable derivation of the token: it keys the
-stored conversations, which must not embed credentials. Two requests with
-the same token always land on the same principal, which is what keys
-conversation isolation.
+The returned principal is a stable derivation of the token, which must not be
+stored itself. A conversation is stored under the principal that created it
+and keeps it for good (`conversation_principal`), so a new
+`STUDIO_API_TOKEN` hides none.
 """
 
 from __future__ import annotations
@@ -23,6 +19,7 @@ import secrets
 from fastapi import HTTPException
 
 from harness.settings import Settings
+from harness.turn.conversation.store.store import StudioStore
 
 _BEARER_PREFIX = "bearer "
 
@@ -46,9 +43,8 @@ def principal_for(authorization: str | None, *, settings: Settings) -> str:
             detail="the bearer token is empty",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if live_refresh_admits(authorization, settings=settings) or (
-        settings.studio_api_token is not None
-        and not secrets.compare_digest(token, settings.studio_api_token)
+    if settings.studio_api_token is not None and not secrets.compare_digest(
+        token, settings.studio_api_token
     ):
         raise HTTPException(
             status_code=401,
@@ -58,20 +54,15 @@ def principal_for(authorization: str | None, *, settings: Settings) -> str:
     return "u_" + hashlib.sha256(token.encode()).hexdigest()[:16]
 
 
-def live_refresh_admits(authorization: str | None, *, settings: Settings) -> bool:
-    """Whether `authorization` is `Bearer <LIVE_REFRESH_PRINCIPAL>`.
-
-    False for every header while `settings.live_refresh_principal` is unset, so
-    the refresh route is closed until the secret is mounted. The value is
-    compared in constant time, as bytes, so a non-ASCII header is refused
-    without raising.
-    """
-    principal = settings.live_refresh_principal
-    if (
-        principal is None
-        or authorization is None
-        or not authorization.lower().startswith(_BEARER_PREFIX)
-    ):
-        return False
-    token = authorization[len(_BEARER_PREFIX) :].strip()
-    return secrets.compare_digest(token.encode(), principal.encode())
+async def conversation_principal(
+    store: StudioStore, authorization: str | None, conversation_id: str, *, settings: Settings
+) -> str:
+    """Admit the request (`principal_for`) and name the principal `conversation_id` is
+    stored under, or the request's own for one not stored yet. `STUDIO_API_TOKEN` is one
+    service's secret and names no reader, so a request it admits may open any
+    conversation by its id. A token that named a reader would have to be checked against
+    the stored principal here. With none set, each bearer opens only its own."""
+    principal = principal_for(authorization, settings=settings)
+    if settings.studio_api_token is None:
+        return principal
+    return await store.stored_principal(conversation_id) or principal

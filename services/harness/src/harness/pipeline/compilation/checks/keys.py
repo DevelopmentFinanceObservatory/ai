@@ -6,10 +6,15 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases, keyed_axes
-from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape
+from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases
+from harness.pipeline.compilation.shapes import (
+    ResolvedRole,
+    ResolvedShape,
+    log_shape_refused,
+)
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import left_out_node, named_members
+from harness.pipeline.evidence.entities import left_out_node, own_parties, parties_on
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
@@ -71,11 +76,13 @@ class KeyChecks(BuildBase):
             return
         self._check_keys_overlap(operation)
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
-        for (name, side), axis in zip(sides, keyed_axes(operation), strict=True):
+        for (name, side), axis in (
+            (side, axis)
+            for side, axes in zip(sides, keyed_axes(operation), strict=True)
+            for axis in axes
+        ):
             resolved = self.shapes.get(side.input)
-            if axis is None or resolved is None:
-                continue
-            if role_named(resolved.columns, axis) is not None:
+            if resolved is None or role_named(resolved.columns, axis) is not None:
                 continue
             roles = axis_phrases(resolved.columns)
             self._issue(
@@ -97,21 +104,19 @@ class KeyChecks(BuildBase):
         reach the side (`_key_members`). A side whose key column is open, or
         whose members cannot be read, is left to analysis-mcp.
         """
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        if numerator_axis is None or denominator_axis is None:
-            return
-        numerator = self._key_members(operation.numerator, numerator_axis)
-        denominator = self._key_members(operation.denominator, denominator_axis)
-        if not numerator or not denominator or numerator.keys() & denominator.keys():
-            return
-        self._issue(
-            CompileIssueCode.KEYS_DISJOINT,
-            f"operation {operation.id!r} divides key by key, and its numerator holds "
-            f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
-            f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
-            "on both sides, so nothing would be divided",
-            operation_id=operation.id,
-        )
+        for numerator_axis, denominator_axis in zip(*keyed_axes(operation), strict=False):
+            numerator = self._key_members(operation.numerator, numerator_axis)
+            denominator = self._key_members(operation.denominator, denominator_axis)
+            if not numerator or not denominator or numerator.keys() & denominator.keys():
+                continue
+            self._issue(
+                CompileIssueCode.KEYS_DISJOINT,
+                f"operation {operation.id!r} divides key by key, and its numerator holds "
+                f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
+                f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
+                "on both sides, so nothing would be divided",
+                operation_id=operation.id,
+            )
 
     def _key_members(self: Build, side: Side, axis: str) -> dict[str, str]:
         """The label of each entity `side` holds under the column `axis` keys it by, by ref.
@@ -145,8 +150,8 @@ class KeyChecks(BuildBase):
             retained = _narrowed_by_side(side, role, source, retained)
         return {
             entity.ref: entity.label
-            for entity in source.entities
-            if entity.role == role.column and entity.label.casefold() in retained
+            for entity in parties_on(source, role.column)
+            if entity.label.casefold() in retained
         }
 
     def _check_join_keys_overlap(self, operation: JoinOperation) -> None:
@@ -209,6 +214,7 @@ class KeyChecks(BuildBase):
                 members = self._column_members(op_id, role)
                 if len(members) < 2:
                     continue
+                log_shape_refused(operation, "join_side_repeats_its_keys")
                 self._issue(
                     CompileIssueCode.INPUT_SHAPE_UNSUPPORTED,
                     f"operation {operation.id!r} joins one row per key on each side, and "
@@ -297,7 +303,7 @@ class KeyChecks(BuildBase):
         source = self._role_source(role)
         if source is None:
             return set()
-        retained = {e.label.casefold() for e in source.entities if e.role == role.column}
+        retained = {e.label.casefold() for e in parties_on(source, role.column)}
         seen: set[str] = set()
         while op_id in self.operations and op_id not in seen:
             seen.add(op_id)
@@ -386,11 +392,12 @@ def _narrowed_by_filter(
 def _member_labels(
     names: Sequence[str], phrase: str | None, role: ResolvedRole, source: SelectedSource
 ) -> set[str]:
-    """The case-folded labels of the members `names` name on `role`'s column (`named_members`)."""
+    """The case-folded labels of the parties `names` name on `role`'s column, a set's
+    published total or own members (`own_parties`)."""
     return {
         member.label.casefold()
         for name in names
-        for member in named_members(Entity(name=name, role=phrase), source)
+        for member in own_parties(Entity(name=name, role=phrase), source)
         if member.role == role.column
     }
 

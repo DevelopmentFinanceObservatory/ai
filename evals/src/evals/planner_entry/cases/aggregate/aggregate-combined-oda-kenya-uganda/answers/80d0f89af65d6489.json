@@ -1,0 +1,81 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:40:07Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "DACOfficialDonors"
+          ],
+          "recipient": [
+            "country/KEN",
+            "country/UGA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_cfa3b64fc93182b9508828782d0ab726",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:40:08Z",
+        "data_built_at": "2026-12-26T06:40:08Z",
+        "expires_at": "2027-01-25T06:15:08Z",
+        "href": "/v2/datasets/spec_cfa3b64fc93182b9508828782d0ab726/versions/cv_3a6c73997c1b5cce47ce228b18b7f4c3",
+        "id": "cv_3a6c73997c1b5cce47ce228b18b7f4c3",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_cfa3b64fc93182b9508828782d0ab726/versions"
+      },
+      "sentence": "Net disbursements from official donors (DAC) for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_cfa3b64fc93182b9508828782d0ab726 {\"body\":null}"
+}

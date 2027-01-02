@@ -11,10 +11,9 @@ from typing import Any
 import pyarrow as pa
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
-from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar import shift_period
 
-from harness.pipeline.compilation.rolling import AnchorGroup, anchor_groups, rolling_bounds
+from harness.pipeline.compilation.rolling import AnchorGroup, calculations, rolling_bounds
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     MAX_ATTEMPTS_PER_STEP,
@@ -31,16 +30,16 @@ from harness.pipeline.execution.outcomes import (
     StepEnding,
 )
 from harness.pipeline.surface.capabilities import ToolCapability
-from harness.pipeline.surface.frame_columns import FrameColumns
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import ProgressReport, ToolCallResult, ToolSurface
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.records import EvidenceIssue, StrictModel
 from harness.plan.terms.workflow import Workflow, WorkflowStep
 
 # The part of a step budget reserved for the evidence check after the last
-# attempt: `fetch_series_statistics_table` signs the artifact's URL and GETs it
-# under a deadline of its own -- what remains of the step budget when the
-# check starts, capped at this many seconds (`default_fetch_series_stats`).
+# attempt, which reads the retrieval's per-series statistics under a deadline of
+# its own: what remains of the step budget when the check starts, capped at this
+# many seconds (`default_fetch_series_stats`).
 EVIDENCE_ALLOWANCE_S = 30.0
 
 
@@ -62,9 +61,7 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
 
 
 # The id of the plan step whose tool call is in flight: set around the step's
-# own `_call` in `_run_step` (retries included), and around the
-# `resolve_anchor` call a group of rolling steps makes under its first step
-# (`_resolve_anchor`). This module has no notion of "recording" or
+# own `_call` in `_run_step` (retries included). This module has no notion of "recording" or
 # "conversation" -- a caller-side recorder for a served turn
 # (`evals.planner_entry.record._RecordingSurface`) reads it to leave a plan
 # step's calls out of its own records, since the step's ending reports them
@@ -75,9 +72,8 @@ current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id",
 
 # What remains of the running step's own budget, set for the whole of
 # `_run_step`'s body -- calls and evidence check alike, unlike `current_step_id`
-# above, which only covers `_call`. `default_fetch_series_stats` reads this
-# to bound `fetch_series_statistics_table`'s own deadline without `FetchSeriesStats`
-# naming a budget every injected implementation (
+# above, which only covers `_call`. A `FetchSeriesStats` reads this
+# to bound its own deadline without naming a budget every injected implementation (
 # `testkit.harness.scripted_plan.scripted_fetch_series_stats` among them) would otherwise have to
 # accept and ignore. `None` when the step's tool pins no call timeout, the same
 # case `_budget_s` answers `None` for.
@@ -87,18 +83,19 @@ current_step_deadline: ContextVar[CallDeadline | None] = ContextVar(
 
 Sleep = Callable[[float], Awaitable[None]]
 
-# `evidence_from_manifest`'s `series_stats` argument, resolved for one manifest. Injectable
-# so a caller whose tool surface is itself fully virtualised -- `testkit.harness.scripted`'s
-# deterministic mode states "no upstream" as its whole point -- can answer this from its own
-# canned data instead of `fetch_series_statistics_table`'s real signed-URL fetch, the same way it
-# already supplies its own `surface`/`executor`/`resolver` in place of the real ones.
-FetchSeriesStats = Callable[[Manifest], Awaitable[pa.Table | None]]
+# `evidence_from_retrieved`'s `series_stats` argument, resolved for one retrieval: the
+# per-series statistics of the frame it read, in `data_mcp.frames.series_statistics`'
+# `SERIES_STATISTICS_ARROW_SCHEMA`. Injectable so a caller whose tool surface is itself
+# fully virtualised -- `testkit.harness.scripted`'s deterministic mode states "no upstream"
+# as its whole point -- can answer this from its own canned data, the same way it already
+# supplies its own `surface`/`executor`/`resolver` in place of the real ones.
+FetchSeriesStats = Callable[[Retrieved], Awaitable[pa.Table | None]]
 
-# The names the graph gives some series entities, each a `(role, dcid)` cell, the dcid
+# The names of some series entities of a retrieval, each a `(role, dcid)` cell, the dcid
 # without its `dcid:` marker (`harness.pipeline.evidence.series.unlabelled_series_cells`); a cell it
 # names none for is absent. Injectable as `FetchSeriesStats` is. One that raises or runs past its
 # deadline names nothing (`_series_labels`).
-LabelRefs = Callable[[Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
+LabelRefs = Callable[[Retrieved, Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
 
 
 # What `execute_approved_plan` hands each progress report to, with the id of
@@ -166,35 +163,19 @@ def ms_since(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
 
-@dataclass(frozen=True, slots=True)
-class Anchored:
-    """The newest period of one group of rolling steps, as the run resolved it.
-
-    `columns` holds the columns of each retrieved frame of the group, by the
-    `spec_id` its retrieval was approved for, which the population of each of
-    the group's steps is spelled against.
-    """
-
-    result: AnchorResult
-    columns: dict[str, list[FrameColumns | None]]
-
-
 def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
-    """Group `workflow`'s steps into the dependency levels their bindings state.
+    """Group the steps a run of `workflow` calls into the dependency levels their calls state.
 
-    Level 0 holds every step with no frame binding; level `n` holds every
-    step whose bindings all name a step in a level below `n`. Steps that
+    A step computed inside the call of another, and called for no frame of its own, is in no
+    level (`harness.pipeline.compilation.rolling.calculations`). Level 0 holds every step that
+    reads no frame; level `n` holds every step whose call reads the frames of
+    steps in the levels below `n` alone. Steps that
     share a level carry no dependency between them and are safe to run
     concurrently; within a level, steps keep the order `workflow.steps`
     gives them.
-
-    A rolling step also runs after every retrieval of its group
-    (`harness.pipeline.compilation.rolling.anchor_groups`), the ones it binds no frame from
-    included, since the newest period its years are written from is taken over
-    all of them.
     """
     steps_by_id = {step.id: step for step in workflow.steps}
-    roots = {step_id: group.roots for group in anchor_groups(workflow) for step_id in group.steps}
+    held = calculations(workflow)
     level_of: dict[str, int] = {}
 
     def level(step_id: str) -> int:
@@ -204,15 +185,19 @@ def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
         assert step is not None, (
             f"a binding names step {step_id!r}, which the workflow does not hold"
         )
-        after = [binding.from_step for binding in step.bindings.values()]
-        after.extend(roots.get(step_id, ()))
+        after = [
+            binding.from_step
+            for each in (step_id, *held[step_id])
+            for binding in steps_by_id[each].bindings.values()
+            if binding.from_step not in held[step_id]
+        ]
         computed = 1 + max(level(earlier) for earlier in after) if after else 0
         level_of[step_id] = computed
         return computed
 
     waves: dict[int, list[WorkflowStep]] = {}
-    for step in workflow.steps:
-        waves.setdefault(level(step.id), []).append(step)
+    for step_id in held:
+        waves.setdefault(level(step_id), []).append(steps_by_id[step_id])
     return [tuple(waves[index]) for index in sorted(waves)]
 
 
@@ -266,10 +251,10 @@ class HeldAnchor(StrictModel):
     """What a read of one group of rolling steps found, kept so a later read of the
     same group can stand on it without running its retrievals again.
 
-    `key` is `Run._group_key`: the group's population, and each retrieval's
-    tool, arguments, approved source and requirement, so it names the same
-    calls and checks whatever the steps are called. `result` is what
-    `resolve_anchor` answered, and `left_out` the entities each retrieval left
+    `key` is `Run._group_key`: the group's population, and the tool and arguments of
+    each step the read ran, with each retrieval's approved source and requirement,
+    so it names the same calls and checks whatever the steps are called. `result` is
+    the period the read found, and `left_out` the entities each retrieval left
     out, in the order of the group's `roots`, which the check of the steps
     narrowing to them reads (`Run._left_out_narrowing_stops`).
     """
@@ -285,8 +270,8 @@ class AnchorRead:
 
     `steps` are the group's rolling steps (`harness.pipeline.compilation.rolling.AnchorGroup`),
     `planned` the newest period their literals state (`planned_anchor`) and
-    `result` what `resolve_anchor` answered over the group's retrievals, or
-    the stop its run would meet on one of them or on `resolve_anchor`.
+    `result` the earliest period the group's calls count from, or the stop its run would
+    meet on a step the read ran for it.
     `held` is the read as a later `read_anchors` may be handed it, `None`
     when the group stopped.
     """

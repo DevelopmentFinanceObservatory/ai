@@ -29,7 +29,7 @@
       ]
     }
   ],
-  "brief": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_3b4666e29512bfb13406912b97ad74db) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_e0d1b19745e6895f9b61aeb4fc57458c), both in current US dollars from OECD DAC1.",
+  "brief": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_863cb711c7d7ec1b165898c5d3a02ac7) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_3b87b343fc2dc605ebcf591b93f96975), both in current US dollars from OECD DAC1.",
   "asks": [
     {
       "text": "France's share of total DAC ODA in 2022",
@@ -61,7 +61,7 @@
         ],
         "id": "france_oda",
         "measure": "grant equivalents for official development assistance",
-        "source_spec_id": "spec_3b4666e29512bfb13406912b97ad74db",
+        "source_spec_id": "spec_863cb711c7d7ec1b165898c5d3a02ac7",
         "frequency": "annual",
         "period": {
           "start": 2022,
@@ -84,7 +84,7 @@
           "end": 2022,
           "start": 2022
         },
-        "source_spec_id": "spec_e0d1b19745e6895f9b61aeb4fc57458c"
+        "source_spec_id": "spec_3b87b343fc2dc605ebcf591b93f96975"
       },
       {
         "numerator": {
@@ -105,7 +105,7 @@
         ]
       }
     ],
-    "question": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_3b4666e29512bfb13406912b97ad74db) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_e0d1b19745e6895f9b61aeb4fc57458c), both in current US dollars from OECD DAC1.",
+    "question": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_863cb711c7d7ec1b165898c5d3a02ac7) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_3b87b343fc2dc605ebcf591b93f96975), both in current US dollars from OECD DAC1.",
     "decisions": []
   }
 }

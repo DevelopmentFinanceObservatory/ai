@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from harness.settings import Settings
 from harness.studio.answers import composition_refusal
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.reads import unknown_conversation_response
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import apply_operations, next_manifest
@@ -33,7 +33,9 @@ def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionTy
         # rows this route reads hold every card a stream has landed. The
         # composition lock also serialises two same-instance `/composition`
         # calls, so they read-mutate-write in turn rather than interleaving.
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         async with studio.store.composition_lock_for(principal, body.conversation_id):
 
             def mutate(

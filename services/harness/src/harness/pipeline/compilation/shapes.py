@@ -21,14 +21,15 @@ double-reporting it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import logging
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from common.apis.identity_view import identity_window
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
     binds_unnamed,
-    left_out_node,
     named_by_column,
     named_members,
     open_axes_for,
@@ -37,7 +38,11 @@ from harness.pipeline.evidence.entities import (
 from harness.plan.model.plan import keeps_one_level, retrieved_period, states_period_threshold
 from harness.plan.model.requirements import DatasetRequirement, Entity, EvidenceRequirement
 from harness.plan.model.text import anchored_over
-from harness.plan.search.families import bound_codes, cuts_party_totals, stat_var_count
+from harness.plan.search.breakdowns import breakdown_column
+from harness.plan.search.families import (
+    cuts_party_totals,
+    stat_var_count,
+)
 from harness.plan.shapes.roles import (
     SEVERAL,
     anchor_misses,
@@ -57,7 +62,14 @@ from harness.plan.shapes.roles import ranked as _ranked
 from harness.plan.shapes.roles import retrieved as _retrieved
 from harness.plan.shapes.roles import shared as _shared
 from harness.plan.shapes.roles import summed_sides as _summed_sides
-from harness.plan.shapes.rules import FrameShape, MeasureCount, RoleDimension, ShapeVerb
+from harness.plan.shapes.rules import (
+    FrameShape,
+    MeasureCount,
+    RoleDimension,
+    ShapeRefusal,
+    ShapeVerb,
+    named_rule,
+)
 from harness.plan.shapes.rules import rejects as _rejects
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -73,12 +85,9 @@ from harness.plan.terms.operations import (
     SumOfOperation,
 )
 from harness.plan.terms.records import (
-    Breakdown,
-    BreakdownDimension,
     EntityIn,
     GroupBy,
     Identifier,
-    LeftOut,
     MemberIn,
     Period,
     PeriodThreshold,
@@ -87,91 +96,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 
-# The code system behind each breakdown dimension: the `get_data` breakdown's
-# `code_system`, the open axis a source's family varies along for it, and the
-# `stat_var_<code system>` column its rolled-up codes sit in.
-BREAKDOWN_CODE_SYSTEMS: Mapping[BreakdownDimension, str] = {
-    BreakdownDimension.SECTOR: "crsPurpose",
-}
-
-
-def breakdown_column(breakdown: Breakdown) -> str:
-    """The frame column a retrieval broken down by `breakdown` names each row's code in."""
-    return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
-
-
-def breakdown_system(column: str) -> str | None:
-    """The code system `column` holds codes of (`breakdown_column`), `None` for any other column."""
-    return next(
-        (system for system in BREAKDOWN_CODE_SYSTEMS.values() if column == f"stat_var_{system}"),
-        None,
-    )
-
-
-def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
-    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
-    dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
-    return tuple(
-        ref
-        for one in left_out
-        if one.role in dimensions
-        and (node := left_out_node(one, source)) is not None
-        and (ref := node.ref) is not None
-    )
-
-
-def breakdown_level(
-    breakdown: Breakdown, source: SelectedSource, *, left_out: Iterable[LeftOut] = ()
-) -> int | None:
-    """The level a retrieval of `source` broken down by `breakdown` reads.
-
-    With no code of the breakdown's code system named in the source's
-    identity, the level is the plan's own. Named codes set a floor, the
-    shallowest level at which the breakdown holds more than one group. For
-    several codes that is where their paths (`SelectedSource.code_paths`)
-    part: health (120) and population (130) share the parent social
-    infrastructure (100) at level 0 and part at level 1, so a breakdown of
-    the two reads level 1. For one code it is the level below it, its
-    children: health alone reads level 2, its subsectors. A code the graph
-    holds nothing below (`SelectedSource.leaf_codes`) keeps its own level.
-    A level the plan states deeper than the floor is kept.
-    So is the level of the deepest code a sum over the retrieval leaves out
-    (`left_out`), which needs a row of its own: leaving health (120) out reads
-    level 1, where it stands apart from the rest of social infrastructure.
-    `None` when a named code, or one left out, has no path recorded, so the
-    level cannot be known.
-    """
-    apart = [source.code_paths.get(code) for code in left_out_codes(source, left_out)]
-    if not all(apart):
-        return None
-    stated = max((breakdown.level, *(len(path) - 1 for path in apart if path)))
-    prop = BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]
-    codes = bound_codes(source, prop)
-    if not codes:
-        return stated
-    paths = [path for code in codes if (path := source.code_paths.get(code))]
-    if len(paths) < len(codes):
-        return None
-    if len(paths) > 1:
-        return max(stated, _split_level(paths))
-    (path,) = paths
-    leaf = path[-1] in source.leaf_codes
-    return max(stated, len(path) - 1 if leaf else len(path))
-
-
-def _split_level(paths: Sequence[tuple[str, ...]]) -> int:
-    """The shallowest level at which `paths`, each ending at a different code, name more than one.
-
-    A path shorter than the level stands at its own code, as apis keeps a
-    code above the level it rolls the others up to. Paths to different codes
-    part at the deepest one's level at the latest.
-    """
-    deepest = max(len(path) for path in paths) - 1
-    return next(
-        level
-        for level in range(deepest + 1)
-        if len({path[min(level, len(path) - 1)] for path in paths}) > 1
-    )
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +145,16 @@ class ResolvedShape:
 
     shape: FrameShape
     columns: tuple[ResolvedRole, ...]
+
+
+def log_shape_refused(operation: Operation, rule: str | None) -> None:
+    """Log the kind of the step whose input shape is refused and the check that refused it.
+    The reason and the step's id can quote the question, so neither is logged."""
+    logger.warning("translation: input shape refused step=%s rule=%s", operation.kind.value, rule)
+
+
+def _rule_of(reason: str) -> str | None:
+    return reason.rule if isinstance(reason, ShapeRefusal) else None
 
 
 def shapes_for(
@@ -315,6 +250,7 @@ def shapes_for(
         if built is None:
             continue
         if isinstance(built, str):
+            log_shape_refused(operation, _rule_of(built))
             issues.append(f"{op_id}: {built}")
             continue
         rolled[op_id] = frozenset().union(
@@ -349,6 +285,7 @@ def shapes_for(
             )
         )
         if reason is not None:
+            log_shape_refused(operation, _rule_of(reason))
             issues.append(f"{op_id}: {reason}")
             continue
         shapes[op_id] = built
@@ -362,7 +299,7 @@ def retrieved_with_a_fixed_end(
     its period has a fixed end, or its approved source's identity states an end year in
     its `requested_window`, as Search may answer "since 2015" with one. A rolling step over
     it is `harness.pipeline.compilation.compile`'s `ROLLING_NEEDS_OPEN_PERIOD`."""
-    window = ((source.identity if source is not None else None) or {}).get("requested_window")
+    window = identity_window((source.identity if source is not None else None) or {})
     closed = isinstance(window, dict) and window.get("end_year") is not None
     return closed or not requirement.period_end_open
 
@@ -403,6 +340,7 @@ def _summed_cut_reads(
     return frozenset(found)
 
 
+@named_rule
 def _rolls_over_a_cut_sum(
     operation: Operation,
     summed_cut: frozenset[str],
@@ -456,6 +394,7 @@ def _rolls_over_a_cut_sum(
     )
 
 
+@named_rule
 def _years_run_out(
     operation: Operation,
     shape: FrameShape,
@@ -609,27 +548,33 @@ def _resolve(  # noqa: PLR0911 -- one isinstance branch per operation kind narro
 
 
 def unsummable_axes(source: SelectedSource) -> tuple[str, ...] | None:
-    """The open axes of `source`'s family that apis may not sum over, or `None` when it has none.
+    """The axes `source`'s family varies along, open or bound, that apis may not sum over.
 
-    A family varying along no open axis differs in something no slot
-    states, so whether apis can sum it is unknown.
+    `None` for a family that lists no axis: it differs in something no slot states, so
+    whether apis can sum it is unknown.
     """
     if not source.open_axes:
         return None
     return tuple(axis.property for axis in source.open_axes if not axis.summable)
 
 
+def binds_unsummable_axis(source: SelectedSource) -> bool:
+    """Whether `source`'s definition binds an axis apis may not sum its family over, such
+    as both sexes. The question already names those codes, so no refusal sends the user
+    a question about them."""
+    return any(axis.bound and not axis.summable for axis in source.open_axes)
+
+
 def sum_unstated(source: SelectedSource) -> bool:
-    """Whether `source`'s family has nothing apis may collapse it over: no open axis, and
-    no declared composite whose components the mint adds (`sums_components`) or
-    splices by years (`splices_components`).
+    """Whether `source`'s family has nothing apis may collapse it over: no axis its
+    members vary along, and no declared composite whose components the mint adds
+    (`sums_components`) or splices by years (`splices_components`).
 
     apis collapses a family's members over a summable axis it decodes or by
     the composite's declaration, and refuses any other sum
     `rollup_not_summable`. A family Search confirms at one member, a count it
     does not state as a floor (`harness.plan.search.families.stat_var_count_is_floor`),
-    has nothing to collapse. A source whose slots were never read
-    (`slot_codes` `None`) states no open axis either, so it is held to this.
+    has nothing to collapse.
     """
     one_member = (
         source.stat_var_member_count == 1 and source.stat_var_member_count_exact is not False
@@ -788,6 +733,7 @@ def _retrieve_resolved(
         period=retrieved_period(requirement, first_year=first_year),
         measures=_separate_measures(source) if separate else 1,
         unsummable_axes=unsummable_axes(source) if separate else None,
+        binds_unsummable_axis=separate and binds_unsummable_axis(source),
         sum_unstated=separate and sum_unstated(source),
         end_open=requirement.period_end_open,
     )
@@ -996,6 +942,7 @@ def _share_of_resolved(
         ShapeVerb.SHARE_OF,
         numerator.shape,
         axis=operation.axis,
+        denominator_axis=operation.denominator_axis,
         scope=operation.denominator_scope,
         other=denominator.shape,
         entity=operation.numerator.entity,

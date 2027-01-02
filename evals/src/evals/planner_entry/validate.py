@@ -6,7 +6,9 @@ orchestrator's tools take the searches and the hand-off, the served planner open
 entry on that state with a scripted model that drafts nothing
 (`minimal_entry.served_run`), and the payload goes to `propose_plan`'s admission
 (`harness.agents.planner.tools.propose_and_translate`), the function the planner's `plan` tool hands
-each lowered draft to. Each accepted plan then goes through production's translation
+each lowered draft to, and again as that tool lowers the draft each payload projects to
+(`drafted`), which can name a party by its reading's label. Each accepted plan then goes
+through production's translation
 (`harness.agents.planner.translate.tool.build_translate`) as admission runs it: each dataset
 requirement's source found by `discover_source` (its pin's block, the windowed copy, a pin set
 aside, a fresh search), entity names resolved, and the workflow compiled against the
@@ -40,15 +42,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
+import dataclasses
 import json
 import re
 import sys
 import traceback
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from urllib.parse import urlsplit
 
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
@@ -57,18 +62,31 @@ from harness.agents.host.answers import store_searched_pin_readings
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.call import Step as SessionStep
-from harness.agents.planner.draft.model import note_step
+from harness.agents.planner.carried import proposal_arguments
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import (
+    DraftError,
+    InexpressibleError,
+    Readings,
+    note_step,
+)
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.run import DraftCall, note_answer
-from harness.agents.planner.submit.chain import PROPOSE_PLAN
+from harness.agents.planner.submit.chain import PROPOSE_PLAN, Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.units.offer import UnitPrices, constant_unit, served_unit
+from harness.cards.units.series import edited_part, read_unit_edit
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.parent import list_tool_schemas
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.plan.model.plan import Plan
+from harness.plan.search.answer import dataset_id
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PLAN_ROUNDS_SLOT,
@@ -76,16 +94,21 @@ from harness.plan.state.plan_slots import (
     current_earlier_blocks,
     current_recorded_identity,
 )
+from harness.plan.state.slot import SessionState
+from harness.plan.state.standing import held_sources
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.tools.asks import AskedOutput
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.units import held_currency_offers, own_block
 
+from evals.planner_entry import graph_v2_fixture
 from evals.planner_entry.entry import (
     RecordedSurface,
     TranslationCalls,
+    apis_installed,
     eval_module,
     first_year_gaps,
     no_anchor_read,
@@ -247,24 +270,50 @@ async def served_state(
     recording: Mapping[str, Any],
     *,
     surface: PlannerTools | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Served:
     """The state the served planner's entry on `task` leaves when its model drafts
     nothing (`minimal_entry.served_run`): the orchestrator's searches and hand-off
     replayed from `recording`, the entry opened, and the datasets its brief shows the
     planner recorded. `surface` answers the planner's tool calls, by default one over
-    the recording's `tools`; `aligned` names the compiled pins the entry holds."""
+    the recording's `tools`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     served = await eval_module("minimal_entry").served_run(
         task,
         recording,
         EntrySurface(tools=surface, translation=TranslationCalls({}, schemas=())),
         settings=EntrySettings(client=ScriptedModel().client, timeout_s=60.0),
-        aligned=aligned,
     )
     if served.run.error is not None:
         raise RuntimeError(served.run.error)
     return Served(state=_stored(served.state), surface_misses=list(surface.misses))
+
+
+async def constant_prices(
+    task: Task,
+    recording: Mapping[str, Any],
+    calls: TranslationCalls,
+    surface: RecordedSurface,
+) -> None:
+    """Ask `calls` for each dataset `task`'s brief shows the planner in constant prices of
+    the currency it is served in, as `harness.turn.price_gate.price_plan_reads` asks for a
+    plan over several years, and `surface` for the definition of the dataset each answers.
+    A dataset served in constant prices, or offering none, asks nothing."""
+    state = cast(SessionState, (await served_state(task, recording)).state)
+    currencies = held_currency_offers(state)
+    async with surface.apis():
+        for spec_id in held_sources(state):
+            block = own_block(state, spec_id)
+            served = served_unit(block) if block is not None else None
+            if block is None or served is None or served.prices is UnitPrices.CONSTANT:
+                continue
+            unit = constant_unit([block], currency=served.currency, currencies=currencies)
+            if unit is None:
+                continue
+            edit = await read_unit_edit(block, unit, currencies=currencies)
+            # A refusal is an answer, which `calls` keeps.
+            with contextlib.suppress(DefinitionNotResolvedError):
+                if (answered := dataset_id(await edited_part(calls, edit))) is not None:
+                    await read_dataset_definition(answered)
 
 
 @dataclass(frozen=True)
@@ -293,7 +342,6 @@ async def accepted_run(
     *,
     timeout_s: float = 60.0,
     surface: RecordedSurface | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Admitted:
     """`payload` proposed in the served planner's entry on `task` over `recording`
     (`served_state`), through `harness.agents.planner.tools.propose_and_translate`, the function the
@@ -304,12 +352,11 @@ async def accepted_run(
     `translation`, the recorded plan is translated over those calls; without, the
     proposal is admitted and not translated
     (`harness.agents.planner.tools.propose_reading_sources`). With `surface`, the planner's tool
-    calls go to it, and the entry holds the
-    compiled pins `aligned` names. The proposals are cut after `timeout_s`."""
+    calls go to it. The proposals are cut after `timeout_s`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     if payload.asks is not None:
         task = task.model_copy(update={"asks": list(payload.asks)})
-    state = (await served_state(task, recording, surface=surface, aligned=aligned)).state
+    state = (await served_state(task, recording, surface=surface)).state
     translate = (
         None
         if translation is None
@@ -388,7 +435,7 @@ async def accepted_run(
     blocks = current_earlier_blocks.set(conversation.earlier_blocks)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     try:
-        async with limit:
+        async with limit, apis_installed(surface):
             with resolving_once(state):
                 await proposals()
     except Exception as exc:
@@ -413,6 +460,47 @@ async def accepted_run(
         timed_out=limit.expired(),
         surface_misses=list(surface.misses),
     )
+
+
+def proposed(task: Task) -> list[tuple[Task, Payload]]:
+    """Each plan an entry over `task`'s recording proposes, with the task it is proposed
+    in: `task`'s own payloads, then each plan-change re-draft on it."""
+    return [
+        (proposer, payload)
+        for proposer in (task, *plan_changes_on(task))
+        for payload in task_payloads(proposer)
+    ]
+
+
+async def drafted(
+    task: Task, recording: Mapping[str, Any], *, surface: RecordedSurface | None = None
+) -> list[tuple[Task, Payload]]:
+    """Each plan `proposed(task)` names as the served planner sends it: the lowering
+    of the draft it projects to (`harness.agents.planner.draft.project.project`), over
+    the readings its entry over `recording` admits it on, where that lowering states
+    another payload. A lowering states each pinned read's parties by its reading's
+    labels, "Africa (DAC)" where the task says "Africa", so its translation resolves
+    other names. A plan the draft cannot state, or one its entry does not admit,
+    names none. With `surface`, the entries' calls go to it."""
+    found: list[tuple[Task, Payload]] = []
+    for proposer, payload in proposed(task):
+        run = await accepted_run(proposer, recording, payload, surface=surface)
+        if run.plan is None:
+            continue
+        picks = {"combine": COMBINE_OPTION} if payload.refusal else {}
+        readings = Readings.from_state(run.state, picks=picks)
+        try:
+            body = proposal_arguments(lower(project(Proposal(**payload.body), readings), readings))
+        except (DraftError, InexpressibleError):
+            continue
+        if body != dict(payload.body):
+            found.append(
+                (
+                    proposer,
+                    dataclasses.replace(payload, label=f"{payload.label} drafted", body=body),
+                )
+            )
+    return found
 
 
 def _stored(value: Any) -> Any:
@@ -481,7 +569,7 @@ def _faults(
     return faults
 
 
-async def check_task(task: Task) -> list[str]:
+async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None = None) -> list[str]:
     """Every fault in `task`: its fields, its kinds, and each plan it states."""
     faults = []
     required, acceptable = set(task.required_kinds), set(task.acceptable_kinds)
@@ -507,6 +595,8 @@ async def check_task(task: Task) -> list[str]:
     witnessed: set[str] = set()
     try:
         held = load_recording(task.id).get("translation") or {}
+        if graph_projection is not None:
+            held = graph_v2_fixture.project(held, graph_projection)
     except Exception as exc:
         faults.append(f"recording: {type(exc).__name__}: {exc}")
         held = {}
@@ -530,6 +620,34 @@ async def check_task(task: Task) -> list[str]:
     for view in plan_changes_on(task):
         translation.misses.clear()
         faults += [f"{view.id}: {fault}" for fault in await _redraft_faults(view, translation)]
+    # And the calls of each plan as the served planner lowers its draft, which can name
+    # parties by their readings' labels, "Africa (DAC)" where the payload says "Africa".
+    # A payload that faulted already says the task is broken, so none is lowered then.
+    try:
+        lowered = [] if faults else await drafted(task, load_recording(task.recording_id))
+    except Exception as exc:
+        faults.append(f"drafted: {type(exc).__name__}: {exc}")
+        lowered = []
+    for proposer, payload in lowered:
+        translation.misses.clear()
+        try:
+            found = await propose(proposer, payload, translation)
+        except Exception as exc:
+            found = [f"{type(exc).__name__}: {exc}"]
+        faults += [f"{payload.label}: {fault}" for fault in found]
+    if not faults:
+        translation.misses.clear()
+        try:
+            recording = load_recording(task.id)
+            reads = RecordedSurface(recording["tools"])
+            await constant_prices(task, recording, translation, reads)
+            if missed := [*translation.misses, *reads.misses]:
+                faults.append(
+                    f"the recording holds no answer for {len(missed)} reads in constant "
+                    f"prices, so record it again: {missed[0][:160]}"
+                )
+        except Exception as exc:
+            faults.append(f"constant prices: {type(exc).__name__}: {exc}")
     if not faults and (unasked := translation.unasked()):
         faults.append(
             f"the recording holds {len(unasked)} translation answers no payload asks for, "
@@ -692,16 +810,52 @@ def layout_faults(cases: Path = CASES_DIR) -> list[str]:
     return faults
 
 
+def _retired_graph_links(value: object) -> Iterator[str]:
+    if isinstance(value, dict):
+        links = value.get("links")
+        if isinstance(links, dict):
+            for key in ("children", "documentation"):
+                link = links.get(key)
+                if isinstance(link, str):
+                    parts = urlsplit(link)
+                    path = parts.path
+                    if path.startswith(("/api/graph/", "/api/v1/graph/")):
+                        yield link
+        for member in value.values():
+            yield from _retired_graph_links(member)
+    elif isinstance(value, list):
+        for member in value:
+            yield from _retired_graph_links(member)
+
+
+def graph_recording_faults(cases: Path = CASES_DIR, *, tasks: set[str] | None = None) -> list[str]:
+    """List saved Graph calls that must be recorded before the v1 readers are removed."""
+    faults = []
+    for path in sorted(cases.rglob("*.json")):
+        parts = path.relative_to(cases).parts
+        if path.name != "recording.json" and path.parent.name != "answers":
+            continue
+        if len(parts) < 3 or (tasks is not None and parts[1] not in tasks):
+            continue
+        body = json.loads(path.read_text(encoding="utf-8"))
+        where = "/".join(parts)
+        faults.extend(
+            f"{where} still records {link}" for link in sorted(set(_retired_graph_links(body)))
+        )
+    return faults
+
+
 async def check_all(
     tasks: Sequence[Task],
     *,
     report: Callable[[Task, list[str]], None] | None = None,
     coverage: bool = True,
+    graph_projections: Mapping[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     """Each task's faults, by id, with the set's coverage faults under `""`."""
     faults: dict[str, list[str]] = {}
     for task in tasks:
-        found = await check_task(task)
+        found = await check_task(task, graph_projection=(graph_projections or {}).get(task.id))
         if report is not None:
             report(task, found)
         if found:
@@ -743,6 +897,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", help="comma-separated task ids; skips the coverage check")
     parser.add_argument("--show", metavar="ID", help="print the planner's brief for a task")
+    parser.add_argument(
+        "--require-v2-graph-links",
+        action="store_true",
+        help="fail if selected recordings still contain a retired Graph route",
+    )
+    parser.add_argument(
+        "--offline-v2-graph-fixture",
+        action="store_true",
+        help="replay the archived Graph lookups against the separate local v2 responses",
+    )
     args = parser.parse_args(argv)
     quiet_logs()
     tasks = load_tasks()
@@ -759,7 +923,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         amendments = [task for task in amendments if task.id in wanted]
         if missing := wanted - {task.id for task in [*tasks, *amendments]}:
             raise SystemExit(f"unknown task ids {sorted(missing)}")
-    faults = asyncio.run(check_all(tasks, report=_print, coverage=not args.only))
+    graph_projections = (
+        asyncio.run(graph_v2_fixture.replay()) if args.offline_v2_graph_fixture else None
+    )
+    faults = asyncio.run(
+        check_all(
+            tasks,
+            report=_print,
+            coverage=not args.only,
+            graph_projections=graph_projections,
+        )
+    )
+    if args.require_v2_graph_links:
+        selected = {task.id for task in tasks} if args.only else None
+        if old_graph := graph_recording_faults(tasks=selected):
+            faults.setdefault("", []).extend(old_graph)
     for amendment in amendments:
         if found := asyncio.run(check_amendment(amendment)):
             faults[amendment.id] = found

@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
-from harness.pipeline.compilation.shapes import ResolvedRole, breakdown_system, operation_inputs
+from harness.pipeline.compilation.readings import Parties, Upstream
+from harness.pipeline.compilation.shapes import ResolvedRole, operation_inputs
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import own_parties, parties_on
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import bound_codes, countries_apart
+from harness.plan.search.breakdowns import breakdown_system
+from harness.plan.search.families import UnreadSlotBindingError, bound_codes, countries_apart
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     WholeSide,
@@ -23,7 +25,7 @@ from harness.plan.search.groups import (
     source_whole_side,
 )
 from harness.plan.shapes.roles import open_on_whole_side, open_whole_side_reason, pooling_remedy
-from harness.plan.shapes.rules import role_named
+from harness.plan.shapes.rules import roles_keyed
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -63,7 +65,8 @@ class ShareChecks(BuildBase):
         """Report `SHARE_PART_OUTSIDE_WHOLE` for a share whose denominator shows it
         does not hold a party its numerator keeps.
 
-        A share is a part over its whole, so on each donor or recipient side
+        A share is a part over its whole, or a percentage of another measure, as aid of GDP,
+        whose places are no donor or recipient column. On each donor or recipient side
         (`harness.plan.search.groups.WHOLE_COLUMNS`) the denominator holds every party the
         numerator keeps there, by `harness.plan.search.groups.parties_outside`, read against
         every source the denominator rests on together. Each operand keeps the
@@ -113,16 +116,16 @@ class ShareChecks(BuildBase):
                 operation.id,
             )
             return
-        keyed_axis = keyed_axes(operation)[1]
-        keyed = (
-            self._key_column(operation.denominator, keyed_axis) if keyed_axis is not None else None
-        )
-        if keyed_axis is not None and keyed is None:
+        keyed = {
+            axis: self._key_column(operation.denominator, axis) for axis in keyed_axes(operation)[1]
+        }
+        keyed_columns = {role.column for role in keyed.values() if role is not None}
+        if None in keyed.values():
             logger.info(
-                "share %r: the denominator's key column %r does not resolve, so its "
+                "share %r: a key column of the denominator, of %r, does not resolve, so its "
                 "numerator's parties are not checked",
                 operation.id,
-                keyed_axis,
+                list(keyed),
             )
             return
         narrowed = {
@@ -145,7 +148,7 @@ class ShareChecks(BuildBase):
         # Each party found outside, in words, with the column it is found on.
         outside: dict[str, str] = {}
         for axis, column in WHOLE_COLUMNS.items():
-            if keyed is not None and keyed.column == column:
+            if column in keyed_columns:
                 continue
             held = [
                 side
@@ -353,7 +356,10 @@ class ShareChecks(BuildBase):
         path = paths.get(node.ref or "", ())
         if set(path) & set(gone):
             return None
-        codes = bound_codes(source, system)
+        try:
+            codes = bound_codes(source, system)
+        except UnreadSlotBindingError:
+            codes = ()
         if not codes:
             return _StillHeld(f"every {node.role}", others=True)
         found = [
@@ -504,7 +510,7 @@ class ShareChecks(BuildBase):
         )
 
     def _check_side(
-        self: Build, op_id: str, side: Side, *, keyed: str | None = None
+        self: Build, op_id: str, side: Side, *, keyed: Sequence[str] = ()
     ) -> DatasetRequirement | None:
         """Check what `side` reads, and return the one dataset requirement it rests on, if one."""
         if side.entity is None:
@@ -513,11 +519,11 @@ class ShareChecks(BuildBase):
             self._check_names_known(op_id, side.input, [side.entity])
         return self._requirement_upstream(side.input)
 
-    def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: str | None) -> None:
+    def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: Sequence[str]) -> None:
         """Report `ENTITY_REQUIRED` when a side naming no entity still holds several series.
 
-        A side keyed by an axis (`keyed_axes`) reads one series per member
-        of the column `keyed` names, so that column is left out and every
+        A side keyed by axes (`keyed_axes`) reads one series per member
+        of each column `keyed` names, so those columns are left out and every
         other column is held to the rule.
 
         Reads the side's own resolved shape, the frame at `side.input`, as
@@ -541,12 +547,12 @@ class ShareChecks(BuildBase):
         resolved = self.shapes.get(side.input)
         if resolved is None:
             return
-        key = role_named(resolved.columns, keyed) if keyed is not None else None
+        keys = roles_keyed(resolved.columns, keyed)
         columns = [
             (column, upstream)
             for column in resolved.columns
             if not column.breakdown
-            and column is not key
+            and all(column is not key for key in keys)
             and (upstream := self._role_upstream(column)) is not None
         ]
         held = [
@@ -571,7 +577,7 @@ class ShareChecks(BuildBase):
             if len(members := self._kept_members(side.input, column) or ()) > 1
         ]
         # `columns` already leaves out the key and the breakdown.
-        open_column = open_on_whole_side(list(upstreams), keyed=None)
+        open_column = open_on_whole_side(list(upstreams))
         # Only an un-keyed share or quotient takes one figure on each side,
         # and `axis` would key its numerator.
         reader = self.operations.get(op_id)
@@ -631,7 +637,7 @@ def _names_on_column(
     entity per role column, a donor and its recipient say, is one series,
     which a whole side reads as it is. Two on one column are two series a
     whole side would pool. A set's name counts once
-    (`harness.pipeline.evidence.entities.named_members`); its members still reaching the
+    (`harness.pipeline.evidence.entities.own_parties`); its members still reaching the
     reader are `_labels_on_column`'s to count.
     """
     return [
@@ -639,7 +645,7 @@ def _names_on_column(
         for entity in requirement.entities
         if any(
             member.role == column and member.label.casefold() in kept
-            for member in named_members(entity, source)
+            for member in own_parties(entity, source)
         )
     ]
 
@@ -647,15 +653,15 @@ def _names_on_column(
 def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> list[str]:
     """The labels `source` resolves under `column` that are in case-folded `kept`, duplicates once."""
     labels: dict[str, str] = {}
-    for entity in source.entities:
-        if entity.role == column and entity.label.casefold() in kept:
+    for entity in parties_on(source, column):
+        if entity.label.casefold() in kept:
             labels.setdefault(entity.label.casefold(), entity.label)
     return list(labels.values())
 
 
 def _resolved_refs(source: SelectedSource, column: str) -> frozenset[str]:
     """The refs of every entity `source` resolves on the role column `column`."""
-    return frozenset(entity.ref for entity in source.entities if entity.role == column)
+    return frozenset(entity.ref for entity in parties_on(source, column))
 
 
 def _apart(parties: Collection[str], side: WholeSide, column: str) -> bool:

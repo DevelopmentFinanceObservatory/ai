@@ -8,14 +8,27 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED, ALLOWANCE_SPENT
+from common.mcp.search_gap import Gap, gap_clause
+
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
+from harness.plan.state.plan_slots import (
+    MAX_PLAN_ROUNDS,
+    NO_SHARED_UNIT_REASON,
+    ONE_SECTOR_REASON,
+    UNIT_REFUSED_REASON,
+    UNITS_APART_REASON,
+    UNSPLIT_SECTOR_REASON,
+    UNSTATED_REASON,
+    YEARS_APART_REASON,
+)
 
 
 class StopCode(StrEnum):
@@ -46,10 +59,31 @@ class StopCode(StrEnum):
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
 _NO_BREAKDOWN = "the data found does not break this down by the party asked"
 _NO_CALCULATION = "the system has no calculation that does this"
-_OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
+# Why an ask by sector has no answer where its data holds one sector, and the code system has
+# none below it (`ONE_SECTOR_REASON`).
+ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
+# Why it has none where the sector has smaller ones and its data states one code for every
+# amount (`UNSPLIT_SECTOR_REASON`).
+UNSPLIT_SECTOR = "that sector has smaller sectors, but this data does not tell them apart"
+# Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
+UNITS_APART = (
+    "the figures it needs are not all in the same prices, and you can ask for current prices"
+)
+# Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
+NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
+# Why a share or ratio has no answer where its amounts cover different years
+# (`YEARS_APART_REASON`).
+YEARS_APART = "both amounts of a share or ratio must cover the same years"
+# A draft that calculates over a comparison or a join. Another draft can calculate from the
+# figures behind either, so this states what the plan lacks and no limit of the system.
+_OVER_COMBINED = "the plan drafted for this has no step that works it out"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
 )
+# Why a switch on the plan card did not apply where the compiled plan could not read the
+# option's dataset. The option is one Search offers for the same data, so the plan's own
+# reading of it failed, which says nothing of what the data covers.
+_NOT_SWITCHED = "the plan could not be changed to that option, so it stays as it was"
 _SOURCE_MISMATCH = "the source named holds none of this data, but other sources do"
 _PLAN_FAULT = "the drafted plan was malformed, a fault in the system rather than in the request"
 _ROLLING_FAULT = (
@@ -61,13 +95,16 @@ _TOOLS_FAULT = (
     "rather than in the request"
 )
 
+_ASKED = "what was asked"
+
 REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.SOURCE_AMBIGUOUS: "more than one dataset fits, and which one to use is not settled",
     ReferralKind.SOURCE_NAME_AMBIGUOUS: (
         "the source named could be more than one publisher or table"
     ),
     ReferralKind.ENTITY_NAME_AMBIGUOUS: "a place or party named could be more than one in the data",
-    ReferralKind.NO_DATA: "no data was found for what was asked",
+    # A referral that states why reads `_no_series_reason`.
+    ReferralKind.NO_DATA: gap_clause(Gap.UNKNOWN, _ASKED),
     ReferralKind.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     ReferralKind.REQUIREMENT_UNMEETABLE: _NOT_COVERED,
     ReferralKind.NO_OPERATION_COVERS: _NO_CALCULATION,
@@ -84,6 +121,9 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.SURFACE_UNAVAILABLE: "a service the plan needs could not be reached",
     ReferralKind.INTERNAL_FAILURE: "a fault inside the system stopped the plan",
 }
+
+# What the compiler's check and dfo-apis' (`share_part_outside`) both tell the user.
+PART_OUTSIDE_WHOLE = "a share divides by a total that does not include the part it is a share of"
 
 COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.DUPLICATE_ID: _PLAN_FAULT,
@@ -118,6 +158,8 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.MEMBERS_NOT_READ: (
         "the dataset found holds the group as one figure and none of its members"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: ONE_SECTOR,
+    CompileIssueCode.SECTOR_UNSPLIT: UNSPLIT_SECTOR,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "the dataset found does not list the countries the question asks for"
     ),
@@ -140,6 +182,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "a calculation needs one country or entity on each side, and the plan named several"
     ),
     CompileIssueCode.UNKNOWN_ENTITY: "the plan names a country or entity the data does not hold",
+    CompileIssueCode.MEMBER_UNKNOWN: "the plan names a country or entity the data does not hold",
     CompileIssueCode.ENTITY_AMBIGUOUS: (
         "a country or entity named could be more than one in the data"
     ),
@@ -151,26 +194,17 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "the parts of a sum overlap, so adding them would count some values twice"
     ),
-    CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
-        "it is not known whether the parts of a sum overlap, so adding them could count "
-        "values twice"
-    ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
     ),
     CompileIssueCode.SUM_UNITS_DIFFER: "the parts of a sum are in different units",
     CompileIssueCode.SHARE_UNITS_DIFFER: "a share sets figures in different units against each other",
-    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
-        "a share divides by a total that does not include the part it is a share of"
-    ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: PART_OUTSIDE_WHOLE,
     CompileIssueCode.WHOLE_SUM_UNMATCHED: (
         "a total was planned for another dataset than the one it is read from"
     ),
     CompileIssueCode.FRAME_UNITS_DIFFER: "the figures being combined are in different units",
     CompileIssueCode.FRAME_UNIT_UNBOUND: "one of the figures being combined states no unit",
-    CompileIssueCode.FRAME_UNIT_FORMS_DIFFER: (
-        "the figures being combined state their units in different forms"
-    ),
     CompileIssueCode.FRAME_PRICE_BASES_DIFFER: (
         "the figures being combined are in prices of different base years"
     ),
@@ -198,6 +232,67 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
     UnsupportedOperation.BREAKDOWN_NOT_KEPT: _NO_BREAKDOWN,
 }
 
+# Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
+_UNSTATED = "the system could not calculate this"
+
+# Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
+# whole clause that reads after "because", with "it" the ask.
+GAP_REASONS: Mapping[Gap, str] = {
+    Gap.NO_DATA: "there is no data for a series it needs",
+    Gap.OTHER_MEASURE: "a series it needs has data only for a different measure",
+    Gap.MISSING_FIGURES: "some of the figures it needs are missing",
+    Gap.TERM_NOT_APPLIED: "part of the request for a series it needs could not be applied",
+    Gap.MEASURE_NOT_FOUND: "no measure matched a series it needs",
+    Gap.PLACE_NOT_FOUND: "a place or organisation it names was not recognised",
+    Gap.PLACE_AMBIGUOUS: "a place or organisation it names could be read as more than one",
+    Gap.SOURCE_NOT_FOUND: "the source it names was not recognised",
+    Gap.SOURCE_AMBIGUOUS: "the source it names could be read as more than one",
+    Gap.UNIT_NOT_AVAILABLE: "a series it needs is not available in the unit asked for",
+    Gap.TOO_BROAD: "the request for a series it needs is too broad for one search",
+    Gap.TIMED_OUT: ("the search for a series it needs ran out of time, and asking again may work"),
+    Gap.UNREAD: "a source for a series it needs could not be read",
+    Gap.WITHHELD: "the figures for a series it needs are withheld",
+    Gap.NOT_SUPPORTED: "no supported dataset covers a series it needs",
+    Gap.NEEDS_ANALYSIS: "a series it needs must itself be calculated",
+    Gap.ABOUT_CATALOGUE: "part of it is a question about the sources",
+    Gap.UNKNOWN: "the search could not answer for a series it needs",
+}
+
+
+# The clause for each reason of `harness.plan.state.plan_slots` that words nothing itself.
+_WORDED_REASONS: Mapping[str, str] = {
+    ONE_SECTOR_REASON: ONE_SECTOR,
+    UNSPLIT_SECTOR_REASON: UNSPLIT_SECTOR,
+    UNITS_APART_REASON: UNITS_APART,
+    NO_SHARED_UNIT_REASON: NO_SHARED_UNIT,
+    YEARS_APART_REASON: YEARS_APART,
+}
+
+
+def _clause(sentence: str) -> str:
+    """`sentence`, one dfo-apis words for a reader, as it follows "because": with no closing stop,
+    and a lower-case first word where that word opens a sentence only."""
+    first, _, rest = sentence.strip().rstrip(".").partition(" ")
+    opens = first in {"A", "An", "Constant", "Current", "No", "The", "There", "These", "This"}
+    return f"{first.lower() if opens else first} {rest}".strip()
+
+
+def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
+    """Why a plan declines an ask, as a clause: `code`'s, unless `reason`, kept beside
+    the plan (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`), says it. A reason
+    this release does not know claims no cause."""
+    if reason is None or code is not UnsupportedOperation.UNSUPPORTED_ASK:
+        return DECLINE_REASONS[code]
+    if reason in _WORDED_REASONS:
+        return _WORDED_REASONS[reason]
+    if reason.startswith(UNIT_REFUSED_REASON):
+        return _clause(reason.removeprefix(UNIT_REFUSED_REASON))
+    if reason != UNSTATED_REASON:
+        with suppress(ValueError):
+            return GAP_REASONS[Gap(reason)]
+    return _UNSTATED
+
+
 # The reason the plan card gives for an ask the user's amendment removed
 # (`harness.plan.model.plan.Plan.dropped_asks`), in `DECLINE_REASONS`' form.
 DROPPED_REASON = "you removed it from the plan"
@@ -216,16 +311,25 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.WORKFLOW_MISSING,
         ProblemCode.REFERRAL_PENDING,
         ProblemCode.TRANSITION_REFUSED,
+        ProblemCode.INVALID_REFERRAL,
+        ProblemCode.PLAN_WRITE_REPEATED,
+        ProblemCode.NO_CANDIDATES_RECORDED,
+        ProblemCode.SCOPE_UNREAD,
+        ProblemCode.WINDOW_UNMINTED,
+    }
+)
+# A refusal of what a draft says, which judges the draft and not the question.
+_DRAFT_REFUSED = "the plan drafted{at} did not pass the checks made before a calculation"
+_DRAFT_REFUSED_CODES = frozenset(
+    {
         ProblemCode.REQUIREMENT_UNKNOWN,
         ProblemCode.REQUIREMENT_NOT_A_DATASET,
         ProblemCode.DECISION_UNKNOWN,
         ProblemCode.INVALID_PLAN,
-        ProblemCode.INVALID_REFERRAL,
         ProblemCode.INVALID_ARGUMENTS,
-        ProblemCode.PLAN_WRITE_REPEATED,
         ProblemCode.COMPILE_FAILED,
-        ProblemCode.NO_CANDIDATES_RECORDED,
         ProblemCode.SOURCE_NOT_OFFERED,
+        ProblemCode.SOURCE_REFUSED,
         ProblemCode.COMBINATION_UNASKED,
         ProblemCode.DECLINE_MISSING,
         ProblemCode.DECLINE_UNEARNED,
@@ -235,7 +339,6 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.RESULT_SCOPE_UNSTATED,
         ProblemCode.PERIOD_REDUCTION_UNSTATED,
         ProblemCode.BASIS_UNKNOWN,
-        ProblemCode.SCOPE_UNREAD,
         ProblemCode.MEASURE_FIXED_BY_PIN,
     }
 )
@@ -292,9 +395,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "This request has used its budget of {rounds} plan drafts, so nothing was recorded. "
         "Your next message starts with a fresh budget."
     ),
-    ProblemCode.NOTHING_TO_PLAN: (
-        "This cannot be calculated by this system, so nothing was planned: {asks}."
-    ),
+    ProblemCode.NOTHING_TO_PLAN: "This could not be calculated, so nothing was planned: {asks}.",
     ProblemCode.PRICES_UNSERVED: (
         "The plan reads {reading}, and no series this turn's searches found measures it in "
         "{chosen}, which the user chose, so nothing was recorded. Search once for {reading} in "
@@ -336,6 +437,14 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARE_OF_ITSELF: (
         "A share{at} would divide a figure by itself, so nothing was recorded."
     ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank, total, share or ratio{at} would count the data's group totals as parties, "
+        "so nothing was recorded."
+    ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "The data the plan reads{at} does not list each member of a side the question "
+        "asks about one by one, so nothing was recorded."
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
         "for, so nothing was recorded."
@@ -375,6 +484,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "End its years at the newest actual year unless the user asks about projections."
     ),
     **dict.fromkeys(_NOT_DRAFTED_CODES, _NOT_DRAFTED),
+    **dict.fromkeys(_DRAFT_REFUSED_CODES, f"No plan was made: {_DRAFT_REFUSED}."),
 }
 
 # Why a refusal ended a planner entry or a revision in code, as a clause with
@@ -392,7 +502,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     StopCode.PLAN_NOT_READY: "{lead}{why}",
     ProblemCode.QUESTION_FIXED: "the plan on record answers another question",
     ProblemCode.BUDGET_EXHAUSTED: "this request has used its budget of {rounds} plan drafts",
-    ProblemCode.NOTHING_TO_PLAN: "this system cannot calculate what was asked",
+    ProblemCode.NOTHING_TO_PLAN: "what was asked could not be calculated{because}",
     ProblemCode.PRICES_UNSERVED: "{lead}no series found is in the prices chosen",
     ProblemCode.STATED_SCOPE_UNREADABLE: (
         "the providers' spending the question asks for could not be read from Search"
@@ -418,6 +528,12 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}the figures the plan combines count different providers' spending"
     ),
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "{lead}a rank, total, share or ratio would count the data's group totals as parties"
+    ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "{lead}the data does not list each member of a side the question asks about one by one"
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"
     ),
@@ -450,13 +566,14 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         _NOT_DRAFTED_CODES,
         "the plan could not be drafted{at}, a fault in the system rather than in the request",
     ),
+    **dict.fromkeys(_DRAFT_REFUSED_CODES, _DRAFT_REFUSED),
 }
 
 # What an input that cannot be counted on its calculation's options would
 # then do beside the calculation's other inputs, by the axis of those options.
 _REALIGNED: Mapping[str | None, str] = {
     "measure_basis": "be counted on a different measure basis from",
-    "provider": "count different providers' spending from",
+    "flow_scope": "count different providers' spending from",
     None: "be counted on a different measure basis or provider scope from",
 }
 
@@ -465,7 +582,7 @@ _REALIGNED: Mapping[str | None, str] = {
 # (`detail.basis`), by the axis of the options it was wanted on.
 _UNALIGNED: Mapping[str | None, str] = {
     "measure_basis": "its figures would be counted on different measure bases",
-    "provider": "its figures would count different providers' spending",
+    "flow_scope": "its figures would count different providers' spending",
     None: "its figures would be counted on different measure bases or provider scopes",
 }
 
@@ -478,15 +595,22 @@ _UNKNOWN_REFUSAL = "No plan was made for this request, and nothing was recorded.
 _STOPPED = "the planner stopped before the plan was ready"
 
 
+def _no_series_reason(gap: Gap) -> str:
+    if gap is Gap.NO_DATA:
+        return f"no data was found for {_ASKED}"
+    return gap_clause(gap, _ASKED)
+
+
 def referral_reason(
-    kind: object, constraint: object = None, *, source_mismatch: bool = False
+    kind: object, constraint: object = None, *, source_mismatch: bool = False, gap: object = None
 ) -> str:
     """The reason clause for a referral of `kind`.
 
     A `requirement_needs_repair` referral reads the compile issue it names as
     `constraint`, which says more than the kind. A `requirement_unmeetable`
     referral marked `source_mismatch` says the source named holds none of the
-    data. A kind or constraint outside the vocabularies gives the plain stop
+    data. A `no_data` referral says why Search gave no series, its `gap`
+    (`common.mcp.search_gap.Gap`). A kind or constraint outside the vocabularies gives the plain stop
     clause.
     """
     if source_mismatch and kind == ReferralKind.REQUIREMENT_UNMEETABLE:
@@ -494,6 +618,9 @@ def referral_reason(
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR and isinstance(constraint, str):
         with suppress(ValueError):
             return COMPILE_REASONS[CompileIssueCode(constraint)]
+    if kind == ReferralKind.NO_DATA and isinstance(gap, str):
+        with suppress(ValueError):
+            return _no_series_reason(Gap(gap))
     if isinstance(kind, str):
         with suppress(ValueError):
             return REFERRAL_REASONS[ReferralKind(kind)]
@@ -505,7 +632,7 @@ class PlanWords:
     """How the requirements of the plan a refusal is about read
     (`harness.cards.plan_card.display.plan_words`): `names`, each one's name on the plan
     card, `inputs`, the ids each one reads, and `options`, the scope axes
-    ("provider", "measure_basis") whose option a retrieval's name states, by
+    ("flow_scope", "measure_basis") whose option a retrieval's name states, by
     requirement id. A requirement with no name is left unnamed, and its id
     reaches no reader."""
 
@@ -531,20 +658,29 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     return (template or _UNKNOWN_REFUSAL).format_map(_refusal_fields(refused, None))
 
 
-def refusal_clause(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
+def refusal_clause(
+    refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
+) -> str:
     """Why `refused` refused, as `refusal_reason` words it, as a clause a longer
     sentence can hold."""
     code = refused.get("code")
     template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
-    return template.format_map(_refusal_fields(refused, words))
+    fields = _refusal_fields(refused, words)
+    if switched and fields["why"] == _NOT_COVERED:
+        fields["why"] = _NOT_SWITCHED
+    return template.format_map(fields)
 
 
-def refusal_reason(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
+def refusal_reason(
+    refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
+) -> str:
     """Why `refused` refused, as one sentence for the user (`STOP_REASONS`),
     naming the plan's requirements by `words`, since an id reads as a
     fault. A code in no table gives a plain clause that claims nothing
-    about why."""
-    reason = refusal_clause(refused, words=words)
+    about why. `switched` is a revision a switch on the plan card made in code,
+    whose `requirement_unmeetable` refusal states that the option was not
+    applied (`_NOT_SWITCHED`) and nothing about the data."""
+    reason = refusal_clause(refused, words=words, switched=switched)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
 
@@ -569,7 +705,7 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
             f"requirement {requirement_id!r}" if words is None else words.names.get(requirement_id)
         )
     words = words or _NO_WORDS
-    declined = detail.get("declined")
+    declined = _declines(detail)
     unsupported = _unsupported_reason(detail.get("operation"), basis)
     return {
         "about": about or "the plan",
@@ -578,12 +714,15 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         "mixed": _realigned(basis, about, words)
         if basis is not None
         else f"{f'for {about}, ' if about else ''}{unsupported}",
-        "why": referral_reason(detail.get("kind"), detail.get("constraint")),
+        "why": declined_because(detail)
+        or referral_reason(detail.get("kind"), detail.get("constraint"), gap=detail.get("gap")),
         "asks": "; ".join(
-            str(decline.get("ask"))
-            for decline in (declined if isinstance(declined, list) else [])
-            if isinstance(decline, Mapping)
+            f"{decline.get('ask')} ({why})"
+            if (why := _declined_why(decline))
+            else str(decline.get("ask"))
+            for decline in declined
         ),
+        "because": f" because {only}" if (only := declined_because(detail)) else "",
         "unsupported": unsupported,
         "rounds": detail.get("rounds", MAX_PLAN_ROUNDS),
         "tool": detail.get("tool"),
@@ -599,6 +738,34 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         if (readings := _reading_labels(detail.get("readings")))
         else "",
     }
+
+
+def _declines(detail: Mapping[Any, object]) -> list[Mapping[str, object]]:
+    declined = detail.get("declined")
+    return [d for d in (declined if isinstance(declined, list) else []) if isinstance(d, Mapping)]
+
+
+def _declined_why(decline: Mapping[str, object]) -> str | None:
+    """Why a refusal's `decline` was made (`decline_reason`), `None` where it names no code."""
+    reason = decline.get("reason")
+    with suppress(ValueError):
+        code = UnsupportedOperation(str(decline.get("code")))
+        return decline_reason(code, reason if isinstance(reason, str) else None)
+    return None
+
+
+def declined_because(detail: Mapping[Any, object]) -> str | None:
+    """The one cause the declines of a refusal's `detail` share, `None` where they differ
+    or one claims none."""
+    causes = {_declined_why(decline) for decline in _declines(detail)}
+    cause = next(iter(causes)) if len(causes) == 1 else None
+    return None if cause == _UNSTATED else cause
+
+
+def search_timed_out(detail: Mapping[Any, object]) -> bool:
+    """Whether a decline of a refusal's `detail` rests on a search that ran out of time,
+    which the same plan may get past when it is made again."""
+    return any(decline.get("reason") == Gap.TIMED_OUT for decline in _declines(detail))
 
 
 def _reading_labels(readings: object) -> list[str]:
@@ -689,6 +856,8 @@ class FailureText:
     advice: str | None = None
     # `cause` with a `{fill}` slot for the code's `_FILL_KEYS` value.
     filled: str | None = None
+    # `cause` with a slot for `{one}` and `{other}`, for a fill-in of two values.
+    filled_pair: str | None = None
 
 
 # The longest sentence Studio's Activity log shows whole. It cuts a step's
@@ -756,6 +925,9 @@ FAILURE_SENTENCES: Mapping[FailureClass, FailureText] = {
 _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.TRANSIENT: frozenset(
         {
+            "capacity_exhausted",
+            "model_unavailable",
+            "upstream_unavailable",
             "service_unavailable",
             "upstream_error",
             "operation_still_processing",
@@ -772,6 +944,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.ROLLING_REPLAY_PENDING,
             HarnessCode.STATE_NOT_SAVED,
             HarnessCode.WRITE_UNCONFIRMED,
+            "component_stored_unread",
             ExecutorCode.PUBLICATION_UNFINISHED,
             ExecutorCode.RUN_NOT_STARTED,
             ExecutorCode.LEDGER_UNAVAILABLE,
@@ -782,8 +955,12 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.TOO_BIG: frozenset(
         {
+            "too_many_rows",
+            "select_limit_exceeded",
+            "scope_too_broad",
             "over_ceiling",
             "frame_too_large",
+            "calculation_too_long",
             "collection_probe_ceiling",
             "resource_exhausted",
             "payload_too_large",
@@ -791,6 +968,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.EMPTY: frozenset(
         {
+            "population_empty",
             "empty_answer",
             "rows_empty",
             "no_data_at_source",
@@ -798,12 +976,14 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.ASK_NOT_UNDERSTOOD,
         }
     ),
-    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing"}),
+    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing", INVALID_ROLE_REF}),
     FailureClass.AMBIGUOUS: frozenset(
         {"entity_ambiguous", "entity_role_ambiguous", "breakdown_label_ambiguous"}
     ),
     FailureClass.NOT_COVERED: frozenset(
         {
+            "requested_option_unavailable",
+            "conflicting_requested_options",
             "facet_not_available",
             "default_facet_undefined",
             "coverage_insufficient",
@@ -817,6 +997,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "requirement_unmet",
             "comparison_periods_disjoint",
             "growth_gap_year",
+            "period_ends_before_it_starts",
             "facet_heterogeneous",
             "cross_frame_facet_mismatch",
             "quotient_of_no_key_matched",
@@ -833,6 +1014,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "open_role_unavailable",
             ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET,
             ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN,
+            ExecutorCode.ROLLING_PAIR_UNMATCHED,
             HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
             ProblemCode.RUN_WOULD_STOP,
             ProblemCode.PRICES_UNSERVED,
@@ -841,6 +1023,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.UNITS: frozenset(
         {
+            "unit_request_unsupported",
             "unit_heterogeneous",
             "cross_frame_unit_mismatch",
             "cross_frame_unit_unbound",
@@ -857,10 +1040,20 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.CANNOT_CALCULATE: frozenset(
         {
+            "role_incompatible",
+            "no_family",
+            "placement_error",
+            "pinned_variable",
+            "merge_unverified",
+            "edit_changes_shape",
             "non_finite_result",
             "share_of_zero_denominator",
             "quotient_of_zero_denominator",
             "rollup_not_summable",
+            "series_counted_twice",
+            "stock_added_over_years",
+            "share_of_itself",
+            "share_part_outside",
             "mixed_time_grain",
             "rolling_grain_unsupported",
             "operation_uncovered",
@@ -870,12 +1063,14 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "recipe_frozen",
             "rolling_reanchor_unavailable",
             "derived_input_unusable",
+            "derive_step_invalid",
             "rendering_not_recorded",
             "several_members",
             "role_signature_incompatible",
             "join_output_collision",
             "grain_ambiguous",
             "spec_not_exportable",
+            "derived_dataset_unavailable",
             "step_result_unusable",
             "shape_mismatch",
             "column_unbound",
@@ -889,10 +1084,19 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.STATED_PROVIDER_DROPPED,
             ProblemCode.STATED_SCOPE_UNATTRIBUTED,
             ProblemCode.SHARE_OF_ITSELF,
+            ProblemCode.PARTY_TOTALS_KEPT,
+            ProblemCode.SIDE_NOT_OPENED,
         }
     ),
     FailureClass.SOURCE_GONE: frozenset(
         {
+            "dataset_unknown",
+            "version_unknown",
+            "dataset_not_carried_over",
+            "version_expired",
+            "version_replaced",
+            "version_withdrawn",
+            "component_withdrawn",
             "frame_expired",
             "frame_not_held",
             "frame_not_served",
@@ -932,23 +1136,30 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "scope_entities_wider",
             "stat_var_unresolved",
             "member_not_resolvable",
+            "derived_membership_requires_version",
             "members_not_held",
             "open_axis_unresolved",
             "statistics_unavailable",
+            "sum_overlap_undecided",
             "authorisation_mismatch",
             "manifest_outside_authorisation",
             HarnessCode.PROVENANCE_UNAVAILABLE,
-            "licence_not_redistributable",
         }
     ),
     FailureClass.CARD_REFUSED: frozenset(
         {
+            "authentication_required",
+            "subject_inactive",
+            "forbidden",
+            "licence_not_redistributable",
             "binding_invalid",
             "constraint_violation",
             "schema_invalid",
             "write_refused",
             "allowance_exhausted",
             "share_not_replaceable",
+            "share_not_convertible",
+            "version_required",
             "write_token_invalid",
             "write_token_required",
             "render_target_mismatch",
@@ -969,11 +1180,16 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.FRAME_UNKNOWN,
         }
     ),
-    FailureClass.EDIT_CONFLICT: frozenset({"edit_conflict"}),
+    FailureClass.EDIT_CONFLICT: frozenset({"edit_conflict", "precondition_required"}),
     FailureClass.SYSTEM_FAULT: frozenset(
         {
+            "unauthenticated",
+            "invalid_api_key",
+            "method_not_allowed",
+            "unsupported_media_type",
+            "idempotency_key_reused",
+            "response_invalid",
             "internal_error",
-            "request_invalid",
             "op_spec_invalid",
             "frame_ref_incomplete",
             "role_ambiguous",
@@ -1010,7 +1226,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "share_import_not_permitted",
             "facet_binding_unsupported",
             "verify_not_permitted",
-            HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
+            "not_configured",
             HarnessCode.TOOL_NOT_CONFIGURED,
         }
     ),
@@ -1019,6 +1235,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "not_approved",
             "authorisation_expired",
             HarnessCode.HAND_OFF_PENDING,
+            HarnessCode.CHOICE_IS_THE_USERS,
             ProblemCode.PLAN_REJECTED,
             ProblemCode.APPROVAL_DECLINED,
             ProblemCode.PERIOD_PARTIAL_UNNAMED,
@@ -1046,6 +1263,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
         {
             "step_refused",
             "unit_matches",
+            "request_invalid",
             HarnessCode.NO_SEARCH_PARTS,
             HarnessCode.TOOL_ARGUMENTS_INVALID,
             HarnessCode.UNSPECIFIED,
@@ -1059,6 +1277,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.USER_DECISION_DROPPED,
             ProblemCode.SHARED_DECISION_CONTRADICTED,
             ProblemCode.USER_PICK_NOT_HELD,
+            *_DRAFT_REFUSED_CODES,
         }
     ),
 }
@@ -1073,21 +1292,52 @@ MODEL_MAY_CORRECT = FailureText(
     FAILURE_SENTENCES[FailureClass.CARD_REFUSED].cause, "and asking for it again may work"
 )
 
+# A call refused for its arguments, by its schema or by the tool that read them
+# (`request_invalid`). The model writes them, and a later try may write them well.
+ARGUMENTS_MAY_CORRECT = FailureText(
+    "This step was written in a form the system could not run", "and asking again may work"
+)
+
 # The text of a code the user can act on, read in place of its class's.
 CODE_SENTENCES: Mapping[str, FailureText] = {
     "operation_still_processing": FailureText(
         "The data is still being prepared", "and asking again in a moment may pick it up"
     ),
+    ALLOWANCE_EXHAUSTED: FailureText(ALLOWANCE_SPENT, filled=f"{ALLOWANCE_SPENT}, in {{fill}}"),
     # Only an operator's run of dfo-apis' `normalise-recipes` clears it, and
     # dfo-apis names an hour's wait.
     "recipe_not_migrated": FailureText(
         "A saved calculation this step builds on is waiting on maintenance",
         "and asking again later should work",
     ),
+    # dfo-apis withdrew these, so asking again for the same thing meets the same answer.
+    "version_withdrawn": FailureText(
+        "The publisher's data behind this step was withdrawn", "so ask for another source"
+    ),
+    "component_withdrawn": FailureText("This card was withdrawn", "so ask for a new one"),
+    # A card saved with no sign-in would have no owner, and nobody could edit it.
+    "authentication_required": FailureText(
+        "Saving this card needs a current sign-in", "so send your message again to renew it"
+    ),
+    "subject_inactive": FailureText(
+        "The sign-in behind this card is no longer in use",
+        "so send your message again to save it under your current one",
+    ),
+    "forbidden": FailureText("This account may not change this card", "so ask for a new card"),
+    "licence_not_redistributable": FailureText(
+        "The publisher's licence does not let this data be shared", "so ask for another source"
+    ),
+    "response_invalid": FailureText(
+        "A service this step needs answered in a form that could not be read",
+        "and your question did not cause it",
+    ),
     "entity_ambiguous": FailureText(
         "A place or organisation you named could be more than one in the data",
         "so say which one you mean",
     ),
+    # Route 5 refuses an edit naming a place that is no graph node, or a node its role
+    # cannot take: a name written for a node id, or a place of the wrong kind.
+    INVALID_ROLE_REF: FailureText("A place this step named could not be matched in the data"),
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
         "so ask for a breakdown it holds",
@@ -1098,9 +1348,50 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
     ),
+    # The data is held and fits the question: only the copy read earlier does not
+    # take the calculation, so its class's text would blame the data.
+    "derived_dataset_unavailable": FailureText(
+        "The data was fetched in an earlier form that this calculation cannot read",
+        "so ask for it again",
+    ),
+    "calculation_too_long": FailureText(
+        "This figure takes more steps than one calculation can hold",
+        "so ask for its parts one at a time",
+    ),
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",
         "so name years it holds",
+    ),
+    "period_ends_before_it_starts": FailureText(
+        "The period asked for starts after the latest year the data holds",
+        "so ask for an earlier start",
+    ),
+    "series_counted_twice": FailureText(
+        "Some of the figures added here cover the same amounts, and a sum counts them twice",
+        "so ask for the total alone or the parts alone",
+        filled="The sum has {fill} in it twice",
+        # Whether one includes the other or they overlap, they share amounts.
+        filled_pair="{one} and {other} share amounts, and a sum counts those twice",
+    ),
+    "stock_added_over_years": FailureText(
+        "Adding years of a debt or another amount at one date counts the same money again",
+        "so ask for one year or the change between years",
+        filled="Adding years of {fill} counts the same money again",
+        # The second is a series inside the first.
+        filled_pair="Adding years of {one} counts the same money again",
+    ),
+    "composed_unit_sum_unsupported": FailureText(
+        "The percentages or rates of several years do not add up to one",
+        "so ask for their average, or one figure for the whole period",
+    ),
+    "share_of_itself": FailureText(
+        "That share divides each amount by itself", "so ask for a share of a total"
+    ),
+    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
+    "share_part_outside": FailureText(
+        PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
+        "so ask for a share of a total that includes it",
+        filled_pair="{one} is no part of {other}",
     ),
     "left_out_member_absent": FailureText(
         "What you asked to leave out has no figures of its own in this data",
@@ -1115,10 +1406,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "so ask to leave out that whole group",
     ),
     "comparison_periods_disjoint": FailureText(
-        "The figures being compared share no period", "so name a period both cover"
+        "The figures being compared have no matching period", "so name the same years for both"
     ),
     "binding_invalid": FailureText(
-        "The data behind this card does not hold a value it was asked to show",
+        "The data behind this card cannot be shown the way it was asked",
         filled="The data behind this card holds no figures for {fill}",
     ),
     ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET: FailureText(
@@ -1130,6 +1421,14 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         filled=(
             "The latest year at least half of these series report is {fill}, before the year "
             "the plan counted from"
+        ),
+    ),
+    ExecutorCode.ROLLING_PAIR_UNMATCHED: FailureText(
+        "The two sides of this calculation have no figures in common for the latest year",
+        "so ask for a year both report",
+        filled=(
+            "The two sides of this calculation have no figures in common for the latest year, "
+            "which is {fill}"
         ),
     ),
     HarnessCode.EMPTY_RESULT: FailureText(
@@ -1161,6 +1460,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The request to draw this card got no answer and the card may already be on the canvas",
         "so look there before asking again",
     ),
+    "component_stored_unread": FailureText(
+        "This card was saved but could not be read back just now",
+        "so asking for it again would save a second one",
+    ),
     HarnessCode.STORED_CARD_UNREADABLE: FailureText(
         "A card was saved but could not be read back, so it is not shown",
         "and asking again will not fix it",
@@ -1169,11 +1472,8 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The series now chosen have another latest period than this card was made for",
         "so ask for a new card",
     ),
-    # The model writes a tool call's arguments, and a later try may write
-    # them well.
-    HarnessCode.TOOL_ARGUMENTS_INVALID: FailureText(
-        "This step was written in a form the system could not run", "and asking again may work"
-    ),
+    HarnessCode.TOOL_ARGUMENTS_INVALID: ARGUMENTS_MAY_CORRECT,
+    "request_invalid": ARGUMENTS_MAY_CORRECT,
     HarnessCode.NO_SEARCH_PARTS: FailureText(
         "The question could not be turned into a search", "so try wording it another way"
     ),
@@ -1182,13 +1482,19 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.CARD_NOT_FOUND: FailureText(
         "No card matched the one that was to be taken off", "and asking for it again may work"
     ),
+    HarnessCode.CHOICE_IS_THE_USERS: FailureText(
+        "A name in the question has several meanings", "so say which one you mean"
+    ),
     HarnessCode.HAND_OFF_PENDING: FailureText(
         "This request is already waiting on your answer or on a plan"
     ),
     StopCode.TRANSLATION_REPEATED: FailureText(
         "The plan for this failed the same way twice", "so ask for it another way"
     ),
-    StopCode.PLAN_NOT_READY: FailureText("A plan for what was asked could not be completed"),
+    StopCode.PLAN_NOT_READY: FailureText(
+        "A plan for what was asked could not be completed",
+        filled="What was asked could not be calculated because {fill}",
+    ),
     ProblemCode.QUESTION_FIXED: FailureText(
         "The plan on record already answers this question",
         "so ask the other question as its own message",
@@ -1196,7 +1502,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     ProblemCode.BUDGET_EXHAUSTED: FailureText(
         "This request used all the plan drafts it allows", "so ask again for a fresh start"
     ),
-    ProblemCode.NOTHING_TO_PLAN: FailureText("The system has no calculation for what was asked"),
+    ProblemCode.NOTHING_TO_PLAN: FailureText(
+        "What was asked could not be calculated",
+        filled="What was asked could not be calculated because {fill}",
+    ),
     # The orchestrator searches for the prices next, and plans again when it may.
     ProblemCode.PRICES_UNSERVED: FailureText(
         "The data found so far is not in the prices you chose", "so a search for them runs next"

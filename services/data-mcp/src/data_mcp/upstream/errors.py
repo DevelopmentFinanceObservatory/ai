@@ -1,17 +1,20 @@
 """Errors raised by `UpstreamClient` for apis call failures.
 
-Three classes, pending #26's ten codes and four retry modes. Enough to tell a
-refusal from a call that never landed, plus the probe's verdict as its own
-catchable type.
+Enough classes to tell a refusal from a call that never landed, and from one this
+deployment cannot make, plus the probe's verdict as its own catchable type.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, override
+
+from common.apis.errors import ApisCallError
+from common.apis.v2_problem import Action, V2Problem, read_v2_problem
+from common.mcp.refusal import relayed_problem
 
 
-class UpstreamError(Exception):
+class UpstreamError(ApisCallError):
     """An apis service call failed with a parsed or classified RFC 9457 problem.
 
     #26 reads `status` and `code` together. A refusal apis meant to send
@@ -37,6 +40,7 @@ class UpstreamError(Exception):
         body: bytes = b"",
         extensions: Mapping[str, Any] | None = None,
         retry_after_s: float | None = None,
+        action: Action | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -47,14 +51,58 @@ class UpstreamError(Exception):
         self.capability_version = capability_version
         self.body = body
         self.extensions: dict[str, Any] = dict(extensions or {})
-        # The response's `Retry-After` in seconds, when it named one. `export_data`
-        # reads it. Every other tool derives its wait from the two fields below.
+        # The response's `Retry-After` in seconds, when it named one. A `/v2` problem's
+        # refusal reads it (`v2_problem`). Every other refusal derives its wait from
+        # the two fields below.
         self.retry_after_s = retry_after_s
+        # What a `/v2` problem says to do next, `None` for any other failure.
+        self.action = action
         # Filled in by the retry loop. #26's `retry_after_delay` derives its
         # interval from them.
         self.attempts = 1
         self.elapsed_s = 0.0
         super().__init__(f"upstream call failed: status={status} code={code} title={title}")
+
+    @property
+    @override
+    def problem(self) -> V2Problem | None:
+        return read_v2_problem(self.body, status=self.status)
+
+
+# The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
+_NAMED_V2_MEMBERS = frozenset(
+    {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
+)
+
+
+def v2_upstream_error(
+    problem: V2Problem, *, body: bytes, pointer: str | None = None
+) -> UpstreamError:
+    """`problem` as the `UpstreamError` an earlier apis problem of the same code gives, so
+    one refusal mapping reads both. `retryable` is the problem's `action`, `cause`, a
+    sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's own
+    when given. Its text is fenced, and a refused credential's action is `stop`
+    (`common.mcp.refusal.relayed_problem`)."""
+    problem = relayed_problem(problem)
+    extensions = {k: v for k, v in problem.document.items() if k not in _NAMED_V2_MEMBERS}
+    if "alternatives" in extensions:
+        extensions["alternatives"] = list(problem.alternatives)
+    if pointer is not None:
+        extensions["pointer"] = pointer
+    if problem.cause is not None:
+        extensions["cause"] = {"code": problem.cause}
+    return UpstreamError(
+        status=problem.status,
+        code=problem.code,
+        title=problem.title,
+        detail=problem.detail,
+        retryable=problem.retryable,
+        trace_id=problem.trace_id,
+        body=body,
+        extensions=extensions,
+        retry_after_s=problem.retry_after_s,
+        action=problem.action,
+    )
 
 
 class UpstreamTransportError(UpstreamError):
@@ -73,13 +121,28 @@ class UpstreamAuthUnavailable(UpstreamTransportError):  # noqa: N818 -- a kind o
     """
 
 
+class UpstreamNotConfigured(UpstreamError):  # noqa: N818 -- a configuration state, not a failed call
+    """Raised before anything is sent for a call this deployment holds no principal for. No
+    retry mends it, so its refusal is `capability_unavailable`. `detail` reaches the caller
+    and names no setting; the client logs which one is unset.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            status=None,
+            code=None,
+            detail="this deployment is not set up to look up names and places at dfo-apis",
+            retryable=False,
+        )
+
+
 class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the probe's verdict, not a generic "Error"
     """Raised when the surface probe confirms apis has not mounted `prefix`.
 
     An unmounted surface answers `not_found`, `retryable: false` on every path
     beneath it, exactly as a genuine "no such id" refusal does, so this means
     the probe `GET <probe_path>` answered 404 as well. `probe_path` is the
-    path `data_mcp.upstream.client.GATED_PREFIXES` names for `prefix`.
+    probe path the client configures for `prefix`.
 
     `code` is synthesised rather than read off the wire, so #26 excludes it
     from the upstream codes it maps. `attempts` and `elapsed_s` come from the

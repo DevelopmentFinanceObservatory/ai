@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from collections import Counter
@@ -25,9 +24,9 @@ from common.moves import jev
 from data_mcp import server
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.frames import series_statistics
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.server import mcp
+from data_mcp.get_data.tool import STORES, get_data
+from data_mcp.search.tool import SEARCH_PARTS_RULE
+from data_mcp.server import PUBLIC_SHAPES, mcp
 from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
@@ -35,7 +34,7 @@ from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
-async def test_server_exposes_its_seven_tools() -> None:
+async def test_server_exposes_its_eight_tools() -> None:
     async with Client(mcp) as client:
         tools = await client.list_tools()
 
@@ -45,8 +44,9 @@ async def test_server_exposes_its_seven_tools() -> None:
         "describe",
         "get_skill",
         "sources",
-        "export_data",
+        "download_data",
         "resolve_definition",
+        "read_version_types",
     ]
 
 
@@ -65,8 +65,9 @@ async def test_every_tool_declares_a_version() -> None:
         "describe": "1",
         "get_skill": "1",
         "sources": "1",
-        "export_data": "1",
+        "download_data": "1",
         "resolve_definition": "1",
+        "read_version_types": "1",
     }
     assert all(tool.output_schema is None for tool in tools)
 
@@ -78,7 +79,7 @@ _CATALOGUE_TOOLS = (
     "describe",
     "get_skill",
     "sources",
-    "export_data",
+    "download_data",
 )
 
 
@@ -120,11 +121,19 @@ async def test_a_catalogue_tool_declares_a_plain_inline_schema(
     assert [s for s, count in Counter(sentences).items() if count > 1] == []
 
 
-async def test_server_registers_the_artifact_and_skill_file_templates() -> None:
+async def test_search_lists_how_a_question_divides_into_parts() -> None:
+    """The model reads the rule on `parts`, here and in the public listing."""
+    (tool,) = [t for t in await mcp.list_tools() if t.name == "search"]
+
+    assert tool.parameters["properties"]["parts"]["description"] == SEARCH_PARTS_RULE
+    assert PUBLIC_SHAPES["search"].fields["parts"] == SEARCH_PARTS_RULE
+
+
+async def test_server_registers_only_the_skill_file_template() -> None:
     async with Client(mcp) as client:
         templates = await client.list_resource_templates()
 
-    assert [t.uri_template for t in templates] == [ARTIFACT_URI_TEMPLATE, SKILL_FILE_TEMPLATE]
+    assert [t.uri_template for t in templates] == [SKILL_FILE_TEMPLATE]
 
 
 async def test_healthz_custom_route() -> None:
@@ -161,36 +170,6 @@ async def test_lifespan_still_closes_client_and_store_when_the_body_raises(
             raise RuntimeError("boom")
 
     assert closed == ["client", "store", "frame_store"]
-
-
-async def test_the_lifespan_ends_statistics_fetches_before_the_client_closes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A series-statistics fetch streams through the upstream client and may still
-    run at shutdown, with no caller waiting on it. The lifespan ends it before it
-    closes the client."""
-    fetch_ended_at_client_close: list[bool] = []
-
-    async def fetch() -> Any:
-        await asyncio.Event().wait()
-
-    key = series_statistics._FlightKey(
-        series_statistics._TableKey("digest", None, None), "spec", "ocv", None, None
-    )
-
-    async def fake_aclose_client() -> None:
-        fetch_ended_at_client_close.append(flight.done())
-
-    monkeypatch.setattr(server, "aclose_client", fake_aclose_client)
-
-    async with server._lifespan(mcp):
-        caller = asyncio.create_task(series_statistics._TABLES.fetched(key, fetch, seconds=None))
-        await asyncio.sleep(0)
-        flight = series_statistics._TABLES._flights[key]
-        caller.cancel()
-        await asyncio.gather(caller, return_exceptions=True)
-
-    assert fetch_ended_at_client_close == [True]
 
 
 async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
@@ -322,25 +301,33 @@ async def test_lifespan_installs_a_durable_frame_store_when_a_bucket_is_configur
 
 
 @pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+@pytest.mark.parametrize("bucket", [None, "my-bucket"], ids=["no-bucket", "bucket"])
 async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
-    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool, bucket: str | None
 ) -> None:
+    """The client is held with a frame store bucket and without one, and looks frames up
+    only with one."""
     monkeypatch.setattr(
         materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
     )
-    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if bucket is None:
+        monkeypatch.delenv("FRAME_STORE_BUCKET", raising=False)
+    else:
+        monkeypatch.setenv("FRAME_STORE_BUCKET", bucket)
     if installed_before:
         # Another service of the process holds the lookup already.
-        install_record_lookup(base_url="http://apis.test")
+        install_record_lookup(base_url="http://apis.test", names_frames=False)
     earlier = record_lookup._installed.client
     try:
         async with server._lifespan(mcp):
             during = record_lookup._installed.client
+            names_frames = record_lookup._installed.names_frames
         after = record_lookup._installed.client
     finally:
         await aclose_record_lookup()
 
     assert during is not None
+    assert names_frames is (bucket is not None)
     assert (during is earlier) is installed_before
     assert after is earlier
     assert (after is None) is not installed_before
@@ -428,3 +415,8 @@ async def test_lifespan_refuses_to_start_on_cloud_run_without_a_site_origin(
     with pytest.raises(ValidationError, match="DFO_SITE_ORIGIN"):
         async with server._lifespan(mcp):
             pass
+
+
+def test_get_data_says_what_it_stores_in_each_of_its_descriptions() -> None:
+    assert STORES in " ".join((get_data.__doc__ or "").split())
+    assert STORES in PUBLIC_SHAPES["get_data"].paragraphs

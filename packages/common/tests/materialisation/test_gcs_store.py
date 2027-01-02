@@ -25,11 +25,6 @@ import pytest
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import (
-    AnchorRecord,
-    AnchorRecordIntegrityError,
-    encode_anchor_record,
-)
 from common.materialisation.records.mint_record import MintRecord, encode_mint_record
 from common.materialisation.store import (
     FrameExpired,
@@ -459,6 +454,42 @@ async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_an
 
     with pytest.raises(FrameIntegrityError):
         await store.get(ref)
+
+
+@pytest.mark.parametrize(
+    ("rendered", "served"),
+    [(_derive(_frame()), True), ("cv_" + "z" * 32, False), (None, False)],
+    ids=["its-rows", "other-rows", "none-recorded"],
+)
+async def test_verify_content_version_on_read_checks_a_v2_canonical_frame_against_its_rows(
+    rendered: str | None, served: bool
+) -> None:
+    """A `/v2` version's `cv_` hashes the dataset beside the rows, so its canonical
+    frame recomputes to the rows' `cv_` its trace records, never to `ref`."""
+    client = _FakeStorageClient()
+    ref = _ref()
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={},
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+        rendered_content_version=rendered,
+    )
+    await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
+
+    if served:
+        assert await store.get(ref) is not None
+    else:
+        with pytest.raises(FrameIntegrityError):
+            await store.get(ref)
 
 
 async def test_verify_content_version_on_read_refuses_a_rendering_whose_trace_records_no_pair() -> (
@@ -1282,66 +1313,11 @@ async def test_list_frames_names_every_frame_object_oldest_first_and_downloads_n
     ]
 
 
-def _anchor_record(*, period: str = "2023", rule: str = "half1") -> AnchorRecord:
-    return AnchorRecord(
-        populations=[{"spec_id": _ref().spec_id, "bindings": {"reporter": ["dcid:USA"]}}],
-        roots=[_ref()],
-        rule=rule,
-        period=period,
-        left_out=[{"root": 0, "coordinates": {"reporter": "dcid:USA"}}],
-    )
-
-
-async def test_an_anchor_record_is_one_object_under_its_key_and_the_first_stands() -> None:
-    client = _FakeStorageClient()
-    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
-    record = _anchor_record()
-
-    assert await store.get_anchor_record(record.anchor_key) is None
-    await store.put_anchor_record(record)
-    await store.put_anchor_record(_anchor_record(period="2022"))
-
-    assert client.objects == {f"anchors/v5/{record.anchor_key}.json": encode_anchor_record(record)}
-    restarted = GcsMaterialisationStore(
-        bucket_name=_BUCKET, client=_FakeStorageClient(client.objects, client.metadata)
-    )
-    assert await restarted.get_anchor_record(record.anchor_key) == record
-    assert await restarted.list_frames() == []
-
-
-@pytest.mark.parametrize(
-    ("stored", "reason"),
-    [
-        (b"not json", "does not decode"),
-        (encode_anchor_record(_anchor_record(rule="half2")), "hashes to a different key"),
-    ],
-    ids=["undecodable", "misfiled"],
-)
-async def test_a_stored_anchor_record_that_is_wrong_raises_its_integrity_error(
-    stored: bytes, reason: str
-) -> None:
-    client = _FakeStorageClient()
-    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
-    key = _anchor_record().anchor_key
-    client.objects[f"anchors/v5/{key}.json"] = stored
-
-    with pytest.raises(AnchorRecordIntegrityError, match=reason) as raised:
-        await store.get_anchor_record(key)
-
-    assert raised.value.anchor_key == key
-
-
-async def test_records_held_only_under_the_older_prefixes_are_misses() -> None:
-    """Each record decodes and names the pair it is read under, so only its prefix
-    keeps it out."""
+async def test_a_mint_record_held_only_under_an_older_prefix_is_a_miss() -> None:
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
-    anchor = _anchor_record()
     client.objects[f"mints/v1/{ref.spec_id}/{ref.content_version}.json"] = encode_mint_record(
         _mint_record(ref)
     )
-    client.objects[f"anchors/v1/{anchor.anchor_key}.json"] = encode_anchor_record(anchor)
-
     assert await store.get_mint_record(ref) is None
-    assert await store.get_anchor_record(anchor.anchor_key) is None

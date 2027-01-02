@@ -263,6 +263,7 @@ def _share_of(requirement: ShareOfRequirement, discovered: Mapping[str, str]) ->
         denominator=_side(requirement.denominator.input_id, requirement.denominator.entity),
         axis=requirement.axis,
         denominator_scope=requirement.denominator_scope,
+        denominator_axis=requirement.denominator_axis,
     )
 
 

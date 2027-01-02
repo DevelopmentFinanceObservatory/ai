@@ -63,6 +63,7 @@ from harness.cards.charts.revise import (
 from harness.cards.charts.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
+from harness.turn.slots.frames import frame_as_held
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 from presentation_mcp.assembler.contract import ChartLimits
 from testkit.harness.chart_limits import LIMITS
@@ -82,15 +83,15 @@ _LARGEST_FIRST_2024 = {"by": "value", "direction": "descending", "period": "2024
 
 async def _studio_decision(
     row_id: str, platform: Platform
-) -> tuple[ChartIntent | ChartRefusal | Reads | None, dict[str, Any]]:
+) -> tuple[ChartIntent | ChartRefusal | Reads | None, dict[str, Any], dict[str, Any]]:
     """What `decide` gives Studio's chart of parity row `row_id`, read as
-    `make_charts` reads it, with the select Studio's chart states."""
+    `make_charts` reads it, with the select Studio's chart states and its frame's view."""
     row = ROWS[row_id]
     async with surfaces(platform) as s:
         held = await held_frame(s, row.frame)
         studio, _ = requests(row, held)
         chart = charts.Chart.model_validate({"frame": held.frame, **studio})
-        frame = ORCHESTRATOR_FRAMES_SLOT.read(s.call.state)[held.frame]
+        frame = frame_as_held(ORCHESTRATOR_FRAMES_SLOT.read(s.call.state)[held.frame])
         select = json.loads(chart.select_json)
         decided = await charts._decided(
             chart,
@@ -99,19 +100,21 @@ async def _studio_decision(
             s.call.state,
             s.studio,
         )
-    return decided, select
+    return decided, select, held.view
 
 
-async def _studio_decides(row_id: str, platform: Platform) -> tuple[ChartIntent, dict[str, Any]]:
-    decided, select = await _studio_decision(row_id, platform)
+async def _studio_decides(
+    row_id: str, platform: Platform
+) -> tuple[ChartIntent, dict[str, Any], dict[str, Any]]:
+    decided, select, view = await _studio_decision(row_id, platform)
     assert isinstance(decided, ChartIntent), decided
-    return decided, select
+    return decided, select, view
 
 
 async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
     """The refusal `decide` gives Studio's chart of parity row `row_id`, with no
     write sent to dfo-apis."""
-    decided, _ = await _studio_decision(row_id, platform)
+    decided, _, _ = await _studio_decision(row_id, platform)
     assert isinstance(decided, ChartRefusal), decided
     writes = [e for e in platform.exchanges if e.method == "POST" and "components" in e.path]
     assert writes == []
@@ -121,13 +124,14 @@ async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
 async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     platform: Platform,
 ) -> None:
-    """Kenya's 143 donors on a line chart are cut to the eight largest
-    at 2024, the period most of them hold, and ordered there."""
-    decided, _ = await _studio_decides("open-trend-all", platform)
+    """Kenya's donors on a line chart are cut to the eight largest at the frame's newest
+    year, which most of them hold, and ordered there."""
+    decided, _, view = await _studio_decides("open-trend-all", platform)
+    newest = view["coverage"][-1]
 
     assert decided.cut is not None
-    assert (len(decided.select["financingProvider"]), decided.cut.period) == (8, "2024")
-    assert decided.order == _LARGEST_FIRST_2024
+    assert (len(decided.select["financingProvider"]), decided.cut.period) == (8, newest)
+    assert decided.order == {"by": "value", "direction": "descending", "period": newest}
 
 
 async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
@@ -152,11 +156,12 @@ async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
     assert refusal["fix"]["dimension"] == "financingProvider"
 
 
-async def test_a_headline_states_no_change(platform: Platform) -> None:
-    """Studio's stat card of one donor states its value and
-    no change."""
-    decided, select = await _studio_decides("open-headline-one", platform)
+async def test_a_headline_of_one_period_states_no_change(platform: Platform) -> None:
+    """Studio's stat card of one donor states its value and no change on a frame of one
+    period, whatever its figures."""
+    decided, select, view = await _studio_decides("fixed-headline-one", platform)
 
+    assert len(set(view["coverage"])) == 1
     assert (decided.select, decided.change, decided.order) == (select, None, None)
 
 
@@ -259,17 +264,31 @@ _HEADLINE_SELECT = {"financingProvider": "a"}
             "one_period",
             id="latest-period-alone",
         ),
+        pytest.param(
+            ["2022", "2022"], None, {"2022": 2.0}, "one_period", id="follows-the-latest-year"
+        ),
+        pytest.param(
+            ["2022", "2022"],
+            latest_window(3),
+            {"2022": 2.0},
+            "one_period",
+            id="latest-window-over-one-period",
+        ),
     ],
 )
 def test_a_headline_states_why_its_change_is_dropped(
-    coverage: list[str], window: dict[str, Any], values: dict[str, float], dropped: str | None
+    coverage: list[str],
+    window: dict[str, Any] | None,
+    values: dict[str, float],
+    dropped: str | None,
 ) -> None:
     """A stat card asked for the change over a window of years records why it states
     none: a frame of one period, a basis start the series holds no value at, or a
     first value that is not positive. One over a window counted from the latest, as
     Studio's `latest_periods` writes, states the window's ends as its basis, which
     move with the data and are written as asked, whatever the rows hold today; a
-    window of the latest period alone has ends of one period, and states none."""
+    window of the latest period alone has ends of one period, and states none. So does any
+    card on a frame of one period, one that follows the latest year (no `window`) included."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -286,14 +305,50 @@ def test_a_headline_states_why_its_change_is_dropped(
     read = PlacementFacts(select=_HEADLINE_SELECT, periods={key: "2022"}, values={key: values})
 
     decided = decide(
-        request, view, ChartFacts(rolls=False), Placement(facts=read, read=True), limits=LIMITS
+        request,
+        view,
+        ChartFacts(rolls=window is None),
+        Placement(facts=read, read=True),
+        limits=LIMITS,
     )
 
     assert isinstance(decided, ChartIntent)
     assert decided.change_dropped == dropped
     assert (decided.change is None) is (dropped is not None)
     if decided.change is not None:
+        assert window is not None
         assert decided.change["basis"] == list(window.values())
+
+
+@pytest.mark.parametrize("periods", [1, 5])
+@pytest.mark.parametrize(
+    ("type_", "select", "period"),
+    [
+        ("stat_card", _HEADLINE_SELECT, "latest year"),
+        ("bar_chart", {**_HEADLINE_SELECT, "financingProvider": ["a", "b"]}, "latest year"),
+        ("line_chart", _HEADLINE_SELECT, None),
+    ],
+)
+def test_a_card_of_one_value_states_its_one_year_over_a_window_of_several(
+    type_: Any, select: dict[str, Any], period: str | None, periods: int
+) -> None:
+    """A stat card and a bar per member hold the latest year's value, so neither is titled
+    by the count of years in its window, as a line of them is."""
+    view = {
+        "dimensions": [
+            {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
+        ],
+        "coverage": ["2015", "2022"],
+        "period_grain": "year",
+    }
+    request = ChartRequest(type=type_, select=select, window=latest_window(periods))
+
+    decided = decide(request, view, ChartFacts(rolls=False), Placement(), limits=LIMITS)
+
+    assert isinstance(decided, ChartIntent), decided
+    several = "latest year" if periods == 1 else f"last {periods} years"
+    assert decided.period == (period or several)
+    assert decided.window == latest_window(periods)
 
 
 _COMPOSED = '{"denominator":{"stat_var":"dcid:Count_Person"},"numerator":"USDollar"}'
@@ -836,22 +891,19 @@ def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts:
     assert (decided.rule, decided.cuts_without_show) == ("listed_over_cap", cuts)
 
 
-def _recorded_view(key_prefix: str) -> dict[str, Any]:
-    """The first view dev gave for the frame whose `describe` request starts with
-    `key_prefix`, from the parity recordings. A dimension read of the same frame
-    carries a query and is not its view."""
-    replies = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "cards" / "chart_parity_replies.json").read_text()
-    )
-    [key] = [key for key in replies if key.startswith(key_prefix) and "?" not in key]
-    return replies[key][0]["json"]
+def _derived_view(name: str) -> dict[str, Any]:
+    """dfo-apis' view of a frame analysis-mcp derived from Kenya's aid by provider: its
+    growth over a fixed or a rolling span, or its ranking at one year
+    (`fixtures/cards/derived_frame_views.json`)."""
+    views = Path(__file__).parents[2] / "fixtures" / "cards" / "derived_frame_views.json"
+    return json.loads(views.read_text())[name]
 
 
 def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shape() -> None:
     """dev's view of a ranked frame of 24 providers marks their party class and type
     plural. Those describe a provider and split no series, so a headline of one
     provider is not refused `select_shape` for leaving them unbound."""
-    view = _recorded_view("GET /api/presentation/frames/ops_0ad07fd1b167dbd2696b103417587cdb/")
+    view = _derived_view("ranked_at_one_year")
     request = ChartRequest(
         type="stat_card", compare="financingProvider", show=("EuropeanUnionInstitutions",)
     )
@@ -2681,7 +2733,14 @@ async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> Non
             {"stat_var": "dcid:aid"},
             Order("ascending", "2023"),
             {"by": "value", "direction": "ascending", "period": "2024"},
-            id="cut-at-the-period-it-ranked-at",
+            id="cut-as-asked-at-the-cut",
+        ),
+        pytest.param(
+            "line_chart",
+            {"stat_var": "dcid:aid"},
+            None,
+            {"by": "value", "direction": "descending", "period": "2024"},
+            id="cut-unasked-descending-at-the-cut",
         ),
         pytest.param(
             "line_chart", {"financingProvider": _PROVIDERS[:3]}, None, None, id="none-asked"
@@ -2700,8 +2759,7 @@ async def test_the_order_a_request_states_is_the_order_a_card_writes(
 ) -> None:
     """A line chart or table writes the order it is asked for, period included; a bar
     chart drops the period, which its window pins; a stat card writes none; a cut
-    keeps the members the asked direction puts first, and writes that direction at the
-    period it ranked at, whatever period the request names."""
+    writes the direction it is asked for, else descending, at the period it ranked at."""
     request = ChartRequest(type=type_, select=select, order=order)
 
     decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
@@ -2740,8 +2798,8 @@ async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> 
 
 # dev's views of the two growth frames the parity test charts, every row of each
 # covering one span: `fixed` (2019/2022) and `rolling` (2021/2024), whose span moves.
-_FIXED_SPAN = "GET /api/presentation/frames/ops_f8e2c2c557f695a03e68dee6d4cff897/"
-_ROLLING_SPAN = "GET /api/presentation/frames/ops_39d307cc6e4df3355071bcfe1814a317/"
+_FIXED_SPAN = "growth_over_a_fixed_span"
+_ROLLING_SPAN = "growth_over_a_rolling_span"
 _SPAN_AID = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 _THREE_DONORS = {
     "stat_var": _SPAN_AID,
@@ -2861,7 +2919,7 @@ def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
     rolls = key == _ROLLING_SPAN
 
     decided = decide(
-        request, _recorded_view(key), ChartFacts(rolls=rolls), Placement(), limits=LIMITS
+        request, _derived_view(key), ChartFacts(rolls=rolls), Placement(), limits=LIMITS
     )
 
     if refused is not None:
@@ -2885,7 +2943,7 @@ def test_an_order_on_a_frame_of_one_span_states_no_period() -> None:
     key, request = _SPAN_ROWS["table-ranked-at-a-year"]
 
     decided = decide(
-        request, _recorded_view(key), ChartFacts(rolls=False), Placement(), limits=LIMITS
+        request, _derived_view(key), ChartFacts(rolls=False), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartIntent), decided
@@ -2906,7 +2964,7 @@ def test_a_line_on_a_frame_of_one_span_is_offered_a_bar_only_with_members_to_com
     compare, so the refusal of a line chart offers one only when the view holds a
     dimension of several members that is no facet."""
     held = (
-        _recorded_view(view)
+        _derived_view(view)
         if view is not None
         else {
             "dimensions": [{"name": "stat_var", "values": [_SPAN_AID], "plural": False}],

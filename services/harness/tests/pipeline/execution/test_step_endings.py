@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from analysis_mcp.errors.refusal import ToolRefusal
 from harness.agents.host.events import StepProgress
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.answer import settled_steps
@@ -67,8 +66,6 @@ from .conftest import (
     analysis_answers,
     ok,
     refusal,
-    rolling_anchor,
-    served_refusal,
 )
 
 _TRANSPORT = failure_sentence("transport_failed", "do_not_retry")
@@ -145,7 +142,6 @@ def _short_budget(request: pytest.FixtureRequest) -> tuple[Any, ...]:
     monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 0.05)
     return tuple(
         c.model_copy(update={"call_timeout_s": 0.05}) if c.tool.name == "get_data" else c
         for c in CAPABILITIES
@@ -208,8 +204,7 @@ def _out_in_a_retry_delay(request: pytest.FixtureRequest) -> _Scenario:
 
 def _drifted(request: pytest.FixtureRequest) -> _Scenario:
     drifted = request.getfixturevalue("manifest")()
-    drifted["definition"]["spec_id"] = "spec_" + "e" * 32
-    drifted["definition"]["identity"] = {"stat_var": "SomethingElse"}
+    drifted["version"]["dataset"] = {"id": "spec_" + "e" * 32}
     return _one_step(request, get_data=[ok(drifted)])
 
 
@@ -245,26 +240,18 @@ def _surface_changed(request: pytest.FixtureRequest) -> _Scenario:
     return _Scenario(plan, surface, {"sleep": _no_wait})
 
 
-def _rolling(request: pytest.FixtureRequest, **overrides: Any) -> _Scenario:
+def _rolling(
+    request: pytest.FixtureRequest, *, newest: str = "2024", **overrides: Any
+) -> _Scenario:
     plan = request.getfixturevalue("rolling_plan")()
     responses: dict[str, Any] = {
         "get_data": [ok(request.getfixturevalue("manifest")())],
-        "resolve_anchor": [rolling_anchor()],
-        **analysis_answers(plan),
+        **analysis_answers(plan, newest=newest),
     }
     surface = ScriptedSurface(
         schemas=request.getfixturevalue("real_schemas"), responses=responses | overrides
     )
     return _Scenario(plan, surface, {"sleep": _no_wait, "jitter": lambda low, high: low})
-
-
-def _anchor_refused(request: pytest.FixtureRequest) -> _Scenario:
-    """`resolve_anchor` refuses a pairing whose sides share no key, a fact
-    of the data."""
-    served = ToolRefusal.rolling_anchor_unresolved(
-        detail="pairing_shares_no_key", reason="the two sides of the pairing share no key"
-    )
-    return _rolling(request, resolve_anchor=[served_refusal(served)])
 
 
 def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
@@ -275,13 +262,6 @@ def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
         get_data=[refusal("upstream_timeout", "retry_after_delay")],
         ledger=_FaultsOnAttempt(at=2, fault=_expired),
     )
-
-
-def _anchor_fault(request: pytest.FixtureRequest) -> _Scenario:
-    served = ToolRefusal.rolling_anchor_unresolved(
-        detail="literal_differs", reason="the record differs"
-    )
-    return _rolling(request, growth=[served_refusal(served)])
 
 
 def _two_terminal_steps(request: pytest.FixtureRequest, second: ToolCallResult) -> _Scenario:
@@ -305,7 +285,7 @@ _ANCHOR_BEHIND = {"anchor": "2023", "planned_anchor": "2024"}
 
 # Each kind of stop a plan step's line closes on: how the run meets it, the
 # step whose line it closes, and the sentence the line states. A transport
-# no attempt gets past and an anchor fault state the run's own internal
+# no attempt gets past states the run's own internal
 # error, and a newest period behind the plan's names its year. A terminal
 # step whose frame does not stand closes failed with its own code, also when
 # another step stopped the run first.
@@ -368,11 +348,11 @@ _ROWS = [
     pytest.param(
         lambda request: _rolling(
             request,
-            resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=True)],
+            growth=[ToolSurfaceUnavailableError("connection reset", retryable=True)],
         ),
         "change",
         failure_sentence("transport_failed", "retry_after_delay"),
-        id="a-resolve-anchor-transport-failure",
+        id="a-rolling-step-transport-failure",
     ),
     pytest.param(
         lambda request: _one_step(
@@ -394,11 +374,11 @@ _ROWS = [
     pytest.param(
         lambda request: _rolling(
             request,
-            resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=False)],
+            growth=[ToolSurfaceUnavailableError("connection reset", retryable=False)],
         ),
         "change",
         failure_sentence("internal_error", "do_not_retry"),
-        id="a-resolve-anchor-transport-failure-no-attempt-gets-past",
+        id="a-rolling-step-transport-failure-no-attempt-gets-past",
     ),
     pytest.param(
         lambda request: _one_step(
@@ -410,16 +390,10 @@ _ROWS = [
         id="a-transport-stop-no-attempt-gets-past",
     ),
     pytest.param(
-        lambda request: _rolling(request, resolve_anchor=[rolling_anchor("2023")]),
+        lambda request: _rolling(request, newest="2023"),
         "change",
         failure_sentence("rolling_anchor_behind_plan", "do_not_retry", _ANCHOR_BEHIND),
         id="rolling-anchor-behind-plan",
-    ),
-    pytest.param(
-        _anchor_fault,
-        "change",
-        failure_sentence("internal_error", "do_not_retry"),
-        id="an-anchor-fault",
     ),
     pytest.param(
         lambda request: _two_terminal_steps(
@@ -436,12 +410,6 @@ _ROWS = [
         id="a-terminal-step-left-standing-by-another-steps-stop",
     ),
     pytest.param(
-        _anchor_refused,
-        "change",
-        failure_sentence("rolling_anchor_unresolved", "correct_and_retry"),
-        id="a-resolve-anchor-refusal-of-the-data",
-    ),
-    pytest.param(
         _expired_before_a_retry,
         "debt",
         failure_sentence("authorisation_expired", "do_not_retry"),
@@ -453,26 +421,24 @@ _ROWS = [
 # (`_outcome_and_replan`), pinned as the first 16 hex digits of their
 # SHA-256. A change to either, to a code or to the prose, moves the digest.
 _BEFORE_ENDINGS = {
-    "budget-cut-off-mid-call": "48550e86648f6169",
-    "statistics-unreachable-after-the-call-answered": "7045b953041a2cd1",
-    "budget-out-in-a-retry-delay": "48550e86648f6169",
-    "a-tool-error-with-no-code": "8495a495ebbd7390",
-    "a-tool-refusal-with-a-fix": "5652da62623e31e4",
-    "a-requirement-the-result-did-not-meet": "06ece39b8b73ad90",
-    "an-empty-answer": "60b0a6c0017003e0",
-    "a-family-not-summed": "2793ac092c735752",
-    "budget-cut-off-mid-call-after-a-refused-attempt": "48550e86648f6169",
-    "a-resolve-anchor-transport-failure": "6ae39c3822e02018",
-    "a-retryable-transport-failure-out-in-its-retry-delay": "01fbea63e1a62276",
-    "a-stop-raised-before-the-steps-call": "17b1fb106b875c21",
-    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "53a9506c66c9c34a",
-    "a-transport-stop-no-attempt-gets-past": "bf9c680801eea676",
-    "rolling-anchor-behind-plan": "d04cca56bcd9bfe0",
-    "an-anchor-fault": "a38939f37daced48",
-    "a-second-terminal-step-the-answer-check-refused": "a6b16e7664b46d87",
-    "a-terminal-step-left-standing-by-another-steps-stop": "42cc70a9820602b6",
-    "a-resolve-anchor-refusal-of-the-data": "b3c252a6ef9a628c",
-    "an-authorisation-expired-before-a-retry": "187d824ffa56593a",
+    "budget-cut-off-mid-call": "cf6ad152ad49989e",
+    "statistics-unreachable-after-the-call-answered": "bba647a019f81e26",
+    "budget-out-in-a-retry-delay": "cf6ad152ad49989e",
+    "a-tool-error-with-no-code": "0ca87614ce4864de",
+    "a-tool-refusal-with-a-fix": "d29dab9dae158bde",
+    "a-requirement-the-result-did-not-meet": "3c19a4cbeb1a424c",
+    "an-empty-answer": "cc2e184fec195f78",
+    "a-family-not-summed": "a5bf380f7ca37b3b",
+    "budget-cut-off-mid-call-after-a-refused-attempt": "cf6ad152ad49989e",
+    "a-rolling-step-transport-failure": "53299fb9faa4a7ae",
+    "a-retryable-transport-failure-out-in-its-retry-delay": "cd278858f438ffd4",
+    "a-stop-raised-before-the-steps-call": "bc456aa092508728",
+    "a-rolling-step-transport-failure-no-attempt-gets-past": "c8f04b599b2d227c",
+    "a-transport-stop-no-attempt-gets-past": "02f8d7c95e1a7527",
+    "rolling-anchor-behind-plan": "44271095e13782e0",
+    "a-second-terminal-step-the-answer-check-refused": "4aee3124c9e50c9e",
+    "a-terminal-step-left-standing-by-another-steps-stop": "9a43e07a984159e0",
+    "an-authorisation-expired-before-a-retry": "524394b472c8a1f7",
 }
 
 
@@ -626,57 +592,6 @@ def _digest(outcome: Any) -> str:
     """`_BEFORE_ENDINGS`'s digest of `outcome`."""
     text = json.dumps(_outcome_and_replan(outcome), sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
-@pytest.mark.parametrize(
-    ("scenario", "ended"),
-    [
-        pytest.param(_anchor_refused, None, id="its-refusal-states-the-stops-words"),
-        pytest.param(
-            lambda request: _rolling(request, resolve_anchor=[rolling_anchor("2023")]),
-            None,
-            id="its-answer-times-nothing",
-        ),
-        pytest.param(
-            lambda request: _rolling(
-                request,
-                resolve_anchor=[ToolSurfaceUnavailableError("connection reset", retryable=True)],
-            ),
-            "resolve_anchor",
-            id="its-transport-failure-states-the-call",
-        ),
-    ],
-)
-async def test_a_groups_first_step_owns_its_resolve_anchor_call_only_when_the_transport_failed(
-    request: pytest.FixtureRequest,
-    real_schemas: list[ToolSchema],
-    scenario: Callable[[pytest.FixtureRequest], _Scenario],
-    ended: str | None,
-) -> None:
-    """`change`, the rolling group's first step, stops before its own call.
-    A refusal of the `resolve_anchor` call made under its id is told by the
-    stop, whose message and remedy are worded for the user, and an answer
-    of it lends the step no duration. Only a transport failure of it states
-    the call and its time."""
-    del real_schemas
-    ran = scenario(request)
-    recorded: dict[str, StepEnding] = {}
-
-    _, outcome = await execute_approved_plan(
-        ran.plan,
-        surface=ran.surface,
-        on_step_ended=lambda ending: recorded.update({ending.step_id: ending}),
-        **ran.run,
-    )
-
-    change = recorded["change"]
-    assert (change.status, change.called, change.result) == ("refused", ended, None)
-    assert (change.duration_ms is None) is (ended is None)
-    if ended is None:
-        assert isinstance(outcome, Refused) and outcome.payload is not None
-        assert change.terms is not None
-        assert change.terms["code"] == outcome.payload.code
-        assert change.terms["fix"] == dict(outcome.payload.fix)
 
 
 async def test_a_ledger_fault_after_a_refused_attempt_ends_the_step_on_its_refusal(

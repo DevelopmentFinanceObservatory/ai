@@ -14,7 +14,10 @@ assembled schema, so any release document gets the same treatment.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
+
+from common.apis.components import COMPONENT_ID_RE
 
 _INTENT_DESCRIPTION = (
     "Omit component_id to create a new component: intent must then be a complete "
@@ -81,6 +84,11 @@ _DESCRIBE_REVISION_DESCRIPTION = (
     "The revision count a previous write_component reply returned. Omit for the current revision."
 )
 
+_NATIVE_KIND_DESCRIPTION = (
+    "What the component is. A citation makes the dataset version it cites permanent, and "
+    "deleting the citation does not undo that."
+)
+
 _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
     "Whether the reply leads with a summary of the component's values. "
     "auto and full send it; none leaves it out."
@@ -89,6 +97,13 @@ _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
 _DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
     "Whether a client that does not draw views also gets the chart as a PNG, as a "
     "write_component reply does."
+)
+
+# The tool argument each query parameter the tools send to dfo-apis carries, by its wire
+# name, so a problem that names a parameter names the argument a caller corrects. Every
+# parameter a call sends has a row (tests/test_component_credentials.py).
+ARGUMENT_OF_PARAMETER: Mapping[str, str] = MappingProxyType(
+    {"dimension": "dimension", "q": "query", "revision": "revision"}
 )
 
 # Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
@@ -159,7 +174,13 @@ def _reachable_defs(branches: list[dict[str, Any]], defs: Mapping[str, Any]) -> 
     return {name: defs[name] for name in sorted(reachable)}
 
 
-def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
+def _component_pattern(*, native: bool) -> str:
+    if not native:
+        return COMPONENT_ID_REGEX
+    return f"^(?:{COMPONENT_ID_REGEX[1:-1]}|{COMPONENT_ID_RE})$"
+
+
+def write_component_schema(*, release: Mapping[str, Any], native: bool = False) -> dict[str, Any]:
     """The advertised `inputSchema` for `write_component`.
 
     Args:
@@ -176,23 +197,61 @@ def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
             "description": f"{_FRAME_REF_DESCRIPTION} {_BARE_SPEC_ID_SENTENCE}",
             "required": ["spec_id"],
         }
+    if native:
+        branches.append(
+            {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "description": _NATIVE_KIND_DESCRIPTION,
+                        "enum": [
+                            "line",
+                            "bar",
+                            "table",
+                            "key_number",
+                            "note",
+                            "source",
+                            "page",
+                            "citation",
+                        ],
+                    },
+                    "source": {"type": "object"},
+                    "title": {"type": ["string", "null"], "maxLength": 120},
+                    "text": {"type": ["string", "null"], "maxLength": 1000},
+                    "select": {"type": "object"},
+                    "items": {"type": "array", "maxItems": 24},
+                    "published": {"type": "boolean"},
+                    "fix": {"const": True},
+                },
+                "additionalProperties": False,
+            }
+        )
     return {
         "type": "object",
         "properties": {
             "intent": {
-                "description": _INTENT_DESCRIPTION,
+                "description": _INTENT_DESCRIPTION
+                + (
+                    " A native component uses kind and source. Native edits use the active owner credential."
+                    if native
+                    else ""
+                ),
                 "anyOf": branches,
             },
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": COMPONENT_ID_REGEX,
+                "pattern": _component_pattern(native=native),
                 "description": _COMPONENT_ID_DESCRIPTION,
             },
             "write_token": {
                 "type": "string",
                 "pattern": WRITE_TOKEN_REGEX,
-                "description": _WRITE_TOKEN_DESCRIPTION,
+                "description": (
+                    "The token required for an edit of a legacy cmp_ component."
+                    if native
+                    else _WRITE_TOKEN_DESCRIPTION
+                ),
             },
             "include_projection": {
                 "type": "string",
@@ -258,7 +317,7 @@ def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def describe_component_schema() -> dict[str, Any]:
+def describe_component_schema(*, native: bool = False) -> dict[str, Any]:
     """The advertised `inputSchema` for `describe_component`.
 
     The schema has a fixed shape: `component_id`, `revision`,
@@ -274,7 +333,7 @@ def describe_component_schema() -> dict[str, Any]:
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": COMPONENT_ID_REGEX,
+                "pattern": _component_pattern(native=native),
                 "description": _DESCRIBE_COMPONENT_ID_DESCRIPTION,
             },
             "revision": {

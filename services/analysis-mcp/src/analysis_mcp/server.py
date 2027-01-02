@@ -11,8 +11,8 @@ the explicit name because the Python function backing it cannot be called
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
-(`analysis_mcp.runner.client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.legacy.tree`), and each runner refusal
+(`analysis_mcp.runner.legacy.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -30,6 +30,7 @@ import functools
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
+from importlib.util import find_spec
 from typing import Any
 
 import mcp.types as mt
@@ -54,6 +55,7 @@ from fastmcp.tools import Tool, ToolResult
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
 import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
@@ -61,19 +63,19 @@ from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
     aggregate,
+    calculate,
     compare,
     filter_verb,
     growth,
     join,
     quotient_of,
     rank,
-    resolve_anchor,
     share_of,
     sum_of,
 )
 from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
+from analysis_mcp.tools.calculate import CALCULATE_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -140,13 +142,14 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     installed store.
 
     The store serves `get_data`'s mint records, which name each root the
-    runner reads, and `resolve_anchor`'s anchor records. With a durable store
-    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store
-    holds no mint record for is installed too
+    runner reads, and `resolve_anchor`'s anchor records. The dfo-apis client that
+    resolves a frame the store holds no mint record for, and reads the definitions of
+    `/v2` datasets, is installed with a durable store and without one
     (`common.materialisation.records.record_lookup.install_record_lookup`) and
     released on shutdown, which closes it once no service of the process holds
-    it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
-    Jev client (`common.moves.jev`) close on shutdown too.
+    it. The runner client (`analysis_mcp.runner.derived.runner_holder`), the client of
+    the `/v2` datasets (`analysis_mcp.derive.sources.derived_apis_holder`) and the Jev
+    client (`common.moves.jev`) close on shutdown too.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
     and closes it first as it shuts down, so every kept task ends before a store or
@@ -156,16 +159,20 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     config = settings()
     if not store_is_set():
         set_store(await _build_store(config))
-    holds_lookup = config.frame_store_bucket is not None
-    if holds_lookup:
-        install_record_lookup(base_url=config.dfo_apis_url)
+    principal, live = config.dfo_caller_principal, config.live_refresh_principal
+    install_record_lookup(
+        base_url=config.dfo_apis_url,
+        names_frames=config.frame_store_bucket is not None,
+        caller_principal=None if principal is None else principal.get_secret_value(),
+        live_refresh_principal=None if live is None else live.get_secret_value(),
+    )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
-        if holds_lookup:
-            closers.push_async_callback(aclose_record_lookup)
+        closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
+        closers.push_async_callback(derived_apis_holder.aclose)
         # Pushed last, so it runs first: the process's gate shuts and its kept work
         # ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)
@@ -218,17 +225,40 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` computes no frame, so it declares its own result schema and
-# version in place of the verbs'.
+# The anchor tool is shipped with the legacy runner and retains its schema there.
+if find_spec("analysis_mcp.runner.legacy") is not None:
+    from analysis_mcp.runner.legacy.resolve_anchor import (
+        RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+        RESOLVE_ANCHOR_VERSION,
+        resolve_anchor_tool,
+    )
+
+    mcp.add_tool(
+        declared_tool(
+            Tool.from_function(
+                _with_internal_error_backstop(resolve_anchor_tool, "resolve_anchor"),
+                name="resolve_anchor",
+                version=RESOLVE_ANCHOR_VERSION,
+                title="Find the latest period",
+                annotations=READ_ONLY_CATALOGUE,
+                output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+            )
+        )
+    )
+elif not settings().api_readers.native:
+    raise RuntimeError("The legacy analysis runner is required with V2_GRAPH_ENABLED off.")
+
+# `calculate` answers as the last verb it runs does.
+
 mcp.add_tool(
     declared_tool(
         Tool.from_function(
-            _with_internal_error_backstop(resolve_anchor, "resolve_anchor"),
-            name="resolve_anchor",
-            version=RESOLVE_ANCHOR_VERSION,
-            title="Find the latest period",
+            _with_internal_error_backstop(calculate, "calculate"),
+            name="calculate",
+            version=CALCULATE_VERSION,
+            title="Run several steps as one calculation",
             annotations=READ_ONLY_CATALOGUE,
-            output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+            output_schema=VERB_OUTPUT_SCHEMA,
         )
     )
 )
@@ -236,7 +266,7 @@ mcp.add_tool(
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
 # it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
-# `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
+# `anchor_key`, and only the harness calls `resolve_anchor` and `calculate`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.
 _PUBLIC_FLAGS = {FOLLOWS_TREE: True, REBUILD_LOST_FRAMES: True}

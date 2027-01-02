@@ -1,0 +1,467 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac1"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "currency": "GBP",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current British pounds",
+          "params": {
+            "unit": {
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GBP",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 British pounds",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "id": "measure_basis:oecd_headline",
+          "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
+          "label": "gross disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
+          "label": "grant equivalents, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
+          "label": "commitments, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
+          "label": "bilateral plus core contributions to multilaterals",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "flow_scope",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "flow_scope:bilateral"
+            ]
+          },
+          "id": "flow_scope:bilateral",
+          "label": "bilateral flows only",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
+          "label": "bilateral plus imputed multilateral",
+          "params": {
+            "dataset": "provenance/OECDDAC1"
+          },
+          "reason": "contributions_counted",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "flow_scope",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "flow_scope:multilateral"
+            ]
+          },
+          "id": "flow_scope:multilateral",
+          "label": "core contributions to multilaterals",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "about": "bilateral flows only",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_a5e26b2a3e4839887091abfd2411a856",
+            "id": "spec_a5e26b2a3e4839887091abfd2411a856"
+          },
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope",
+          "years": [
+            [
+              1997,
+              2024
+            ]
+          ]
+        },
+        {
+          "about": "bilateral flows only",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_964642afbbeab656f8281bfde4d4dd5d",
+            "id": "spec_964642afbbeab656f8281bfde4d4dd5d"
+          },
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope",
+          "years": [
+            [
+              1960,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "about": "disbursements",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "dataset": {
+            "href": "/v2/datasets/spec_d3830f20842cddb6afd27917bfd365d6",
+            "id": "spec_d3830f20842cddb6afd27917bfd365d6"
+          },
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "kind": "exact",
+        "rows": 66,
+        "rows_exact": false,
+        "series": 2,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_20bdd20a52e5f19f51a96c54bb40c2de",
+        "id": "spec_20bdd20a52e5f19f51a96c54bb40c2de"
+      },
+      "guides": [
+        "oda-dac1"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 2,
+        "digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
+        "exact": true,
+        "served": 2
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "United Kingdom",
+          "node": "country/GBR",
+          "origin": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "OECD headline ODA",
+          "node": "amount",
+          "origin": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "origin": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "origin": "assumed"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "origin": "assumed"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/ONEOECDHeadlineODA",
+          "origin": "provider_reported"
+        }
+      ],
+      "question": "ODA",
+      "sentence": "United Kingdom's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars · OECD DAC1.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/GBR",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "United Kingdom"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "OECD headline ODA"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "assumed",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEOECDHeadlineODA",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "No years were given, so the answer covers every year with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "splices_components",
+          "detail": "The figures join several published series, each for years of its own.",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "ODA",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "United Kingdom's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars · OECD DAC1.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The indexes this answer was found with were built from different data updates, so it may miss data added recently.",
+      "severity": "warn"
+    }
+  ]
+}

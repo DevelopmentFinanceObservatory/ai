@@ -18,6 +18,7 @@ from harness.agents.orchestrator.run import StoredHistory
 from harness.cards.records.plan import PlanRecord
 from harness.db import plan_rewrite
 from harness.db.plan_rewrite import TABLES, Mode, Targets
+from harness.db.version_1 import scope_names
 from harness.graph.nodes.orchestrate import AgentHandBack, carried_record
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
@@ -248,7 +249,7 @@ async def seed(
     with no submission. `carried` keeps the orchestrator's conversation, which
     read the plan's record, as the previous turn's carried conversation, and opens
     the turn on it. `user_text` is the turn's opening message."""
-    plan = Plan.model_validate(entry_naming(tool)["plan"])
+    plan = Plan.model_validate(scope_names(entry_naming(tool)["plan"]))
     approved = plan.approve(at=APPROVED_AT)
     revision = plan_revision(approved)
     ledger_id = ledger_conversation_id(PRINCIPAL, conversation_id)
@@ -379,11 +380,26 @@ async def run_rewrite(
     engine: AsyncEngine, mode: Mode, *, targets: Targets = plan_rewrite.CURRENT_TARGETS, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     """Run `mode`; returns its status, its summary line and its conversation lines."""
-    out = io.StringIO()
+    out, ids = io.StringIO(), io.StringIO() if mode is Mode.COUNT else None
     status = await plan_rewrite.run(
-        engine, mode=mode, targets=targets, time_sql=StoreClock.SQL, out=out, **kw
+        engine, mode=mode, targets=targets, time_sql=StoreClock.SQL, out=out, ids=ids, **kw
     )
-    lines = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert lines[0]["event"] == "plan_rewrite_start"
-    assert lines[0]["rewrite_id"] == lines[-1]["rewrite_id"]
-    return status, lines[-1], lines[1:-1]
+    start, summary, lines = job_lines(out, ids)
+    assert start["event"] == "plan_rewrite_start"
+    assert start["rewrite_id"] == summary["rewrite_id"]
+    return status, summary, lines
+
+
+def job_lines(
+    out: io.StringIO, ids: io.StringIO | None
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """A job's start line, its summary and its conversation lines, which a count
+    writes to `ids` alone. What it printed names no public id: each seeded one
+    starts `conversation-`."""
+    assert "conversation_id" not in out.getvalue()
+    assert "conversation-" not in out.getvalue()
+    start, *lines, summary = map(json.loads, out.getvalue().splitlines())
+    if ids is not None:
+        assert lines == []
+        lines = [json.loads(line) for line in ids.getvalue().splitlines()]
+    return start, summary, lines

@@ -1,16 +1,17 @@
 name: CI
 
-# Runs on every ready pull request, with no path filter, and deploy-dev.yml
-# and deploy-prod.yml call it on every push to dev and main and deploy only
-# when it passes. main moves through a pull request from dev whose own run
-# tested the merge, so this workflow has no push trigger of its own.
+# Runs on every ready pull request, with no path filter. deploy-dev.yml,
+# deploy-prod.yml and deploy-v2.yml call it on every push to dev, main and v2
+# and deploy only when it passes, except that deploy-v2.yml skips it for a tree
+# that passed on its merged pull request. main moves through a pull request from
+# dev whose own run tested the merge.
 #
 # The jobs run in parallel, each on its own checkout and install. The `test`
 # job waits for all of them and is the check the dev ruleset requires, beside
 # `lint` and `docker`.
 on:
   pull_request:
-    branches: [dev, main, "toolkit/**"]
+    branches: [dev, main, v2, v2-both, "toolkit/**", "cc/**", "refactor/**", "feat/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
     # event. Without it, required checks would hang on "Expected".
     # `ready_for_review` starts the run when a draft is marked ready; the jobs
@@ -18,8 +19,8 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_call: {}
 
-# A called workflow gets no more than its caller grants, and both deploy
-# workflows grant contents: read at the top.
+# A called workflow gets no more than its caller grants, and every deploy
+# workflow grants contents: read at the top.
 permissions:
   contents: read
 
@@ -58,8 +59,15 @@ jobs:
       - name: Set up Python 3.13
         run: uv python install 3.13
 
+      - name: Check that the lock matches every workspace manifest
+        run: uv lock --check
+
       - name: Install workspace
         run: uv sync --frozen --all-packages
+
+      - name: Type-check, import, and test the assistant without v1
+        timeout-minutes: 10
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py
 
       - name: ruff check
         run: uv run ruff check .
@@ -96,6 +104,24 @@ jobs:
         timeout-minutes: 2
         run: uv run python .github/scripts/check_apis_copies.py
 
+      - name: Verify the API pin and run the rendering checks against it
+        env:
+          TARGET: ${{ github.base_ref || github.ref_name }}
+          SEARCH_GRAPH_BASE: https://graph.offline.invalid
+        run: |
+          set -euo pipefail
+          checks="$PWD/services/analysis-mcp/tests/runner_record"
+          pin=$(uv run python "$checks/pins.py")
+          target="$RUNNER_TEMP/runner-api"
+          git clone --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
+          cd "$target"
+          case "$TARGET" in
+            v2|v2-both|dev|main) "$GITHUB_WORKSPACE/.github/scripts/apis_pin_on_branch.sh" . "$pin" "$TARGET" ;;
+          esac
+          git checkout --detach "$pin"
+          uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
+          PYTHONPATH=. uv run --no-sync python "$checks/check_renderings.py"
+
   # The suite less the browser tests, in four shards. PYTEST_SHARD=i/4 keeps
   # every fourth test from the i-th, in collection order, after -m has
   # deselected (the root conftest.py), so the four shards together run each
@@ -107,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     # The test step carries its own cap. This one ends a hang in any other
     # step.
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -171,6 +197,12 @@ jobs:
           PYTEST_SHARD: ${{ matrix.shard }}/4
         run: uv run pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
 
+      - name: Test without v1 -- shard ${{ matrix.shard }} of 4
+        timeout-minutes: 10
+        env:
+          PYTEST_SHARD: ${{ matrix.shard }}/4
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite shared
+
   # presentation-mcp's browser tests drive the view page in headless Chromium.
   # They run in a job of their own so one Chromium install serves them all,
   # and need no Postgres.
@@ -182,7 +214,7 @@ jobs:
     # Each slow step carries its own cap, so a slow apt mirror during the
     # Chromium install cannot use up the time the tests need. This cap ends
     # a hang in any other step.
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       UV_FROZEN: "1"
     steps:
@@ -211,6 +243,10 @@ jobs:
       - name: Test -- browser
         timeout-minutes: 10
         run: uv run pytest -m browser --durations=25 --durations-min=1.0
+
+      - name: Browser tests without v1
+        timeout-minutes: 10
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite browser
 
   docker:
     # Catches a broken Dockerfile.ai before merge.
@@ -261,6 +297,27 @@ jobs:
       - name: zizmor
         run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
 
+  # Studio's /v2 reads stay off dev and main until the turn-on release: while
+  # .github/v2-hold exists, a pull request into either fails here, and so does
+  # every deploy workflow's call, a push to dev or main or a dispatch from any
+  # branch (.github/scripts/v2_hold.sh). deploy-v2.yml's call, a push to v2,
+  # passes. The turn-on release deletes the file.
+  v2-hold:
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No /v2 hold on dev or main
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ github.base_ref || github.ref_name }}
+        run: .github/scripts/v2_hold.sh
+
   # The check the dev ruleset requires under the name `test`, which the
   # unsharded test job held before. A skipped required check counts as
   # passed, so this job carries no condition beyond the draft and closed
@@ -271,7 +328,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [lint, pytest, browser, docker, workflow-lint]
+    needs: [lint, pytest, browser, docker, workflow-lint, v2-hold]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

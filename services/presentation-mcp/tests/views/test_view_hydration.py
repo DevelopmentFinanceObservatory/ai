@@ -1,16 +1,17 @@
-"""The view page in headless Chromium: what Prefab's bundled renderer draws from
-a host's tool result once DFO's hydration script has run on it.
+"""The view page in headless Chromium: what Prefab's renderer draws from a host's
+tool result once DFO's hydration script has run on it.
 
-The page is the one `theme.renderer_html` builds, made from Prefab's bundled
-page in the installed wheel, so a prefab-ui bump runs these cases against the
-new renderer. Every request is answered in process and anything else is
-aborted, so the run is offline. A missing Chromium fails the run.
+The page is the one `theme.renderer_html` builds, loading the renderer files
+vendored in the package, and its theme stylesheet the fonts vendored beside them,
+as presentation-mcp's routes serve them. Every request is answered in process and
+anything else is aborted, so the run is offline. A missing Chromium fails the run.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -19,9 +20,8 @@ import pytest
 from common.mcp.component_pin import component_pin
 from common.mcp.meta_keys import VIEW_SHELL_META_KEY
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect, sync_playwright
-from prefab_ui.renderer import get_renderer_html
 from presentation_mcp.projection.projection import text_projection
-from presentation_mcp.views import theme
+from presentation_mcp.views import assets, theme
 
 from ..support.stub_assembler import resolved_revision
 
@@ -54,21 +54,36 @@ window.addEventListener("message", (event) => {
 """
 
 
-@pytest.fixture(scope="module")
-def bundled_page() -> str:
-    return get_renderer_html(mode="bundled")
+# The paths presentation-mcp serves a view's files under, on any host: a saved
+# result names its theme under the public URL it was written behind.
+_PREFAB_PATH = re.compile(r"/prefab-(?P<version>[^/]+)/(?P<name>[^/]+)$")
+_FONT_PATH = re.compile(r"/fonts/(?P<name>[^/]+)$")
+_THEME_PATH = re.compile(r"/theme-[0-9a-f]{12}\.css$")
 
 
-def _view_page(
-    bundled_page: str, *, reread_deadline_ms: int | None = None, public: bool = False
-) -> str:
+def _served_file(url: str) -> tuple[bytes, str] | None:
+    """The body and content type presentation-mcp's routes answer `url` with, or
+    `None` when they answer 404 or the URL is not theirs."""
+    path = url.split("?", 1)[0]
+    if match := _PREFAB_PATH.search(path):
+        body = assets.prefab_file(match["version"], match["name"])
+        return None if body is None else (body, assets.content_type(match["name"]))
+    if match := _FONT_PATH.search(path):
+        body = assets.font_file(match["name"])
+        return None if body is None else (body, assets.content_type(match["name"]))
+    if _THEME_PATH.search(path):
+        return theme.THEME_CSS.encode(), "text/css"
+    return None
+
+
+def _view_page(*, reread_deadline_ms: int | None = None, public: bool = False) -> str:
     """The view page, as `/mcp` serves it when `public` is set, the hydration script's
     re-read deadline shortened when given."""
     config = theme._hydration_config(ORIGIN, public=public)
     if reread_deadline_ms is not None:
         config["rereadDeadlineMs"] = reread_deadline_ms
     return theme._with_hydration_script(
-        bundled_page, theme._hydration_script(config) + PROBE_SCRIPT
+        theme.renderer_page(ORIGIN), theme._hydration_script(config) + PROBE_SCRIPT
     )
 
 
@@ -93,8 +108,14 @@ def console() -> dict[Page, list[str]]:
 
 
 @pytest.fixture
+def aborted() -> list[str]:
+    """The URLs of requests `open_view` answered with no file."""
+    return []
+
+
+@pytest.fixture
 def open_view(
-    browser: Browser, bundled_page: str, console: dict[Page, list[str]]
+    browser: Browser, console: dict[Page, list[str]], aborted: list[str]
 ) -> Iterator[Callable[..., Page]]:
     """Opens the host page on a case and returns it, the view loading in its frame.
 
@@ -119,15 +140,24 @@ def open_view(
         """`tool_call_results` gives a result per tool name, `tool_call_replies`
         the JSON-RPC response's `result` or `error` members instead. `public` serves
         the page `/mcp` serves."""
-        view_page = _view_page(bundled_page, reread_deadline_ms=reread_deadline_ms, public=public)
+        view_page = _view_page(reread_deadline_ms=reread_deadline_ms, public=public)
         pages = {f"{ORIGIN}/host.html": host_page, f"{ORIGIN}/view.html": view_page}
 
         def serve(route: Route) -> None:
-            body = pages.get(route.request.url)
-            if body is None:
-                route.abort()
+            url = route.request.url
+            if (page := pages.get(url)) is not None:
+                route.fulfill(status=200, content_type="text/html", body=page)
+            elif (served := _served_file(url)) is not None:
+                body, content_type = served
+                route.fulfill(
+                    status=200,
+                    content_type=content_type,
+                    body=body,
+                    headers={"Access-Control-Allow-Origin": "*"},
+                )
             else:
-                route.fulfill(status=200, content_type="text/html", body=body)
+                aborted.append(url)
+                route.abort()
 
         case = {
             "toolName": tool_name,
@@ -180,6 +210,31 @@ def test_a_result_sent_per_the_spec_draws_the_chart_with_its_data(
     page = open_view(result=described)
 
     _expect_chart_drawn(page)
+
+
+def test_the_chart_draws_from_the_vendored_files_in_the_theme_fonts(
+    open_view: Callable[..., Page], described: dict[str, Any], aborted: list[str]
+) -> None:
+    """The page loads Prefab's renderer and its chart chunk from the vendored files,
+    and the theme's `@font-face` rules load Outfit from beside the stylesheet. The
+    saved result still names Google Fonts, which the CSP now blocks."""
+    page = open_view(result=described)
+
+    _expect_chart_drawn(page)
+    frame = page.frame(url=f"{ORIGIN}/view.html")
+    assert frame is not None
+    loaded = frame.evaluate(
+        """async () => {
+          await document.fonts.ready;
+          return [...document.fonts]
+            .filter((face) => face.status === "loaded")
+            .map((face) => `${face.family} ${face.weight}`);
+        }"""
+    )
+    scripts = frame.evaluate("performance.getEntriesByType('resource').map((entry) => entry.name)")
+    assert "Outfit 100 900" in loaded
+    assert any(re.search(r"/charts-[^/]+\.js$", url) for url in scripts)
+    assert [url for url in aborted if "fonts.googleapis.com" not in url] == []
 
 
 @pytest.mark.parametrize("tool_name", ["write_component", "describe_component"])

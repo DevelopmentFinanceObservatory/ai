@@ -1,0 +1,91 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "key"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "key"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:49:39Z",
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/NGA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_42382180898aa7190479bff83a6d98b1",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:49:40Z",
+        "data_built_at": "2026-12-26T06:49:40Z",
+        "expires_at": "2027-01-25T06:24:40Z",
+        "href": "/v2/datasets/spec_42382180898aa7190479bff83a6d98b1/versions/cv_9d7883392d9e4657de639c05a98c7465",
+        "id": "cv_9d7883392d9e4657de639c05a98c7465",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_42382180898aa7190479bff83a6d98b1/versions"
+      },
+      "sentence": "Gross disbursements to Nigeria for ODA for health and population policy, programme, and reproductive health",
+      "variables": 113
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_42382180898aa7190479bff83a6d98b1 {\"body\":null}"
+}

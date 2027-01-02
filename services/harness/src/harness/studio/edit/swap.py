@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, Mapping
 from dataclasses import replace
 from typing import Any
 
+from common.apis.components import COMPONENT_ID
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.cards.charts.cuts import CardRecord
@@ -44,9 +45,14 @@ from harness.studio.edit.reads import (
     swapped,
 )
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation.digest import block_title, card_record, card_runs, keep_card_record
+from harness.turn.conversation.digest import (
+    block_title,
+    card_record,
+    card_runs,
+    keep_card_record,
+)
 from harness.turn.conversation.state import ConversationState
-from harness.wire.frames import StepProduced, component_revised
+from harness.wire.frames import StepProduced, component_revised, revised_warnings
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +92,7 @@ async def edit_events(
     write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
     """The Edit Card route's events: no resolve, no plan. A recreated card
-    offers its places where `places` says Search's places door is on, and
+    offers its places where `places` says the places read (route 7) is on, and
     `write_deadline_s` is the deadline of each write the edit makes
     (`Settings.mcp_call_timeout_s`).
 
@@ -224,14 +230,16 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     record = decided.record if decided is not None else edited_record(kept_record, edit)
 
     write_token = c.write_tokens.get(component_id)
+    can_revise = bool(write_token) or COMPONENT_ID.fullmatch(component_id) is not None
     # Set when the revise was refused because the new select needs another frame.
     moved = False
-    if patch and write_token:
+    if patch and can_revise:
         revise_args: dict[str, Any] = {
             "intent": patch,
             "component_id": component_id,
-            WRITE_TOKEN_KEY: write_token,
         }
+        if write_token:
+            revise_args[WRITE_TOKEN_KEY] = write_token
         if stored.get("frame_ref"):
             # The executor reads the card's lineage by this frame, which the
             # card's stored intent read above names.
@@ -240,7 +248,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         moved = (written.get("refusal") or {}).get(
             "code"
         ) == HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME
-    if patch and write_token and not moved:
+    if patch and can_revise and not moved:
         if written.get("outcome") != "ok" or not written.get("component"):
             frames = refused(
                 "e2",
@@ -279,7 +287,13 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 places=places,
                 cut=cut,
             )
-            revised = revised.model_copy(update={"card_changes": offered.changes})
+            held = c.components.get(component_id) or {}
+            revised = revised.model_copy(
+                update={
+                    "card_changes": offered.changes,
+                    "warnings": revised_warnings(component, held.get("warnings")),
+                }
+            )
             frames: list[EditEvent] = [revised]
 
             def revise(work: ConversationState) -> bool:

@@ -1,69 +1,141 @@
-"""No log line, span or stored record holds a stored value or an access token after the
-database refuses a write or a dial."""
+"""No database error holds a stored value once it leaves the database layer."""
 
 from __future__ import annotations
 
-import asyncio
-import gc
 import json
 import logging
 import traceback
-from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
-from functools import partial
-from types import SimpleNamespace
-from typing import Any, cast
-from unittest.mock import AsyncMock
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
 
-import aiohttp
 import asyncpg
 import pytest
-from aiohttp import web
-from google.auth.credentials import Credentials
-from google.cloud.sql.connector import create_async_connector
-from harness.db import engine as engine_module
-from harness.db.engine import DatabaseHandle, build_database
+from harness.db.engine import _engine
+from harness.db.errors import driver_connection, own_refusal
 from harness.db.migrate import apply_pending
-from harness.pipeline.surface.tool_surface import transient
-from harness.settings import Settings
 from harness.turn import loop
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-_MARKER = "why did the clinic close"
-_TOKEN = "ya29.the-runtime-identitys-token"
-_AIOHTTP_REPR = aiohttp.ClientResponseError.__repr__
+MARKER = "why did the clinic close"
+_REPEATED = f"INSERT INTO kept VALUES (2, '{MARKER}')"
+type Fail = Callable[[AsyncEngine], Awaitable[Any]]
 
 
 @pytest.fixture
-async def service_database(pg_engine: AsyncEngine) -> AsyncIterator[tuple[AsyncEngine, str]]:
-    """The engine the service builds, and the schema that holds its tables."""
-    async with pg_engine.connect() as conn:
-        schema = (await conn.execute(text("SELECT current_schema()"))).scalar_one()
-    url = pg_engine.url.render_as_string(hide_password=False)
-    database = build_database(settings=Settings(database_url=url))
-    assert database is not None
-    yield database.engine, schema
-    await database.aclose()
+async def engine(pg_empty_engine: AsyncEngine) -> AsyncIterator[AsyncEngine]:
+    """An engine as `harness.db.engine` builds each, on a table that holds `MARKER`."""
+    async with pg_empty_engine.begin() as conn:
+        schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
+        await conn.execute(text("CREATE TABLE kept (id int PRIMARY KEY, note text)"))
+        await conn.execute(
+            text("ALTER TABLE kept ADD CONSTRAINT one_note UNIQUE (note) DEFERRABLE")
+        )
+        await conn.execute(text(f"INSERT INTO kept VALUES (1, '{MARKER}')"))
+    url = pg_empty_engine.url.render_as_string(hide_password=False)
+    service = _engine(url, connect_args={"server_settings": {"search_path": schema}})
+    yield service
+    await service.dispose()
 
 
-_REFUSED = {
-    # PostgreSQL quotes the row, and asyncpg the argument it cannot encode.
-    "row": (-1, json.dumps({"user": _MARKER}), "constraint conversation_turns_position_check"),
-    "argument": (_MARKER, "{}", "DataError"),
-}
+async def _run(engine: AsyncEngine, sql: Any, values: Any = None) -> None:
+    async with engine.connect() as conn:
+        await conn.execute(text(sql) if isinstance(sql, str) else sql, values)
 
 
-@pytest.mark.parametrize("refused", _REFUSED)
-async def test_a_refused_write_leaves_no_stored_value(
-    service_database: tuple[AsyncEngine, str], caplog: pytest.LogCaptureFixture, refused: str
+async def _execute(engine: AsyncEngine) -> None:
+    await _run(engine, _REPEATED)
+
+
+async def _execute_many(engine: AsyncEngine) -> None:
+    rows = [{"id": 3, "note": MARKER}, {"id": 4, "note": MARKER}]
+    await _run(engine, "INSERT INTO kept VALUES (:id, :note)", rows)
+
+
+async def _commit(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        await conn.execute(text("SET CONSTRAINTS ALL DEFERRED"))
+        await conn.execute(text(_REPEATED))
+        await conn.commit()
+
+
+async def _fetch(engine: AsyncEngine) -> None:
+    rows = f"SELECT CASE WHEN g = 9000 THEN '{MARKER}' ELSE '1' END::int FROM "
+    async with engine.connect() as conn:
+        async for _ in await conn.stream(text(rows + "generate_series(1, 9000) g")):
+            pass
+
+
+async def _refused_argument(engine: AsyncEngine) -> None:
+    await _run(engine, "SELECT * FROM kept WHERE id = :id", {"id": MARKER})
+
+
+async def _unbindable(engine: AsyncEngine) -> None:
+    value = bindparam("value", {MARKER: object()}, JSONB)
+    await _run(engine, text("SELECT :value").bindparams(value))
+
+
+async def _driver(engine: AsyncEngine) -> None:
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
+        await conn.execute(_REPEATED)
+
+
+async def _driver_argument(engine: AsyncEngine) -> None:
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
+        await conn.execute("SELECT * FROM kept WHERE id = $1", MARKER)
+
+
+async def _driver_as_a_cause(engine: AsyncEngine) -> None:
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
+        try:
+            await conn.execute(_REPEATED)
+        except asyncpg.PostgresError as exc:
+            exc.add_note(MARKER)
+            raise RuntimeError("the write failed") from exc
+
+
+_REPEAT = ("SQLSTATE 23505", "table kept", "constraint one_note")
+
+
+@pytest.mark.parametrize(
+    ("fail", "stated"),
+    [
+        (_execute, _REPEAT),
+        (_execute_many, _REPEAT),
+        (_commit, _REPEAT),
+        (_fetch, ("SQLSTATE 22P02",)),
+        (_refused_argument, ("DataError",)),
+        (_unbindable, ("StatementError",)),
+        (_driver, _REPEAT),
+        (_driver_argument, ("DataError",)),
+        (_driver_as_a_cause, (*_REPEAT, "the write failed")),
+    ],
+)
+async def test_a_database_error_keeps_its_names_and_loses_its_text(
+    engine: AsyncEngine, fail: Fail, stated: tuple[str, ...]
 ) -> None:
-    engine, schema = service_database
-    position, record, named = _REFUSED[refused]
+    with pytest.raises(Exception) as raised:
+        await fail(engine)
+
+    printed = "".join(traceback.format_exception(raised.value))
+    for name in stated:
+        assert name in printed
+    assert MARKER not in printed
+    one: BaseException | None = raised.value
+    while one is not None:
+        assert MARKER not in f"{one} {one!r} {one.args} {vars(one)}"
+        one = one.__cause__ or one.__context__
+
+
+async def test_a_log_line_an_exported_span_and_a_stored_turn_error_hold_no_row(
+    engine: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
     exported = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exported))
@@ -72,31 +144,21 @@ async def test_a_refused_write_leaves_no_stored_value(
         pytest.raises(DBAPIError) as raised,
         provider.get_tracer("test").start_as_current_span("write"),
     ):
-        async with engine.begin() as conn:
-            await conn.execute(
-                text(
-                    f"INSERT INTO {schema}.conversation_turns (conversation, position, record) "
-                    "VALUES (1, :position, CAST(:record AS json))"
-                ),
-                {"position": position, "record": record},
-            )
+        await _execute(engine)
     logging.getLogger("harness").error("failed: %r", raised.value, exc_info=raised.value)
 
-    left = {
-        "log": caplog.text,
-        "span": exported.get_finished_spans()[0].to_json(),
-        "stored turn error": json.dumps(loop.failure("planner", raised.value)),
-    }
-    assert [where for where, text_ in left.items() if _MARKER in text_] == []
-    assert all(named in left[where] for where in ("log", "span"))
+    stored = json.dumps(loop.failure("planner", raised.value))
+    for shown in (caplog.text, exported.get_finished_spans()[0].to_json(), stored):
+        assert "SQLSTATE 23505" in shown
+        assert MARKER not in shown
 
 
 async def test_a_failed_migration_leaves_no_stored_value(
-    pg_empty_engine: AsyncEngine, tmp_path: Any
+    pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
     (tmp_path / "0001_kept.sql").write_text(
         "CREATE TABLE kept (note text);"
-        f"INSERT INTO kept VALUES ('{_MARKER}');"
+        f"INSERT INTO kept VALUES ('{MARKER}');"
         "ALTER TABLE kept ADD CONSTRAINT short CHECK (length(note) < 3) NOT VALID;"
         "UPDATE kept SET note = note || '!';"
     )
@@ -105,111 +167,24 @@ async def test_a_failed_migration_leaves_no_stored_value(
 
     shown = "".join(traceback.format_exception(raised.value))
     assert "constraint short" in shown
-    assert _MARKER not in shown
+    assert MARKER not in shown
 
 
-class _Identity(Credentials):
-    """Credentials whose access token is `_TOKEN`."""
-
-    def refresh(self, request: Any) -> None:
-        self.token = _TOKEN
-        self.expiry = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
-
-
-@pytest.fixture
-def certificate_refused() -> asyncio.Event:
-    """Set once `connector_database`'s Admin API has refused a certificate."""
-    return asyncio.Event()
-
-
-@pytest.fixture
-async def connector_database(
-    certificate_refused: asyncio.Event, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[DatabaseHandle]:
-    """A database dialled by the connector itself, on a Cloud SQL Admin API that refuses
-    a certificate, and the instance's address 0.3 s after it, both with 403."""
-
-    async def refuse(request: web.Request) -> web.Response:
-        assert request.headers["Authorization"] == f"Bearer {_TOKEN}"
-        if request.path.endswith("connectSettings"):
-            await certificate_refused.wait()
-            await asyncio.sleep(0.3)
-        else:
-            certificate_refused.set()
-        return web.json_response({"error": {"message": "not authorised"}}, status=403)
-
-    # Restores aiohttp's own after the test, which the connector's creation replaces.
-    monkeypatch.setattr(aiohttp.ClientResponseError, "__repr__", _AIOHTTP_REPR)
-    app = web.Application()
-    app.router.add_route("*", "/{path:.*}", refuse)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    await web.TCPSite(runner, "127.0.0.1", 0).start()
-    monkeypatch.setattr(
-        engine_module,
-        "create_async_connector",
-        partial(
-            create_async_connector,
-            credentials=_Identity(),
-            sqladmin_api_endpoint=f"http://127.0.0.1:{runner.addresses[0][1]}",
-        ),
-    )
-    database = build_database(
-        settings=Settings(
-            session_store_instance_connection_name="my-project:my-region:my-instance",
-            session_store_database="sessions",
-            session_store_runtime_db_user="ai-run",
-        )
-    )
-    assert database is not None
-    yield database
-    await database.aclose()
-    await runner.cleanup()
-
-
-async def _dial(database: DatabaseHandle) -> None:
-    async with database.engine.connect():
-        pass
-
-
-async def test_a_refused_dial_logs_no_access_token(
-    connector_database: DatabaseHandle, caplog: pytest.LogCaptureFixture
+async def test_a_refusal_of_our_own_sql_keeps_its_text_and_names_no_session(
+    engine: AsyncEngine,
 ) -> None:
-    with pytest.raises(aiohttp.ClientResponseError) as raised:
-        await _dial(connector_database)
-    error = raised.value
-    unreadable: Any = SimpleNamespace(settled_turn=AsyncMock(side_effect=TimeoutError))
-    await loop._read_back(
-        unreadable,
-        cast(Any, SimpleNamespace(id=1)),
-        key=cast(Any, "turn"),
-        what="the close",
-        error=error,
-        holds=lambda _stored: False,
-    )
+    def refusal(sqlstate: str, message: str) -> str:
+        return f"DO $$ BEGIN RAISE '{message}' USING ERRCODE = '{sqlstate}'; END $$"
 
-    assert transient(error) is False
-    assert "raised ClientResponseError(403, message='not authorised'" in caplog.text
-    assert "/instances/my-instance" in repr(error)
-    for shown in (caplog.text, "".join(traceback.format_exception(error))):
-        assert _TOKEN not in shown
-
-
-async def test_a_dial_cancelled_while_it_is_refused_logs_no_access_token(
-    connector_database: DatabaseHandle,
-    certificate_refused: asyncio.Event,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The connector leaves its certificate request unread, and asyncio logs its error."""
-    dial = asyncio.create_task(_dial(connector_database))
-    await certificate_refused.wait()
-    await asyncio.sleep(0.1)  # The refusal arrives, with the address still pending.
-    dial.cancel()
-    await asyncio.wait([dial])  # Its error is not raised here, whose traceback keeps the task.
-    assert dial.cancelled()
-    del dial
-    gc.collect()
-
-    assert "Task exception was never retrieved" in caplog.text
-    assert "ClientResponseError(403" in caplog.text
-    assert _TOKEN not in caplog.text
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
+        for sqlstate, message, kept in (
+            ("DFA04", "a table is missing", "a table is missing"),
+            ("DFA02", f"12 ledger sessions: {MARKER}", "12 ledger session(s)"),
+        ):
+            with pytest.raises(asyncpg.PostgresError) as raised:
+                await conn.execute(refusal(sqlstate, message))
+            stated = own_refusal(raised.value)
+            assert stated is not None
+            assert stated[0] == sqlstate
+            assert stated[1].startswith(kept)
+            assert MARKER not in stated[1]

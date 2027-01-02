@@ -20,17 +20,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.planner_entry.recordings import recording_path
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.cards.plan_card import display as plan_display
-from harness.cards.plan_card import titles
+from harness.cards.plan_card import populations, titles
+from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.display import (
     _card_label,
     _concepts,
     card_questions,
     card_rows,
+    card_title,
     choice_id,
     chosen_count_decision,
     chosen_scope_decision,
@@ -59,7 +60,7 @@ from harness.cards.plan_card.titles import (
     card_choice_text,
     card_decision_text,
     card_summary,
-    card_title,
+    with_source_names,
 )
 from harness.graph.nodes.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
@@ -93,6 +94,7 @@ from harness.plan.model.requirements import (
     Unit,
     WholeOf,
 )
+from harness.plan.search.answer import elected_measure_of, source_of_answer, spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -146,8 +148,10 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import BaseModel
+from testkit import identity_v2
 from testkit.harness.scripted_plan import scripted_plan
 
+from ...support.agents.route5_wholes import described
 from ...support.cards.plan_display import (
     CRS_TABLES,
     HEALTH_SOURCE_SENTENCE,
@@ -846,6 +850,52 @@ def test_a_retrieve_then_aggregate_plan_produces_two_labelled_steps(
     assert "aggregate" not in labels[1]
 
 
+@pytest.mark.parametrize(
+    ("reduction", "measure", "label"),
+    [
+        (Reduction.SUM, "Total population", "Total population by year"),
+        (Reduction.SUM, "total ODA", "Total ODA by year"),
+        (Reduction.MEAN, "AVERAGE income", "Average income by year"),
+        (Reduction.MAX, "highest tariff", "Highest tariff by year"),
+        (Reduction.MIN, "Lowest tariff", "Lowest tariff by year"),
+        (Reduction.SUM, "Totalled receipts", "Total Totalled receipts by year"),
+        (Reduction.SUM, "average income", "Total average income by year"),
+    ],
+)
+def test_a_reduction_word_its_input_opens_with_is_said_once(
+    decision: DecisionFactory, reduction: Reduction, measure: str, label: str
+) -> None:
+    plan = retrieve_then_aggregate_plan(decision)
+    read, totals = plan.evidence_requirements
+    totals = totals.model_copy(update={"reduction": reduction})
+    read = read.model_copy(update={"measure": measure})
+    plan = plan.model_copy(update={"evidence_requirements": (read, totals)})
+
+    assert _label(totals, plan) == label
+    assert _card_label(totals, plan, concepts={read.id: measure}, kept=("year",)) == label
+
+
+@pytest.mark.parametrize(
+    ("measure", "name"),
+    [
+        ("Total population", "total population"),
+        ("Total", "total"),
+        ("Totalled receipts", "total of Totalled receipts"),
+        ("population", "total of population"),
+    ],
+)
+def test_a_sentence_says_a_reduction_word_its_input_opens_with_once(
+    decision: DecisionFactory, measure: str, name: str
+) -> None:
+    plan = retrieve_then_aggregate_plan(decision)
+    read, totals = plan.evidence_requirements
+    read = read.model_copy(update={"measure": measure})
+    plan = plan.model_copy(update={"evidence_requirements": (read, totals)})
+
+    assert steps_._aggregate_wording(totals, plan).startswith(f"The {name}, ")
+    assert steps_._ranked_value(totals, plan) == f"the {name}"
+
+
 def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sentences(
     decision: DecisionFactory,
 ) -> None:
@@ -910,6 +960,8 @@ def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sent
     assert "each year's total of" in sentences["share_yearly"]
     assert "one total" not in sentences["share_yearly"]
     assert "as one figure overall" in sentences["share_total"]
+    added = {name: "added up over the years first" in text for name, text in sentences.items()}
+    assert [name for name, says in added.items() if says] == ["share_total"]
 
 
 def test_a_decision_names_the_steps_of_the_requirements_citing_it_and_their_readers(
@@ -1564,7 +1616,7 @@ def _per_debtor_share(numerator_id: str) -> ShareOfRequirement:
         ),
         pytest.param(
             [_debt(), _top_five("debt", per_period=False, reduction=Reduction.MEAN)],
-            "the average of external debt service paid",
+            "the average of each year's external debt service paid",
             id="rank-averaging-the-window",
         ),
         pytest.param(
@@ -1578,7 +1630,7 @@ def _per_debtor_share(numerator_id: str) -> ShareOfRequirement:
                 _total("debt", GroupBy.ENTITY, GroupBy.PERIOD),
                 _top_five("total", per_period=False, reduction=Reduction.MEAN),
             ],
-            "the average of the total of external debt service paid",
+            "the average of each year's total of external debt service paid",
             id="rank-averaging-a-total",
         ),
     ],
@@ -2792,14 +2844,12 @@ def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
 # A source naming health (120) and population (130), which share social
 # infrastructure (100) at the top level.
 _HEALTH_AND_POPULATION: dict[str, Any] = {
-    "identity": {
-        "slots": [
-            {
-                "property": "crsPurpose",
-                "binding": {"state": "set", "refs": ["CRSPurposeCode120", "CRSPurposeCode130"]},
-            }
-        ]
-    },
+    "identity": identity_v2.made(
+        shape={
+            "measure": "amount",
+            "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}},
+        }
+    ),
     "code_paths": {
         "CRSPurposeCode120": ("CRSPurposeCode100", "CRSPurposeCode120"),
         "CRSPurposeCode130": ("CRSPurposeCode100", "CRSPurposeCode130"),
@@ -2879,6 +2929,14 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
             FilterRequirement(
                 id="apart", input_id="debt", predicates=(PeriodIn(years=(2015, 2020)),)
             ),
+            FilterRequirement(
+                id="recent",
+                input_id="debt",
+                predicates=(
+                    PeriodThreshold(op="gte", year=2020, rolling=RelativePeriod(offset=-4)),
+                    PeriodThreshold(op="lte", year=2024, rolling=latest),
+                ),
+            ),
         ],
         # The dataset starts where the plan does, so reading it whole splits nothing.
         first_years=[FirstYear(requirement_id="debt", year=2015)],
@@ -2900,12 +2958,19 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
         "fixed": f"The change in {measure} from 2015 to 2020, read as a percentage change.",
         "newest": "Keeps rows where the year is exactly 2024, following the newest year.",
         "apart": "Keeps rows where the year is 2015 or 2020.",
+        "recent": (
+            "Keeps rows where the year is one of the latest 5, 2020 to 2024, following the "
+            "newest year."
+        ),
     }
     assert (
         _label(plan.requirement("last_five"), plan)
         == f"Growth in {measure}, 2019-2024, following the newest year"
     )
     assert _label(plan.requirement("apart"), plan) == "Keep 2015 and 2020"
+    assert _label(plan.requirement("recent"), plan) == "Keep the latest 5 years"
+    card = _card_label(plan.requirement("recent"), plan, concepts={"debt": measure}, kept=())
+    assert card == "Keep the latest 5 years"
 
 
 # --- A plan whose dataset is read from its first year -------------------------------
@@ -3169,6 +3234,29 @@ def test_a_share_names_the_population_its_denominator_holds_and_its_numerator_do
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=numerator, donor=donor)
 
     assert share_wholes(plan) == wholes
+
+
+def test_a_share_of_each_recipient_s_own_gdp_names_no_one_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aid to each country of Africa as a percentage of that country's GDP is of no total "in
+    Africa": the places are the axis the denominator is keyed by."""
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="gdp"),
+        axis="recipient",
+        denominator_scope=DenominatorScope.PER_AXIS,
+        denominator_axis="country",
+    )
+    africa = ("group", "undata-geo/G00000020")
+    held = {
+        "aid": {"destination": populations._Population("Africa", africa)},
+        "gdp": {"observationAbout": populations._Population("Africa", africa)},
+    }
+    monkeypatch.setattr(populations, "_side_populations", lambda side, _: held[side.input_id])
+
+    assert populations._divided_whole(share, typing.cast("Plan", None)) is None
 
 
 @pytest.mark.parametrize(
@@ -3683,16 +3771,16 @@ _LONG_LABELS = [
             "long",
             "Health share of US ODA in 2023",
             f"Gross disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
         (
             "long_switched_to_net",
             "Health share of US ODA in 2023",
             f"Net disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
     ],
@@ -3752,6 +3840,69 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
     assert f"for {named}, from United States" in card_summary(plan)
 
 
+# A recorded `/v2` answer over education, health and population policy.
+_WIDENED_ANSWER = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
+)
+
+
+@pytest.mark.parametrize("scope_choice", [False, True])
+def test_the_summary_states_all_a_dataset_covers_whatever_the_plan_calls_it(
+    scope_choice: bool,
+) -> None:
+    """A dataset Search widened to three sectors: the summary names all three as the
+    answer's `slot` name does, where no sector decision governs the retrieval and the
+    ask names two, and where an active scope option states a narrower concept."""
+    part = json.loads(_WIDENED_ANSWER.read_text())["parts"][0]
+    covered = f"education, health, and {_POPULATION}"
+    if scope_choice:
+        option = {"relation": "scope", "axis": "sector", "active": True, "concept": "health"}
+        part = {**part, "alternatives": [*part.get("alternatives", []), option]}
+    payload = recorded_payload("short", search_labels=False)
+    payload["asks"] = ["Aid to health and education"]
+    if not scope_choice:
+        payload["decisions"] = [
+            d for d in payload["decisions"] if not d["slot"].startswith("scope_sector_")
+        ]
+        for requirement in payload["evidence_requirements"]:
+            requirement["decision_ids"] = [
+                cited
+                for cited in requirement["decision_ids"]
+                if not cited.startswith("scope_sector_")
+            ]
+    (source,) = payload["workflow"]["sources"]
+    source["concept_label"] = source_of_answer(part).concept_label
+    plan = Plan.model_validate(
+        {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
+    )
+
+    assert f"for {covered}, from United States" in card_summary(plan)
+
+
+def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None:
+    """A retrieval that serves two sources names both, in the order of their nodes."""
+    served = [
+        {"kind": "source", "label": label, "node": node, "origin": "served"}
+        for label, node in (("OECD DAC2a", "provenance/B"), ("OECD DAC1", "provenance/A"))
+    ]
+    summaries = []
+    for names in (served, served[::-1]):
+        payload = recorded_payload("short", search_labels=False)
+        (source,) = payload["workflow"]["sources"]
+        read = source_of_answer({"dataset": {"id": source["spec_id"]}, "names": names})
+        members = ("provenance_ref", "provenance_label", "published_tables")
+        source.update({member: getattr(read, member) for member in members})
+        plan = Plan.model_validate(
+            {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
+        )
+        summaries.append(card_summary(plan))
+        assert with_source_names(source["spec_id"], plan) == "OECD DAC1 and OECD DAC2a"
+
+    assert summaries[0] == summaries[1]
+    assert "from the OECD DAC1 and OECD DAC2a" in summaries[0]
+
+
 def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_composed() -> None:
     """The recorded US health share as stored before Search sent `concept_label` and
     `published_tables`: the health part is named by its sector option as Search
@@ -3777,6 +3928,16 @@ def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_comp
     )
 
 
+def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
+    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
+    recorded version 1 spec block, with (`described`), naming the measure its shape
+    label states."""
+    part = described(block)
+    label = block["resolved"]["shape"]["label"]
+    part["names"].append({"kind": "measure", "label": label, "origin": "served"})
+    return spec_block_view(part)
+
+
 @pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
 def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure(
     decision: DecisionFactory, derived: bool
@@ -3784,9 +3945,9 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
     """The bilateral share of US ODA with its total declared the part's whole over
     every provider, under the planner's measure "Total aid to the world", read from
     Search's answer for it (`fixtures/turn/share_wholes_through_search.json`): the whole's
-    labels name what Search states its source fetches, and never that measure, and
-    each side names the provider option its own source counts, so the share never
-    reads as a share of itself. The whole's source reads the same built from any
+    labels name the measure Search states its source serves, and never that measure,
+    and each side names its own source's measure, bilateral ODA or all ODA, so the
+    share never reads as a share of itself. The whole's source reads the same built from any
     answer for its spec_id, which states no derived whole."""
     recorded = _SEARCH_WHOLES["us_bilateral"]
     whole = copy.deepcopy(recorded["whole"])
@@ -3794,22 +3955,19 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
         del whole["resolved"]["scope_choices"]["derived"]
     plan = bilateral_share_of_its_provider_whole(
         decision,
-        part=recorded["part"],
-        whole=whole,
+        part=_v2_view(recorded["part"]),
+        whole=_v2_view(whole),
         donor="United States",
         whole_measure="Total aid to the world",
     )
 
     labels = [row["label"] for row in card_rows(plan)]
 
-    part = "official development assistance from United States, bilateral flows only"
-    whole = (
-        "official development assistance from United States, bilateral plus core "
-        "contributions to multilaterals"
-    )
+    part = "net disbursements (bilateral ODA)"
+    whole = "net disbursements (official development assistance)"
     assert labels == [
-        f"Fetch {part}",
-        f"Fetch {whole}",
+        f"Fetch {part} for United States",
+        f"Fetch {whole} for United States",
         f"{part[0].upper()}{part[1:]} as a share of {whole}",
     ]
     assert card_summary(plan) == (
@@ -4329,6 +4487,43 @@ def test_an_option_id_two_decisions_label_apart_never_shows_raw(
     )
 
 
+def test_net_and_gross_aid_of_the_same_parties_are_told_apart_by_their_measure(
+    decision: Callable[..., Decision],
+) -> None:
+    """Search names both by one concept, so only a pair of one measure is numbered."""
+    measures = {
+        "net": "net disbursements",
+        "gross": "gross disbursements",
+        "again": "gross disbursements",
+    }
+    plan = Plan(
+        question="Net and gross aid to Kenya",
+        decisions=[decision()],
+        evidence_requirements=[
+            DatasetRequirement(
+                id=rid,
+                decision_ids=["measure"],
+                measure="aid",
+                entities=[Entity(name="Kenya", role="recipient")],
+                period=Period(start=2023, end=2023),
+            )
+            for rid in measures
+        ],
+    )
+    sources = {
+        rid: SelectedSource(
+            spec_id=SPEC_A, sentence="", has_data=True, concept_label="ODA", measure_label=measure
+        )
+        for rid, measure in measures.items()
+    }
+
+    assert _concepts(plan, sources=sources).names == {
+        "net": "ODA to Kenya, net disbursements",
+        "gross": "ODA to Kenya, gross disbursements (1)",
+        "again": "ODA to Kenya, gross disbursements (2)",
+    }
+
+
 @pytest.mark.parametrize(
     ("ghana", "kenya", "names"),
     [
@@ -4396,7 +4591,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
     [
         (
             "health",
-            "provider",
+            "flow_scope",
             ("bilateral flows only", "bilateral plus imputed multilateral"),
             (
                 "health from United States to Kenya, bilateral flows only",
@@ -4418,7 +4613,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
 def test_namesakes_holding_different_scope_options_are_told_apart_by_the_option(
     decision: DecisionFactory,
     measure: str,
-    axis: typing.Literal["provider", "measure_basis"],
+    axis: typing.Literal["flow_scope", "measure_basis"],
     held: tuple[str, str],
     names: tuple[str, str],
 ) -> None:
@@ -4623,7 +4818,7 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
 
     def scope(pin: str, chosen: str) -> Decision:
         return Decision(
-            slot=scope_choice_slot(pin, "provider"),
+            slot=scope_choice_slot(pin, "flow_scope"),
             description="How provider is counted.",
             options=held,
             chosen=chosen,
@@ -4631,11 +4826,11 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
             rationale="Search's default for this question.",
             fixes=DecisionFixes(source_spec_id=pin),
             scope=DecisionScope(
-                choice_id=f"{pin}:provider",
-                axis="provider",
+                choice_id=f"{pin}:flow_scope",
+                axis="flow_scope",
                 options=(
-                    ScopeOptionState(option_id="provider:first", status="available"),
-                    ScopeOptionState(option_id="provider:second", status="available"),
+                    ScopeOptionState(option_id="flow_scope:first", status="available"),
+                    ScopeOptionState(option_id="flow_scope:second", status="available"),
                 ),
             ),
         )
@@ -4673,7 +4868,7 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
         "health from United States to Kenya (1)",
         "health from United States to Kenya, bilateral plus imputed multilateral",
     )
-    assert words.options == {"r0": frozenset(), "r1": {"provider"}}
+    assert words.options == {"r0": frozenset(), "r1": {"flow_scope"}}
 
 
 def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_keeps(
@@ -4685,7 +4880,7 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
     name; the new one, whose own facets read as that name, takes a number."""
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
     provider = Decision(
-        slot=scope_choice_slot(SPEC_A, "provider"),
+        slot=scope_choice_slot(SPEC_A, "flow_scope"),
         description="How provider is counted.",
         options=held,
         chosen=held[0],
@@ -4693,11 +4888,11 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
         rationale="Search's default for this question.",
         fixes=DecisionFixes(source_spec_id=SPEC_A),
         scope=DecisionScope(
-            choice_id=f"{SPEC_A}:provider",
-            axis="provider",
+            choice_id=f"{SPEC_A}:flow_scope",
+            axis="flow_scope",
             options=(
-                ScopeOptionState(option_id="provider:first", status="available"),
-                ScopeOptionState(option_id="provider:second", status="available"),
+                ScopeOptionState(option_id="flow_scope:first", status="available"),
+                ScopeOptionState(option_id="flow_scope:second", status="available"),
             ),
         ),
     )
@@ -4795,19 +4990,38 @@ def test_a_revision_not_compiled_names_what_the_card_holds_by_the_cards_names() 
     assert {rid: words.names[rid] for rid in card} == card
 
 
+_MOVED = f"spec_{'e' * 32}"
+_MOVED_PART = {
+    "index": 0,
+    "status": "definite",
+    "dataset": {"id": _MOVED, "href": f"/v2/datasets/{_MOVED}"},
+    "sentence": "Health care aid to Kenya.",
+}
+
+
 @pytest.mark.parametrize(
-    ("concept", "name"),
-    [("health care", "health care"), (None, _RECORDED_SECTOR_LABEL)],
-    ids=["concept_label", "no_concept_label"],
+    ("pinned", "name"),
+    [
+        pytest.param(
+            SelectedSource(spec_id=_MOVED, sentence="", has_data=True, concept_label="health care"),
+            "health care",
+            id="a-stored-source-stating-its-concept",
+        ),
+        pytest.param(
+            source_from_spec_block(spec_block_view(_MOVED_PART)),
+            _RECORDED_SECTOR_LABEL,
+            id="a-v2-part",
+        ),
+    ],
 )
 def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
-    concept: str | None, name: str
+    pinned: SelectedSource, name: str
 ) -> None:
     """A revision, not compiled, that pins the recorded plan's health retrieval
-    to another dataset is named by the concept Search's answer for that pin
-    states, and with none stated by the sector option's label."""
+    to another dataset is named by the concept the pinned source states, and with
+    none stated, as a `/v2` part states none, by the sector option's label."""
     prior = recorded_plan("long")
-    moved = f"spec_{'e' * 32}"
+    moved = _MOVED
     revision = prior.model_copy(
         update={
             "translation": None,
@@ -4818,12 +5032,7 @@ def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
             ],
         }
     )
-    block = {
-        "spec_id": moved,
-        "resolved": {"concept_label": concept} if concept is not None else {},
-    }
-
-    words = plan_words(revision, shown_as=prior, pinned={moved: source_from_spec_block(block)})
+    words = plan_words(revision, shown_as=prior, pinned={moved: pinned})
 
     assert words.names["us_health_aid_raw"] == name
     assert words.names["us_total_aid_raw"] == "official development assistance"
@@ -5241,8 +5450,8 @@ def test_a_switch_of_a_planner_decision_picks_the_option_as_the_plan_states_it()
 def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     """Germany's share of ODA to Ethiopia as admission wrote it, both pins
     counted as gross disbursements beside net. Germany's pin is given the
-    counts the recorded block for health ODA to Kenya offers, gross beside
-    net disbursements and commitments, so the two pins still share one row,
+    counts a `/v2` part for health ODA to Kenya offers, gross beside net
+    disbursements and commitments, so the two pins still share one row,
     which lists Germany's decision. That row offers gross and net only, the
     counts both sources have, under one id that names both decisions."""
     recorded = json.loads(
@@ -5250,8 +5459,23 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
             Path(__file__).parents[2] / "fixtures/recorded_plans/share-germany-of-oda-ethiopia.json"
         ).read_text()
     )
-    (search,) = json.loads(recording_path("share-health-oda-kenya").read_text())["searches"][:1]
-    elected = source_from_spec_block(search["envelope"]["parts"][0]["spec"]).elected_measure
+    elected = elected_measure_of(
+        {
+            "names": [{"kind": "measure", "label": "gross disbursements", "origin": "served"}],
+            "alternatives": [
+                {
+                    "relation": "measure",
+                    "axis": "what",
+                    "label": label,
+                    "dataset": {
+                        "id": f"spec_{char * 32}",
+                        "href": f"/v2/datasets/spec_{char * 32}",
+                    },
+                }
+                for char, label in (("1", "net disbursements"), ("2", "commitments"))
+            ],
+        }
+    )
     assert elected is not None
     offered = (elected.label, *(other.label for other in elected.other_counts()))
     assert set(offered) == {"gross disbursements", "net disbursements", "commitments"}

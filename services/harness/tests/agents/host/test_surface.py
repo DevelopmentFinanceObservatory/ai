@@ -148,9 +148,8 @@ def test_the_studio_surface_covers_data_and_analysis_mcp_by_name() -> None:
 
 
 def test_a_studio_call_carries_its_capability_row_else_the_configured_default() -> None:
-    """`get_data`, `search` and `describe` carry their pinned rows. An analysis-mcp
-    verb and a presentation-mcp tool have no row, so the configured default covers
-    them; a listing carries the configured listing deadline."""
+    """`get_data`, `search`, `describe` and an analysis-mcp verb carry their pinned rows. A
+    presentation-mcp tool has no row, so the configured default covers it; a listing carries the configured listing deadline."""
     deadlines = studio_deadlines(settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0))
     surface = build_studio_surface(
         settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0)
@@ -163,7 +162,7 @@ def test_a_studio_call_carries_its_capability_row_else_the_configured_default() 
         "get_data": 180.0,
         "search": 60.0,
         "describe": 30.0,
-        "aggregate": 42.0,
+        "aggregate": 150.0,
         "write_component": 42.0,
     }
     assert deadlines.list_timeout_s == 7.0

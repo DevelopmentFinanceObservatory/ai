@@ -131,3 +131,9 @@ async def foreign_key_target(engine: AsyncEngine) -> str | None:
                 )
             )
         ).scalar()
+
+
+def through_the_last_migration() -> list[str]:
+    """The shipped migrations from 0005 on, which a start applying 0005 applies
+    in one run."""
+    return sorted(path.name for path in MIGRATIONS_DIR.glob("*.sql") if path.name >= MIGRATION)

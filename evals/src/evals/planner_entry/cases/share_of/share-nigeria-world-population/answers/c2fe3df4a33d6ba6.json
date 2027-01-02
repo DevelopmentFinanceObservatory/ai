@@ -1,0 +1,181 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_2f95e6c21112ab3d4541d3d2ed949163",
+                  "id": "spec_2f95e6c21112ab3d4541d3d2ed949163"
+                },
+                "label": "Rate of Population Growth",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_3e705ef44dfaeb2a3b6f7fe1457738b5",
+                  "id": "spec_3e705ef44dfaeb2a3b6f7fe1457738b5"
+                },
+                "label": "Life Expectancy",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1960,
+              "gaps_known": false,
+              "kind": "exact",
+              "places": 1,
+              "rows": 66,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_3f3a7328ce1fa7a123758a36ed165962",
+              "id": "spec_3f3a7328ce1fa7a123758a36ed165962"
+            },
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "World",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "total population",
+                "node": "count",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              },
+              {
+                "kind": "place",
+                "label": "World",
+                "node": "Earth",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "Total population",
+              "period": "2025",
+              "value": 8216360213.999999
+            },
+            "question": "spec_3f3a7328ce1fa7a123758a36ed165962",
+            "sentence": "World's total population, 1960 to 2025. World Development Indicators.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "World"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "count",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "total population"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "spec_3f3a7328ce1fa7a123758a36ed165962",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "World's total population, 1960 to 2025. World Development Indicators.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "World's total population, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_3f3a7328ce1fa7a123758a36ed165962",
+      "status": "definite"
+    },
+    "text": "spec_3f3a7328ce1fa7a123758a36ed165962: World's total population, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_9a755391ef2247c0b42f0359dec1ea84\"}"
+}

@@ -1,0 +1,71 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:43:42Z",
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/GHA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialPosition",
+          "slots": {
+            "financialPositionType": "AmountOutstanding"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_35010256397e6497e8bd7cd0e8be4bf7",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:43:43Z",
+        "data_built_at": "2026-12-26T06:43:43Z",
+        "expires_at": "2027-01-25T06:18:43Z",
+        "href": "/v2/datasets/spec_35010256397e6497e8bd7cd0e8be4bf7/versions/cv_1bd097be53385adc53036ed0d6fc39b9",
+        "id": "cv_1bd097be53385adc53036ed0d6fc39b9",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_35010256397e6497e8bd7cd0e8be4bf7/versions"
+      },
+      "sentence": "Outstanding external debt of Ghana",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_35010256397e6497e8bd7cd0e8be4bf7 {\"body\":null}"
+}

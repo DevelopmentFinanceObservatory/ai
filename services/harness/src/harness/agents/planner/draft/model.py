@@ -9,7 +9,7 @@ over, years only where the question names them, and which ask each step answers.
 `lower(draft, readings)` writes everything else, as a pure function of the draft and
 what the turn already holds (`Readings`): the question, `answer_mode`, every
 `Decision` and the `decision_ids` citing it, `answered`; for a pinned read its
-parties, open sides, measure, period, open end and unit, from the reading's spec
+parties, open sides, measure, period and open end, from the reading's spec
 block; rank `among` and `reduction`, the year a ranking reads, a growth window, the
 place-level filter before a step over every country, the sector breakdown a
 by-sector step needs, a share's `whole_of` total and its pooled denominator, and
@@ -32,18 +32,28 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, Literal, cast
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from common.apis.identity_view import engine_view, identity_window
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from harness.agents.planner.call import (
     CallSession,
     PlannerCall,
     combination_picks,
     elected_spec_ids,
+    standing_picks,
 )
 from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
@@ -51,28 +61,37 @@ from harness.agents.planner.submit.held import held_units
 from harness.agents.planner.submit.pins import left_out_picks, stated_nodes, statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
-from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.cards.units.offer import served_base_years, served_unit
+from harness.pipeline.contracts import chosen_part
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
+from harness.plan.search.alternatives import held_scope
+from harness.plan.search.dataset_definition import HeldCurrencies
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
+    DECLINE_REASONS_SLOT,
     PLAN_STATE_KEY,
+    READ_GAPS_SLOT,
+    UNSUPPORTED_SLOT,
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord, PartyRole
-from harness.plan.terms.records import EntityKey
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.records import MIN_ROLLING_OFFSET, EntityKey
+from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
+from harness.turn.price_gate import DraftedRead, drafted_units
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
+from harness.turn.slots.units import definitions_on_record, held_currency_offers
+from harness.wire.units import UnitChoice, UnitPrices
 
 __all__ = [
     "PICKED_FIXES",
@@ -92,6 +111,7 @@ __all__ = [
     "asks_served",
     "picked_candidates",
     "raw_steps",
+    "standing_picks_of",
     "wire_form",
 ]
 
@@ -135,11 +155,14 @@ class Without(_Model):
 
 
 class Unit(_Model):
-    """The currency and price basis an unpinned read is stated in."""
+    """The currency and price basis an unpinned read is stated in. The server sets
+    `model_chosen` where the user named no such prices: the read is searched in them, and the
+    plan settles the prices it is read in."""
 
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     prices: str = Field(pattern=r"^(current|constant)$")
     base_year: int | None = None
+    model_chosen: bool = Field(default=False, exclude_if=lambda chosen: not chosen)
 
 
 class Picked(_Model):
@@ -196,6 +219,9 @@ class Step(_Model):
         default=None, validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
     )
     to: str | None = None
+    # How many of the latest years a read or a ranking takes, in place of `from_` and `to`:
+    # the server counts them back from the newest year, here and at each later run.
+    last: int | None = Field(default=None, ge=1, le=1 - MIN_ROLLING_OFFSET)
     how: str | None = None
     change: str | None = None
     keep: tuple[str, ...] = ()
@@ -231,13 +257,25 @@ class Step(_Model):
 
     @field_validator("how", mode="before")
     @classmethod
-    def _how_in_plain_words(cls, value: Any) -> Any:
-        """`average`, `total` and `smallest` as the values they name."""
-        return _HOW_WORDS.get(value, value) if isinstance(value, str) else value
+    def _how_in_plain_words(cls, value: Any, info: ValidationInfo) -> Any:
+        """`average`, `total` and the like as the values they name on the step's op."""
+        words = _HOW_WORDS.get(info.data.get("op"), {})
+        return words.get(value, value) if isinstance(value, str) else value
 
 
 # Plain words for a reduction, as an op's `how` takes them.
-_HOW_WORDS = {"average": "mean", "total": "sum", "smallest": "lowest"}
+_HOW_WORDS: Mapping[Op | None, Mapping[str, str]] = {
+    Op.AGGREGATE: {
+        "average": "mean",
+        "total": "sum",
+        "highest": "max",
+        "largest": "max",
+        "lowest": "min",
+        "smallest": "min",
+    },
+    Op.COMPARE: {"total": "sum"},
+    Op.TOP_N: {"highest": "largest", "smallest": "lowest"},
+}
 
 
 # The read fields a reading supplies, so a read naming a spec states none of them.
@@ -348,27 +386,32 @@ class Ask:
 @dataclass(frozen=True)
 class Reading:
     """What lowering reads of one search reading: its spec id, the words it was
-    searched by, the years it holds and whether its window runs to the newest data,
-    and, from its spec block, the parties it names, the sides it holds open and its unit."""
+    searched by, the years it holds, whether its window runs to the newest data or is the one
+    latest year, and, from its spec block, the parties it names and the sides it holds
+    open."""
 
     spec_id: str
     text: str | None = None
     window: tuple[int, int] | None = None
     open_end: bool = False
+    latest_year: bool = False
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
-    unit: Mapping[str, Any] | None = None
     providers: ProviderChoice | None = None
-    # Whether the spec block leaves a summable CRS purpose unbound, so the reading
+    # Whether the members of the spec block sum over the CRS purpose, so the reading
     # can be broken down by sector, and the sectors its block lists for that
     # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
     sectors: tuple[str, ...] = ()
-    # The source the spec block states (`harness.plan.search.envelope.readable_source`), which
-    # resolves a read's party names to graph refs, and the party word of each of its
-    # role columns.
+    # The source the spec block states, read with the definition on record for its
+    # dataset (`harness.plan.search.envelope.readable_source`), which resolves a read's
+    # party names to graph refs and states the entity axes it leaves open, and the party
+    # word of each of its role columns.
     source: SelectedSource | None = None
     words: Mapping[str, str] = field(default_factory=dict)
+    # The base years constant prices are offered at, in words, on a reading served in
+    # constant prices (`harness.cards.units.offer.served_base_years`).
+    base_years: str | None = None
 
 
 @dataclass(frozen=True)
@@ -479,13 +522,20 @@ def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
     return {spec_id: labels.get(spec_id, spec_id) for spec_id in sorted(elected)}
 
 
+def standing_picks_of(state: Mapping[str, Any]) -> tuple[str, ...]:
+    """The ids the user picked answering an ask and has not taken back, in the order they
+    picked them, read as admission reads them (`harness.agents.planner.call.standing_picks`)
+    off the steps `state` holds."""
+    return tuple(standing_picks(cast(PlannerCall, _SessionCall(session_steps(state), state))))
+
+
 def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:
     """The unit admission holds a read of each part the user chose prices for to, by
     the part's spec id, as admission's own function reads it
     (`harness.agents.planner.submit.held.held_units`): over the steps `state` holds, against `plan`,
     the plan admission reads the draft against, as the planner states it
     (`harness.agents.planner.submit.pins.statement`). A part whose prices only another series
-    serves, or that no series shown serves, has none: its read keeps its reading's unit, and
+    serves, or that no series shown serves, has none: its read states no unit, and
     admission says what it needs."""
     if plan is not None:
         state = {**state, PLAN_STATE_KEY: plan.model_dump_json()}
@@ -534,13 +584,20 @@ def left_out_nodes(
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
     stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
-    window Search's block states, its measure the label it was offered under."""
-    digest = resolver_digest({"parts": [{"status": "definite", "spec": dict(block)}]})
-    (part, *_) = digest["part_digests"]
-    stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
+    years the `/v2` entry the block keeps is served across, its measure the label it was
+    offered under (`harness.pipeline.contracts.chosen_part`)."""
     return SearchReading.from_part(
-        {**stored, "spec_id": spec_id, "variable": label, **reading_facts(block)}
+        {**chosen_part(block, variable=label), "status": "definite", "spec_id": spec_id}
     )
+
+
+# The unit a plan settles each drafted read in, with Search's words for it
+# (`harness.turn.price_gate.drafted_units`), over the reads, those an operation holds to one
+# unit, and those a join sets side by side.
+type PlanUnits = Callable[
+    [Sequence[DraftedRead], Sequence[Container[str]], Sequence[Container[str]]],
+    Mapping[str, tuple[UnitChoice, str | None]],
+]
 
 
 @dataclass(frozen=True)
@@ -565,8 +622,18 @@ class Readings:
     # The unit each part the user chose prices for is read in, by spec id
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    # The graph nodes the user picked for a name a step leaves out or keeps, by the name and its side
-    # (`left_out_nodes`), which the server writes on it.
+    # The unit the plan would settle each read in, asked only for a read that states one.
+    plan_units: PlanUnits = lambda _reads, _combined, _tabled: {}
+    # Why Search gave no series for a read, by each ask that rests on it
+    # (`READ_GAPS_SLOT`), and the codes an `unsupported` answer earned in the entry.
+    gaps: Mapping[int, str] = field(default_factory=dict)
+    earned: frozenset[UnsupportedOperation] = frozenset()
+    # The code the plan being changed declines each ask under, and the reasons kept
+    # beside that plan (`DECLINE_REASONS_SLOT`).
+    declines: Mapping[int, UnsupportedOperation] = field(default_factory=dict)
+    decline_reasons: Mapping[int, str] = field(default_factory=dict)
+    # The graph nodes the user picked for a name a step leaves out or keeps, by the name and
+    # its side (`left_out_nodes`), which the server writes on it.
     nodes: Mapping[EntityKey, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
@@ -608,18 +675,30 @@ class Readings:
         # any other this turn's.
         sources = pin_sources(session, held, named)
         earlier = held.blocks
+        definitions = definitions_on_record(session)
+        currencies = held_currency_offers(session)
         found: dict[str, Reading] = {}
+        blocks: dict[str, Mapping[str, Any]] = {}
         candidates: set[str] = set()
         for reading in parsed:
             if (spec_id := reading.spec_id) is not None:
-                found[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id, earlier))
+                block = sources[spec_id].spec_block(spec_id, earlier)
+                found[spec_id] = _reading(reading, block, definitions(spec_id), currencies)
+                if block is not None:
+                    blocks[spec_id] = block
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
         # A candidate the user picked is a reading of its own block.
         for spec_id, label in picked_candidates(session).items():
             source = sources.get(spec_id)
             block = source.spec_block(spec_id, earlier) if source is not None else None
             if spec_id not in found and block is not None:
-                found[spec_id] = _reading(_picked_reading(spec_id, label, block), block)
+                found[spec_id] = _reading(
+                    _picked_reading(spec_id, label, block),
+                    block,
+                    definitions(spec_id),
+                    currencies,
+                )
+                blocks[spec_id] = block
         record = stated_scope_record(session)
         words = record.readings.get(record.words) if record is not None else None
         return cls(
@@ -631,37 +710,65 @@ class Readings:
             uncompiled=frozenset(stated_uncompiled(session)),
             candidates=frozenset(candidates - set(found)),
             units=user_units(state, plan),
+            plan_units=lambda reads, combined, tabled: drafted_units(
+                session, reads, combined=combined, tabled=tabled, editing=plan
+            ),
+            gaps=READ_GAPS_SLOT.read(state),
+            earned=UNSUPPORTED_SLOT.read(state),
+            declines={
+                decline.ask_ref: decline.code
+                for decline in (plan.declined if plan is not None else ())
+                if decline.ask_ref is not None
+            },
+            decline_reasons=DECLINE_REASONS_SLOT.read(state),
             nodes=left_out_nodes(state, plan),
         )
 
 
 # The party words for each side of a flow, by the kind of flow a spec block reads.
 _AID_WORDS = {"origin": "donor", "destination": "recipient"}
+
+
 _DEBT_WORDS = {"origin": "creditor", "destination": "debtor"}
 
 
-def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading:
-    """What lowering reads of `reading` and its spec block."""
+def _reading(
+    reading: SearchReading,
+    block: Mapping[str, Any] | None,
+    definition: Mapping[str, Any] | None,
+    currencies: HeldCurrencies,
+) -> Reading:
+    """What lowering reads of `reading`, its spec block and `definition`, the
+    definition on record for its dataset
+    (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
+    for, the parties and sets the source the block keeps binds, read with the
+    definition so it states the entity axes the part leaves open, the party words
+    the definition's slots call for (`_party_words`), whether the part leaves the
+    CRS purpose open (`_sector_open`), and, for a part served in constant prices, the base
+    years `currencies`, the conversation's held map, offers them at. A `/v2` part names no
+    sector options, so a reading leaves `sectors` unset."""
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
-    identity = (block.get("definition") or {}).get("identity") or {}
-    resolved = block.get("resolved") or {}
-    requested = identity.get("requested_window") or {}
-    words = _party_words(resolved)
+    asked = identity_window(definition or {}) or {}
+    words = _party_words(definition)
+    source = readable_source(block, definition=definition)
+    unit = served_unit(block)
+    constant = unit is not None and unit.prices is UnitPrices.CONSTANT
     return Reading(
         spec_id=str(reading.spec_id),
         text=reading.text,
         window=window,
-        open_end=requested.get("kind") == "range" and requested.get("end_year") is None,
-        parties=_block_parties(resolved, words),
+        open_end=asked.get("kind") == "range" and asked.get("end_year") is None,
+        # Data that moves leaves out the held-back years a window includes.
+        latest_year=asked.get("kind") == "latest" and not asked.get("include"),
+        parties=_source_parties(source, words),
         across=_open_sides(reading, words),
-        unit=_block_unit(resolved),
         providers=_provider_choice(str(reading.spec_id), block),
-        sector=_sector_open(resolved),
-        sectors=_sector_labels(resolved),
-        source=readable_source(block),
+        sector=_sector_open(source),
+        source=source,
         words=words,
+        base_years=served_base_years(block, currencies=currencies) if constant else None,
     )
 
 
@@ -687,96 +794,78 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
     )
 
 
-# The property a CRS block's sector codes are read on.
+# The property a CRS part's sector codes are read on.
 _SECTOR_PROPERTY = "crsPurpose"
 
 
-def _sector_open(resolved: Mapping[str, Any]) -> bool:
-    """Whether `resolved` holds the CRS purpose as a summable slot it binds to no code."""
-    return any(
-        ((slot.get("key") or {}).get("property") or {}).get("ref") == _SECTOR_PROPERTY
-        and slot.get("summable") is True
-        and (slot.get("binding") or {}).get("kind") == "unbound"
-        for slot in resolved.get("slots") or ()
-    )
-
-
-def _sector_labels(resolved: Mapping[str, Any]) -> tuple[str, ...]:
-    """The label of each CRS purpose `resolved` lists as an option of its sector slot."""
-    return tuple(
-        str(label)
-        for slot in resolved.get("slot_options") or ()
-        if ((slot.get("key") or {}).get("property") or {}).get("ref") == _SECTOR_PROPERTY
-        for option in slot.get("options") or ()
-        if (label := ((option.get("value") or {}).get("ref") or {}).get("label"))
+def _sector_open(source: SelectedSource | None) -> bool:
+    """Whether `source` can be broken down by CRS purpose: its members sum over the axis
+    (`SelectedSource.open_axes`), which its definition leaves open or binds to several codes,
+    or to one code and those below it."""
+    return source is not None and any(
+        axis.property == _SECTOR_PROPERTY and axis.summable for axis in source.open_axes
     )
 
 
 def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice | None:
-    """The provider choice `block` carries, `None` where it carries none."""
-    scope = part_scope(spec_id, block)
-    choice = next(
-        (choice for choice in (scope.choices if scope else ()) if choice.axis == PROVIDER_AXIS),
-        None,
-    )
-    if choice is None:
+    """The provider choice `block` carries, `None` where it carries none: its provider
+    options (`harness.plan.search.alternatives.held_scope`)."""
+    scope = held_scope(spec_id, block)
+    held = scope.alternatives.axis(PROVIDER_AXIS) if scope is not None else None
+    active = held.active if held is not None else None
+    if held is None or active is None:
         return None
     return ProviderChoice(
-        active=choice.active,
+        active=active.id,
         options=tuple(
             ProviderOption(
-                option_id=option.option_id,
+                option_id=option.id,
                 scope=option.provider_scope,
-                available=option.availability.status != "unavailable",
+                available=option.status != "unavailable",
             )
-            for option in choice.options
+            for option in held.options
         ),
     )
 
 
-def _party_words(resolved: Mapping[str, Any]) -> dict[str, str]:
-    """The party word for each flow column: creditor and debtor for a block whose
-    slots are a debt table's, else donor and recipient. The block decides, since the
-    words a search was asked by can name aid roles for a debt measure."""
-    slots = ((resolved.get("shape") or {}).get("slot_keys")) or ()
-    debt = any(str((slot.get("property") or {}).get("ref", "")).startswith("ids") for slot in slots)
+def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
+    """The party word for each flow column: creditor and debtor for a dataset whose
+    definition's shape lists a debt table's slots (an `ids` property), else donor and
+    recipient. The dataset decides, since the words a search was asked by can name aid
+    roles for a debt measure."""
+    slots = engine_view(definition or {}).get("slots")
+    debt = isinstance(slots, list) and any(
+        str(slot.get("property")).startswith("ids") for slot in slots if isinstance(slot, Mapping)
+    )
     return dict(_DEBT_WORDS if debt else _AID_WORDS)
 
 
-def _block_parties(resolved: Mapping[str, Any], words: Mapping[str, str]) -> tuple[Party, ...]:
-    """The parties a spec block names: a named set once by its label, with `members`
-    when the block lists its members rather than its total, else each entity by label.
-    A place a measure is about takes no role."""
-    groups: Mapping[str, Any] = resolved.get("entity_groups") or {}
+def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> tuple[Party, ...]:
+    """The parties `source` binds: a named set once by its label, with `members` when
+    it binds the set's members rather than its total, else each entity by label. A
+    party beside the set, neither the set's own node nor one of its members, is a party
+    of its own ("Africa (DAC)" and India). A column holding several sets, such as
+    official and private donors' totals beside Saudi Arabia for "all donors", binds each
+    entity as a party of its own, since no one set's members are its entities. A
+    place a measure is about takes no role."""
+    if source is None:
+        return ()
+    by_column: dict[str, list[ResolvedGroup]] = {}
+    for group in source.groups:
+        by_column.setdefault(group.role, []).append(group)
+    groups = {role: sets[0] for role, sets in by_column.items() if len(sets) == 1}
     parties: list[Party] = []
     grouped: set[str] = set()
-    for entity in resolved.get("entities") or ():
-        column = entity.get("role")
-        role = words.get(column) if column else None
-        if column in groups:
-            if column not in grouped:
-                group = groups[column]
-                grouped.add(column)
-                parties.append(
-                    Party(name=group["label"], role=role, members=group.get("total") is None)
-                )
-            continue
-        parties.append(Party(name=entity["label"], role=role))
+    for entity in source.entities:
+        role = words.get(entity.role)
+        if (group := groups.get(entity.role)) is not None:
+            if entity.role not in grouped:
+                grouped.add(entity.role)
+                parties.append(Party(name=group.label, role=role, members=group.total is None))
+            if entity.ref in {group.ref, group.total, group.group_id, *group.members}:
+                continue
+        parties.append(Party(name=entity.label, role=role))
     return tuple(parties)
-
-
-def _block_unit(resolved: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The unit a spec block states: its currency, when the block also states the
-    series are in current prices. A block's currency alone says nothing of the price
-    basis (a DAC table in constant prices still reads `USD` and `Nominal`), so a
-    block that states no prices gives no unit."""
-    unit = (resolved.get("facets") or {}).get("unit") or {}
-    currency = unit.get("currency")
-    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
-        return None
-    if list(unit.get("stated_prices") or ()) != ["current"]:
-        return None
-    return {"currency": currency, "prices": "current"}
 
 
 @dataclass(frozen=True)
@@ -805,9 +894,9 @@ class InexpressibleError(ValueError):
 
 # The fields each op takes beside `id`, `op` and `ask`.
 _OP_FIELDS: dict[Op, frozenset[str]] = {
-    Op.READ: frozenset({"spec", "from_", "to", *READING_FIELDS}),
+    Op.READ: frozenset({"spec", "from_", "to", "last", *READING_FIELDS}),
     Op.AGGREGATE: frozenset({"of", "by", "over", "how", "without"}),
-    Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "how", "per_period"}),
+    Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "last", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
     Op.SHARE_OF: frozenset({"of", "per", "how", "over"}),
     Op.CHANGE_OVER: frozenset({"of", "from_", "to", "change"}),
@@ -826,14 +915,14 @@ _REQUIRED: dict[Op, tuple[str, ...]] = {
     Op.FILTER: ("of", "keep"),
 }
 _HOW: dict[Op, tuple[str, ...]] = {
-    Op.AGGREGATE: ("sum", "mean", "max"),
+    Op.AGGREGATE: ("sum", "mean", "max", "min"),
     Op.TOP_N: ("largest", "lowest"),
     Op.SHARE_OF: ("share", "ratio"),
     Op.COMPARE: ("difference", "sum"),
 }
 STEP_DEFAULTS = {name: info.default for name, info in Step.model_fields.items()}
-# The codes a decline takes. A decline whose `why` is a reason in words declines as
-# `no_operation_covers`, and admission judges whether it is earned.
+# The codes a decline takes. `harness.agents.planner.draft.lower` settles the code of a
+# decline whose `why` is a reason in words, and admission judges whether it is earned.
 DECLINE_CODES = frozenset(code.value for code in UnsupportedOperation)
 
 # The rank limit the server applies when a top_n states none, and the options its
@@ -862,7 +951,28 @@ _PLACE_LEVELS = frozenset(
 PLACE_LEVEL_WORDS = {level.lower(): level for level in _PLACE_LEVELS}
 VALUE_OPS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 THRESHOLD = re.compile(r"^(year\s*)?(>=|<=|!=|>|<|=)\s*(-?[\d.eE+]+)$")
-LATEST = re.compile(r"^latest(?:-(\d+))?$")
+# The newest year, or a year counted back from it (`before_latest`).
+LATEST = re.compile(r"^(?:(\d+) years? before )?latest$")
+# A first year counted back from the newest, `latest-4` among them, which no field takes.
+_COUNTED_BACK = re.compile(r"^(?:latest-[1-9]\d*|[1-9]\d* years? before latest)$")
+
+
+def year_of(text: str, *, latest: int | None) -> int | None:
+    """The year a draft states as `2019`, `latest` or `5 years before latest`, `latest`
+    being the newest year there is; `None` where `text` states none, or names the newest with
+    `latest` unknown."""
+    if text.isdigit():
+        return int(text)
+    if (match := LATEST.match(text)) is not None and latest is not None:
+        return latest - int(match.group(1) or 0)
+    return None
+
+
+def before_latest(years: int) -> str:
+    """The year `years` before the newest, as a draft states it."""
+    if years == 0:
+        return "latest"
+    return f"{years} year{'' if years == 1 else 's'} before latest"
 
 
 def inputs(step: Step) -> list[str]:
@@ -916,6 +1026,8 @@ def _field_problems(step: Step) -> list[Problem]:
     ]
     if step.op is Op.READ and step.spec is None and step.measure is None:
         problems.append(Problem(step.id, "spec", "field_missing", "read a spec or a measure"))
+    if "last" in allowed:
+        problems += _counted_years(step)
     picked = step.picked or Picked()
     problems += [
         Problem(step.id, "picked", "field_not_taken", f"{step.op} takes no picked {name}")
@@ -936,6 +1048,24 @@ def _field_problems(step: Step) -> list[Problem]:
         if (match := THRESHOLD.match(item)) is not None and threshold_value(match) is None
     ]
     return problems
+
+
+def _counted_years(step: Step) -> list[Problem]:
+    """The problem of a read or a ranking that states its latest years other than by
+    `last` alone: a first year counted back to run to the newest, which can hold one year
+    more or fewer than the question names, or `last` beside `from` or `to`."""
+    if step.last is not None:
+        if step.from_ is None and step.to is None:
+            return []
+        say = "last states the years alone; leave out from and to"
+        return [Problem(step.id, "last", "bad_value", say)]
+    if _COUNTED_BACK.match(step.from_ or "") is None or step.to not in (None, "latest"):
+        return []
+    say = (
+        "state last, the number of years the question names, and leave out from and to: "
+        "last 5 is the latest five years"
+    )
+    return [Problem(step.id, "from", "bad_year", say)]
 
 
 def share_over(step: Step) -> dict[str, list[str]]:

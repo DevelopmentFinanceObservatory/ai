@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
-from harness.pipeline.compilation.unit_pairs import unit_groups
+from harness.pipeline.compilation.unit_pairs import money_read, unit_groups
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.requirements import (
@@ -36,6 +36,7 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
+from testkit import identity_v2
 
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
 
@@ -43,7 +44,6 @@ _UNIT_CODES = {
     CompileIssueCode.SUM_UNITS_DIFFER,
     CompileIssueCode.SHARE_UNITS_DIFFER,
     CompileIssueCode.FRAME_UNITS_DIFFER,
-    CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
     CompileIssueCode.FRAME_UNITS_IRRECONCILABLE,
 }
 # Units the compiler reads as different currencies, one per requirement or group.
@@ -53,6 +53,8 @@ _UNITS = ("usd", "Euro", "CurrencyGBP", "CurrencyJPY", "CurrencyCHF", "CurrencyC
 # over the retrievals of the dataset requirements named in `_DATASETS`.
 type Graph = Sequence[tuple[str, str, str, str]]
 _DATASETS = ("a", "b", "c", "d")
+# The StatVar shape of a series at current prices.
+_NOMINAL = {"measurement_qualifier": "Nominal"}
 
 _GRAPHS: dict[str, Graph] = {
     "compare-two-quotients": [
@@ -178,7 +180,7 @@ def _unit_issues(
     requirement: Callable[..., Any],
     source: Callable[..., Any],
     graph: Graph,
-    unit_of: Mapping[str, str],
+    unit_of: Mapping[str, str | Mapping[str, Any]],
 ) -> list[CompileIssueCode]:
     stat_vars = count()
     datasets = [
@@ -189,7 +191,10 @@ def _unit_issues(
     discovered = {
         dataset: source(
             spec_id=_spec_id(dataset),
-            **_pinned(f"StatVar{next(stat_vars)}", {"unit_ref": unit_of[dataset]}),
+            **_pinned(
+                f"StatVar{next(stat_vars)}",
+                {"unit_ref": unit} if isinstance(unit := unit_of[dataset], str) else unit,
+            ),
         )
         for dataset in _datasets(graph)
     }
@@ -219,6 +224,45 @@ def test_the_groups_are_the_compilers_unit_pairings(
     for group in groups:
         moved = {**unit_of, min(group): spare}
         assert _unit_issues(build, decision, requirement, source, graph, moved), sorted(group)
+
+
+@pytest.mark.parametrize("graph", list(_GRAPHS.values()), ids=list(_GRAPHS))
+def test_two_forms_of_one_unit_are_one_unit_wherever_they_pair(
+    build: Callable[..., CompileResult],
+    decision: Callable[..., Any],
+    requirement: Callable[..., Any],
+    source: Callable[..., Any],
+    graph: Graph,
+) -> None:
+    by_ref = {"unit_ref": "USDollar", "identity": identity_v2.made(shape=_NOMINAL)}
+    by_request = {
+        "unit_ref": "CurrencyUSD",
+        "identity": identity_v2.made(unit={"currency": "USD", "prices": "current"}),
+    }
+    unit_of = {"a": by_ref, "b": by_request, "c": by_request, "d": by_ref}
+
+    assert _unit_issues(build, decision, requirement, source, graph, unit_of) == []
+
+
+@pytest.mark.parametrize(
+    ("graph", "money", "shown"),
+    [
+        ([("compare", "end", "a", "b")], "ab", "ab"),
+        ([("sum_of", "end", "a", "b")], "ab", "ab"),
+        ([("share_of", "end", "a", "b")], "ab", ""),
+        ([("quotient_of", "end", "a", "b")], "ab", ""),
+        # Aid per person.
+        ([("quotient_of", "end", "a", "b")], "a", "a"),
+        ([("share_of", "ab", "a", "b"), ("compare", "end", "ab", "c")], "abc", "c"),
+    ],
+    ids=["compare", "sum", "share", "ratio", "per-person", "share-beside-an-amount"],
+)
+def test_the_figures_of_an_answer_are_in_the_money_it_carries(
+    graph: Graph, money: str, shown: str
+) -> None:
+    operations = {operation.id: operation for operation in _operations(graph)}
+
+    assert money_read(operations, "end", money=set(money)) == set(shown)
 
 
 def test_two_quotients_pair_numerators_and_denominators() -> None:

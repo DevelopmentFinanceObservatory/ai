@@ -15,7 +15,8 @@ from common.reading.waits import wait_words
 from harness.cards.charts.facts import ChartRefusal, ChartType
 from harness.cards.charts.revise import DERIVED_SUFFIXES, NON_SERIES
 from harness.pipeline.contracts import HarnessCode
-from harness.public_mcp.ops.refusals import LISTED_MOST, retry_sentence
+from harness.public_mcp.codes import PublicCode
+from harness.public_mcp.ops.refusals import LISTED_MOST, retry_sentence, sent_code
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER: dict[str, ChartType] = {
@@ -32,12 +33,13 @@ class ChartRefusalError(Exception):
 
     def __init__(
         self,
-        code: str,
+        code: PublicCode,
         message: str,
         fix: dict[str, Any] | None = None,
         *,
         retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
         retry_after_s: float | None = None,
+        upstream_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -45,6 +47,7 @@ class ChartRefusalError(Exception):
         self.fix = fix or {}
         self.retry_mode = retry_mode
         self.retry_after_s = retry_after_s
+        self.upstream_code = upstream_code
 
 
 # ----------------------------------------------------------------------------
@@ -97,13 +100,17 @@ class FrameView:
             raw=dict(data),
         )
 
+    def series_dims(self) -> dict[str, Dimension]:
+        """The dimensions that name a series, by name."""
+        return {
+            name: d
+            for name, d in self.dimensions.items()
+            if not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
+        }
+
     def plural_dims(self) -> list[Dimension]:
         """The dimensions that name a series and hold more than one value."""
-        return [
-            d
-            for name, d in self.dimensions.items()
-            if d.total_count > 1 and not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
-        ]
+        return [d for d in self.series_dims().values() if d.total_count > 1]
 
     def determining(self) -> list[str]:
         """The plural dimensions holding one value per series, so each value names one
@@ -145,32 +152,16 @@ _FIRST = "the first by the frame's ranking, or the largest where it has none"
 
 
 def _shown_over_cap(
-    *, recipe: str, compare: str, count: int, cap: int, cuts: bool, kept: bool | None = None
+    *, recipe: str, compare: str, count: int, cap: int, cuts: bool
 ) -> ChartRefusalError:
-    """The refusal of a list naming `count` values of `compare`, more than `recipe`
-    draws, offering a cut only where `decide` found the chart would then
-    be cut (`cuts`, `harness.cards.charts.facts.ChartRefusal.cuts_without_show`). On a create
-    the list is the call's `show`, and leaving it out cuts. On an in-place revise
-    (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
-    for by `compare` alone; a list the call did not send (`kept`) is the stored
-    chart's."""
+    """The refusal of a `show` naming `count` values of `compare`, more than `recipe`
+    draws, offering to leave `show` out to cut only where `decide` found
+    the chart would then be cut (`cuts`,
+    `harness.cards.charts.facts.ChartRefusal.cuts_without_show`)."""
     plural = role_nouns(compare)[1]
-    if kept is None:
-        leave = f", or leave show out to draw {_FIRST}" if cuts else ""
-        message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
-        message += f"Name fewer{leave}."
-    else:
-        alone = f", or send compare alone to draw {_FIRST}" if cuts else ""
-        if kept:
-            message = (
-                f"The stored chart lists {count} {plural}, more than the {cap} a "
-                f"{recipe} draws. Send show with at most {cap} of them{alone}."
-            )
-        else:
-            message = (
-                f"A {recipe} draws at most {cap} {plural}, and show names "
-                f"{count}. Name fewer{alone}."
-            )
+    leave = f", or leave show out to draw {_FIRST}" if cuts else ""
+    message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
+    message += f"Name fewer{leave}."
     return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
 
 
@@ -182,6 +173,16 @@ _SPAN_RECIPES = {
 }
 
 
+def decided_words(refusal: Mapping[str, Any]) -> ChartRefusalError:
+    """`decide`'s refusal in its own words, its code one `/mcp` can state
+    (`harness.public_mcp.ops.refusals.sent_code`)."""
+    mode = RetryMode(refusal.get("retry_mode", RetryMode.CORRECT_AND_RETRY))
+    code, mode = sent_code("decide", str(refusal.get("code")), row=None, mode=mode)
+    return ChartRefusalError(
+        code, str(refusal.get("message")), dict(refusal.get("fix") or {}), retry_mode=mode
+    )
+
+
 def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     """A chart a frame of one span cannot draw, in the chart's arguments: a type
     refusal names `recipe` and the recipes that draw the frame; a window refusal
@@ -189,7 +190,7 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
     refusal = decided.refusal
     fix = dict(refusal.get("fix") or {})
     if fix.get("argument") != "type":
-        return ChartRefusalError(str(refusal.get("code")), str(refusal.get("message")), fix)
+        return decided_words(refusal)
     span = fix.get("span")
     recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
     named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
@@ -200,16 +201,14 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
         else "of one series draws one bar"
     )
     return ChartRefusalError(
-        str(refusal.get("code")),
+        HarnessCode.FRAME_HOLDS_ONE_SPAN.value,
         f"Every row of this frame covers the one period {span}, so a {recipe} chart "
         f"{drawn}. Set recipe to {shown}.",
         {"argument": "recipe", "span": span, "recipes": recipes},
     )
 
 
-def listed_words(
-    decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
-) -> ChartRefusalError:
+def listed_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     if recipe == "headline":
         # A headline's list over its one series is a headline naming no one value.
         return unshown_words(decided, recipe, view)
@@ -220,7 +219,6 @@ def listed_words(
         count=int(fix.get("listed") or 0),
         cap=int(fix.get("cap") or 0),
         cuts=decided.cuts_without_show,
-        kept=kept,
     )
 
 
@@ -268,9 +266,6 @@ def uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
 
 
 def unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    if decided.refusal.get("code") == HarnessCode.TRANSIENT_UNAVAILABLE:
-        # The ranking went unread, which naming a compare does not mend.
-        return transient_words(decided, recipe, view)
     return ChartRefusalError(
         "service_unavailable",
         "The frame's rows could not be read just now to find the series to draw. Name "
@@ -294,7 +289,7 @@ def transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
 
 def exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
-        HarnessCode.CHART_NOT_DRAWN,
+        HarnessCode.CHART_NOT_DRAWN.value,
         "DFO could not place this chart on its frame. This is a fault inside DFO, not in "
         "the call's arguments: the same call meets the same fault.",
         retry_mode=RetryMode.DO_NOT_RETRY,

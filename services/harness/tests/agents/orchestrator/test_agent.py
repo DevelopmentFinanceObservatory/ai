@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from data_mcp.search.tool import SEARCH_PARTS_RULE
 from google.genai import types
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import model_retry_options
@@ -141,6 +142,12 @@ def test_the_instruction_says_what_the_canvas_digests_focus_card_is():
     assert "focus_component_id" in INSTRUCTION
 
 
+def test_the_instruction_states_how_a_question_divides_into_search_parts():
+    """The search declaration keeps only its short texts, so the model reads the rule here."""
+    searching = INSTRUCTION.split("# Searching", 1)[1].split("\n# ", 1)[0]
+    assert SEARCH_PARTS_RULE in searching
+
+
 def test_the_instruction_says_when_cards_come_off_and_that_pinned_ones_stay():
     """Cards accumulate across turns. The model takes them off when the user
     asks or the conversation changes subject, and pinned cards stay."""
@@ -178,7 +185,7 @@ def test_the_instruction_has_a_reply_state_only_the_figures_a_drawn_card_returns
         "state only the values its reply_figures list, each with its period",
         "Name in state_values_for only a series the user asked a value of",
         "make_charts on a card already drawn returns its figures without redrawing",
-        "With empty reply_figures, say what the card holds and state no value",
+        "With empty reply_figures and no `extremes`, say what the card holds and state no value",
         "Close with one conclusion from holds",
         "Compute nothing yourself",
     ]
@@ -195,6 +202,17 @@ def test_the_instruction_tells_the_agent_to_state_the_years_an_event_period_read
     text = " ".join(INSTRUCTION.split())
     assert [rule for rule in rules if rule not in text] == []
     assert "the reading search chose" not in text
+
+
+def test_the_instruction_keeps_a_share_of_the_same_parties_out_of_plan() -> None:
+    planning = INSTRUCTION.split("# Planning", 1)[1].split("\n# ", 1)[0]
+    rules = [
+        "nothing to divide when search answers both with one dataset over the same parties",
+        "Do not call plan for it",
+        "Do not give each party's share unless the user asked for it",
+    ]
+    text = " ".join(planning.split())
+    assert [rule for rule in rules if rule not in text] == []
 
 
 def test_the_limits_state_each_tool_budget() -> None:

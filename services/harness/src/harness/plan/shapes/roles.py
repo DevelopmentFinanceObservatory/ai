@@ -52,9 +52,10 @@ from harness.plan.shapes.rules import (
     first_year,
     join_key_pairs,
     last_year,
+    named_rule,
     one_figure_remedy,
     paired_years,
-    role_named,
+    roles_keyed,
     roles_named,
     select_role,
     shape_spans_years,
@@ -67,6 +68,7 @@ from harness.plan.terms.records import (
     DenominatorScope,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     MemberIn,
     Period,
     PeriodIn,
@@ -76,6 +78,7 @@ from harness.plan.terms.records import (
     Reduction,
     RollingWindow,
     ValueThreshold,
+    key_phrases,
 )
 
 # The measure count of a family read separately whose source lists none of its
@@ -110,20 +113,25 @@ def pooling_remedy(*, one_figure: bool, each_side: bool = False) -> str:
     return f"{per_year}, or, {one_figure_remedy(each_side=each_side)}"
 
 
-def open_on_whole_side[R: SideRole](roles: Sequence[R], *, keyed: str | None) -> R | None:
+def open_on_whole_side[R: SideRole](roles: Sequence[R], *, keyed: Sequence[str] = ()) -> R | None:
     """The first open dimension a side naming no entity reads whole, or `None` when it reads none.
 
     A two-sided step reads such a side as one series on every dimension but
-    the one it is keyed by (`keyed`, the role phrase of a keyed `share_of`
+    those it is keyed by (`keyed`, the role phrases of a keyed `share_of`
     or `quotient_of` side). An open dimension holds every member of a party
     nobody named, so the side cannot say which it reads. A breakdown's codes
     are left to the reading verb. `harness.plan.model.plan` refuses the plan and
     `harness.pipeline.compilation.compile` the operation on this one rule
     (`open_whole_side_reason`).
     """
-    key = role_named(roles, keyed) if keyed is not None else None
+    keys = roles_keyed(roles, keyed)
     return next(
-        (role for role in roles if role.open and not role.breakdown and role is not key), None
+        (
+            role
+            for role in roles
+            if role.open and not role.breakdown and all(role is not key for key in keys)
+        ),
+        None,
     )
 
 
@@ -183,6 +191,7 @@ def windowed(
     return years.held()
 
 
+@named_rule
 def years_run_out(shape: FrameShape) -> str | None:
     """Why newer data leaves `shape` no year, or `None` when it keeps some.
 
@@ -290,6 +299,7 @@ def window_outside(shape: FrameShape, window: Period) -> str | None:
     )
 
 
+@named_rule
 def anchor_misses(sides: Sequence[FrameShape], anchored: Collection[str]) -> str | None:
     """Why a two-sided step's open side can lack the years its other side follows, or `None`.
 
@@ -380,6 +390,7 @@ def retrieved(
     period: Period,
     measures: MeasureCount,
     unsummable_axes: tuple[str, ...] | None = None,
+    binds_unsummable_axis: bool = False,
     sum_unstated: bool = False,
     end_open: bool = False,
 ) -> FrameShape:
@@ -392,8 +403,8 @@ def retrieved(
     filtered the retrieval yet. The caller's own `role` and `breakdown`
     values are kept, and this function states which requirement a role
     belongs to and whether it is narrowed.
-    `measures`, `unsummable_axes` and `sum_unstated` are the caller's (see
-    `FrameShape`).
+    `measures`, `unsummable_axes`, `binds_unsummable_axis` and `sum_unstated` are
+    the caller's (see `FrameShape`).
     Each role states whether a place-level filter may read it
     (`level_filterable`) and whether it holds places at every level
     (`mixed_levels`). The plan marks every open role filterable and none
@@ -418,6 +429,7 @@ def retrieved(
         limited=False,
         roots=(requirement_id,),
         unsummable_axes=unsummable_axes,
+        binds_unsummable_axis=binds_unsummable_axis,
         sum_unstated=sum_unstated,
         drift=PeriodDrift(end=EndDrift.DATA if end_open else EndDrift.FIXED),
     )
@@ -501,6 +513,7 @@ def aggregated(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,
@@ -555,6 +568,7 @@ def grown(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit and change is GrowthChange.ABSOLUTE,
         drift=replace(windowed(shape, window, rolling)[1], decided_by_data=False),
@@ -631,6 +645,7 @@ def ranked(
         limited=limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,
@@ -930,6 +945,7 @@ def filtered(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,
@@ -941,10 +957,10 @@ def shared(
     numerator: FrameShape,
     denominator: FrameShape,
     *,
-    axis: str | None,
+    axis: KeyPhrases | None,
     scope: DenominatorScope | None,
 ) -> FrameShape:
-    """The shape `share_of` produces, a `RATIO` in per cent with the numerator's own axis role alone.
+    """The shape `share_of` produces, a `RATIO` in per cent with the numerator's own axis roles alone.
 
     Only the numerator's side decides the output's role dimension -- the one
     narrow-lineage rule every non-terminal verb here follows, so which
@@ -953,21 +969,18 @@ def shared(
     period it shares with its denominator. It drops a key the denominator
     has no group for, or one sharing no period with its group, and says so
     in its result, as `quotiented` describes for `run_quotient_of`, which
-    does not make the output `limited`: a pooled denominator divides every
-    entity by one total per period, and `rejects` refuses a per-axis share
-    over a limited denominator. So the output is `limited` exactly when the
-    numerator is, and it holds one row per entity whenever the numerator
+    does not make the output `limited`: only a rank `limit` upstream does, on
+    the numerator, or on a denominator holding each member's own figure
+    (`scope`), and it holds one row per entity whenever the numerator
     does: a share of each
     entity's total over 2018-2022 is one ratio per entity, which a rank
     reads with no reduction. It can also hold one row per entity when only
     the denominator does, such as a yearly series over a denominator
     filtered to one year; `one_row_per_entity` reads the numerator alone,
     and `period`, the years both sides hold (`paired_years`), then names
-    the one year. `scope` takes no part in this shape. It is accepted for
-    symmetry with `rejects`, which does read it.
+    the one year.
     """
-    axis_role = select_role(numerator.roles, axis) if axis is not None else None
-    roles = _without_level_filterability((axis_role,) if axis_role is not None else ())
+    roles = _without_level_filterability(roles_keyed(numerator.roles, key_phrases(axis)))
     period, drift = paired_years(numerator, denominator)
     return FrameShape(
         roles=roles,
@@ -977,7 +990,7 @@ def shared(
         period=period,
         one_row_per_entity=numerator.one_row_per_entity,
         cut_per_period=False,
-        limited=numerator.limited,
+        limited=numerator.limited or (scope is DenominatorScope.PER_AXIS and denominator.limited),
         roots=_merged_roots(numerator.roots, denominator.roots),
         drift=drift,
         span_of=_merged_span_of(numerator, denominator),
@@ -988,10 +1001,10 @@ def quotiented(
     numerator: FrameShape,
     denominator: FrameShape,
     *,
-    axis: str | None,
-    denominator_axis: str | None,
+    axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None,
 ) -> FrameShape:
-    """The shape `quotient_of` produces: the numerator's own axis role alone, in a composed unit.
+    """The shape `quotient_of` produces: the numerator's own axis roles alone, in a composed unit.
 
     Only the numerator's side decides the output's role dimension, under the
     numerator's own phrase, as for `shared`; the denominator's phrase names
@@ -1005,8 +1018,7 @@ def quotiented(
     with them. A side a per-period limit cut leaves the same gaps in each
     quotient's series.
     """
-    axis_role = select_role(numerator.roles, axis) if axis is not None else None
-    roles = _without_level_filterability((axis_role,) if axis_role is not None else ())
+    roles = _without_level_filterability(roles_keyed(numerator.roles, key_phrases(axis)))
     period, drift = paired_years(numerator, denominator)
     return FrameShape(
         roles=roles,

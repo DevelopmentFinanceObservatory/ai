@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from common.service.settings import Readers
 from presentation_mcp.settings import Settings
 from pydantic import ValidationError
 
@@ -15,16 +16,41 @@ _ENV_VARS = (
     "LIVE_REFRESH_PRINCIPAL",
     "PRESENTATION_PUBLIC_URL",
     "PRESENTATION_RELEASE_REQUIRED",
+    "DFO_CALLER_PRINCIPAL",
+    "DFO_SITE_ORIGIN",
+    "V2_GRAPH_ENABLED",
+    "V2_PRESENTATION_ENABLED",
+    "V2_COMPONENTS_ENABLED",
 )
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any of these vars set in the ambient environment,
-    then set the one variable `Settings` cannot be built without."""
+    """Build from known principals and a public URL unless the test varies one."""
     for var in _ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", _PUBLIC_URL)
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-principal")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture-refresh")
+
+
+@pytest.mark.parametrize("flag", ["V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"])
+def test_a_first_party_read_turned_on_needs_the_live_principal(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
+        monkeypatch.setenv(switch, "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
+    with pytest.raises(ValidationError, match=rf"LIVE_REFRESH_PRINCIPAL must be set.*{flag}"):
+        Settings()
+
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
+    assert Settings().live_refresh_principal is not None
+
+
+def test_reads_the_site_origin_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DFO_SITE_ORIGIN", "https://site.example/")
+    assert Settings().dfo_site_origin == "https://site.example"
 
 
 def test_reads_datasets_first_party_principal_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,16 +70,16 @@ def test_blank_datasets_first_party_principal_is_unset(monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize(
-    ("value", "principal"),
-    [("live-refresh", "live-refresh"), ("   ", None)],
+    ("value", "principal", "native"),
+    [("live-refresh", "live-refresh", True), ("   ", None, False)],
     ids=["set", "blank"],
 )
 def test_reads_live_refresh_principal_from_env(
-    monkeypatch: pytest.MonkeyPatch, value: str, principal: str | None
+    monkeypatch: pytest.MonkeyPatch, value: str, principal: str | None, native: bool
 ) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", value)
 
-    read = Settings().live_refresh_principal
+    read = Settings(api_readers=Readers(native=native)).live_refresh_principal
 
     assert (read and read.get_secret_value()) == principal
 
@@ -150,3 +176,25 @@ def test_a_well_formed_presentation_public_url_is_accepted(
 def test_a_presentation_public_url_passed_as_an_argument_is_validated_too() -> None:
     with pytest.raises(ValidationError, match="PRESENTATION_PUBLIC_URL"):
         Settings(presentation_public_url="not a url")
+
+
+@pytest.mark.parametrize("value", [None, "", "   "], ids=["unset", "empty", "blank"])
+def test_a_deployment_without_a_caller_principal_fails_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """The public chart keys its write tokens with the principal, so a deployment
+    without it refuses to start."""
+    if value is None:
+        monkeypatch.delenv("DFO_CALLER_PRINCIPAL")
+    else:
+        monkeypatch.setenv("DFO_CALLER_PRINCIPAL", value)
+
+    with pytest.raises(ValidationError, match="DFO_CALLER_PRINCIPAL must be set"):
+        Settings()
+
+
+def test_a_local_run_without_a_caller_principal_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DFO_CALLER_PRINCIPAL")
+    monkeypatch.setenv("PRESENTATION_RELEASE_REQUIRED", "false")
+
+    assert Settings().dfo_caller_principal is None

@@ -22,7 +22,8 @@ def _catalogue() -> dict[str, Any]:
                     {
                         "ref": CRS,
                         "label": "OECD Creditor Reporting System (CRS)",
-                        "provenances": [{"ref": CRS, "label": "OECD CRS"}],
+                        "origin": "dfo",
+                        "provenances": [{"ref": CRS, "label": "OECD CRS", "origin": "dfo"}],
                         "description": (
                             "The Creditor Reporting System (CRS) is the OECD's activity-level "
                             "database of development finance. Each record is a project."
@@ -42,6 +43,7 @@ def _catalogue() -> dict[str, Any]:
                     {
                         "ref": "dc/base/WorldDevelopmentIndicators",
                         "label": "World Development Indicators",
+                        "origin": "base",
                         "provenances": [],
                         "description": None,
                         "license_type": "Creative Commons Attribution License",
@@ -71,7 +73,7 @@ def _documentation(**overrides: Any) -> dict[str, Any]:
             "source_data_url": "https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet",
             "citation": "OECD (2026), Creditor Reporting System (CRS).",
         },
-        "license": {
+        "licence": {
             "type": "OECD Terms and Conditions",
             "url": "https://www.oecd.org/terms",
             "update_cadence": "Quarterly",

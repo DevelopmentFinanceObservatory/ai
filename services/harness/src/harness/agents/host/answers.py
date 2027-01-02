@@ -46,9 +46,11 @@ from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PLAN_ROUNDS_SLOT,
+    YEARS_APART_REASON,
     RefusedSpec,
     clear_plan,
     clear_unsupported,
+    drop_release_tied_wholes,
     load_refused_specs,
     record_optional_decline,
     record_unsupported,
@@ -130,6 +132,10 @@ class RevisionSession(CallSession):
     def switched_units(self) -> Mapping[str, Unit]:
         """The unit each unit row the switch moved is in now, by the row's slot."""
         return self.units
+
+    def revised_in_code(self) -> bool:
+        """Always: the server applies the switch, and no model answers a refusal."""
+        return True
 
     def user_spoke_since(self, version: int) -> bool:
         """Always: the revision answers the user's own switch."""
@@ -226,7 +232,8 @@ def open_entry(
     (`harness.agents.planner.submit.chain._picked_decision`); any
     other entry clears it. The unsupported answers go, less those the refusal earned
     (`_earned_by_refusal`) against the plan on record, the one the refused run ran,
-    and the compile failures with them.
+    and the compile failures with them, and the wholes tied to the release they were
+    minted under (`harness.plan.state.plan_slots.drop_release_tied_wholes`).
 
     A `first_draft` clears the plan on record and its alignments (`clear_plan`), so
     no amendment of the new draft reads an input the old plan moved, and the spec_ids
@@ -247,6 +254,7 @@ def open_entry(
     for operation in _earned_by_refusal(refusal, verbs=verbs):
         record_unsupported(state, operation)
     clear_compile_failures(state)
+    drop_release_tied_wholes(state)
     if first_draft:
         clear_plan(cast(dict[str, Any], state))
         save_refused_specs(state, ())
@@ -398,8 +406,12 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
     before a run), or neither. An ask leaves its pending ask for the entry to pause on. Each
     refusal of the run's own is no refusal here: the entry ends it on the closed bound
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
-    `StopCode.PLAN_NOT_READY`. A run that planned nothing says what each ask came to
-    beside its refusal (`RunEnd.asks`, `asks_said`)."""
+    `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
+    call was refused on, when one was, however the run then ended
+    (`MinimalRun.last_refusal`), and under `declined` each ask whose calculation stays refused
+    for its years (`MinimalRun.years_apart`), as `NOTHING_TO_PLAN` names a decline. A run that
+    planned nothing says what each ask came to beside its refusal (`RunEnd.asks`,
+    `asks_said`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -426,7 +438,19 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    return RunEnd(not_ready={"code": code, "detail": {}}, asks=asks)
+    detail: dict[str, Any] = {}
+    if run.last_refusal:
+        detail["last_refusal"] = run.last_refusal
+    if run.years_apart and code == StopCode.PLAN_NOT_READY:
+        detail["declined"] = [
+            {
+                "ask": ask,
+                "code": UnsupportedOperation.UNSUPPORTED_ASK.value,
+                "reason": YEARS_APART_REASON,
+            }
+            for ask in run.years_apart
+        ]
+    return RunEnd(not_ready={"code": code, "detail": detail}, asks=asks)
 
 
 def asks_said(run: MinimalRun) -> list[dict[str, Any]]:

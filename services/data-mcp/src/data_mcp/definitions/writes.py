@@ -7,20 +7,32 @@ a write can only ever add the definition its spec_id names.
 `caller_definition` checks a definition this service did not read from
 Search itself, as the apis service's registry takes it, and `windowed_identity`
 computes an identity over other years and `unit_identity` one in another unit, each with
-the spec_id it hashes to.
+the spec_id it hashes to (`edited_spec_id`). An edit of a version 2 identity raises
+`EditNeedsServer`: apis hashes those under rules this service does not hold.
+
+`window_edit` is the window edit a caller acts on, as a closed result: `Same` or `Copy`.
+The edit of a version 2 identity is a `NeedsServer`, which only this module builds and
+whose one handler is `unapplied_window`.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
+from common.apis.identity_view import same_window, with_window
 from fastmcp.tools import ToolResult
 
 from data_mcp.definitions.holder import get_store
-from data_mcp.definitions.identity import canonicalize, spec_id_for, verify_write
+from data_mcp.definitions.identity import (
+    canonicalize,
+    identity_version,
+    spec_id_for,
+    verify_write,
+)
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 
@@ -90,6 +102,31 @@ class IdentityUnusable(ValueError):  # noqa: N818 -- named for what it says of t
     be computed for it."""
 
 
+class EditNeedsServer(IdentityUnusable):
+    """An edit of a version 2 identity, whose spec_id only apis can compute.
+
+    A caller refuses it as it refuses any `IdentityUnusable`. The edit is
+    apis's to make, under the identity rules it holds.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("an edit of a version 2 identity needs Search to issue its spec_id")
+
+
+def edited_spec_id(edited: Mapping[str, Any]) -> str:
+    """The spec_id an edited identity hashes to, for a version 1 identity.
+
+    Every local edit of an identity (`windowed_identity`, `unit_identity`, and
+    the edits `harness.cards.units` makes) takes its spec_id here.
+
+    Raises:
+        EditNeedsServer: If `edited` is a version 2 identity.
+    """
+    if identity_version(edited) == 2:
+        raise EditNeedsServer
+    return spec_id_for(canonicalize(dict(edited)))
+
+
 def caller_definition(definition: Mapping[str, Any]) -> StoredDefinition:
     """A `{schema_version, spec_id, identity}` sidecar a caller handed in, checked as the apis service's registry takes it.
 
@@ -128,10 +165,14 @@ def windowed_identity(
     under; `tests/definitions/test_writes.py` pins that against recorded dev
     answers. A served identity is already in the identity core's normal form,
     and a range window of two whole years is too, so hashing it as it stands
-    is hashing what apis hashes.
+    is hashing what apis hashes. The edit of a version 2 identity goes to its one
+    handler, `unapplied_window`.
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is a version 2 identity.
     """
-    windowed = {**identity, "requested_window": dict(window)}
-    return spec_id_for(canonicalize(windowed)), windowed
+    copy = edit_of(with_window(identity, window))
+    return copy.spec_id, copy.identity
 
 
 def unit_identity(
@@ -149,6 +190,7 @@ def unit_identity(
 
     Raises:
         ValueError: If `unit` is not in that form.
+        EditNeedsServer: If `identity` is a version 2 identity.
     """
     currency, prices, base_year = unit.get("currency"), unit.get("prices"), unit.get("base_year")
     if not isinstance(currency, str) or currency != currency.upper() or not currency:
@@ -168,4 +210,84 @@ def unit_identity(
         "unit": {"state": "value", "request": request},
     }
     edited = {**identity, "facets": facets}
-    return spec_id_for(canonicalize(edited)), edited
+    return edited_spec_id(edited), edited
+
+
+@dataclass(frozen=True)
+class Same:
+    """A window edit that changes nothing: the identity already states the window, so the
+    caller keeps the spec_id it holds."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Copy:
+    """A window edit this service made: `identity` over the window, and the `spec_id` it
+    hashes to (`edited_spec_id`)."""
+
+    spec_id: str
+    identity: dict[str, Any]
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeedsServer:
+    """A window edit of a version 2 identity: `identity` is the edited identity, whose
+    spec_id only apis can compute. `unapplied_window` is its one handler."""
+
+    identity: dict[str, Any]
+
+
+type WindowEdit = Same | Copy
+
+# The code a window edit `unapplied_window` cannot make refuses with.
+WINDOW_EDIT_NEEDS_SERVER = "window_edit_needs_server"
+
+
+class WindowEditNeedsServer(ValueError):  # noqa: N818 -- named for its code, `window_edit_needs_server`
+    """A window edit of a version 2 identity, refused by `unapplied_window`. `code` is
+    `WINDOW_EDIT_NEEDS_SERVER` and `edit` the edit refused."""
+
+    code = WINDOW_EDIT_NEEDS_SERVER
+
+    def __init__(self, edit: NeedsServer) -> None:
+        super().__init__(
+            "the window of a version 2 identity can only be changed by Search, which issues "
+            "its spec_id"
+        )
+        self.edit = edit
+
+
+def edit_of(edited: Mapping[str, Any]) -> Copy:
+    """The edit that ends in `edited`, an identity whose window a caller changed: a `Copy`
+    under the spec_id it hashes to. The edit of a version 2 identity goes to its one
+    handler, `unapplied_window`.
+
+    Raises:
+        WindowEditNeedsServer: If `edited` is a version 2 identity.
+    """
+    if identity_version(edited) == 2:
+        return unapplied_window(NeedsServer(identity=dict(edited)))
+    return Copy(spec_id=edited_spec_id(edited), identity=dict(edited))
+
+
+def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same | Copy:
+    """`identity` over `window`, a window of the version 1 form, in place of its own years
+    (`common.apis.identity_view`): `Same` when it already asks for `window`, else
+    `edit_of` the edited identity.
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is a version 2 identity not over `window`.
+    """
+    if same_window(identity, window):
+        return Same()
+    return edit_of(with_window(identity, window))
+
+
+def unapplied_window(edit: NeedsServer) -> Copy:
+    """The one handler of a `NeedsServer` window edit. It refuses, so the plan, discovery
+    or read that asked for the edit stops, and no caller goes on with the identity's own
+    window.
+
+    Raises:
+        WindowEditNeedsServer: Always.
+    """
+    raise WindowEditNeedsServer(edit)

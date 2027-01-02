@@ -18,18 +18,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from harness.agents.planner.call import steps_since_released
 from harness.agents.planner.draft.model import (
     READING_FIELDS,
     STEP_DEFAULTS,
     Draft,
-    picked_candidates,
     session_steps,
+    standing_picks_of,
 )
 from harness.agents.planner.prompt.refusals import draft_step
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.plan_card.sentence_tables import referral_reason
 from harness.cards.records.chips import named_spec_ids
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.state.standing import FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY
 from harness.turn.slots.searches import store_search
@@ -97,10 +97,11 @@ def choices(translation: Mapping[str, Any]) -> list[Choice]:
 
 
 def unasked(state: Mapping[str, Any], translation: Mapping[str, Any]) -> Choice | None:
-    """The first choice of `translation` no ask in `state` has put to the user, else `None`."""
+    """The first choice of `translation` no ask in `state` has put to the user since they last
+    took their picks back (`harness.agents.planner.call.steps_since_released`), else `None`."""
     asked = {
         str(candidate.get("spec_id"))
-        for step in session_steps(state)
+        for step in steps_since_released(session_steps(state))
         if step.kind == "call"
         for candidate in (step.args or {}).get("candidates") or ()
     }
@@ -122,13 +123,14 @@ def choice_question(choice: Choice) -> dict[str, Any]:
 
 
 def with_picks(draft: Draft, state: Mapping[str, Any], translation: Mapping[str, Any]) -> Draft:
-    """`draft` with each choice of `translation` the user has made in `state` stated on the step
-    it is about: a read of the dataset picked, or by the name picked for a source or a party."""
-    picked = picked_candidates(state)
+    """`draft` with each choice of `translation` the user has made in `state` and not taken back
+    (`harness.agents.planner.draft.model.standing_picks_of`) stated on the step it is about: a read of
+    the dataset picked last, or by the name picked for a source or a party."""
+    picked = standing_picks_of(state)
     ids = tuple(step.id for step in draft.steps)
     changes: dict[str, dict[str, Any]] = {}
     for choice in choices(translation):
-        pick = next((option for option in choice.options if option in picked), None)
+        pick = next((each for each in reversed(picked) if each in choice.options), None)
         if pick is None:
             continue
         step = next(
@@ -176,17 +178,23 @@ def hold_sources(
         for reading in HeldReadings.from_state(state).readings
         for spec in named_spec_ids(reading)
     }
-    specs = [
-        {
+    held = {
+        each: {
             k: v
             for k, v in blocks[each].items()
             if k not in (FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
         }
         for each in choice.options
         if each in blocks and each not in named
-    ]
-    if not specs:
+    }
+    if not held:
         return
-    digest = resolver_digest({"parts": [{"status": "candidates", "candidates": {"specs": specs}}]})
-    [part] = digest["part_digests"]
-    store_search(state, {"part_digests": [part | {"variable": choice.words}]})
+    part = {
+        "status": "candidates",
+        "spec_id": None,
+        "variable": choice.words,
+        "warnings": [],
+        "candidates": [{"spec_id": each, "label": choice.options[each]} for each in held],
+        "candidate_blocks": held,
+    }
+    store_search(state, {"part_digests": [part]})

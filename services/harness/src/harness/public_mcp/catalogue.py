@@ -2,7 +2,7 @@
 signature, and the text a client reads.
 
 `/mcp` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
-`get_skill` and `export_data`. `run_steps` carries the analysis operations behind one
+`get_methodology` and `download_data`. `run_steps` carries the analysis operations behind one
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
@@ -33,14 +33,29 @@ VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
 CHART = "chart"
 DESCRIBE = "describe"
+# data-mcp's `get_skill` as `/mcp` lists it.
+GET_METHODOLOGY = "get_methodology"
+
+# What `chart` adds to a refusal of a write whose outcome is unknown, and to one that came
+# after its write was stored. presentation-mcp keys a public create on the body it posts,
+# so the identical call answers the chart the first one stored.
+MAYBE_STORED = (
+    "The chart may already be stored. If it is, repeating the identical call answers the "
+    "same chart, and a changed call can store a second one."
+)
+# The same, after a refusal that asks for no repeat.
+MAYBE_STORED_FINAL = "The chart may already be stored, and a changed call can store a second one."
+STORED = "The chart this call drew is already stored, and a changed call stores a second one."
 
 # The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
 # The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
-# children serve them.
-PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
+# children serve them, under the names `/mcp` lists.
+PASSTHROUGH_TOOLS = ("search", "get_data", GET_METHODOLOGY, "download_data")
+# The child tool each passthrough name `/mcp` gives a child's tool of another name runs.
+RENAMED_TOOLS = {GET_METHODOLOGY: "get_skill"}
 # The data-mcp tools `describe` sends a reference to.
 DATA_TOOLS = ("describe", "get_skill", "sources")
 # The presentation-mcp tools `chart` and `describe` call.
@@ -67,7 +82,7 @@ def frame_pair(value: Any) -> dict[str, str] | None:
     return None
 
 
-TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
+TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, GET_METHODOLOGY, "download_data")
 
 # What the user wants to find out, which a plan states once, beside its steps; it orders
 # the `Next:` line of each returned step.
@@ -77,14 +92,14 @@ GLOSS = {
     "filter": "keep rows passing every predicate",
     "aggregate": "total or average over groups",
     "rank": "order entities by value, keep the top or bottom limit",
-    "share_of": "a side's share of a whole, or a quotient of two measures",
+    "share_of": "a side's share of a total that contains it, or any other quotient",
     "growth": "change between two periods, per entity",
     "compare": "right minus left, or their sum, per period",
     "join": "put two results side by side on shared keys and period",
-    "top_n": "the n largest members of one side over the window",
+    "top_n": "the n largest members of one side, in the latest year or over a window",
     "share_of_total": "a part's share of the whole of one side, per period",
     "change_over": "growth over a window, summing several measures first",
-    "total_by": "sum per period, by at most one side",
+    "total_by": "sum per period, by the sides named",
     CHART: "as the chart tool",
 }
 
@@ -283,7 +298,7 @@ _ROLE = "a role word (donor, recipient, creditor, debtor, place) or a column the
 
 
 class TopN(BaseModel):
-    """The n largest on one side over the window, as the frame's stated rank reads it."""
+    """The n largest on one side, in the latest year or over the window."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -308,7 +323,7 @@ class ShareOfTotal(BaseModel):
 
 
 class ChangeOver(BaseModel):
-    """The growth the frame's facts state, over their window or a narrower one."""
+    """The change of each line or member from the first year to the latest, or over the window."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -320,7 +335,7 @@ class ChangeOver(BaseModel):
 
 
 class TotalBy(BaseModel):
-    """A sum per period, by at most one side, where the frame's facts state it runs."""
+    """A sum per period, by the sides named."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -357,7 +372,7 @@ def _recipe_description(limits: ChartLimits) -> str:
 
 
 class ChartWindow(BaseModel):
-    """Years drawn; on a revise, {} clears it."""
+    """Years drawn."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -401,20 +416,19 @@ class ChartArgs(BaseModel):
     title: str | None = Field(
         default=None, max_length=120, description="What the chart shows, without a year."
     )
-    component_id: str | None = Field(
-        default=None,
-        description=(
-            "Set to revise a chart; a compare, show or window left out keeps its stored value."
-        ),
-    )
-    write_token: str | None = Field(
-        default=None, description="The token the create returned, required with component_id."
-    )
 
 
 CHART_DESCRIPTION = (
-    "Draw a frame as a chart, table or headline card the user sees. To change a chart, "
-    "pass its component_id and write_token."
+    "Draws a frame as a chart, table or headline card the user sees. The same call "
+    "returns the same chart. DFO keeps the chart under an id that anyone holding it can "
+    "read."
+)
+# With `V2_COMPONENTS_ENABLED`, dfo-apis answers a repeated create with the chart it stored
+# for 24 hours, and stores another after that.
+NATIVE_CHART_DESCRIPTION = (
+    "Draws a frame as a chart, table or headline card the user sees. The same call made "
+    "again within 24 hours returns the same chart. DFO keeps the chart under an id that "
+    "anyone holding it can read."
 )
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {
@@ -545,7 +559,8 @@ class Catalogue:
 
         Raises `ValueError` naming each verb or tool the mounted children lack."""
         by_name = {tool.name: tool for tool in tools}
-        missing = [n for n in (*VERBS, *PASSTHROUGH_TOOLS) if n not in by_name]
+        passthrough = {name: RENAMED_TOOLS.get(name, name) for name in PASSTHROUGH_TOOLS}
+        missing = [n for n in (*VERBS, *passthrough.values()) if n not in by_name]
         if missing:
             raise ValueError(f"the mounted tools lack {', '.join(missing)}")
         schemas = {verb: by_name[verb].parameters for verb in VERBS}
@@ -557,7 +572,7 @@ class Catalogue:
             schemas[CHART] = _chart_schema(listed, live)
         return cls(
             schemas=schemas,
-            tools={n: by_name[n] for n in PASSTHROUGH_TOOLS},
+            tools={name: by_name[child] for name, child in passthrough.items()},
             child_schemas={
                 name: by_name[name].parameters
                 for name in (*DATA_TOOLS, *PRESENTATION_TOOLS)

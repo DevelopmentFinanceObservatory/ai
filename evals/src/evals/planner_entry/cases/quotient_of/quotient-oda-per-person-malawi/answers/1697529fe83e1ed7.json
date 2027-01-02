@@ -1,0 +1,76 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "key"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:52:50Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/MWI"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_6b4aeea3cfc21ae34d145324f51cdf0c",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:52:52Z",
+        "data_built_at": "2026-12-26T06:52:52Z",
+        "expires_at": "2027-01-25T06:27:51Z",
+        "href": "/v2/datasets/spec_6b4aeea3cfc21ae34d145324f51cdf0c/versions/cv_7ab5d553d9ffedd1e6d930fcd07d3195",
+        "id": "cv_7ab5d553d9ffedd1e6d930fcd07d3195",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_6b4aeea3cfc21ae34d145324f51cdf0c/versions"
+      },
+      "sentence": "Net disbursements to Malawi for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_6b4aeea3cfc21ae34d145324f51cdf0c {\"body\":null}"
+}

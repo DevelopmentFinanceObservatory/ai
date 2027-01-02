@@ -13,10 +13,11 @@ from evals.planner_entry import entry, live_surface, minimal_entry, recordings, 
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
+from harness.db.version_1 import scope_names
 from harness.tools.asks import AskedOutput
 
 MALAWI = "rank-top-donors-malawi"
-MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
+MALAWI_SPEC = "spec_b16c3fbe185ba76021df55396f190946"
 # The program the task's reference payload projects to (`harness.agents.planner.draft.project`).
 MALAWI_PROGRAM = {
     "steps": [
@@ -75,10 +76,12 @@ TASKS = recordings.load_tasks()
 
 # Stored plans with no program, one for each of the eval's payloads
 # (`legacy_compiled_plans.json`), as open conversations hold them.
-LEGACY_PLANS = json.loads(
-    (
-        Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "legacy_compiled_plans.json"
-    ).read_text()
+LEGACY_PLANS = scope_names(
+    json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "legacy_compiled_plans.json"
+        ).read_text()
+    )
 )
 # Each task as the fixture's capture proposed it: a plan-change amendment as the
 # first turn its re-draft is proposed in (`evals.planner_entry.recordings.plan_change_task`).

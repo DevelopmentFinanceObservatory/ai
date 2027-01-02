@@ -10,9 +10,11 @@ The routes (`docs/studio-contract-v1.md`):
 * `POST /api/studio/cancel`: stops the conversation's turn.
 * `POST /api/studio/composition`: applies canvas mutations and returns the
   new manifest as plain JSON.
+* `POST /api/studio/erase`: erases conversations for good, for the website's
+  server and never a browser.
 * `GET /api/studio/state`: the conversation as stored, read with no lease.
 * `GET /api/studio/places`: the places one role of a card can change to,
-  read from Search's options door (`harness.cards.units.place_options`), with no lease.
+  read from route 7 (`harness.cards.units.place_options`), with no lease.
 
 A turn runs on the turn loop (`harness.turn`) over the graph
 `harness.graph.workflow.studio_graph` builds: `/turn` opens it at the
@@ -39,36 +41,44 @@ demand by the recall function
 (`harness.turn.conversation.store.live.make_recall_part`).
 
 Who asks (`harness.studio.routes.claim.studio_identity`): the website's proxy names a signed-in account in
-`x-dfo-account` and the visitor's address in `x-dfo-caller`. The harness reads
+`x-dfo-account`, and in `x-dfo-caller` the caller it identified, the account as a
+`user:` key or else the visitor's address as an `ip:` key. The harness reads
 both only on a request the bearer check admitted with `STUDIO_API_TOKEN` set,
 keeps them on the turn (`harness.turn.conversation.usage.TurnUsage`), and writes them on
-the turn's spans and its `studio.turn` log line.
+the turn's spans and its `studio.turn` log line. Every dfo-apis call the turn makes
+names the `x-dfo-caller` caller as the one it serves
+(`harness.studio.routes.claim.studio_caller`), so dfo-apis counts the call under that
+account's or visitor's allowance, and names the conversation as its caller.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 from common.mcp.refusal import RetryMode
+from common.service.caller import current_studio_address, current_visitor_token
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
-from starlette.types import Receive, Scope
+from starlette.types import Receive, Scope, Send
 
 from harness.settings import Settings
 from harness.studio.routes.cancel import build_cancel
 from harness.studio.routes.composition import build_composition
+from harness.studio.routes.erase import build_erase
 from harness.studio.routes.interrupt import build_interrupt
 from harness.studio.routes.reads import build_places, build_state
 from harness.studio.routes.resume import build_resume
 from harness.studio.routes.turn import build_turn
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import tool_error_response
+from harness.turn.conversation.store.convert import ConversionPendingError
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.requests import (
     MAX_CANCEL_REQUEST_BYTES,
     MAX_COMPOSITION_REQUEST_BYTES,
+    MAX_ERASE_REQUEST_BYTES,
     MAX_INTERRUPT_REQUEST_BYTES,
     MAX_RESUME_REQUEST_BYTES,
     MAX_TURN_REQUEST_BYTES,
@@ -115,7 +125,57 @@ class _BoundedRequest(Request):
         return self._body
 
 
-class _BoundedRoute(APIRoute):
+def conversion_pending_response(exc: ConversionPendingError) -> Response:
+    """The refusal of a request on a conversation its load could not convert to `/v2`
+    datasets (`ConversionPendingError`): 503 `transient_unavailable`, retried after a
+    delay, where a later load can convert it (`conversation_converting`), else
+    `capability_unavailable` and not retried (`conversation_unconvertible`)."""
+    if exc.retryable:
+        error = ToolError(
+            error=ErrorCode.TRANSIENT_UNAVAILABLE,
+            retry=RetryMode.RETRY_AFTER_DELAY,
+            constraint_id=exc.code,
+            detail="This conversation is being updated. Try again in a moment.",
+            retry_after_seconds=2,
+        )
+    else:
+        error = ToolError(
+            error=ErrorCode.CAPABILITY_UNAVAILABLE,
+            retry=RetryMode.DO_NOT_RETRY,
+            constraint_id=exc.code,
+            detail="This conversation cannot be opened. Start a new one.",
+        )
+    return tool_error_response(error, status_code=503)
+
+
+class _StudioRoute(APIRoute):
+    """A studio route, which answers a request on a conversation its load could not
+    convert to `/v2` datasets with `conversion_pending_response`, wherever the
+    handler loaded it."""
+
+    @override
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        token = current_visitor_token.set(None)
+        address = current_studio_address.set(None)
+        try:
+            await super().handle(scope, receive, send)
+        finally:
+            current_visitor_token.reset(token)
+            current_studio_address.reset(address)
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def converted(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except ConversionPendingError as exc:
+                return conversion_pending_response(exc)
+
+        return converted
+
+
+class _BoundedRoute(_StudioRoute):
     """A route whose body is read through `_BoundedRequest`, so a request past
     `max_body_bytes` is refused 413 `resource_exhausted` before FastAPI parses it."""
 
@@ -143,7 +203,7 @@ class _BoundedRoute(APIRoute):
 
 class _BoundedTurnRoute(_BoundedRoute):
     """The `/turn` route, bounded at `MAX_TURN_REQUEST_BYTES`. Each seed is
-    checked on its own (`harness.seeds.seeds_slot`) and refused in its own
+    checked on its own (`harness.graph.seeds.seeds_slot`) and refused in its own
     step; this bound is what keeps an oversized request from being parsed at
     all."""
 
@@ -177,8 +237,14 @@ class _BoundedCompositionRoute(_BoundedRoute):
     max_body_bytes = MAX_COMPOSITION_REQUEST_BYTES
 
 
+class _BoundedEraseRoute(_BoundedRoute):
+    """The `/erase` route, bounded at `MAX_ERASE_REQUEST_BYTES`."""
+
+    max_body_bytes = MAX_ERASE_REQUEST_BYTES
+
+
 def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRouter:
-    router = APIRouter(prefix="/api/studio")
+    router = APIRouter(prefix="/api/studio", route_class=_StudioRoute)
     turn = build_turn(studio, settings=settings)
     cancel = build_cancel(studio, settings=settings)
     interrupt = build_interrupt(studio, settings=settings)
@@ -200,6 +266,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
     )
     router.add_api_route(
         "/composition", composition, methods=["POST"], route_class_override=_BoundedCompositionRoute
+    )
+    router.add_api_route(
+        "/erase",
+        build_erase(studio, settings=settings),
+        methods=["POST"],
+        route_class_override=_BoundedEraseRoute,
     )
 
     return router

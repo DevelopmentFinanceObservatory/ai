@@ -29,7 +29,7 @@ from ...support.agents.planner_entry import run_minimal
 
 # A reading open on the donor side: what each donor gave Kenya, year by year.
 _TASK = "rank-donor-each-year-kenya"
-_SPEC = "spec_d8a6cf4"
+_SPEC = "spec_af1bf0f"
 _ODA = {"id": "oda", "op": "read"}
 _TOTAL = {"id": "total", "op": "aggregate", "of": "oda"}
 _YEARS = {"from": "2018", "to": "2022"}
@@ -284,7 +284,9 @@ def test_a_repair_reaches_the_model_whole_after_a_long_reason(
     refusal |= {"constraint": CompileIssueCode.ENTITY_REQUIRED.value}
 
     [found] = translation_problems(
-        refusal, ("part", "all", "share"), {"evidence_requirements": [*reads, share]}
+        refusal,
+        ("part", "all", "share"),
+        arguments={"evidence_requirements": [*reads, share]},
     )
 
     assert len(found["say"]) <= SAY_CHARS

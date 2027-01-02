@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from harness.agents.host.events import StepSettled
+from harness.graph.answer import presentable_steps
 from harness.graph.nodes.resume import run_resumer
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import ExecutorCode
@@ -68,7 +69,7 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.conversation.store.standing import ConversationStale
 from harness.turn.segment import SegmentLost
 from harness.turn.slots.frames import frame_id_for
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from pydantic import JsonValue
 
 from ...support.plan.requirement_builders import growth_of
@@ -645,6 +646,12 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = approved_plan()
+    assert plan.workflow is not None
+    # The retrieval is an answer of its own too.
+    terminal = [*plan.workflow.terminal_steps, "debt"]
+    plan = plan.model_copy(
+        update={"workflow": plan.workflow.model_copy(update={"terminal_steps": terminal})}
+    )
     submission = _submission(plan)
     elsewhere = _approval(
         plan, SourcePolicy(sources=(SPEC_POPULATION,)), expires_at=datetime.now(UTC) + HOUR
@@ -663,6 +670,8 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION
+    assert outcome.answers == {}
+    assert outcome.completed and presentable_steps(outcome) == ()
     assert _tools(surface) == ["get_data"]
     run = await ledger.get(outcome.run_id or "")
     assert run is not None and run.status is RunStatus.FAILED
@@ -844,17 +853,24 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
     real_schemas: list[ToolSchema],
 ) -> None:
     """A carried-on run returning a value and its growth registers the growth's frame
-    with `change_of` naming the value's, as `plan_done` registers it."""
-    plan = _value_and_growth_plan(decision, requirement, source, real_schemas)
+    with `change_of` naming the value's, as `plan_done` registers it, and says that its money
+    is in another unit than the last shown."""
+    nominal = {"stat_var": "DebtServicePaid", "shape": {"measurement_qualifier": "Nominal"}}
+
+    def in_current_dollars() -> SelectedSource:
+        return source(unit_ref="CurrencyUSD", identity=nominal)
+
+    plan = _value_and_growth_plan(decision, requirement, in_current_dollars, real_schemas)
     ledger = InMemoryRunLedger()
     assert plan.approved_revision is not None
     await ledger.store_plan(plan.approved_revision, plan.model_dump_json())
     surface = ScriptedSurface(
         schemas=real_schemas,
-        # Growth keeps its input's role column, which the plan expects of it.
+        # Growth keeps its input's role column, the `recipient` column on the destination
+        # axis the plan names.
         responses={
             "get_data": [ok(manifest())],
-            "growth": [ok({**RESULT_FRAME, "role_keys": ["destination"]})],
+            "growth": [ok({**RESULT_FRAME, "role_keys": ["recipient"]})],
         },
     )
     _, outcome = await execute_approved_plan(
@@ -878,8 +894,13 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
         label_refs=default_label_refs,
     )
     ctx = _Context()
-    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+    last = {"unit": {"currency": "EUR", "prices": "current"}}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
 
+    assert handed_back is not None
+    (run,) = _runs(handed_back.hand_back["text"])
+    assert "while the last ones shown were in current EUR" in run["totals"][0]
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     changes = {key: entry.get("change_of") for key, entry in frames.items()}
     value = frame_id_for({"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION})

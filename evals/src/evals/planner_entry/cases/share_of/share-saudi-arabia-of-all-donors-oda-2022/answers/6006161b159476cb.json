@@ -1,0 +1,390 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-dac1",
+          "oda-dataset-selection",
+          "oda-measures"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "options": [
+                    "measure_basis:oecd_headline"
+                  ]
+                },
+                "id": "measure_basis:oecd_headline",
+                "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_106286aafdb75e4426da792ca91ddd7d",
+                  "id": "spec_106286aafdb75e4426da792ca91ddd7d"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2015,
+              "gaps_known": true,
+              "kind": "exact",
+              "rows": 11,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 2015,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_0e4d736c8149698854b1a6bdab00edde",
+              "id": "spec_0e4d736c8149698854b1a6bdab00edde"
+            },
+            "departures": [
+              {
+                "about": "origin:",
+                "code": "entity_unavailable",
+                "detail": "You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
+                "edit": {
+                  "base": "spec_0e4d736c8149698854b1a6bdab00edde",
+                  "clear": [
+                    "roles.provider"
+                  ]
+                }
+              }
+            ],
+            "guides": [
+              "oda-dataset-selection",
+              "oda-measures",
+              "oda-dac1"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Grant equivalents",
+                "node": "grantEquivalent",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "official donors (DAC)",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "total_of": "DACOfficialDonors"
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC1AidType1010",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2015 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "provider",
+                "label": "private donors (DAC)",
+                "node": "DACPrivateDonors",
+                "origin": "asked",
+                "total_of": "DACPrivateDonors"
+              },
+              {
+                "kind": "provider",
+                "label": "Saudi Arabia",
+                "node": "country/SAU",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "grant equivalents",
+              "period": "2025",
+              "unit": "US Dollar",
+              "value": 3047561618.0
+            },
+            "question": "spec_0e4d736c8149698854b1a6bdab00edde",
+            "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "grantEquivalent",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Grant equivalents"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official donors (DAC), private donors (DAC), and Saudi Arabia"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "node": "DAC1AidType1010",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "2015 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDDAC1",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC1"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " You asked for official donors (DAC) and private donors (DAC). The data holds no values for them."
+              }
+            ]
+          }
+        ],
+        "question": "spec_0e4d736c8149698854b1a6bdab00edde",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
+      "spec_id": "spec_0e4d736c8149698854b1a6bdab00edde",
+      "status": "definite"
+    },
+    "text": "spec_0e4d736c8149698854b1a6bdab00edde: Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_d7a6e66d5e7dd32834d13314c43a23de\"}"
+}

@@ -18,9 +18,11 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from google.genai import types
+from harness.cards.units.price_decisions import Part
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes import execute as execute_module
+from harness.graph.nodes import resume as resume_module
 from harness.pipeline.execution import records
 from harness.pipeline.execution.completion import PUBLISH_ATTEMPTS
 from harness.pipeline.execution.ledger import (
@@ -40,7 +42,9 @@ from harness.turn.conversation.store.store import StudioStore
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.frames import frame_id_for
+from harness.turn.slots.units import PartMoney, ShownMoney
 from harness.turn.store import TurnStatus
+from harness.wire.units import UnitChoice
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted import ScriptedSurface
@@ -71,7 +75,12 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     its own, completes it and hands the agent its frames and the notes read
     from the plan stored with the ledger."""
     total = "The figures are the sum of 3 indicators."
-    monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [total])
+    monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [total])
+    unit = UnitChoice.model_validate({"currency": "USD", "prices": "constant", "base_year": 2022})
+    money = PartMoney(Part("part:debt", "spec_debt", None), ShownMoney(unit=unit))
+    monkeypatch.setattr(resume_module, "plan_money", lambda *a: [money])
+    shares = "The share is calculated in current prices."
+    monkeypatch.setattr(resume_module, "share_prices", lambda *a: (shares,))
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     publisher = FlakyPublisher()
@@ -113,7 +122,10 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     (resumed,) = runs["runs"]
     assert (resumed["run_id"], resumed["status"]) == (body["run"]["run_id"], "completed")
     assert [frame["frame"] for frame in resumed["frames"]]
-    assert resumed["totals"] == [total]
+    assert resumed["totals"] == [shares, total]
+    # Its figures are shown now, so the default its plan read them in lasts.
+    kept = store.current(PRINCIPAL, CONVERSATION).turns[-1]["price_decisions"]
+    assert kept["part:debt"]["source"] == "default"
     # Publishing what the run computed calls no step, so no step's line opens.
     assert _closed_plan_steps(carried) == []
     token = current_conversation_key.set((PRINCIPAL, CONVERSATION))

@@ -33,7 +33,7 @@ from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     PricesAnswers,
     PricesChoice,
-    measure_key,
+    answer_measure_key,
     prices_slot,
     save_absorbed_rows,
 )
@@ -42,6 +42,7 @@ from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.referral import clear_referral
 from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.search.alternatives import answered_part
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -58,8 +59,6 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.searches import counts_chosen
 from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
 # The session-state slot holding how many records of the turn's transcript
@@ -175,7 +174,7 @@ def prices_chosen(call: PlannerCall) -> dict[str, PricesChoice]:
     nearest preceding call sharing its `id`, as `elected_spec_ids` pairs
     them. A choice stands until the user answers the same question again,
     a question pricing the same part or another window of its measure
-    (`harness.pipeline.prices.measure_key`): a pick of other prices
+    (`harness.pipeline.prices.answer_measure_key`): a pick of other prices
     replaces it, and any other answer, a skip aside, releases it, so one
     measure holds one choice however many asks priced it.
 
@@ -219,11 +218,11 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     question that marks a choice `asked` sets nothing
     (`harness.pipeline.prices.plan_held_choices`)."""
     earlier = earlier_blocks()
-    measures = {
-        spec_id: measure_key(block)
-        for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items()
-        if (block := source.spec_block(spec_id, earlier)) is not None
-    }
+    measures: dict[str, str | None] = {}
+    for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items():
+        part = source.answer or answered_part(source.spec_block(spec_id, earlier))
+        if part is not None:
+            measures[spec_id] = answer_measure_key(part, source.definition)
     reads = unit_reads(call.state)
     served = units_served(call.state)
     since = plan_read(call.state)
@@ -413,25 +412,6 @@ def _priced_answers(
             elif prices is not None:
                 for priced in (part, *reads.get(part, ())):
                     choose(priced, PricesChoice(prices))
-    for question_id, candidates in _question_candidates(args).items():
-        marked = [c for c in candidates or () if isinstance(c, dict) and c.get("part")]
-        answer = answers.get(question_id)
-        if not marked or not isinstance(answer, dict) or not _said(answer):
-            continue
-        part = str(marked[0]["part"])
-        picked = next(
-            (
-                choice
-                for candidate in marked
-                if answer.get("kind") == "option"
-                and candidate.get("spec_id") == answer.get("spec_id")
-                and (choice := PricesChoice.of_candidate(candidate)) is not None
-            ),
-            None,
-        )
-        _release_measure(chosen, part, measures)
-        if picked is not None:
-            choose(part, picked)
 
 
 def _unit_questions(args: dict[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -509,11 +489,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     hasn't arrived -- contributes nothing: its candidates were offered, not
     elected.
 
-    One response's picks elect the counts they choose, read against the
-    turn's search blocks (`harness.turn.slots.searches.counts_chosen`): a pick
-    of other prices alone chooses no count, and a count picked with other
-    prices elects the listed reading measuring both, the one the `ask`
-    node tells the agent to fetch.
+    One response's picks elect the counts they choose: each reading picked.
 
     The steps walk the turn's transcript once, in order, and pair each
     answer with the call whose offer was seen most recently at that point (the
@@ -525,10 +501,9 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
-    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     elected: set[str] = set()
     for args, result in _answered_calls(call):
-        elected |= counts_chosen(_picks(result, _offered_candidates(args)), specs)
+        elected.update(_picks(result, _offered_candidates(args)))
     return frozenset(elected)
 
 
@@ -609,6 +584,41 @@ def answered_since_referral(call: PlannerCall) -> bool:
     return answers_since_referral(call).answered
 
 
+def steps_since_released(steps: Iterable[Step]) -> list[Step]:
+    """`steps` after the last one that releases the user's earlier picks to the planner: a
+    message they typed (a `message` step) or an amendment of the approval card
+    (`_is_amendment`)."""
+    kept: list[Step] = []
+    for step in steps:
+        if step.kind == "message" or (step.kind == "answer" and _is_amendment(step.body)):
+            kept.clear()
+        else:
+            kept.append(step)
+    return kept
+
+
+def standing_picks(call: PlannerCall) -> dict[str, frozenset[str]]:
+    """The spec_ids the user picked and has not taken back, in the order the answers came
+    in, each with every id the question it answers offered, itself included.
+
+    An answered ask, picked or in the user's own words, replaces every earlier pick among
+    the ids it offered, so the latest answer about a reading stands and a free-text answer
+    releases it to the planner. `steps_since_released` says what releases them all. Each
+    answer pairs with the ask it answers as `elected_spec_ids` pairs them, and an id the ask
+    did not offer is not picked."""
+    standing: dict[str, frozenset[str]] = {}
+    for step in steps_since_released(call.steps()):
+        if step.kind != "answer" or step.args is None or not _is_answer(step.body):
+            continue
+        asked = _offered_candidates(step.args)
+        offered = {spec_id for ids in asked.values() for spec_id in ids}
+        picks = _picks(step.body.get("result"), asked)
+        standing = {pick: among for pick, among in standing.items() if pick not in offered}
+        for pick in picks:
+            standing[pick] = next(ids for ids in asked.values() if pick in ids)
+    return standing
+
+
 def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
     """Whether the user has answered an ask the planner raised after seeing the
     translator's referral, the spec_ids they picked answering those asks, and the
@@ -642,29 +652,19 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
     one the tool refused, never reached the user, so it offered nothing. A
     pending ask has no response and stays unanswered.
 
-    `picked_ever` holds the user's standing picks since the first referral,
-    which a later translation does not clear. An answered ask, picked or in
-    the user's own words, replaces every earlier pick among the ids it
-    offered, so the latest answer about a reading stands and a free-text
-    answer releases it to the planner. A message the user typed
-    (a `message` step) or an amendment of the approval card (`_is_amendment`)
-    releases them all.
+    `picked_ever` holds the user's standing picks (`standing_picks`), which a
+    later translation does not clear.
     """
     answered = False
     referral: tuple[object, object] | None = None
     asks: dict[str, dict[str, frozenset[str]]] = {}
     replied: set[str] = set()
     picked: list[str] = []
-    picked_ever: list[str] = []
     for step in call.steps():
-        if step.kind == "message":
-            picked_ever.clear()
-        elif step.kind == "call":
+        if step.kind == "call":
             if referral is not None:
                 asks[str(step.call_id)] = _offered_candidates(step.args or {})
         elif step.kind == "answer":
-            if _is_amendment(step.body):
-                picked_ever.clear()
             call_id = step.call_id
             if call_id is None or call_id not in asks:
                 continue
@@ -675,11 +675,7 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
                 continue
             answered = True
             replied.add(call_id)
-            offered = {spec_id for ids in asks[call_id].values() for spec_id in ids}
-            picks = _picks(step.body.get("result"), asks[call_id])
-            picked.extend(picks)
-            picked_ever = [pick for pick in picked_ever if pick not in offered]
-            picked_ever.extend(picks)
+            picked.extend(_picks(step.body.get("result"), asks[call_id]))
         elif "translation" in step.body:
             translation = step.body["translation"]
             referral = (
@@ -702,7 +698,7 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
         answered=answered,
         picked=tuple(picked),
         unanswered=unanswered,
-        picked_ever=tuple(picked_ever),
+        picked_ever=standing_picks(call),
     )
 
 
@@ -807,6 +803,10 @@ class CallSession:
     def switched_units(self) -> Mapping[str, Unit]:
         """None: a planner call revises no unit row a switch moved."""
         return {}
+
+    def revised_in_code(self) -> bool:
+        """No: the planner answers a refusal of its call."""
+        return False
 
     def decision_pick(self) -> DecisionPick | None:
         """The pick on the plan card the call's planner entry holds

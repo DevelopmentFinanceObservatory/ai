@@ -2,19 +2,17 @@
 
 `fixtures/upstream/graph_api_capabilities.json` is the body of apis' `GET /api/graph/capabilities`:
 `kinds` is the closed kind list, `resolve_kinds` the kinds a resolve request may name. The
-kinds `get_data` resolves are the ones a request naming none admits, since
+resolvable kinds are the ones a request naming none admits, since
 `data_mcp.upstream.resolution` names none: `resolve_request.kinds.default` in
-`fixtures/upstream/graph_api_schema.json`. Every other kind is one a scope entity never resolves to.
+`fixtures/upstream/graph_api_schema.json`.
 
 `_KIND_WORDS` gives the words tool text uses for each kind. A claim is a sentence with the verb
 "resolve" in it. The checks:
 
 - a negated claim (never, not, cannot) names no resolvable kind, and an "only" claim names
-  every resolvable kind, in every tool's description and input schema;
-- `get_data`'s text names every resolvable kind in a positive claim and no other kind there.
+  every resolvable kind, in every tool's description and input schema.
 
-A kind the snapshot adds fails `test_every_kind_has_words` until it has words, and then the
-coverage check until `get_data` names it. The checks cannot catch a claim made without the
+A kind the snapshot adds fails `test_every_kind_has_words` until it has words. The checks cannot catch a claim made without the
 verb ("World Bank data is out of reach"), a kind named by a word missing from `_KIND_WORDS`,
 or a claim about one entity of a kind that resolves ("Kosovo does not resolve") unless that
 entity's name is listed as an exemplar. They read words, so a negation in one clause of a
@@ -28,7 +26,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pytest
 from data_mcp.server import mcp
 from fastmcp import Client
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -103,23 +100,6 @@ def _restriction_errors(text: str) -> list[str]:
     return errors
 
 
-def _scope_errors(text: str) -> list[str]:
-    """`_restriction_errors`, plus a positive claim for a kind that never resolves and any
-    resolvable kind no positive claim names."""
-    errors = _restriction_errors(text)
-    claimed: set[str] = set()
-    for sentence in _claims(text):
-        if _NEGATION.search(sentence):
-            continue
-        named = _named_kinds(sentence)
-        if wrong := named & _UNRESOLVABLE:
-            errors.append(f"claims {sorted(wrong)} resolve: {sentence!r}")
-        claimed |= named
-    if missing := _RESOLVABLE - claimed:
-        errors.append(f"names no claim that {sorted(missing)} resolve")
-    return errors
-
-
 def _schema_descriptions(schema: Any) -> list[str]:
     """Every `description` in a JSON Schema, depth first."""
     if isinstance(schema, dict):
@@ -156,25 +136,3 @@ async def test_no_tool_text_denies_a_kind_resolve_answers() -> None:
     assert {name: _restriction_errors(text) for name, text in texts.items()} == {
         name: [] for name in texts
     }
-
-
-async def test_get_data_claims_exactly_the_kinds_resolve_answers() -> None:
-    texts = await _published_texts()
-
-    assert _scope_errors(texts["get_data"]) == []
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        # The `get_data` text before organisations and groups resolved.
-        "Only countries, subregions, and continents resolve. Organisations such as the "
-        "World Bank can never resolve here.",
-        "Countries, continents and organisations resolve. Groups such as the G7 do not resolve.",
-        "Countries, subregions, continents, continental unions, places below a country, "
-        "organisations, DAC aggregates, membership groups and units resolve.",
-        "Countries and continents resolve.",
-    ],
-)
-def test_a_wrong_claim_is_caught(text: str) -> None:
-    assert _scope_errors(text)

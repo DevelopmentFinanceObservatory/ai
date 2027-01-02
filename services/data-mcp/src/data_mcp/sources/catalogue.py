@@ -77,7 +77,7 @@ def render_documentation(
 ) -> tuple[str, dict[str, Any]]:
     """One dataset's documentation as a digest, and its small answer; `today`
     decides whether the next release is overdue."""
-    details, licence, scope = doc.details, doc.license, doc.scope_and_units
+    details, licence, scope = doc.details, doc.licence, doc.scope_and_units
     title = details.name_of_source or ref
     lines = [f"# {title} [{ref}]"]
     who = facts(

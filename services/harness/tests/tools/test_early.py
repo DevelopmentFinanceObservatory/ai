@@ -6,13 +6,19 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import harness.pipeline.surface.tool_surface as surface_module
 import pytest
+from common.service.caller import (
+    conversation_caller,
+    set_supplied_caller,
+    set_supplied_end_caller,
+)
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.agents.models.gemini_agent import RecordingState
@@ -20,7 +26,6 @@ from harness.agents.models.gemini_model import gemini_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.run import Opening, run_orchestrator
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.stated_scope import TextReading
 from harness.pipeline.surface.context import current_conversation_id, current_user_message
 from harness.pipeline.surface.tool_surface import (
@@ -44,6 +49,7 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.tools.early import EarlyFetch
 from testkit.clock import until
+from testkit.harness.data_mcp_definitions import StubDataset
 from testkit.harness.scripted_genai import (
     Reply,
     Request,
@@ -53,50 +59,48 @@ from testkit.harness.scripted_genai import (
     text_part,
 )
 
+from ..studio.clients.test_executor import _timing_for_writes
 from ..support.agents.pai_runs import DIGESTS, TODAY
-from ..support.tools.orchestrator_tools import _US_TOTAL, VIEW, _resolver, _UnitSearch
+from ..support.pipeline.version_results import version_facts, version_result
+from ..support.tools.orchestrator_tools import (
+    _US_TOTAL_ID,
+    US_BILATERAL_DEFINITION,
+    US_BILATERAL_ID,
+    US_BILATERAL_SENTENCE,
+    US_TOTAL_DEFINITION,
+    VIEW,
+    _answering,
+    _UnitSearch,
+    oda_dataset,
+    over_window,
+    search_answer,
+)
 
 _CONVERSATION = "principal/conversation"
-_FRANCE = {"entities": {"provider": ["France"]}}
+_FRANCE = {"set": {"roles": {"provider": ["country/FRA"]}}}
 _SEARCH = {"variable": "US total ODA"}
+
+
+def _in_2020(definition: Mapping[str, Any]) -> StubDataset:
+    """The dataset of `definition` over 2020 alone."""
+    dataset_id, over = over_window(definition, (2020, 2020))
+    return oda_dataset(dataset_id, over, years=(2020, 2020))
+
 
 # A total over several years with its prices open, which `fetch` reads through a series
 # in constant prices, and the same total in one year, which it reads as searched.
-_SERIES_PART = _US_TOTAL
-_PLAIN_PART = copy.deepcopy(_US_TOTAL)
-_PLAIN_PART["definition"]["identity"]["requested_window"] = {
-    "kind": "range",
-    "start_year": 2020,
-    "end_year": 2020,
-}
-_SPEC = _US_TOTAL["spec_id"]
-
-
-def _envelope(*blocks: Mapping[str, Any]) -> dict[str, Any]:
-    """A search's answer with one definite part for each of `blocks`."""
-    parts = [
-        {"status": "definite", "variable_text": "US total ODA", "spec": block} for block in blocks
-    ]
-    return resolver_digest({"status": "resolved", "parts": parts})
-
-
-def _unsettled(status: str) -> dict[str, Any]:
-    """A search's answer with one part of `status` that names a spec_id all the same."""
-    digest = _envelope(_US_TOTAL)
-    digest["part_digests"][0]["status"] = status
-    return digest
-
-
-def _two_parts() -> dict[str, Any]:
-    other = copy.deepcopy(_US_TOTAL)
-    other["spec_id"] = other["definition"]["spec_id"] = "spec_" + "2" * 32
-    return _envelope(_US_TOTAL, other)
+_SERIES = oda_dataset(_US_TOTAL_ID, US_TOTAL_DEFINITION)
+_PLAIN = _in_2020(US_TOTAL_DEFINITION)
+# Another flow, over several years and in one.
+_OTHER = oda_dataset(US_BILATERAL_ID, US_BILATERAL_DEFINITION, sentence=US_BILATERAL_SENTENCE)
+_OTHER_PLAIN = _in_2020(US_BILATERAL_DEFINITION)
 
 
 class _Data:
     """A child server answering `get_data` and `describe_frame`, holding each `get_data`
-    until `answer` is set. `fault` says how a `get_data` ends: an early one `declined` or
-    `raises`, and any one `refused`. `calls` holds each call, and whether it was early."""
+    until `answer` is set. `fault` says how a `get_data` ends: an early one `unavailable`,
+    `malformed` (no version result) or `raises`, and any one `refused`. `calls` holds each
+    call, and whether it was early."""
 
     def __init__(self, fault: str | None) -> None:
         self.fault = fault
@@ -109,27 +113,24 @@ class _Data:
     def count(self, tool: str, *, early: bool) -> int:
         return self.calls.count((tool, early))
 
-    async def get_data(
-        self, spec_id: str, scope: dict[str, Any] | None = None, stat_vars: str | None = None
-    ) -> ToolResult:
+    async def get_data(self, spec_id: str) -> ToolResult:
         early = early_call.get()
         self.calls.append(("get_data", early))
         await self.answer.wait()
         if early and self.fault == "raises":
             raise RuntimeError("the child failed")
-        if early and self.fault == "declined":
-            return _refusal("service_unavailable", {"constraint_id": "mint_background_declined"})
+        if early and self.fault == "unavailable":
+            return _refusal("service_unavailable", {})
+        if early and self.fault == "malformed":
+            return ToolResult(content="fetched", structured_content={"version": {}})
         if self.fault == "refused":
             return _refusal("over_ceiling", {"detail": "too many rows"})
-        version = json.dumps([scope, stat_vars], sort_keys=True)
+        version = "cv_" + hashlib.sha256(spec_id.encode()).hexdigest()[:32]
         return ToolResult(
             content="fetched",
-            structured_content={
-                "definition": {"spec_id": spec_id},
-                "content_version": version,
-                "frame_ref": {"spec_id": spec_id, "content_version": version},
-                "coverage": {"rows": 3},
-            },
+            structured_content=version_result(
+                version_facts(dataset=spec_id, version=version, rows=3)
+            ),
         )
 
     async def describe_frame(self, frame_ref: dict[str, Any]) -> ToolResult:
@@ -174,15 +175,15 @@ class _Definitions(_UnitSearch):
 
 
 class _Turn:
-    """One segment's tools after a search answered `digest`, with early loads on when
-    `early`, over a child server of its own."""
+    """One segment's tools over a search that answers with a part of `status` for each of
+    `datasets`, with early loads on when `early`, over a child server of its own."""
 
     def __init__(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        digest: dict[str, Any],
-        *,
+        *datasets: StubDataset,
         early: bool,
+        status: str = "definite",
         fault: str | None = None,
         start: Callable[..., None] = start_early_load,
     ) -> None:
@@ -201,7 +202,16 @@ class _Turn:
         current_spec_uses.set(lambda use, spec_id: self.uses.append((use, spec_id)))
         self.provenance = ProvenanceStore()
         executor = McpExecutor(settings=Settings(), provenance=self.provenance)
-        definitions = _Definitions(fault)
+        definitions = self.definitions = _Definitions(fault)
+        self.spec_id, *_ = ids = [definitions.hold(dataset) for dataset in datasets]
+        answering = _answering(search_answer(definitions, *ids))
+
+        async def resolve(**kwargs: Any) -> dict[str, Any]:
+            digest = await answering(**kwargs)
+            for part in digest["part_digests"]:
+                part["status"] = status
+            return digest
+
         # Whether each read of the turn's words was an early fetch's.
         self.word_reads: list[bool] = []
         # The model's own `get_data` calls made while every answer was held back.
@@ -223,7 +233,7 @@ class _Turn:
             return [TextReading() for _ in texts]
 
         self.tools = build_orchestrator_tools(
-            resolver=_resolver(digest),
+            resolver=resolve,
             executor=executor,
             definition_surface=EarlyLoadSurface(bare=definitions, early=False),
             stated_scope=read_words,
@@ -237,11 +247,12 @@ class _Turn:
         )
         self.by_name = {tool.__name__: tool for tool in self.tools}
         self.state: dict[str, Any] = {"surface": "studio"}
+        self.parts = len(datasets)
         self.view = RecordingState(self.state)
         self.call = OrchestratorCall(state=self.view, turn_id="turn-1")
 
-    async def search(self, parts: int = 1) -> dict[str, Any]:
-        return await self.by_name["search"](self.call, [_SEARCH] * parts)
+    async def search(self) -> dict[str, Any]:
+        return await self.by_name["search"](self.call, [_SEARCH] * self.parts)
 
     def kept(self) -> dict[str, Any]:
         """What the turn holds: its state, the keys written in order, the lineage of each
@@ -264,18 +275,24 @@ def _without_times(value: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _segment() -> Iterator[None]:
-    tokens = [
-        (current_conversation_id, current_conversation_id.set(_CONVERSATION)),
-        (current_user_message, current_user_message.set("US aid since 2010")),
-        (current_early_loads, current_early_loads.set(None)),
-        (current_spec_uses, current_spec_uses.set(None)),
-    ]
-    yield
-    if (loads := current_early_loads.get()) is not None:
-        loads.close()
-    for variable, token in tokens:
-        variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
+async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    set_supplied_caller(conversation_caller(_CONVERSATION))
+    set_supplied_end_caller("user:" + "a" * 32)
+    # A successful description certifies the exact version the child returned.
+    async with _timing_for_writes(monkeypatch):
+        tokens = [
+            (current_conversation_id, current_conversation_id.set(_CONVERSATION)),
+            (current_user_message, current_user_message.set("US aid since 2010")),
+            (current_early_loads, current_early_loads.set(None)),
+            (current_spec_uses, current_spec_uses.set(None)),
+        ]
+        try:
+            yield
+        finally:
+            if (loads := current_early_loads.get()) is not None:
+                loads.close()
+            for variable, token in tokens:
+                variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
 
 
 async def _searched_and_fetched(
@@ -283,14 +300,13 @@ async def _searched_and_fetched(
     *,
     loaded: Callable[[], bool] | None = None,
     answered: bool = False,
-    scope: dict[str, Any] | None = None,
-    parts: int = 1,
+    edit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The turn's search and the model's `fetch` after it: the text the model reads, and
     what the turn keeps. The `fetch` starts once `loaded` holds, which tells how far the
     early load is by then. Each `get_data` is answered from before the `fetch` when
     `answered`, and else once the model's own is made or waits on the early one."""
-    found = await turn.search(parts)
+    found = await turn.search()
     searched = copy.deepcopy(turn.kept())
     if answered:
         turn.data.answer.set()
@@ -298,7 +314,7 @@ async def _searched_and_fetched(
         await until(loaded, timeout=2.0)
     assert turn.kept() == searched
     assert all(mint == "background" for _, _, mint in turn.marks)
-    fetching = asyncio.create_task(turn.by_name["fetch"](_SPEC, turn.call, scope=scope))
+    fetching = asyncio.create_task(turn.by_name["fetch"](turn.spec_id, turn.call, edit=edit))
     await until(
         lambda: (
             fetching.done() or turn.waits_on_early or turn.data.count("get_data", early=False) > 0
@@ -312,25 +328,26 @@ async def _searched_and_fetched(
 
 
 @pytest.mark.parametrize("finished", [True, False], ids=["finished", "running"])
-@pytest.mark.parametrize("block", [_PLAIN_PART, _SERIES_PART], ids=["plain", "price-series"])
+@pytest.mark.parametrize("dataset", [_PLAIN, _SERIES], ids=["plain", "price-series"])
 @pytest.mark.parametrize(
-    ("fault", "scope"),
+    ("fault", "edit"),
     [
         (None, None),
         (None, _FRANCE),
-        ("declined", None),
+        ("unavailable", None),
+        ("malformed", None),
         ("raises", None),
         ("refused", None),
         ("unresolved", None),
     ],
-    ids=["matched", "unmatched", "declined", "raised", "refused", "unresolved"],
+    ids=["matched", "unmatched", "unavailable", "malformed", "raised", "refused", "unresolved"],
 )
 async def test_a_turn_reads_keeps_and_calls_the_same_with_an_early_load(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    block: dict[str, Any],
+    dataset: StubDataset,
     fault: str | None,
-    scope: dict[str, Any] | None,
+    edit: dict[str, Any] | None,
     finished: bool,
 ) -> None:
     """The model reads the same bytes and the turn keeps the same state, lineage and used
@@ -341,50 +358,53 @@ async def test_a_turn_reads_keeps_and_calls_the_same_with_an_early_load(
     def ended() -> bool:
         return any(line.startswith("early load: spec_id=") for line in caplog.messages)
 
-    before = _Turn(monkeypatch, _envelope(block), early=False, fault=fault)
-    today = await _searched_and_fetched(before, scope=scope)
-    after = _Turn(monkeypatch, _envelope(block), early=True, fault=fault)
+    before = _Turn(monkeypatch, dataset, early=False, fault=fault)
+    today = await _searched_and_fetched(before, edit=edit)
+    after = _Turn(monkeypatch, dataset, early=True, fault=fault)
 
     def running() -> bool:
         # An early fetch whose definition is refused ends with no `get_data`.
         return after.data.count("get_data", early=True) > 0 or ended()
 
     loaded = await _searched_and_fetched(
-        after, loaded=ended if finished else running, answered=finished, scope=scope
+        after, loaded=ended if finished else running, answered=finished, edit=edit
     )
 
     assert loaded == today
-    resolves = block is _SERIES_PART
-    used = (scope is None and fault is None) or (fault == "unresolved" and not resolves)
+    resolves = dataset is _SERIES
+    used = (edit is None and fault is None) or (fault == "unresolved" and not resolves)
     assert after.data.count("get_data", early=True) == (fault != "unresolved" or not resolves)
     for tool in ("get_data", "describe_frame"):
         own = before.data.count(tool, early=False)
         assert after.data.count(tool, early=False) == (0 if used else own)
     assert not any(after.word_reads)
-    if scope is not None:
+    if edit is not None:
         # It waits on nothing the early fetch is still deciding.
         assert after.asked_at_once == 1
     # Usage counts the model's own calls, an answer it took among them.
     assert [mark for mark in after.marks if mark[2] is None] == before.marks
 
 
-@pytest.mark.parametrize("block", [_PLAIN_PART, _SERIES_PART], ids=["plain", "price-series"])
+@pytest.mark.parametrize(
+    ("dataset", "other"),
+    [(_PLAIN, _OTHER_PLAIN), (_SERIES, _OTHER)],
+    ids=["plain", "price-series"],
+)
 async def test_an_early_fetch_changes_nothing_in_the_turns_state(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, block: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    dataset: StubDataset,
+    other: StubDataset,
 ) -> None:
     """The turn already holds another fetch, so each nested value an early fetch could
     write into in place is there. The early fetch runs to its end and registers a frame
     of its own in the copy."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
-    earlier = _Turn(monkeypatch, _envelope(block), early=False)
-    await _searched_and_fetched(earlier, scope=_FRANCE)
+    earlier = _Turn(monkeypatch, dataset, early=False)
+    await _searched_and_fetched(earlier, edit=_FRANCE)
     held = json.loads(json.dumps(earlier.state))
     runs: list[Callable[[], Awaitable[Any]]] = []
-    other = copy.deepcopy(block)
-    other["spec_id"] = other["definition"]["spec_id"] = "spec_" + "2" * 32
-    turn = _Turn(
-        monkeypatch, _envelope(other), early=True, start=lambda _spec_id, run: runs.append(run)
-    )
+    turn = _Turn(monkeypatch, other, early=True, start=lambda _spec_id, run: runs.append(run))
     turn.state.update(held)
     turn.data.answer.set()
     await turn.search()
@@ -395,7 +415,7 @@ async def test_an_early_fetch_changes_nothing_in_the_turns_state(
         ended.append(await runs[0]())
         return ended[0]
 
-    start_early_load(other["spec_id"], run)
+    start_early_load(other.id, run)
     await until(lambda: bool(ended), timeout=2.0)
 
     assert ended[0]["frames"]
@@ -406,11 +426,22 @@ async def test_an_early_fetch_changes_nothing_in_the_turns_state(
 async def test_a_turn_with_two_settled_parts_is_the_same_and_loads_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    before = _Turn(monkeypatch, _two_parts(), early=False)
-    today = await _searched_and_fetched(before, parts=2)
-    after = _Turn(monkeypatch, _two_parts(), early=True)
+    before = _Turn(monkeypatch, _SERIES, _OTHER, early=False)
+    today = await _searched_and_fetched(before)
+    after = _Turn(monkeypatch, _SERIES, _OTHER, early=True)
 
-    assert await _searched_and_fetched(after, parts=2) == today
+    assert await _searched_and_fetched(after) == today
+    assert after.data.calls == before.data.calls
+
+
+async def test_a_guests_search_loads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A build of the guest's goes to what the model asks for."""
+    set_supplied_end_caller("ip:" + "a" * 32)
+    before = _Turn(monkeypatch, _PLAIN, early=False)
+    today = await _searched_and_fetched(before)
+    after = _Turn(monkeypatch, _PLAIN, early=True)
+
+    assert await _searched_and_fetched(after) == today
     assert after.data.calls == before.data.calls
 
 
@@ -418,8 +449,8 @@ async def test_a_fetch_that_passes_the_early_one_makes_its_own_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The early fetch has yet to reach `get_data` when the model's does. Both calls go
-    out, and data-mcp joins them into one mint."""
-    before = _Turn(monkeypatch, _envelope(_PLAIN_PART), early=False)
+    out."""
+    before = _Turn(monkeypatch, _PLAIN, early=False)
     today = await _searched_and_fetched(before)
     reached = asyncio.Event()
 
@@ -430,7 +461,7 @@ async def test_a_fetch_that_passes_the_early_one_makes_its_own_call(
 
         start_early_load(spec_id, late)
 
-    after = _Turn(monkeypatch, _envelope(_PLAIN_PART), early=True, start=start_late)
+    after = _Turn(monkeypatch, _PLAIN, early=True, start=start_late)
     fetching = asyncio.create_task(_searched_and_fetched(after))
     await until(lambda: after.data.count("get_data", early=False) == 1, timeout=2.0)
     reached.set()
@@ -452,7 +483,7 @@ async def test_the_orchestrators_run_takes_the_early_answers(
         async def fetch_once_loaded(_request: Request) -> Reply:
             if early:
                 await until(lambda: turn.data.count("describe_frame", early=True) == 1, timeout=2.0)
-            return reply(call_part("fetch", {"spec_id": _SPEC}))
+            return reply(call_part("fetch", {"spec_id": turn.spec_id}))
 
         scripted = ScriptedGenai(
             [
@@ -477,8 +508,8 @@ async def test_the_orchestrators_run_takes_the_early_answers(
             pass
         return [str(request.content_list) for request in scripted.requests]
 
-    today = await requests(_Turn(monkeypatch, _envelope(_SERIES_PART), early=False), early=False)
-    loaded = _Turn(monkeypatch, _envelope(_SERIES_PART), early=True)
+    today = await requests(_Turn(monkeypatch, _SERIES, early=False), early=False)
+    loaded = _Turn(monkeypatch, _SERIES, early=True)
 
     assert await requests(loaded, early=True) == today
     assert len(today) == 3
@@ -486,23 +517,27 @@ async def test_the_orchestrators_run_takes_the_early_answers(
 
 
 @pytest.mark.parametrize(
-    ("digest", "starts"),
+    ("datasets", "status", "starts"),
     [
-        (_envelope(_US_TOTAL), [_SPEC]),
-        (_unsettled("candidates"), []),
-        (_unsettled("no_data"), []),
-        (_two_parts(), []),
+        ([_SERIES], "definite", [_SERIES.id]),
+        ([_SERIES], "candidates", []),
+        ([_SERIES], "no_data", []),
+        ([_SERIES, _OTHER], "definite", []),
     ],
     ids=["definite", "candidates", "no_data", "two-parts"],
 )
 async def test_one_definite_part_alone_starts_a_load(
-    monkeypatch: pytest.MonkeyPatch, digest: dict[str, Any], starts: list[str]
+    monkeypatch: pytest.MonkeyPatch, datasets: list[StubDataset], status: str, starts: list[str]
 ) -> None:
     started: list[str] = []
     turn = _Turn(
-        monkeypatch, digest, early=True, start=lambda spec_id, _run: started.append(spec_id)
+        monkeypatch,
+        *datasets,
+        early=True,
+        status=status,
+        start=lambda spec_id, _run: started.append(spec_id),
     )
-    await turn.search(len(digest["part_digests"]))
+    await turn.search()
 
     assert started == starts
 
@@ -514,18 +549,17 @@ async def test_a_search_settling_data_the_turn_fetched_starts_no_load(
     """The fetch was made in an earlier segment of the turn, whose state is stored as
     JSON and whose holder is gone, and served the part through a price series. Neither
     the part nor that series is loaded again, and another dataset is."""
-    earlier = _Turn(monkeypatch, _envelope(_SERIES_PART), early=False)
+    earlier = _Turn(monkeypatch, _SERIES, early=False)
     await _searched_and_fetched(earlier)
     (frame,) = earlier.state["orchestrator:frames"].values()
     series = frame["fetch_args"]["spec_id"]
-    assert series != _SPEC
-    spec_id = {"part": _SPEC, "series": series, "another": "spec_" + "2" * 32}[settles]
-    block = copy.deepcopy(_US_TOTAL)
-    block["spec_id"] = block["definition"]["spec_id"] = spec_id
+    assert series != earlier.spec_id
+    served = earlier.definitions.search.datasets[series]
+    settled = {"part": _SERIES, "series": served, "another": _OTHER}[settles]
     started: list[str] = []
     later = _Turn(
         monkeypatch,
-        _envelope(block),
+        settled,
         early=True,
         start=lambda spec_id, _run: started.append(spec_id),
     )
@@ -533,8 +567,8 @@ async def test_a_search_settling_data_the_turn_fetched_starts_no_load(
 
     found = await later.search()
 
-    assert found["parts"][0]["spec_id"] == spec_id
-    assert started == ([spec_id] if settles == "another" else [])
+    assert found["parts"][0]["spec_id"] == settled.id
+    assert started == ([settled.id] if settles == "another" else [])
 
 
 async def test_a_fault_while_starting_leaves_the_search_as_it_is(
@@ -543,8 +577,8 @@ async def test_a_fault_while_starting_leaves_the_search_as_it_is(
     def failing(_spec_id: str, _run: Any) -> None:
         raise RuntimeError("the user's question")
 
-    today = await _Turn(monkeypatch, _envelope(_US_TOTAL), early=False).search()
-    turn = _Turn(monkeypatch, _envelope(_US_TOTAL), early=True, start=failing)
+    today = await _Turn(monkeypatch, _SERIES, early=False).search()
+    turn = _Turn(monkeypatch, _SERIES, early=True, start=failing)
 
     assert await turn.search() == today
     (line,) = [r for r in caplog.records if r.name == "harness.tools.early"]

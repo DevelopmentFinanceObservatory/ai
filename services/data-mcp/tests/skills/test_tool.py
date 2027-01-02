@@ -3,50 +3,45 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
-import httpx2
 import pytest
-from common.apis.auth import ApisAuthError
 from common.service.supplied_call import HARNESS_MCP_CLIENT, supplying_call
 from data_mcp.server import mcp
 from data_mcp.skills import client as skills_client
 from data_mcp.skills import read_log as skill_read_log
 from data_mcp.skills.client import PAGE_CHARS
-from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.skills_fixtures import (
+from ..support.skill_bundle import (
     REFERENCES,
     SKILL_ID,
     SKILL_MD,
-    call_tool,
+    ServeSkills,
     digest_of,
+    get_skill,
     refusal_of,
-    refusing,
-    serving_skill,
-    skill_body,
+    skill_files,
 )
-from ..support.upstream_client import SyncHandler, _problem_body, text_of
+from ..support.upstream_client import text_of
+
+pytestmark = pytest.mark.usefixtures("native_readers")
 
 # `SKILL.md` past its front matter, which `search` gives as the skill's description.
 _BODY = "# ODA concepts\n\nRead references/core-oda.md first.\n"
 
 
-async def _get_skill(handler: SyncHandler, skill_id: str = SKILL_ID) -> CallToolResult:
-    return await call_tool(handler, "get_skill", {"skill_id": skill_id})
-
-
 # A served skill
 
 
-async def test_skill_md_renders_verbatim_past_its_front_matter_then_the_file_list() -> None:
-    requests: list[httpx2.Request] = []
+async def test_skill_md_renders_verbatim_past_its_front_matter_then_the_file_list(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    result = await _get_skill(serving_skill(requests=requests))
+    result = await get_skill()
 
-    assert [request.url.path for request in requests] == [f"/api/skills/{SKILL_ID}"]
     assert result.is_error is False
     assert [block.type for block in result.content] == ["text"]
     assert text_of(result) == (
@@ -58,22 +53,28 @@ async def test_skill_md_renders_verbatim_past_its_front_matter_then_the_file_lis
     )
 
 
-async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
-    result = await _get_skill(serving_skill())
+async def test_the_structured_result_is_the_sep_2640_skill_entry(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    body = skill_body()
-    # The entry's front matter is SKILL.md's own, parsed as YAML, so the Skills API's
-    # `"1.10"` becomes the number `1.1`.
+    result = await get_skill()
+
+    # The front matter is parsed as YAML, so `version: 1.10` reads as the number `1.1`.
     assert result.structured_content == {
         "uri": "skill://oda-concepts/SKILL.md",
-        "frontmatter": {**body["frontmatter"], "version": 1.1},
+        "frontmatter": {
+            "name": SKILL_ID,
+            "description": "Core ODA concepts: grant equivalents.",
+            "version": 1.1,
+        },
         "resources": [
             {
-                "uri": f"skill://oda-concepts/{entry['path']}",
-                "digest": entry["digest"],
-                "size": entry["size"],
+                "uri": f"skill://oda-concepts/{path}",
+                "digest": digest_of(text),
+                "size": len(text.encode()),
             }
-            for entry in body["resources"]
+            for path, text in skill_files().items()
         ],
     }
 
@@ -89,9 +90,12 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     ids=["no-front-matter", "yaml-date", "other-name", "long-description"],
 )
 async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_structured_content(
+    serve_skills: ServeSkills,
     content_text: str,
 ) -> None:
-    result = await _get_skill(serving_skill(content_text=content_text))
+    serve_skills(altered={SKILL_ID: {"content_text": content_text}})
+
+    result = await get_skill()
 
     assert not result.is_error
     assert text_of(result).startswith("# ODA concepts\n")
@@ -99,35 +103,44 @@ async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_str
 
 
 async def test_an_unreadable_entry_warns_once_naming_the_tool_and_that_the_text_is_served(
+    serve_skills: ServeSkills,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     skills_client._warned_unreadable_entries.clear()
-    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+    serve_skills(altered={SKILL_ID: {"content_text": "# ODA concepts\n\nNo front matter.\n"}})
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills.client"):
-        await _get_skill(handler)
-        await _get_skill(handler)
+        await get_skill()
+        await get_skill()
 
     [record] = [r for r in caplog.records if r.name == "data_mcp.skills.client"]
     assert isinstance(record.args, tuple)
     assert record.args[:3] == (SKILL_ID, "get_skill", "it serves its text without an entry")
 
 
-async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
-    result = await _get_skill(serving_skill(references={}))
+async def test_a_skill_with_no_other_files_renders_skill_md_alone(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills({SKILL_ID: skill_files(references={})})
+
+    result = await get_skill()
 
     assert text_of(result) == _BODY
     assert len(result.content) == 1
 
 
-async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call() -> None:
+async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call(
+    serve_skills: ServeSkills,
+) -> None:
     line = "x" * 99 + "\n"
     head = "---\nname: oda-concepts\ndescription: x\n"
     # A YAML comment pads the front matter to whole 100-character lines.
     comment = "#" + "x" * (-(len(head) + 6) % 100) + "\n"
     content_text = head + comment + "---\n" + line * (PAGE_CHARS // len(line) + 50)
 
-    result = await _get_skill(serving_skill(content_text=content_text, references={}))
+    serve_skills({SKILL_ID: skill_files(content_text=content_text, references={})})
+
+    result = await get_skill()
 
     # The page leaves the front matter out, and its offsets count it in.
     page_end = PAGE_CHARS
@@ -164,24 +177,19 @@ async def test_the_path_parameter_says_a_refused_file_is_not_retried_under_a_gue
 _CORE = "references/core-oda.md"
 
 
-async def _read(handler: SyncHandler, **arguments: Any) -> CallToolResult:
-    return await call_tool(handler, "get_skill", {"skill_id": SKILL_ID, **arguments})
-
-
 def _long_text() -> str:
     """Three pages of 100-character lines, the last one short."""
     line = "y" * 99 + "\n"
     return line * (2 * PAGE_CHARS // len(line) + 7)
 
 
-async def test_a_reference_is_served_verbatim_from_the_resources_door() -> None:
-    requests: list[httpx2.Request] = []
+async def test_a_reference_is_served_verbatim_with_its_digest_and_size(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    result = await _read(serving_skill(requests=requests), path=_CORE)
+    result = await get_skill(path=_CORE)
 
-    assert [request.url.path for request in requests] == [
-        f"/api/skills/{SKILL_ID}/resources/{_CORE}"
-    ]
     text = REFERENCES[_CORE]
     assert text_of(result) == text
     assert result.structured_content == {
@@ -194,70 +202,88 @@ async def test_a_reference_is_served_verbatim_from_the_resources_door() -> None:
     }
 
 
-async def test_skill_md_itself_is_accepted() -> None:
-    result = await _read(serving_skill(), path="SKILL.md")
+async def test_skill_md_itself_is_accepted(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
+
+    result = await get_skill(path="SKILL.md")
 
     assert text_of(result) == _BODY
 
 
-async def test_a_long_file_pages_by_its_digest_to_the_end_skipping_nothing() -> None:
+async def test_a_long_file_pages_by_its_digest_to_the_end_skipping_nothing(
+    serve_skills: ServeSkills,
+) -> None:
     text = _long_text()
-    handler = serving_skill(references={_CORE: text})
+    serve_skills({SKILL_ID: skill_files(references={_CORE: text})})
+
     digest = digest_of(text)
 
-    first = await _read(handler, path=_CORE)
+    first = await get_skill(path=_CORE)
     assert first.structured_content is not None
     assert first.structured_content["next_offset"] == PAGE_CHARS
     assert text_of(first).endswith(
         f'get_skill(skill_id="{SKILL_ID}", path="{_CORE}", offset={PAGE_CHARS}, digest="{digest}").'
     )
 
-    second = await _read(handler, path=_CORE, offset=PAGE_CHARS, digest=digest)
+    second = await get_skill(path=_CORE, offset=PAGE_CHARS, digest=digest)
     assert second.structured_content is not None
     assert second.structured_content["offset"] == PAGE_CHARS
     assert second.structured_content["next_offset"] == 2 * PAGE_CHARS
 
-    third = await _read(handler, path=_CORE, offset=2 * PAGE_CHARS, digest=digest)
+    third = await get_skill(path=_CORE, offset=2 * PAGE_CHARS, digest=digest)
     assert third.structured_content is not None
     assert third.structured_content["next_offset"] is None
     assert text_of(third) == text[2 * PAGE_CHARS :]
 
 
-async def test_a_page_breaks_at_the_last_line_break_in_its_second_half() -> None:
+async def test_a_page_breaks_at_the_last_line_break_in_its_second_half(
+    serve_skills: ServeSkills,
+) -> None:
     text = "a" * 20_000 + "\n" + "b" * 20_000
-    handler = serving_skill(references={_CORE: text})
+    serve_skills({SKILL_ID: skill_files(references={_CORE: text})})
 
-    result = await _read(handler, path=_CORE)
+    result = await get_skill(path=_CORE)
 
     assert result.structured_content is not None
     assert result.structured_content["next_offset"] == 20_001
     assert text_of(result).startswith("a" * 20_000 + "\n\nThis page ends at character 20,001")
 
 
-async def test_a_page_with_no_line_break_in_its_second_half_cuts_at_the_page_size() -> None:
+async def test_a_page_with_no_line_break_in_its_second_half_cuts_at_the_page_size(
+    serve_skills: ServeSkills,
+) -> None:
     text = "a" * 10_000 + "\n" + "b" * 30_000
-    handler = serving_skill(references={_CORE: text})
+    serve_skills({SKILL_ID: skill_files(references={_CORE: text})})
 
-    result = await _read(handler, path=_CORE)
+    result = await get_skill(path=_CORE)
 
     assert result.structured_content is not None
     assert result.structured_content["next_offset"] == PAGE_CHARS
     assert text_of(result).startswith(text[:PAGE_CHARS] + "\n\nThis page ends")
 
 
-async def test_an_empty_file_reads_as_one_empty_page() -> None:
-    result = await _read(serving_skill(references={_CORE: ""}), path=_CORE)
+async def test_an_empty_file_reads_as_one_empty_page(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills({SKILL_ID: skill_files(references={_CORE: ""})})
+
+    result = await get_skill(path=_CORE)
 
     assert result.is_error is False
     assert result.structured_content is not None
     assert result.structured_content["next_offset"] is None
 
 
-async def test_a_continuation_on_a_changed_file_refuses_with_the_restart_call() -> None:
+async def test_a_continuation_on_a_changed_file_refuses_with_the_restart_call(
+    serve_skills: ServeSkills,
+) -> None:
     text = _long_text()
 
-    result = await _read(
-        serving_skill(references={_CORE: text}),
+    serve_skills({SKILL_ID: skill_files(references={_CORE: text})})
+
+    result = await get_skill(
         path=_CORE,
         offset=PAGE_CHARS,
         digest="sha256:" + "0" * 64,
@@ -272,8 +298,12 @@ async def test_a_continuation_on_a_changed_file_refuses_with_the_restart_call() 
     assert restart in text_of(result)
 
 
-async def test_a_path_the_manifest_lacks_refuses_pointing_at_get_skill() -> None:
-    result = await _read(serving_skill(), path="references/guessed.md")
+async def test_a_path_the_manifest_lacks_refuses_pointing_at_get_skill(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
+
+    result = await get_skill(path="references/guessed.md")
 
     refusal = refusal_of(result)
     assert refusal["code"] == "skill_resource_not_found"
@@ -286,17 +316,23 @@ async def test_a_path_the_manifest_lacks_refuses_pointing_at_get_skill() -> None
     assert "do not retry under a guessed path" in text_of(result)
 
 
-async def test_an_unknown_skill_refuses_skill_not_found() -> None:
-    result = await _read(serving_skill(), skill_id="no-such-skill", path="SKILL.md")
+async def test_an_unknown_skill_refuses_skill_not_found(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
+
+    result = await get_skill(skill_id="no-such-skill", path="SKILL.md")
 
     assert refusal_of(result)["code"] == "skill_not_found"
 
 
 @pytest.mark.parametrize("offset", [len(SKILL_MD), len(SKILL_MD) + 1])
-async def test_an_offset_at_or_past_the_end_refuses_request_invalid(offset: int) -> None:
-    result = await _read(
-        serving_skill(), path="SKILL.md", offset=offset, digest=digest_of(SKILL_MD)
-    )
+async def test_an_offset_at_or_past_the_end_refuses_request_invalid(
+    serve_skills: ServeSkills, offset: int
+) -> None:
+    serve_skills()
+
+    result = await get_skill(path="SKILL.md", offset=offset, digest=digest_of(SKILL_MD))
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
@@ -306,189 +342,110 @@ async def test_an_offset_at_or_past_the_end_refuses_request_invalid(offset: int)
 @pytest.mark.parametrize(
     "path", ["../SKILL.md", "/references/core-oda.md", "references\\core-oda.md", "references/"]
 )
-async def test_a_malformed_path_refuses_request_invalid_without_a_call(path: str) -> None:
-    requests: list[httpx2.Request] = []
+async def test_a_malformed_path_refuses_request_invalid(
+    serve_skills: ServeSkills, path: str
+) -> None:
+    serve_skills()
 
-    result = await _read(serving_skill(requests=requests), path=path)
+    result = await get_skill(path=path)
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("path: ")
-    assert requests == []
 
 
-async def test_a_continuation_without_a_digest_refuses_request_invalid_without_a_call() -> None:
+async def test_a_continuation_without_a_digest_refuses_request_invalid(
+    serve_skills: ServeSkills,
+) -> None:
     """Without the digest a continuation could join pages of two revisions of the file."""
-    requests: list[httpx2.Request] = []
+    serve_skills()
 
-    result = await _read(serving_skill(requests=requests), path=_CORE, offset=PAGE_CHARS)
+    result = await get_skill(path=_CORE, offset=PAGE_CHARS)
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("digest: ")
     assert f'get_skill(skill_id="{SKILL_ID}", path="{_CORE}", offset=0)' in (refusal["message"])
-    assert requests == []
 
 
-async def test_a_malformed_digest_refuses_request_invalid_without_a_call() -> None:
-    requests: list[httpx2.Request] = []
+async def test_a_malformed_digest_refuses_request_invalid(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    result = await _read(serving_skill(requests=requests), path=_CORE, offset=1, digest="md5:abc")
+    result = await get_skill(path=_CORE, offset=1, digest="md5:abc")
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("digest: ")
-    assert requests == []
 
 
-async def test_an_offset_without_a_path_refuses_request_invalid_without_a_call() -> None:
-    requests: list[httpx2.Request] = []
+async def test_an_offset_without_a_path_refuses_request_invalid(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    result = await call_tool(
-        serving_skill(requests=requests),
-        "get_skill",
-        {"skill_id": SKILL_ID, "offset": PAGE_CHARS, "digest": digest_of(SKILL_MD)},
-    )
+    result = await get_skill(offset=PAGE_CHARS, digest=digest_of(SKILL_MD))
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("path: ")
-    assert requests == []
 
 
 # Refusals
 
 
 async def test_an_unknown_id_refuses_skill_not_found_pointing_at_search(
-    caplog: pytest.LogCaptureFixture,
+    serve_skills: ServeSkills,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="data_mcp.refusals.refusal"):
-        result = await _get_skill(serving_skill(), "no-such-skill")
+    serve_skills()
+
+    result = await get_skill(skill_id="no-such-skill")
 
     refusal = refusal_of(result)
     assert refusal["code"] == "skill_not_found"
     assert refusal["retry_mode"] == "correct_and_retry"
     assert refusal["fix"] == {"skill_id": "no-such-skill", "next_step": "search"}
-    assert "trace_id" not in refusal
-    [record] = [r for r in caplog.records if r.name == "data_mcp.refusals.refusal"]
-    assert record.levelno == logging.WARNING
-    assert "trace-1" in record.getMessage()
     assert "search result" in text_of(result)
 
 
-async def test_an_unmounted_skills_api_refuses_capability_unavailable() -> None:
-    requests: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return refusing(404, "not_found")(request)
-
-    result = await _get_skill(handler)
-
-    refusal = refusal_of(result)
-    assert refusal["code"] == "capability_unavailable"
-    assert refusal["retry_mode"] == "do_not_retry"
-    assert refusal["fix"] == {"detail": "this deployment does not serve the Skills API"}
-    assert [request.url.path for request in requests] == [
-        f"/api/skills/{SKILL_ID}",
-        "/api/skills/healthz",
-    ]
-
-
-async def test_a_bare_not_found_from_a_mounted_skills_api_is_not_called_unmounted() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/skills/healthz":
-            return httpx2.Response(200, json={"status": "ok"})
-        return refusing(404, "not_found")(request)
-
-    result = await _get_skill(handler)
-
-    assert refusal_of(result)["code"] == "upstream_error"
-
-
-async def test_an_index_still_building_refuses_service_unavailable() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            503, content=_problem_body(code="service_unavailable", retryable=False)
-        )
-
-    result = await _get_skill(handler)
-
-    refusal = refusal_of(result)
-    assert refusal["code"] == "service_unavailable"
-    assert refusal["retry_mode"] == "retry_after_delay"
-
-
-async def test_a_failed_token_mint_refuses_service_unavailable_and_sends_nothing() -> None:
-    requests: list[httpx2.Request] = []
-
-    async def no_token() -> Mapping[str, str]:
-        raise ApisAuthError("metadata server answered 500")
-
-    result = await call_tool(
-        serving_skill(requests=requests), "get_skill", {"skill_id": SKILL_ID}, auth=no_token
-    )
-
-    refusal = refusal_of(result)
-    assert refusal["code"] == "service_unavailable"
-    assert refusal["retry_mode"] == "retry_after_delay"
-    assert requests == []
-
-
-async def test_a_body_that_is_not_a_skill_refuses_upstream_error() -> None:
-    result = await _get_skill(lambda _request: httpx2.Response(200, json={"status": "ok"}))
-
-    refusal = refusal_of(result)
-    assert refusal["code"] == "upstream_error"
-    assert refusal["retry_mode"] == "do_not_retry"
-
-
-async def test_a_manifest_that_does_not_open_with_skill_md_refuses_upstream_error() -> None:
-    body = skill_body()
-    body["resources"] = body["resources"][1:]
-
-    result = await _get_skill(lambda _request: httpx2.Response(200, json=body))
-
-    assert refusal_of(result)["code"] == "upstream_error"
-
-
-async def test_a_body_that_is_not_json_refuses_upstream_error() -> None:
-    result = await _get_skill(lambda _request: httpx2.Response(200, content=b"<html>"))
-
-    assert refusal_of(result)["code"] == "upstream_error"
-
-
 @pytest.mark.parametrize("skill_id", ["dc/skill/x", "has space", "..", "ODA-Concepts", "a--b"])
-async def test_a_malformed_id_refuses_request_invalid_without_a_call(skill_id: str) -> None:
-    requests: list[httpx2.Request] = []
+async def test_a_malformed_id_refuses_request_invalid(
+    serve_skills: ServeSkills, skill_id: str
+) -> None:
+    serve_skills()
 
-    result = await _get_skill(serving_skill(requests=requests), skill_id)
+    result = await get_skill(skill_id=skill_id)
 
     refusal = refusal_of(result)
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["problems"][0].startswith("skill_id: ")
-    assert requests == []
 
 
-async def test_the_healthz_route_name_refuses_skill_not_found_without_a_call() -> None:
-    requests: list[httpx2.Request] = []
+async def test_the_healthz_route_name_refuses_skill_not_found(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
 
-    result = await _get_skill(serving_skill(requests=requests), "healthz")
+    result = await get_skill(skill_id="healthz")
 
     assert refusal_of(result)["code"] == "skill_not_found"
-    assert requests == []
 
 
 # The skill.read log line
 
 
 async def test_a_load_logs_one_skill_read_line_from_an_outside_client(
-    read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+    serve_skills: ServeSkills,
+    read_lines: Callable[[], list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "ignored-outside-the-harness")
     monkeypatch.setattr(skill_read_log, "current_mcp_client", lambda: "test-client")
 
-    await _get_skill(serving_skill())
+    serve_skills()
+
+    await get_skill()
 
     assert read_lines() == [
         {
@@ -507,14 +464,18 @@ async def test_a_load_logs_one_skill_read_line_from_an_outside_client(
 
 
 async def test_a_harness_read_logs_studio_and_its_turn(
-    read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+    serve_skills: ServeSkills,
+    read_lines: Callable[[], list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A read the harness makes in process, with no HTTP request
     (`common.service.supplied_call`), is Studio's, and names the harness's client."""
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "turn-1")
 
+    serve_skills()
+
     with supplying_call(meta=None, on_progress=None):
-        await _read(serving_skill(), path=_CORE)
+        await get_skill(path=_CORE)
 
     [line] = read_lines()
     assert (line["surface"], line["turn"], line["client"], line["kind"], line["path"]) == (
@@ -527,14 +488,16 @@ async def test_a_harness_read_logs_studio_and_its_turn(
 
 
 async def test_a_paged_read_logs_once_at_offset_zero(
+    serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
 ) -> None:
-    handler = serving_skill(references={_CORE: _long_text()})
+    serve_skills({SKILL_ID: skill_files(references={_CORE: _long_text()})})
+
     digest = digest_of(_long_text())
 
-    await _read(handler, path=_CORE)
-    await _read(handler, path=_CORE, offset=PAGE_CHARS, digest=digest)
-    await _read(handler, path=_CORE, offset=2 * PAGE_CHARS, digest=digest)
+    await get_skill(path=_CORE)
+    await get_skill(path=_CORE, offset=PAGE_CHARS, digest=digest)
+    await get_skill(path=_CORE, offset=2 * PAGE_CHARS, digest=digest)
 
     assert [line["outcome"] for line in read_lines()] == ["ok"]
 
@@ -551,11 +514,16 @@ async def test_a_paged_read_logs_once_at_offset_zero(
     ids=["unknown_id", "malformed_id", "malformed_path", "unknown_id_with_path", "manifest_path"],
 )
 async def test_a_refused_unresolved_read_logs_null_skill_id_and_path(
-    read_lines: Callable[[], list[dict[str, Any]]], skill_id: str, path: str | None
+    serve_skills: ServeSkills,
+    read_lines: Callable[[], list[dict[str, Any]]],
+    skill_id: str,
+    path: str | None,
 ) -> None:
     arguments = {"skill_id": skill_id, **({} if path is None else {"path": path})}
 
-    await call_tool(serving_skill(), "get_skill", arguments)
+    serve_skills()
+
+    await get_skill(**arguments)
 
     [line] = read_lines()
     assert line["outcome"] in {"skill_not_found", "request_invalid"}
@@ -563,10 +531,12 @@ async def test_a_refused_unresolved_read_logs_null_skill_id_and_path(
 
 
 async def test_a_stale_digest_at_offset_zero_logs_the_skill_id_and_a_null_path(
+    serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
 ) -> None:
-    await _read(
-        serving_skill(references={_CORE: _long_text()}),
+    serve_skills({SKILL_ID: skill_files(references={_CORE: _long_text()})})
+
+    await get_skill(
         path=_CORE,
         digest="sha256:" + "0" * 64,
     )
@@ -577,9 +547,12 @@ async def test_a_stale_digest_at_offset_zero_logs_the_skill_id_and_a_null_path(
 
 
 async def test_a_file_the_skill_lacks_logs_the_skill_id_and_a_null_path(
+    serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
 ) -> None:
-    await _read(serving_skill(), path="references/guessed.md")
+    serve_skills()
+
+    await get_skill(path="references/guessed.md")
 
     [line] = read_lines()
     assert line["outcome"] == "skill_resource_not_found"
@@ -587,11 +560,12 @@ async def test_a_file_the_skill_lacks_logs_the_skill_id_and_a_null_path(
 
 
 async def test_a_digest_without_a_path_at_offset_zero_logs_a_refused_load(
+    serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
 ) -> None:
-    result = await call_tool(
-        serving_skill(), "get_skill", {"skill_id": SKILL_ID, "digest": digest_of(SKILL_MD)}
-    )
+    serve_skills()
+
+    result = await get_skill(digest=digest_of(SKILL_MD))
 
     [line] = read_lines()
     assert refusal_of(result)["code"] == "request_invalid"
@@ -600,9 +574,20 @@ async def test_a_digest_without_a_path_at_offset_zero_logs_a_refused_load(
 
 
 async def test_a_manifest_path_through_the_tool_logs_kind_file(
+    serve_skills: ServeSkills,
     read_lines: Callable[[], list[dict[str, Any]]],
 ) -> None:
-    await _read(serving_skill(), path="_manifest")
+    serve_skills()
+
+    await get_skill(path="_manifest")
 
     [line] = read_lines()
     assert line["kind"] == "file"
+
+
+def test_a_guide_whose_files_do_not_open_with_skill_md_is_not_loaded(
+    serve_skills: ServeSkills,
+) -> None:
+    """Digits sort before `SKILL.md`, whose record the manifest must list first."""
+    with pytest.raises(ValueError, match=r"the manifest does not open with SKILL\.md"):
+        serve_skills({SKILL_ID: skill_files(references={"01-intro.md": "# Intro\n"})})

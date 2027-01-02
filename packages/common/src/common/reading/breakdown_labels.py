@@ -49,8 +49,6 @@ BREAKDOWN_COLUMN_PREFIX = "stat_var_"
 NODE_BATCH_DCIDS = 50
 MAX_LABELLED_CELLS = 4 * NODE_BATCH_DCIDS
 
-NODES_PATH = "/api/graph/nodes"
-
 _TRUNCATED = "...(truncated)"
 
 # The node kinds whose label names an entity cell: place kinds, party kinds, groups.
@@ -146,11 +144,12 @@ def _labellable(cell: Cell, entity_columns: Collection[str]) -> bool:
     return breakdown_axis(column) is not None or column in entity_columns
 
 
-def code_label(node: Mapping[str, Any], *, axis: str) -> str | None:
-    """The label of `node`, a `/api/graph/nodes` entry, when it is a code of `axis`, without
-    the ` (<code system>)` the graph adds after it, or None for any other node."""
+def code_label(node: Mapping[str, Any], *, axis: str, stated: str | None = None) -> str | None:
+    """The label of `node`, when it is a code of `axis`, without
+    the ` (<code system>)` the graph adds after it, or None for any other node. `stated`,
+    the label a dataset's own rows give the code, stands in place of the node's."""
     code = node.get("code")
-    label = node.get("label")
+    label = node.get("label") if stated is None else stated
     if node.get("kind") != "code" or not isinstance(code, Mapping) or not isinstance(label, str):
         return None
     if code.get("property") != axis:
@@ -163,7 +162,7 @@ def code_label(node: Mapping[str, Any], *, axis: str) -> str | None:
 
 
 def entity_label(node: Mapping[str, Any]) -> str | None:
-    """The label of `node`, a `/api/graph/nodes` entry, when it is a place, party or
+    """The label of `node`, when it is a place, party or
     group (`ENTITY_KINDS`), or None for any other node."""
     label = node.get("label")
     if node.get("kind") not in ENTITY_KINDS or not isinstance(label, str):

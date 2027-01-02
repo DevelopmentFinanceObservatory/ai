@@ -1,0 +1,1824 @@
+[
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_f4373f718b995841abf8dad2fb50ce97"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            {
+              "level": 1,
+              "role": "sector"
+            }
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_f4373f718b995841abf8dad2fb50ce97"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "levels": {
+                "sector": 1
+              },
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "sum",
+            "group_by": [
+              "stat_var_sector",
+              "time_period"
+            ],
+            "unit": null
+          },
+          "verb": "aggregate"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            "recipient",
+            "sector"
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "sum",
+            "group_by": [
+              "destination",
+              "stat_var_sector",
+              "time_period"
+            ],
+            "unit": null
+          },
+          "verb": "aggregate"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            "provider"
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "max"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "max",
+            "group_by": [
+              "origin",
+              "time_period"
+            ],
+            "unit": null
+          },
+          "verb": "aggregate"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            "period"
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "sum",
+            "group_by": [
+              "time_period"
+            ],
+            "unit": null
+          },
+          "verb": "aggregate"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            {
+              "level": 2,
+              "role": "sector"
+            }
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "levels": {
+                "sector": 2
+              },
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "sum",
+            "group_by": [
+              "stat_var_sector",
+              "time_period"
+            ],
+            "unit": null
+          },
+          "verb": "aggregate"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "value",
+          "input": "in0",
+          "limit": 10,
+          "op": "rank",
+          "order": "desc",
+          "period": "latest"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "anchor_roots": [
+          {
+            "root": 0
+          }
+        ],
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": null,
+            "ascending": false,
+            "limit": 10,
+            "per_period": false,
+            "rank_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "rolling": {
+              "population": [
+                {
+                  "bindings": {},
+                  "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ],
+              "window_end": {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1"
+              },
+              "window_start": {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1"
+              }
+            },
+            "unit": null,
+            "window_end": "9999",
+            "window_start": "9999"
+          },
+          "verb": "rank"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "value",
+          "input": "in0",
+          "limit": 10,
+          "op": "rank",
+          "order": "desc",
+          "period": {
+            "last": 3
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "anchor_roots": [
+          {
+            "root": 0
+          }
+        ],
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": "sum",
+            "ascending": false,
+            "limit": 10,
+            "per_period": false,
+            "rank_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "rolling": {
+              "population": [
+                {
+                  "bindings": {},
+                  "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ],
+              "window_end": {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1"
+              },
+              "window_start": {
+                "anchor": "latest",
+                "offset": -2,
+                "rule": "half1"
+              }
+            },
+            "unit": null,
+            "window_end": "9999",
+            "window_start": "9997"
+          },
+          "verb": "rank"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "value",
+          "input": "in0",
+          "limit": 10,
+          "op": "rank",
+          "order": "desc",
+          "period": {
+            "latest": -2
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "anchor_roots": [
+          {
+            "root": 0
+          }
+        ],
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": null,
+            "ascending": false,
+            "limit": 10,
+            "per_period": false,
+            "rank_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "rolling": {
+              "population": [
+                {
+                  "bindings": {},
+                  "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ],
+              "window_end": {
+                "anchor": "latest",
+                "offset": -2,
+                "rule": "half1"
+              },
+              "window_start": {
+                "anchor": "latest",
+                "offset": -2,
+                "rule": "half1"
+              }
+            },
+            "unit": null,
+            "window_end": "9997",
+            "window_start": "9997"
+          },
+          "verb": "rank"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "value",
+          "input": "in0",
+          "limit": 3,
+          "op": "rank",
+          "order": "asc",
+          "period": 2020
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": null,
+            "ascending": true,
+            "limit": 3,
+            "per_period": false,
+            "rank_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "unit": null,
+            "window_end": "2020",
+            "window_start": "2020"
+          },
+          "verb": "rank"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "op": "growth",
+          "operation": "relative",
+          "period": {
+            "from": {
+              "latest": -4
+            },
+            "to": {
+              "latest": -1
+            }
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "anchor_roots": [
+          {
+            "root": 0
+          }
+        ],
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "change": "relative",
+            "entity_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "rolling": {
+              "population": [
+                {
+                  "bindings": {},
+                  "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ],
+              "window_end": {
+                "anchor": "latest",
+                "offset": -1,
+                "rule": "half1"
+              },
+              "window_start": {
+                "anchor": "latest",
+                "offset": -4,
+                "rule": "half1"
+              }
+            },
+            "unit": null,
+            "window_end": "9998",
+            "window_start": "9995"
+          },
+          "verb": "growth"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "op": "growth",
+          "operation": "difference",
+          "period": {
+            "from": 2015,
+            "to": 2020
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "change": "absolute",
+            "entity_by": [
+              "destination",
+              "origin",
+              "stat_var_sector"
+            ],
+            "unit": null,
+            "window_end": "2020",
+            "window_start": "2015"
+          },
+          "verb": "growth"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "of": "in1",
+          "op": "share",
+          "operation": "share"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "denominator_frame_ref": {
+            "root": 1
+          },
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "denominator_by": {},
+            "denominator_entity": {},
+            "denominator_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "denominator_unit": null,
+            "numerator_by": [],
+            "numerator_entity": {},
+            "numerator_unit": null
+          },
+          "verb": "share_of"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "recipient",
+          "input": "in0",
+          "match": "keyed",
+          "of": "in1",
+          "op": "share",
+          "operation": "share"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "denominator_frame_ref": {
+            "root": 1
+          },
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "denominator_by": {
+              "destination": "destination"
+            },
+            "denominator_entity": {},
+            "denominator_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "denominator_unit": null,
+            "numerator_by": [
+              "destination"
+            ],
+            "numerator_entity": {},
+            "numerator_unit": null
+          },
+          "verb": "share_of"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "sector",
+          "input": "in0",
+          "match": "pooled",
+          "of": "in1",
+          "op": "share",
+          "operation": "quotient"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "denominator_frame_ref": {
+            "root": 1
+          },
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "denominator_by": {},
+            "denominator_entity": {},
+            "denominator_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "denominator_unit": null,
+            "numerator_by": [
+              "stat_var_sector"
+            ],
+            "numerator_entity": {},
+            "numerator_unit": null
+          },
+          "verb": "quotient_of"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "of": "in1",
+          "op": "compare",
+          "operation": "difference"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 1
+          },
+          "right_frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "left_entity": {},
+            "left_unit": null,
+            "on": {
+              "destination": "destination",
+              "stat_var_sector": "stat_var_sector"
+            },
+            "right_entity": {},
+            "right_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "right_unit": null
+          },
+          "verb": "compare"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "of": "in1",
+          "op": "compare",
+          "operation": "sum"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          },
+          "right_frame_ref": {
+            "root": 1
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "left_entity": {},
+            "left_unit": null,
+            "on": {
+              "destination": "destination",
+              "stat_var_sector": "stat_var_sector"
+            },
+            "right_entity": {},
+            "right_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "right_unit": null
+          },
+          "verb": "sum_of"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "in1": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": "recipient",
+          "input": "in0",
+          "of": "in1",
+          "op": "join"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        },
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          },
+          "right_frame_ref": {
+            "root": 1
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "join_keys": [
+              "destination"
+            ],
+            "left_unit": null,
+            "right_frame_ref": {
+              "content_version": "ocv_00000000000000000000000000000000",
+              "spec_id": "ops_00000000000000000000000000000000"
+            },
+            "right_unit": null
+          },
+          "verb": "join"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "op": "filter",
+          "where": {
+            "column": "sector",
+            "in": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "predicates": [
+              {
+                "column": "stat_var_sector",
+                "kind": "category_match",
+                "values": [
+                  "a",
+                  "b"
+                ]
+              }
+            ]
+          },
+          "verb": "filter"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "op": "filter",
+          "where": {
+            "column": "period",
+            "comparison": ">=",
+            "value": 2015
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "predicates": [
+              {
+                "column": "time_period",
+                "kind": "ordered_threshold",
+                "op": "gte",
+                "value": "2015"
+              }
+            ]
+          },
+          "verb": "filter"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "input": "in0",
+          "op": "filter",
+          "where": {
+            "column": "value",
+            "comparison": "!=",
+            "value": 2.5
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "inputs": {
+          "frame_ref": {
+            "root": 0
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "predicates": [
+              {
+                "column": "value",
+                "kind": "ordered_threshold",
+                "op": "ne",
+                "value": 2.5
+              }
+            ]
+          },
+          "verb": "filter"
+        }
+      }
+    }
+  },
+  {
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "in0": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "steps": [
+        {
+          "as": "step0",
+          "by": [
+            "recipient"
+          ],
+          "input": "in0",
+          "op": "aggregate",
+          "operation": "sum"
+        },
+        {
+          "as": "step1",
+          "input": "step0",
+          "op": "filter",
+          "where": {
+            "column": "value",
+            "comparison": ">",
+            "value": 0.0
+          }
+        },
+        {
+          "as": "step2",
+          "by": "recipient",
+          "input": "step1",
+          "match": "keyed",
+          "of": "step0",
+          "op": "share",
+          "operation": "share"
+        },
+        {
+          "as": "step3",
+          "by": "value",
+          "input": "step2",
+          "limit": 5,
+          "op": "rank",
+          "order": "desc",
+          "period": "latest"
+        }
+      ]
+    },
+    "recipe": {
+      "roots": [
+        {
+          "dataset": {
+            "content_version": "cv_cccccccccccccccccccccccccccccccc",
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "options": {
+            "bundle": false,
+            "format": "parquet",
+            "groupby": {
+              "by": [
+                "sector",
+                "time_period"
+              ],
+              "op": "sum"
+            },
+            "layout": "frame"
+          }
+        }
+      ],
+      "tree": {
+        "anchor_roots": [
+          {
+            "root": 0
+          }
+        ],
+        "inputs": {
+          "frame_ref": {
+            "inputs": {
+              "denominator_frame_ref": {
+                "inputs": {
+                  "frame_ref": {
+                    "root": 0
+                  }
+                },
+                "op_spec": {
+                  "frame_ref": {
+                    "content_version": "ocv_00000000000000000000000000000000",
+                    "spec_id": "ops_00000000000000000000000000000000"
+                  },
+                  "identity_version": "ops1",
+                  "parameters": {
+                    "aggregation": "sum",
+                    "group_by": [
+                      "destination",
+                      "time_period"
+                    ],
+                    "unit": null
+                  },
+                  "verb": "aggregate"
+                }
+              },
+              "frame_ref": {
+                "inputs": {
+                  "frame_ref": {
+                    "inputs": {
+                      "frame_ref": {
+                        "root": 0
+                      }
+                    },
+                    "op_spec": {
+                      "frame_ref": {
+                        "content_version": "ocv_00000000000000000000000000000000",
+                        "spec_id": "ops_00000000000000000000000000000000"
+                      },
+                      "identity_version": "ops1",
+                      "parameters": {
+                        "aggregation": "sum",
+                        "group_by": [
+                          "destination",
+                          "time_period"
+                        ],
+                        "unit": null
+                      },
+                      "verb": "aggregate"
+                    }
+                  }
+                },
+                "op_spec": {
+                  "frame_ref": {
+                    "content_version": "ocv_00000000000000000000000000000000",
+                    "spec_id": "ops_00000000000000000000000000000000"
+                  },
+                  "identity_version": "ops1",
+                  "parameters": {
+                    "predicates": [
+                      {
+                        "column": "value",
+                        "kind": "ordered_threshold",
+                        "op": "gt",
+                        "value": 0.0
+                      }
+                    ]
+                  },
+                  "verb": "filter"
+                }
+              }
+            },
+            "op_spec": {
+              "frame_ref": {
+                "content_version": "ocv_00000000000000000000000000000000",
+                "spec_id": "ops_00000000000000000000000000000000"
+              },
+              "identity_version": "ops1",
+              "parameters": {
+                "denominator_by": {
+                  "destination": "destination"
+                },
+                "denominator_entity": {},
+                "denominator_frame_ref": {
+                  "content_version": "ocv_00000000000000000000000000000000",
+                  "spec_id": "ops_00000000000000000000000000000000"
+                },
+                "denominator_unit": null,
+                "numerator_by": [
+                  "destination"
+                ],
+                "numerator_entity": {},
+                "numerator_unit": null
+              },
+              "verb": "share_of"
+            }
+          }
+        },
+        "op_spec": {
+          "frame_ref": {
+            "content_version": "ocv_00000000000000000000000000000000",
+            "spec_id": "ops_00000000000000000000000000000000"
+          },
+          "identity_version": "ops1",
+          "parameters": {
+            "aggregation": null,
+            "ascending": false,
+            "limit": 5,
+            "per_period": false,
+            "rank_by": [
+              "destination"
+            ],
+            "rolling": {
+              "population": [
+                {
+                  "keys": {
+                    "destination": "destination"
+                  },
+                  "pair": [
+                    [
+                      {
+                        "bindings": {},
+                        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                      }
+                    ],
+                    [
+                      {
+                        "bindings": {},
+                        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                      }
+                    ]
+                  ]
+                }
+              ],
+              "window_end": {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1"
+              },
+              "window_start": {
+                "anchor": "latest",
+                "offset": 0,
+                "rule": "half1"
+              }
+            },
+            "unit": null,
+            "window_end": "9999",
+            "window_start": "9999"
+          },
+          "verb": "rank"
+        }
+      }
+    }
+  }
+]

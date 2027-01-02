@@ -1,0 +1,432 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "period",
+          "comparison": ">=",
+          "value": 2020
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "step0",
+        "where": {
+          "column": "period",
+          "comparison": "<=",
+          "value": 2022
+        }
+      },
+      {
+        "as": "step2",
+        "op": "aggregate",
+        "input": "step1",
+        "by": [
+          "provider"
+        ],
+        "operation": "sum",
+        "allow_sparse": true
+      },
+      {
+        "as": "step3",
+        "op": "rank",
+        "input": "step2",
+        "by": "value",
+        "order": "desc",
+        "limit": 3,
+        "period": {
+          "from": 2020,
+          "to": 2022
+        },
+        "per_period": true
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+  },
+  "dataset_id": "spec_b078de8d09b29d885f1181c41b7504ab",
+  "version_id": "cv_b292e19b07f53a7bb642776ba2f5d041",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "period",
+                "comparison": ">=",
+                "value": 2020
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "step0",
+              "where": {
+                "column": "period",
+                "comparison": "<=",
+                "value": 2022
+              }
+            },
+            {
+              "as": "step2",
+              "op": "aggregate",
+              "input": "step1",
+              "by": [
+                "provider"
+              ],
+              "operation": "sum",
+              "allow_sparse": true
+            },
+            {
+              "as": "step3",
+              "op": "rank",
+              "input": "step2",
+              "by": "value",
+              "order": "desc",
+              "limit": 3,
+              "period": {
+                "from": 2020,
+                "to": 2022
+              },
+              "per_period": true
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab"
+        },
+        "body": {
+          "id": "spec_b078de8d09b29d885f1181c41b7504ab",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": ">=",
+                  "value": 2020
+                }
+              },
+              {
+                "as": "step1",
+                "input": "step0",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": "<=",
+                  "value": 2022
+                }
+              },
+              {
+                "allow_sparse": true,
+                "as": "step2",
+                "by": [
+                  "provider"
+                ],
+                "input": "step1",
+                "op": "aggregate",
+                "operation": "sum"
+              },
+              {
+                "as": "step3",
+                "by": "value",
+                "input": "step2",
+                "limit": 3,
+                "op": "rank",
+                "order": "desc",
+                "per_period": true,
+                "period": {
+                  "from": 2020,
+                  "to": 2022
+                }
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [
+              {
+                "name": "provider",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "figures",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_b292e19b07f53a7bb642776ba2f5d041",
+          "dataset": {
+            "id": "spec_b078de8d09b29d885f1181c41b7504ab",
+            "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab"
+          },
+          "built_at": "2026-12-26T05:04:49Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series": [
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 351371364.0,
+                "period": "2021"
+              },
+              "label": "Germany",
+              "change": -0.498,
+              "latest": {
+                "value": 176305445.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 176305445.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 351371364.0,
+                "period": "2021"
+              },
+              "change_value": -175065919.0
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 200808646.0,
+                "period": "2020"
+              },
+              "label": "France",
+              "latest": {
+                "value": 200808646.0,
+                "period": "2020"
+              },
+              "lowest": {
+                "value": 200808646.0,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 200808646.0,
+                "period": "2020"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 188645881.0,
+                "period": "2020"
+              },
+              "label": "Japan",
+              "change": 0.313,
+              "latest": {
+                "value": 247684715.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 188645881.0,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 260268408.0,
+                "period": "2021"
+              },
+              "change_value": 59038834.0
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 884927386.0,
+                "period": "2020"
+              },
+              "label": "United States of America",
+              "change": -0.15,
+              "latest": {
+                "value": 752050063.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 752050063.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 942081060.0,
+                "period": "2021"
+              },
+              "change_value": -132877323.0
+            }
+          ],
+          "preview": [
+            {
+              "value": 351371364.0,
+              "period": "2021",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 176305445.0,
+              "period": "2022",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 200808646.0,
+              "period": "2020",
+              "financingProvider": "France"
+            },
+            {
+              "value": 188645881.0,
+              "period": "2020",
+              "financingProvider": "Japan"
+            },
+            {
+              "value": 260268408.0,
+              "period": "2021",
+              "financingProvider": "Japan"
+            },
+            {
+              "value": 247684715.0,
+              "period": "2022",
+              "financingProvider": "Japan"
+            },
+            {
+              "value": 884927386.0,
+              "period": "2020",
+              "financingProvider": "United States of America"
+            },
+            {
+              "value": 942081060.0,
+              "period": "2021",
+              "financingProvider": "United States of America"
+            },
+            {
+              "value": 752050063.0,
+              "period": "2022",
+              "financingProvider": "United States of America"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2020,
+            "rows": 9,
+            "series": 4
+          },
+          "sentence": "Ranked providers by net disbursements for official development assistance, keeping the top 3.",
+          "dimensions": [
+            {
+              "axis": "origin",
+              "name": "financingProvider",
+              "noun": {
+                "plural": "providers",
+                "singular": "provider"
+              }
+            }
+          ],
+          "rows_sha256": "2f0d1173c52b83e68bb20783a6803041fcc188b5bbb99846411850105798b55d",
+          "series_total": 4,
+          "party_totals_left_out": [],
+          "inputs": {
+            "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=csv",
+              "bytes": 2805,
+              "sha256": "f47d70e8f2e8379ebab1c8b3a1e2859d067658a02242295e238aef358d6d6e6f",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=frame",
+              "bytes": 3926,
+              "sha256": "90149b3eaf5057f68b5a1001f4cb8d90fbdc45e267ad44d5777229d5cb02b856",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=parquet",
+              "bytes": 6372,
+              "sha256": "39990ca70b07ddfc81550df5b3aaf09bca14283105cdbe1af63333a71e17bac9",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:39:48Z",
+          "cite_as": "https://data.example/v/cv_b292e19b07f53a7bb642776ba2f5d041"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_b078de8d09b29d885f1181c41b7504ab/versions/cv_b292e19b07f53a7bb642776ba2f5d041/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_b292e19b07f53a7bb642776ba2f5d041.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_b292e19b07f53a7bb642776ba2f5d041.frame": "UEFSMRUEFYwBFZ4BTBUCFQASAAAotS/9IEYxAgBCAAAAZGNpZDpBbW91bnRfRmluYW5jaWFsRmxvd19OZXRfRGlzYnVyc2VtZW50X0RBQzJhQWlkVHlwZTIwNl9Ob21pbmFsFQAVEhUkLBUSFRAVBhUGHDYAKEJkY2lkOkFtb3VudF9GaW5hbmNpYWxGbG93X05ldF9EaXNidXJzZW1lbnRfREFDMmFBaWRUeXBlMjA2X05vbWluYWwYQmRjaWQ6QW1vdW50X0ZpbmFuY2lhbEZsb3dfTmV0X0Rpc2J1cnNlbWVudF9EQUMyYUFpZFR5cGUyMDZfTm9taW5hbBERAAAAKLUv/SAJSQAAAgAAABIBARIAFQQVeBVUTBUIFQASAAAotS/9IDwNAQDACwAAAGNvdW50cnkvREVVRlJBSlBOVVNBAwQJYIBBZh0VABUYFSosFRIVEBUGFQYcNgAoC2NvdW50cnkvVVNBGAtjb3VudHJ5L0RFVRERAAAAKLUv/SAMYQAAAgAAABIBAgWQ+gMAFQQVMBVCTBUGFQASAAAotS/9IBjBAAAEAAAAMjAyMQQAAAAyMDIyBAAAADIwMjAVABUYFSosFRIVEBUGFQYcNgAoBDIwMjIYBDIwMjAREQAAACi1L/0gDGEAAAIAAAASAQIFpCQBABUEFZABFaIBTBUSFQASAAAotS/9IEhBAgAAAABkgPG0QQAAAEpqBKVBAAAAjDHwp0EAAADyA32mQQAAAPDCBq9BAAAA1ryGrUEAAADNdV/KQQAAABKCE8xBAACAx69pxkEVABUgFTIsFRIVEBUGFQYcGAgAAAASghPMQRgIAAAASmoEpUEWACgIAAAAEoITzEEYCAAAAEpqBKVBEREAAAAotS/9IBCBAAACAAAAEgEEBRAyVHYIAAAAFQQVHhUwTBUCFQASAAAotS/9IA95AAALAAAAQ3VycmVuY3lVU0QVABUSFSQsFRIVEBUGFQYcNgAoC0N1cnJlbmN5VVNEGAtDdXJyZW5jeVVTRBERAAAAKLUv/SAJSQAAAgAAABICARIAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcNhIAAAAotS/9IAc5AAACAAAAEgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcNhIAAAAotS/9IAc5AAACAAAAEgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcNhIAAAAotS/9IAc5AAACAAAAEgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcNhIAAAAotS/9IAc5AAACAAAAEgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcNhIAAAAotS/9IAc5AAACAAAAEgAAFQQVQBVSTBUCFQASAAAotS/9ICABAQAcAAAAcHJvdmVuYW5jZS9PTkVEQUMyYUJpbGF0ZXJhbBUAFRIVJCwVEhUQFQYVBhw2ACgccHJvdmVuYW5jZS9PTkVEQUMyYUJpbGF0ZXJhbBgccHJvdmVuYW5jZS9PTkVEQUMyYUJpbGF0ZXJhbBERAAAAKLUv/SAJSQAAAgAAABIBARIAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFRIVEBUGFQYcAAAAKLUv/SAHOQAAAgAAABIAABUEGfwPNQAYBnNjaGVtYRUQABUMJQIYCHN0YXRfdmFyJQBMHAAAABUMJQIYEWZpbmFuY2luZ1Byb3ZpZGVyJQBMHAAAABUMJQIYC3RpbWVfcGVyaW9kJQBMHAAAABUKJQIYBXZhbHVlADUCGAR1bml0FQYAFQwlAhgDcmVmJQBMHAAAADUCGAdyZXF1ZXN0FQYAFQwlAhgIY3VycmVuY3klAEwcAAAAFQwlAhgGcHJpY2VzJQBMHAAAABUEJQIYCWJhc2VfeWVhcgAVDCUCGAhjb21wb3NlZCUATBwAAAAVDCUCGBFtZWFzdXJlbWVudE1ldGhvZCUATBwAAAAVDCUCGApwcm92ZW5hbmNlJQBMHAAAABUCJQIYBnN0YXR1c2y8AAAAFhIZHBnMJgAcFQwZNQAGEBkYCHN0YXRfdmFyFQwWEhb8AxagBCbGASYIHDYAKEJkY2lkOkFtb3VudF9GaW5hbmNpYWxGbG93X05ldF9EaXNidXJzZW1lbnRfREFDMmFBaWRUeXBlMjA2X05vbWluYWwYQmRjaWQ6QW1vdW50X0ZpbmFuY2lhbEZsb3dfTmV0X0Rpc2J1cnNlbWVudF9EQUMyYUFpZFR5cGUyMDZfTm9taW5hbBERABksFQQVABUCABUAFRAVAgA8FqQJGQYZJgASAAAAJgAcFQwZNQAGEBkYEWZpbmFuY2luZ1Byb3ZpZGVyFQwWEhaOAhb8ASaYBSaoBBw2ACgLY291bnRyeS9VU0EYC2NvdW50cnkvREVVEREAGSwVBBUAFQIAFQAVEBUCADwWxgEZBhkmABIAAAAmABwVDBk1AAYQGRgLdGltZV9wZXJpb2QVDBYSFqoBFs4BJoIHJqQGHDYAKAQyMDIyGAQyMDIwEREAGSwVBBUAFQIAFQAVEBUCADwWSBkGGSYAEgAAACYAHBUKGTUABhAZGAV2YWx1ZRUMFhIWzgIW8gImtAkm8gccGAgAAAASghPMQRgIAAAASmoEpUEWACgIAAAAEoITzEEYCAAAAEpqBKVBEREAGSwVBBUAFQIAFQAVEBUCADwpBhkmABIAAAAmABwVDBk1AAYQGSgEdW5pdANyZWYVDBYSFq4BFtIBJrALJuQKHDYAKAtDdXJyZW5jeVVTRBgLQ3VycmVuY3lVU0QREQAZLBUEFQAVAgAVABUQFQIAPBbGARkGGTYAABIAAAAmABwVDBk1AAYQGTgEdW5pdAdyZXF1ZXN0CGN1cnJlbmN5FQwWEhZUFngm5AwmtgwcNhIAGSwVBBUAFQIAFQAVEBUCADwWABkGGUYAEgAAAAAAJgAcFQwZNQAGEBk4BHVuaXQHcmVxdWVzdAZwcmljZXMVDBYSFlQWeCbcDSauDRw2EgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZRgASAAAAAAAmABwVBBk1AAYQGTgEdW5pdAdyZXF1ZXN0CWJhc2VfeWVhchUMFhIWVBZ4JtQOJqYOHDYSABksFQQVABUCABUAFRAVAgA8KQYZRgASAAAAAAAmABwVDBk1AAYQGSgEdW5pdAhjb21wb3NlZBUMFhIWVBZ4JswPJp4PHDYSABksFQQVABUCABUAFRAVAgA8FgAZBhk2ABIAAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQwWEhZUFngmxBAmlhAcNhIAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYSAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQwWEhaUAha4Aib8ESaOERw2ACgccHJvdmVuYW5jZS9PTkVEQUMyYUJpbGF0ZXJhbBgccHJvdmVuYW5jZS9PTkVEQUMyYUJpbGF0ZXJhbBERABksFQQVABUCABUAFRAVAgA8FvgDGQYZJgASAAAAJgAcFQIZNQAGEBkYBnN0YXR1cxUMFhIWUBZ0JvQTJsYTKSwVBBUAFQIAFQAVEBUCADwpBhkmEgAAAAAWuBEWEiYIFrIUABkcGAxBUlJPVzpzY2hlbWEY+AcvLy8vLy9BQ0FBQVFBQUFBQUFBS0FBd0FCZ0FGQUFnQUNnQUFBQUFCQkFBTUFBQUFDQUFJQUFBQUJBQUlBQUFBQkFBQUFBZ0FBQUNRQWdBQVNBSUFBQmdDQUFEa0FRQUFtQUFBQUdBQUFBQXdBQUFBQkFBQUFLRDkvLzhBQUFFQkVBQUFBQmdBQUFBRUFBQUFBQUFBQUFZQUFBQnpkR0YwZFhNQUFJejkvLy9JL2YvL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUtBQUFBY0hKdmRtVnVZVzVqWlFBQXVQMy8vL1Q5Ly84QUFBRUZFQUFBQUNRQUFBQUVBQUFBQUFBQUFCRUFBQUJ0WldGemRYSmxiV1Z1ZEUxbGRHaHZaQUFBQU96OS8vOG8vdi8vQUFBQkRSd0FBQUFrQUFBQUJBQUFBQU1BQUFBTUFRQUFSQUFBQUJRQUFBQUVBQUFBZFc1cGRBQUFBQUFnL3YvL1hQNy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ0FBQUFHTnZiWEJ2YzJWa0FBQUFBRXorLy8rSS92Ly9BQUFCRFJ3QUFBQWtBQUFBQkFBQUFBTUFBQUNBQUFBQVZBQUFBQlFBQUFBSEFBQUFjbVZ4ZFdWemRBQ0Evdi8vdlA3Ly93QUFBUUlRQUFBQUpBQUFBQVFBQUFBQUFBQUFDUUFBQUdKaGMyVmZlV1ZoY2dBQUFBZ0FEQUFJQUFjQUNBQUFBQUFBQUFGQUFBQUErUDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSEJ5YVdObGN3QUE1UDcvL3lELy8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQWdBQUFCamRYSnlaVzVqZVFBQUFBQVEvLy8vVFAvLy93QUFBUVVRQUFBQUZBQUFBQVFBQUFBQUFBQUFBd0FBQUhKbFpnQTAvLy8vY1AvLy93QUFBUU1RQUFBQUhBQUFBQVFBQUFBQUFBQUFCUUFBQUhaaGJIVmxBQVlBQ0FBR0FBWUFBQUFBQUFJQW9QLy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ3dBQUFIUnBiV1ZmY0dWeWFXOWtBSkQvLy8vTS8vLy9BQUFCQlJBQUFBQWtBQUFBQkFBQUFBQUFBQUFSQUFBQVptbHVZVzVqYVc1blVISnZkbWxrWlhJQUFBREUvLy8vRUFBVUFBZ0FCZ0FIQUF3QUFBQVFBQkFBQUFBQUFBRUZFQUFBQUNBQUFBQUVBQUFBQUFBQUFBZ0FBQUJ6ZEdGMFgzWmhjZ0FBQUFBRUFBUUFCQUFBQUE9PQAYIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNpb24gMjYuMC4xGcwcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAAMQoAAFBBUjE="
+  }
+}

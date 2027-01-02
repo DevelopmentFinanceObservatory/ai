@@ -10,7 +10,6 @@ import pytest
 from harness.agents.planner.prompt.brief import _reading_line
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.text import SearchReading, _reading_lines
-from harness.graph.answer import _total_sentence
 from harness.graph.seeds import seeds_hand_back
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.phrasing import denominator_scope_phrase
@@ -57,15 +56,11 @@ def _record() -> str:
             id="plan.model.phrasing",
         ),
         pytest.param(
-            lambda: _total_sentence(_WORDS, 3, set_by=None, across_recipients=None),
-            id="graph.answer",
-        ),
-        pytest.param(
             lambda: seeds_hand_back([], [{"name": _WORDS, "reason": "stale"}], budgets={}),
             id="graph.seeds",
         ),
         pytest.param(
-            lambda: _reading_line(SearchReading(text=_WORDS, status="no_data"), None),
+            lambda: _reading_line(SearchReading(text=_WORDS, status="no_data"), None, ()),
             id="agents.planner.prompt.brief",
         ),
         pytest.param(

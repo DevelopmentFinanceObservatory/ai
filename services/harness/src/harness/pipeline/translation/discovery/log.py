@@ -10,11 +10,17 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 from weakref import WeakValueDictionary
 
+from common.apis.identity_view import is_version_2
+from common.mcp.search_gap import Gap, part_gap
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field, ValidationError
 
-from harness.pipeline.evidence.entities import bound_refs_of, named_refs, open_axes_for
+from harness.pipeline.evidence.entities import (
+    bound_refs_of,
+    open_axes_for,
+    own_parties,
+)
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.search import requirement_open_roles
 from harness.pipeline.translation.referral import (
@@ -24,15 +30,18 @@ from harness.pipeline.translation.referral import (
     kept_scope_repair,
     scope_repair,
 )
-from harness.plan.model.plan import Plan, authored, frame_shapes
+from harness.plan.model.plan import Plan, authored, frame_shapes, plan_origins
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
     Entity,
+    EvidenceRequirement,
+    FilterRequirement,
     QuotientRequirement,
     RankRequirement,
     ShareOfRequirement,
     inputs_of,
+    keeps_years_alone,
     side_entities,
 )
 from harness.plan.search.envelope import DiscoveryStatus, PartWarning
@@ -116,7 +125,8 @@ class DiscoveryRecord(StrictModel):
     is the phrase actually sent, the requirement's own `measure`. `reason`
     is a `no_data` answer's own
     closed reason code (`harness.plan.search.envelope.DiscoveryOutcome.reason`), `None`
-    for every other status. `warnings` are every warning the answer carried,
+    for every other status, and `gap` why that answer has no series
+    (`harness.plan.search.answer.answered_gap`). `warnings` are every warning the answer carried,
     and `blocked_by` the codes among them under which `search` dropped part
     of the ask, and `stated_choice_not_applied` for a definite answer that left
     out a choice the requirement's words state; a record with any is never
@@ -166,6 +176,9 @@ class DiscoveryRecord(StrictModel):
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
 
+    `tool == "outsiders"` is on stored logs alone, for a read of which places a set's
+    total holds (`ResolvedGroup.outside`, `inside`). No call records it.
+
     `rows` holds, by spec_id, the wording of each source this call recorded
     (`RecordedRows`, `DiscoveryLog.with_record`): a `search` record's answer,
     the source a `pin` record honoured, or a `resolve` record's refs beside the
@@ -179,13 +192,14 @@ class DiscoveryRecord(StrictModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     sequence: int = 0
     revision: str
-    tool: Literal["search", "describe", "pin", "resolve", "left_out", "code_paths"]
+    tool: Literal["search", "describe", "pin", "resolve", "left_out", "code_paths", "outsiders"]
     requirement_id: Identifier | None = None
     requirement_key: str | None = None
     status: DiscoveryStatus | None = None
     spec_ids: tuple[SpecId, ...] = ()
     detail: str | None = None
     reason: str | None = None
+    gap: Gap | None = Field(default=None, exclude_if=lambda gap: gap is None)
     variable_sent: str | None = None
     warnings: tuple[PartWarning, ...] = ()
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
@@ -207,7 +221,7 @@ class DiscoveryRecord(StrictModel):
 def _select_definite(
     records: Sequence[DiscoveryRecord], *, pinned_spec_id: str | None
 ) -> DiscoveryRecord | None:
-    """The latest of `records` that names the source `selectable` and `definite_source_ids` use.
+    """The latest of `records` that names the source `selectable` uses.
 
     Scans backward -- `records` in call order, latest last -- stopping at the
     first (latest) record that qualifies, so an unqualifying record in
@@ -281,10 +295,10 @@ class DiscoveryLog(StrictModel):
     def calls(self, revision: str) -> int:
         """How many `search` calls `revision` has made in total.
 
-        Counts only `tool == "search"`: a `describe` record is
-        `fetch_definitions` enriching a source the compile loop already
-        chose, not a model spending the budget, and a `pin` record spent no
-        call at all, so neither is counted here.
+        Counts only `tool == "search"`: a `describe`, `resolve` or `code_paths`
+        record adds a fact to a source the compile loop already chose, not a
+        model spending the budget, and a `pin` record spent no call at all, so
+        none is counted here.
         """
         return sum(
             1 for record in self.records if record.revision == revision and record.tool == "search"
@@ -386,36 +400,6 @@ class DiscoveryLog(StrictModel):
                 continue
             result[requirement_id] = source
         return result
-
-    def definite_source_ids(
-        self, *, requirement_keys: Mapping[str, str], pinned: Mapping[str, str]
-    ) -> frozenset[str]:
-        """The subset of `selectable`'s own requirement ids whose source is genuinely `definite`-origin.
-
-        `selectable` returns one `SelectedSource` per requirement id whether
-        it came from an outright `definite` answer or from a pin honoured out
-        of a `candidates` answer, with nothing in its own return value saying
-        which. `fetch_definitions` reads only the former here: a pinned
-        candidate got no definition-based confirmation either, only a
-        referral the user answered without seeing the source's own
-        definition. Takes the same `requirement_keys`/`pinned` arguments as
-        `selectable`, and mirrors its own two branches, narrowed to
-        `DiscoveryStatus.DEFINITE`.
-        """
-        result: set[str] = set()
-        for requirement_id, key in requirement_keys.items():
-            matching = [
-                record
-                for record in self.records
-                if record.requirement_id == requirement_id and record.requirement_key == key
-            ]
-            record = _select_definite(matching, pinned_spec_id=pinned.get(requirement_id))
-            # `_select_definite` also returns a pin honoured out of a
-            # `CANDIDATES` record; narrowed to `DEFINITE` here, per this
-            # method's own docstring.
-            if record is not None and record.status is DiscoveryStatus.DEFINITE:
-                result.add(requirement_id)
-        return frozenset(result)
 
     def candidates_for(
         self, requirement_key: str, requirement_id: str
@@ -634,8 +618,10 @@ class DiscoveryLog(StrictModel):
 
         The source is `spec_id`'s own, such as a candidate a
         `pinned_source_not_found` referral offered, or one offering it as a
-        sibling measure (`elected_measure.alternatives`). Its identity must
-        hash to `spec_id` (`caller_definition`).
+        sibling measure (`elected_measure.alternatives`). A version 2 definition,
+        which a `/v2` source holds as dfo-apis stores it for its own dataset
+        (`harness.plan.search.answer.source_of_answer`), is recorded as read. Any other
+        identity must hash to `spec_id` (`caller_definition`).
         """
         for own in reversed(tuple(self.sources.values())):
             for source in reversed(tuple(own.values())):
@@ -649,6 +635,10 @@ class DiscoveryLog(StrictModel):
                 identity = identities.get(spec_id)
                 if identity is None:
                     continue
+                if is_version_2(identity) and source.spec_id == spec_id:
+                    return _RecordedSourceDefinition(
+                        identity, source.groups, source.resolved_sources
+                    )
                 try:
                     caller_definition(
                         {"schema_version": 1, "spec_id": spec_id, "identity": identity}
@@ -742,6 +732,18 @@ class DiscoveryLog(StrictModel):
                 and record.status is DiscoveryStatus.NO_DATA
             ):
                 return record.reason
+        return None
+
+    def no_data_gap(self, requirement_key: str, requirement_id: str) -> Gap | None:
+        """Why the latest matching `no_data` answer for `requirement_id` has no series, read
+        from its reason alone on a record that states no `gap`; `None` with no such answer."""
+        for record in reversed(self.records):
+            if (
+                record.requirement_key == requirement_key
+                and record.requirement_id == requirement_id
+                and record.status is DiscoveryStatus.NO_DATA
+            ):
+                return record.gap or part_gap(record.reason)
         return None
 
     def with_record(
@@ -1007,9 +1009,8 @@ def holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> boo
 
 
 def _origin_id(plan: Plan, requirement_id: str) -> str:
-    """The requirement `requirement_id` copies over its whole history (`Plan.rolling_copies`), else `requirement_id`."""
-    origin = {copy.copy_id: copy.origin_id for copy in plan.rolling_copies}
-    return origin.get(requirement_id, requirement_id)
+    """The requirement `requirement_id` copies (`plan_origins`), else `requirement_id`."""
+    return plan_origins(plan).get(requirement_id, requirement_id)
 
 
 def _ranks_its_group_members(
@@ -1052,7 +1053,7 @@ def divides_its_member_by_itself(
     numerator names (`harness.plan.model.requirements.side_entities`). Both are compared by graph
     ref: the numerator's names are resolved against `pinned` by label, by the refs
     Search bound for them or by the refs the graph resolved them to
-    (`harness.pipeline.evidence.entities.named_refs`), and a group the numerator names stands
+    (`harness.pipeline.evidence.entities.own_parties`), and a group the numerator names stands
     for every member `pinned` binds on its side. Keeping that scope on the
     denominator, by withholding the sources that drop it
     (`DiscoveryLog.scope_kept`) or by naming its group (`name_pinned_groups`),
@@ -1074,16 +1075,17 @@ def _sides_dividing_by_itself(
     The rule `divides_its_member_by_itself` states, side by side: a
     share_of or quotient_of of `plan` reading `requirement` as its
     denominator (`_dividers`) whose numerator names, by graph ref
-    (`harness.pipeline.evidence.entities.named_refs`), every entity `pinned` binds on the
+    (`harness.pipeline.evidence.entities.own_parties`), every entity `pinned` binds on the
     side. Judged on the plan as the model wrote it (`authored`).
     """
     written = authored(plan)
     by_id = {item.id: item for item in written.evidence_requirements}
     found: set[FlowSide] = set()
     for divider in _dividers(written, _origin_id(plan, requirement.id)):
-        members = named_refs(side_entities(by_id, divider.numerator), pinned)
+        named = side_entities(by_id, divider.numerator)
+        members = {one.ref for entity in named for one in own_parties(entity, pinned)}
         for side in sides:
-            bound = {entity.ref for entity in pinned.entities if flow_side(entity.role) == side}
+            bound = {one.ref for one in pinned.entities if flow_side(one.role) == side}
             if bound and bound <= members:
                 found.add(side)
     return frozenset(found)
@@ -1092,17 +1094,34 @@ def _sides_dividing_by_itself(
 def _dividers(
     plan: Plan, requirement_id: str
 ) -> tuple[ShareOfRequirement | QuotientRequirement, ...]:
-    """Each share_of or quotient_of of `plan` reading `requirement_id` as its denominator, directly or through aggregates."""
+    """Each share_of or quotient_of of `plan` reading `requirement_id` as its denominator, directly or through aggregates
+    and filters keeping years alone."""
     found: list[ShareOfRequirement | QuotientRequirement] = []
-    for reader in plan.evidence_requirements:
-        if requirement_id not in inputs_of(reader):
-            continue
+    for reader, read_id in party_readers(plan, requirement_id):
         if isinstance(reader, ShareOfRequirement | QuotientRequirement):
-            if reader.denominator.input_id == requirement_id:
+            if reader.denominator.input_id == read_id:
                 found.append(reader)
         elif isinstance(reader, AggregateRequirement):
             found.extend(_dividers(plan, reader.id))
     return tuple(found)
+
+
+def party_readers(plan: Plan, requirement_id: str) -> list[tuple[EvidenceRequirement, str]]:
+    """Each requirement of `plan` that takes the parties of `requirement_id`, with the id it
+    reads them by: a reader of it, or, past a filter keeping years alone
+    (`keeps_years_alone`), a reader of that filter. Such a filter nothing reads takes them
+    itself, as its rows are shown."""
+    found: list[tuple[EvidenceRequirement, str]] = []
+    for reader in plan.evidence_requirements:
+        if requirement_id not in inputs_of(reader):
+            continue
+        through = (
+            party_readers(plan, reader.id)
+            if isinstance(reader, FilterRequirement) and keeps_years_alone(reader)
+            else []
+        )
+        found += through or [(reader, requirement_id)]
+    return found
 
 
 def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
@@ -1112,13 +1131,12 @@ def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
     whether a side is open or names a group's members. Any other reader
     treats the two apart: an aggregate grouped by entity keeps a named side
     per member where it summed an open one, and a rank, a share, a quotient,
-    a join or a filter keys or narrows by the side. True when nothing reads
+    a join or a filter on more than the year (`party_readers`) keys or narrows by the side. True when nothing reads
     `requirement_id`.
     """
     return all(
         isinstance(reader, AggregateRequirement) and GroupBy.ENTITY not in reader.group_by
-        for reader in plan.evidence_requirements
-        if requirement_id in inputs_of(reader)
+        for reader, _ in party_readers(plan, requirement_id)
     )
 
 
@@ -1134,9 +1152,7 @@ def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
     flow.
     """
     sides: set[FlowSide] = set()
-    for reader in plan.evidence_requirements:
-        if requirement_id not in inputs_of(reader):
-            continue
+    for reader, _ in party_readers(plan, requirement_id):
         if not isinstance(reader, RankRequirement):
             return frozenset()
         axis = reader.axis if reader.axis is not None else _sole_role(plan, reader.input_id)

@@ -305,11 +305,18 @@ class RefusingPlanner:
 
     It records each entry's question and readings, and the asks, their
     breakdowns and the asks across years the entry's state holds. Its refusal
-    says what each ask came to (`asks_planned`) when given, as a planner that planned
+    names `last_refusal` when given, as a planner whose last draft was refused does, `code`
+    and `because`, and says what each ask came to (`asks_planned`), as a planner that planned
     nothing does."""
 
     def __init__(
-        self, *, final: bool = False, asks_planned: Sequence[Mapping[str, Any]] = ()
+        self,
+        *,
+        final: bool = False,
+        last_refusal: str | None = None,
+        code: str | None = None,
+        because: str | None = None,
+        asks_planned: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
@@ -317,6 +324,9 @@ class RefusingPlanner:
         self.breakdowns: list[tuple[AskBreakdown, ...]] = []
         self.across_years: list[tuple[int, ...]] = []
         self.final = final
+        self.last_refusal = last_refusal
+        self.because = because
+        self.code = code
         self.asks_planned = list(asks_planned)
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
@@ -326,5 +336,16 @@ class RefusingPlanner:
         self.asks.append(ASKS_SLOT.read(state))
         self.breakdowns.append(ASK_BREAKDOWNS_SLOT.read(state))
         self.across_years.append(ASKS_ACROSS_YEARS_SLOT.read(state))
-        said = {"asks_planned": self.asks_planned} if self.asks_planned else {}
-        return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **said}}
+        named = {
+            "last_refusal": self.last_refusal,
+            "code": self.code,
+            "because": self.because,
+            "asks_planned": self.asks_planned or None,
+        }
+        return {
+            "refused": {
+                "text": "the planner ran out of rounds",
+                "final": self.final,
+                **{key: value for key, value in named.items() if value is not None},
+            }
+        }

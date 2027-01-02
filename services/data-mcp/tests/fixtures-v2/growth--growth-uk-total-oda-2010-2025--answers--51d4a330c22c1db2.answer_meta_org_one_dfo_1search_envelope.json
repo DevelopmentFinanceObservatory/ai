@@ -1,0 +1,368 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, gross",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_c61845dedfef8cd45a95186c2deb10f8",
+            "id": "spec_c61845dedfef8cd45a95186c2deb10f8"
+          },
+          "label": "gross disbursements",
+          "relation": "measure",
+          "rows": 16,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_a422fcacdf251b926436627bc23b6a5b",
+            "id": "spec_a422fcacdf251b926436627bc23b6a5b"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 15,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "currency": "GBP",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current British pounds",
+          "params": {
+            "unit": {
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GBP",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 British pounds",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "about": "bilateral flows only",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_fcbaa2f3c72db455a1306a5ddbed4b06",
+            "id": "spec_fcbaa2f3c72db455a1306a5ddbed4b06"
+          },
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope",
+          "years": [
+            [
+              2010,
+              2024
+            ]
+          ]
+        },
+        {
+          "about": "bilateral flows only",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_c191f07502ea6768d3ff61e3a96d47f3",
+            "id": "spec_c191f07502ea6768d3ff61e3a96d47f3"
+          },
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope",
+          "years": [
+            [
+              2010,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "reason": "measure_not_published",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2010,
+        "kind": "exact",
+        "rows": 16,
+        "rows_exact": false,
+        "series": 2,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_44d2731dfa1ad4ae57968d262d63761a",
+        "id": "spec_44d2731dfa1ad4ae57968d262d63761a"
+      },
+      "departures": [
+        {
+          "code": "closest_match",
+          "detail": "This shows OECD headline ODA, the closest measure the data holds.",
+          "served": "OECD headline ODA"
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 2,
+        "digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
+        "exact": true,
+        "served": 2
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "United Kingdom",
+          "node": "country/GBR",
+          "origin": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "OECD headline ODA",
+          "node": "amount",
+          "origin": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "origin": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2025",
+          "origin": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "origin": "assumed"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/ONEOECDHeadlineODA",
+          "origin": "provider_reported"
+        }
+      ],
+      "question": "spec_44d2731dfa1ad4ae57968d262d63761a",
+      "sentence": "United Kingdom's OECD headline ODA for official development assistance, 2010 to 2025. Current US dollars · OECD DAC1. This shows OECD headline ODA, the closest measure the data holds.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/GBR",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "United Kingdom"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "OECD headline ODA"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2010 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "assumed",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEOECDHeadlineODA",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows OECD headline ODA, the closest measure the data holds."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "splices_components",
+          "detail": "The figures join several published series, each for years of its own.",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "spec_44d2731dfa1ad4ae57968d262d63761a",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "United Kingdom's OECD headline ODA for official development assistance, 2010 to 2025. Current US dollars · OECD DAC1. This shows OECD headline ODA, the closest measure the data holds.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The indexes this answer was found with were built from different data updates, so it may miss data added recently.",
+      "severity": "warn"
+    }
+  ]
+}

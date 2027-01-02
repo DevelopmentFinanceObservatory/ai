@@ -3,44 +3,35 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import dataclasses
 import inspect
-import io
 import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, override
 
 import httpx2
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.runner import verbs
-from analysis_mcp.runner.derived import DerivedUnread, RunnerClient, runner_holder
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records import record_verdict
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.materialisation.records.record_lookup import FrameNotNamed
-from common.materialisation.records.record_verdict import frame_verdict as real_frame_verdict
-from common.materialisation.records.record_verdict import verdict_of
 from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
-from common.materialisation.stores.holder import StoreUnread, set_store
-from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
-from data_mcp.definitions.identity import canonicalize, spec_id_for
+from common.service.settings import Readers
 from data_mcp.refusals.codes import ToolErrorCode
-from data_mcp.search.tool import SearchContext
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.settings import settings as data_settings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
@@ -62,28 +53,27 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
-from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
-from harness.cards.frames import derived as derived_frames
-from harness.cards.frames.derived import DerivedFile
-from harness.cards.records.chips import basis_line
-from harness.cards.records.search import newest_per_spec_id
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk, PlacementQuery
+from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
 from harness.cards.units import changes as changes_
-from harness.cards.units.offer import unit_offer
+from harness.cards.units import moves
+from harness.cards.units.offer import served_unit, unit_offer
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
 from harness.graph.nodes.plan_done import HandBack
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import (
     HarnessCode,
     ResolverError,
-    graph_envelope,
     harness_refusal,
     reading_facts,
-    resolver_digest,
 )
 from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.series import evidence_from_source
@@ -96,39 +86,48 @@ from harness.pipeline.stated_scope import (
     TextReading,
     read_stated_scope,
 )
-from harness.pipeline.surface.context import current_conversation_id, current_user_message
+from harness.pipeline.surface.context import (
+    current_conversation_id,
+    current_user_message,
+)
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.scope_choices import served_facts
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
+from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
+    WINDOWED_PINS_SLOT,
+    WindowedPin,
     current_earlier_blocks,
     current_recorded_identity,
+    requested_window,
 )
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.studio.clients.summaries import presentation_refusal_outcome, requested_spec
 from harness.studio.edit import decide
 from harness.studio.edit.decide import record_revision
+from harness.studio.edit.gate import gated_fetch, read_change
+from harness.studio.edit.reads import Read
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
 from harness.tools import budgets
 from harness.tools import charts as charts_
+from harness.tools import fetch as fetch_
 from harness.tools import texts as texts_
 from harness.tools.asks import AskedOutput
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.charts import Chart, card_records, left_out_cards
-from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn.budget import TurnBudget, current_turn_budget
-from harness.turn.conversation.digest import CARD_RECORD_KEY
 from harness.turn.conversation.state import (
     CardRemoval,
     ConversationState,
@@ -137,6 +136,8 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.convert import converted
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import (
@@ -148,19 +149,29 @@ from harness.turn.slots.asks import (
     unit_asks,
 )
 from harness.turn.slots.budgets import BUDGETS, pending_action
-from harness.turn.slots.frames import PlanStepRef, frame_id_for, register_frames
+from harness.turn.slots.frames import (
+    PlanStepRef,
+    as_named_to_model,
+    frame_id_for,
+    register_frames,
+    variables_numbered,
+)
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
     ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_CURRENCIES_KEY,
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
 )
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
+    ShownMoney,
     decide_price,
+    last_money,
     open_parts,
     price_decision,
     spec_price_decision,
@@ -169,57 +180,80 @@ from harness.turn.slots.units import (
     units_served,
     user_prices,
 )
-from harness.wire.cards import CompositionActor
+from harness.wire.cards import (
+    CompositionActor,
+    CompositionBlock,
+    CompositionCounts,
+    CompositionManifest,
+)
 from harness.wire.frames import StepStatus, component_revised
 from harness.wire.requests import AddOp, MutationOp
-from harness.wire.units import UnitChoice, UnitPrices
+from harness.wire.units import ApplyChange, UnitChoice, UnitPrices, WindowChange
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 from testkit.harness.turn_driver import unconnected_store
+from testkit.stub_transport import StubTransport, checked_body
 
+from ..cards.rolling.test_cards import _timing_client, _timing_reply
 from ..support import drawn_cards
+from ..support.agents.route5_wholes import described, minted_id, stored_definition
 from ..support.cards import row_binding
 from ..support.cards.rolling_cards import (
+    REPORTERS,
     Platform,
-    Replays,
-    one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
-    example_part,
-    scoped_part,
-    served_identity,
-    served_manifest,
     top_donors_plan,
 )
+from ..support.pipeline.converted_blocks import open_axis
 from ..support.pipeline.unreachable_surface import unreachable_surface
-from ..support.replay_support import REPORTERS
 from ..support.resolved_revision import resolved_revision
-from ..support.runner_frames import hold_root
-from ..support.search_results import search_result_parts
 from ..support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
-    _US_TOTAL,
     _US_TOTAL_ID,
     FRANCE_KENYA,
     FRANCE_KENYA_NET,
     NIGERIA,
     REF,
     SPEC_LIFE,
+    US_BILATERAL_DEFINITION,
+    US_BILATERAL_ID,
+    US_BILATERAL_SENTENCE,
+    US_TOTAL_DEFINITION,
+    US_TOTAL_SENTENCE,
     VIEW,
     FakeExecutor,
+    _answering,
     _net_family_envelope,
     _next_turn,
     _resolver,
     _searched_parts,
-    _sibling_part,
+    _set_on,
     _unit_requests,
     _UnitSearch,
-    mint_record,
+    as_asked,
+    described_block,
+    describing,
+    in_unit,
+    oda_dataset,
+    other_edits,
+    over_window,
+    search_answer,
+    stored_copies,
+    us_total_part,
+    window_edits,
 )
+from ..support.tools.orchestrator_tools import (
+    fetch_edit as _edit,
+)
+from ..support.turn.version_1_scope import scope_search, v1_scoped_values
+from ..support.years_with_data import with_years_held
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -233,10 +267,8 @@ _ROW_FORM_CHECKED = frozenset(
         "test_make_charts_writes_the_period_a_card_shows_into_its_title",
         "test_make_charts_refuses_a_cut_whose_members_share_no_period",
         "test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_every_series",
-        "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
         "test_make_charts_reads_a_frames_kinds_once_a_turn",
-        "test_make_charts_orders_by_value_without_reading_the_frame",
-        "test_make_charts_reads_a_derived_frame_once_a_call",
+        "test_make_charts_orders_by_value_without_ranking_the_frame",
     }
 )
 
@@ -247,18 +279,28 @@ def _passes_decide_as_their_row_forms(
 ) -> None:
     """In each test of `_ROW_FORM_CHECKED`, every frame pass fails where it
     decides otherwise than its row form."""
-    if request.node.originalname in _ROW_FORM_CHECKED:
+    _check_row_forms(request.node.originalname, monkeypatch, _ROW_FORM_CHECKED)
+
+
+def _check_row_forms(
+    test_name: str | None, monkeypatch: pytest.MonkeyPatch, checked: frozenset[str]
+) -> None:
+    if test_name in checked:
         for module, name in row_binding.PASSES:
             monkeypatch.setattr(module, name, row_binding.checked_pass(module, name))
 
 
 def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
     """A name in `_ROW_FORM_CHECKED` that names no test here checks nothing."""
+    _assert_row_form_names(_ROW_FORM_CHECKED, globals())
+
+
+def _assert_row_form_names(checked: frozenset[str], module: dict[str, Any]) -> None:
     assert (
         sorted(
             name
-            for name in _ROW_FORM_CHECKED
-            if not (name.startswith("test_") and inspect.isfunction(globals().get(name)))
+            for name in checked
+            if not (name.startswith("test_") and inspect.isfunction(module.get(name)))
         )
         == []
     )
@@ -266,47 +308,33 @@ def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
 
 SPEC_AID = "spec_" + "a" * 32
 
-# A spec block `harness.plan.search.envelope.source_from_spec_block` reads as a family
-# of two StatVars that sums over one open, summable axis.
-FAMILY_BLOCK = {
-    "spec_id": SPEC_AID,
-    "resolved": {
-        "rendered_sentence": "Health aid to Kenya",
-        "stat_vars": {"member_count": 2, "served_count": 2},
-        "slots": [
-            {
-                "key": {"property": {"ref": "crsPurposeCode"}},
-                "binding": {"kind": "unbound"},
-                "summable": True,
-            }
-        ],
-    },
-}
-SINGLE_BLOCK = {
-    "spec_id": SPEC_LIFE,
-    "resolved": {
-        "rendered_sentence": "Life expectancy in Nigeria",
-        "stat_vars": {"member_count": 1, "served_count": 1},
-    },
-}
+
+def _block_of(part: dict[str, Any]) -> dict[str, Any]:
+    """The spec block a search keeps of the `/v2` part `part` (`spec_block_view`)."""
+    return spec_block_view(part)
 
 
-@pytest.fixture(autouse=True)
-def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each frame's mint record, where a kinds read reads it
-    (`harness.cards.charts.rows.member_kinds`), as the test's executor states it
-    (`FakeExecutor.record_of`)."""
-    FakeExecutor.current = None
-
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        executor = FakeExecutor.current
-        if executor is None:
-            return verdict_of(FrameNotNamed())
-        ref = {"spec_id": spec_id, "content_version": content_version}
-        executor.retrieved.append(ref)
-        return verdict_of(executor.record_of(ref))
-
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
+# The spec block of a `/v2` part that `harness.plan.search.envelope.source_from_spec_block`
+# reads as a family of two StatVars that sums over one open, summable axis.
+FAMILY_BLOCK = _block_of(
+    {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": SPEC_AID, "href": f"/v2/datasets/{SPEC_AID}"},
+        "sentence": "Health aid to Kenya",
+        "members": {"count": 2, "served": 2},
+        "open_axes": [open_axis("crsPurposeCode", summable=True)],
+    }
+)
+SINGLE_BLOCK = _block_of(
+    {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": SPEC_LIFE, "href": f"/v2/datasets/{SPEC_LIFE}"},
+        "sentence": "Life expectancy in Nigeria",
+        "members": {"count": 1, "served": 1},
+    }
+)
 
 
 def _digest(*parts: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -461,7 +489,7 @@ def test_the_figure_fields_name_what_a_card_returns_for_them():
     marks = {figure["mark"] for figure in compared["reply_figures"]}
     assert marks == {"largest", "smallest"}
     assert marks <= _word_runs(properties["state_values_for"]["description"], 1)
-    (listed,) = set(unheld) - {"holds", "reply_figures"}
+    (listed,) = set(unheld) - {"holds", "reply_figures", "extremes"}
     assert listed in _word_runs(properties["state_period"]["description"], 1)
 
 
@@ -493,6 +521,100 @@ async def test_make_charts_writes_latest_periods_as_a_relative_window():
         "end": {"anchor": "latest", "offset": 0},
     }
     assert "window" not in whole
+
+
+# The copy of the read dataset over every year, which admission pins the plan to.
+_WHOLE_COPY = "spec_" + "c" * 32
+_YEARLY = {"id": "yearly", "kind": "aggregate", "reduction": "sum", "group_by": ["period"]}
+
+
+def _five_year_plan() -> Plan:
+    """A plan reading aid over its latest five years, 2021 to 2025, its yearly totals and
+    their sum."""
+    kept = [
+        {
+            "kind": "period_threshold",
+            "op": op,
+            "year": 2025 + offset,
+            "rolling": {"anchor": "latest", "offset": offset},
+        }
+        for op, offset in (("gte", -4), ("lte", 0))
+    ]
+    read = {
+        "id": "aid",
+        "kind": "dataset",
+        "measure": "aid",
+        "entities": [{"name": "Kenya", "role": "recipient"}],
+        "period": {"start": 2021, "end": 2025},
+        "period_end_open": True,
+        "source_spec_id": _WHOLE_COPY,
+    }
+    requirements = [
+        read,
+        {"id": "aid_years", "kind": "filter", "input_id": "aid", "predicates": kept},
+        {**_YEARLY, "input_id": "aid_years"},
+        {**_YEARLY, "id": "total", "input_id": "aid_years", "group_by": []},
+    ]
+    return Plan.model_validate(
+        {
+            "question": "q",
+            "status": "pending_approval",
+            "evidence_requirements": requirements,
+            "first_years": [{"requirement_id": "aid", "year": 1960}],
+        }
+    )
+
+
+def _fetched(first: int, last: int | None = None) -> dict[str, Any]:
+    window = {"kind": "range", "from": first} | ({} if last is None else {"to": last})
+    return {"spec_id": SPEC_LIFE, "edit": {"set": {"window": window}}}
+
+
+@pytest.mark.parametrize("asked", [None, 3, 5, 9])
+@pytest.mark.parametrize(
+    ("step", "fetched", "years"),
+    [
+        ("aid_years", None, 5),
+        ("yearly", None, 5),
+        ("total", None, None),
+        (None, _fetched(2021), 5),
+        (None, _fetched(2015), None),
+        (None, _fetched(2021, 2025), None),
+        (None, {**_fetched(2021), "spec_id": "spec_other"}, None),
+    ],
+    ids=["read", "yearly", "one-total", "same-years", "earlier", "closed", "other-dataset"],
+)
+async def test_a_chart_of_years_the_plan_counts_draws_that_many(
+    caplog: pytest.LogCaptureFixture,
+    step: str | None,
+    fetched: dict[str, Any] | None,
+    years: int | None,
+    asked: int | None,
+) -> None:
+    """The plan's own count sets the window and the title of a chart over its result, or
+    over a fetch of the dataset it reads from the first of those years on, where the chart
+    states no count or a larger one; a smaller one is drawn as stated. Any other frame takes
+    the count the model states."""
+    caplog.set_level(logging.INFO, logger="harness.tools.charts")
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    plan = _five_year_plan()
+    save_plan(ctx.state, plan)
+    copy = WindowedPin(spec_id=_WHOLE_COPY, identity={}, windowed_from=SPEC_LIFE)
+    WINDOWED_PINS_SLOT.write(ctx.state, [copy])
+    frame = frame_id_for(REF)
+    steps = {frame: PlanStepRef(plan_revision(plan), step)} if step is not None else None
+    register_frames(ctx.state, [(REF, VIEW, None)], fetch_args=fetched, plan_steps=steps)
+    chart = {**_one_chart(frame)[0], "type": "line_chart", "title": "Aid", "latest_periods": asked}
+
+    await tools["make_charts"]([chart], ctx)
+
+    [intent] = [args["intent"] for tool, args in executor.calls if tool == "write_component"]
+    drawn = min((count for count in (years, asked) if count is not None), default=None)
+    assert intent.get("window") == (None if drawn is None else latest_window(drawn))
+    assert (f"last {drawn} " in intent["title"]) is (drawn is not None)
+    logged = [r for r in caplog.records if "latest years on a" in r.getMessage()]
+    assert bool(logged) is (years is not None and asked in (None, 9))
 
 
 def test_validating_arguments_leaves_every_declaration_as_the_model_sees_it():
@@ -533,8 +655,8 @@ async def _search_entity_text_too_long(tools: dict[str, Any], ctx: Any) -> dict[
     return await tools["search"](ctx, [part])
 
 
-async def _fetch_unknown_scope_key(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    return await tools["fetch"](SPEC_LIFE, ctx, scope={"places": ["Kenya"]})
+async def _fetch_unknown_edit_key(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    return await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"places": ["Kenya"]}))
 
 
 async def _charts_one_malformed(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -587,7 +709,7 @@ async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any
             "parts.0.entities.0.text",
             "string_too_long",
         ),
-        (_fetch_unknown_scope_key, "fetch", "fetch", "scope.places", "extra_forbidden"),
+        (_fetch_unknown_edit_key, "fetch", "fetch", "edit.places", "extra_forbidden"),
         (
             _charts_one_malformed,
             "make_charts",
@@ -687,7 +809,7 @@ async def test_a_parsed_search_sends_its_parts_and_no_raw_query(message, args):
 
     assert "invalid" not in found
     [call] = resolver.calls
-    assert set(call) == {"parts", "context"}
+    assert set(call) == {"parts", "context", "held"}
     assert call["parts"] == args["parts"]
     assert "invalid_arguments" not in ctx.state.get(ORCHESTRATOR_CALLS_KEY, {})
 
@@ -845,95 +967,114 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
     assert ctx.state["orchestrator:specs"] == {SPEC_LIFE: SINGLE_BLOCK}
 
 
-async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conversation_settled():
-    """Every explicit or carried choice of an earlier search is carried, the
-    newest per axis and concept; a declared default is not."""
-    earlier = SearchReading.from_part(scoped_part()).model_dump(mode="json")
-    newer = copy.deepcopy(earlier)
-    sector = newer["scope"]["choices"][0]
-    sector["active"] = "sector:120+130"
-    newer["scope"]["choices"] = [sector]
-    newer["scope"]["entries"] = [
+async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
+    """A stored reading of a route 4 part carries each rule axis the words settled
+    (`settled_by` `asked`) under the part's own choice id; an axis a default rule
+    settled carries nothing."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    digest = answer_digest(answer, skill_descriptions={})
+    spec_id = digest["spec_id"]
+    reading = SearchReading.from_part(
         {
-            "axis": "sector",
-            "option_id": "sector:120+130",
-            "provenance": "explicit",
-            "concept": "health",
-            "origin": {"kind": "choice", "choice_id": sector["id"]},
+            "variable": "health aid",
+            "status": "definite",
+            "spec_id": spec_id,
+            **reading_facts(digest["spec_block"]),
         }
-    ]
+    )
     resolver = _resolver(_digest())
     tools, ctx = _tools(resolver)
-    ctx.state["orchestrator:prior_ledger"] = {"readings": [earlier], "warnings": {}, "spec_ids": []}
-    ctx.state["orchestrator:searches"] = [newer]
-    token = current_user_message.set("health aid to Africa\n(then: now Ghana)")
-    try:
-        await tools["search"](ctx, [{"variable": "health aid"}])
-    finally:
-        current_user_message.reset(token)
+    ctx.state["orchestrator:searches"] = [reading.model_dump(mode="json")]
 
-    base = earlier["scope"]["id"]
+    await tools["search"](ctx, [{"variable": "health aid"}])
+
     (parsed,) = resolver.calls
-    assert parsed["context"] == SearchContext(
-        user_message="health aid to Africa\n(then: now Ghana)",
-        carried_entries=[
-            {
-                "axis": "region",
-                "option_id": "region:members_only",
-                "provenance": "carried",
-                "origin": {"kind": "choice", "choice_id": f"{base}:region"},
-            },
-            {
-                "axis": "sector",
-                "option_id": "sector:120+130",
-                "provenance": "carried",
-                "concept": "health",
-                "origin": {"kind": "choice", "choice_id": f"{base}:sector"},
-            },
-        ],
-    )
+    assert [
+        entry.model_dump(mode="json", exclude_none=True)
+        for entry in parsed["context"].carried_entries
+    ] == [
+        {
+            "axis": "sector",
+            "option_id": "sector:12220",
+            "provenance": "carried",
+            "origin": {"kind": "choice", "choice_id": f"{spec_id}:sector"},
+        }
+    ]
+
+
+async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversation_stored():
+    """A conversation stored with a version 1 reading whose provider the user's words
+    chose (`flow_scope:inclusive`) and whose measure basis a default settled. Once
+    converted, a later search carries the provider choice under the imported
+    dataset's choice id, and not the default."""
+    search = scope_search()
+    async with serving_apis(search):
+        conversion = await converted(v1_scoped_values())
+    (record,) = conversion.values.turns
+    (dataset,) = conversion.aliases.values()
+    resolver = _resolver(_digest())
+    tools, ctx = _tools(resolver)
+    ctx.state["orchestrator:prior_ledger"] = {
+        "readings": record["readings"],
+        "warnings": {},
+        "spec_ids": [],
+    }
+
+    await tools["search"](ctx, [{"variable": "aid to Ghana"}])
+
+    (parsed,) = resolver.calls
+    assert [
+        entry.model_dump(mode="json", exclude_none=True)
+        for entry in parsed["context"].carried_entries
+    ] == [
+        {
+            "axis": "flow_scope",
+            "option_id": "flow_scope:inclusive",
+            "provenance": "carried",
+            "origin": {"kind": "choice", "choice_id": f"{dataset}:flow_scope"},
+        }
+    ]
 
 
 @pytest.mark.parametrize(
-    ("aligned", "axes"),
-    [
-        ("measure_basis", ["sector", "region"]),
-        (None, ["sector", "region", "measure_basis"]),
-        ("provider", ["sector", "region", "measure_basis"]),
-    ],
-    ids=["compiled-by-the-planner", "switched-by-the-user", "provider-compiled-by-the-planner"],
+    ("planner_axes", "carried"),
+    [([], ["sector"]), (["sector"], [])],
+    ids=["settled-by-the-user", "settled-by-the-planner"],
 )
-async def test_a_basis_the_planner_compiled_is_never_carried_and_one_the_user_switched_is(
-    aligned: str | None, axes: list[str]
+async def test_an_axis_the_planner_settled_is_not_carried_to_a_later_search(
+    planner_axes: list[str], carried: list[str]
 ):
-    """A reading whose gross basis came from an explicit entry on the plan card:
-    the planner's, compiled to put a share's inputs on one basis, carries no basis
-    to a later "US total ODA" search, while its user-stated sector and region
-    still carry; the same entry from the user's own switch carries, and so does
-    one on a reading the planner compiled on another axis."""
-    reading = SearchReading.from_part(scoped_part()).model_dump(mode="json")
-    basis = reading["scope"]["choices"][2]
-    basis["provenance"] = "explicit"
-    reading["scope"]["entries"].append(
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": basis["id"]},
-        }
+    """A reading's axis the planner's own words settled (`planner_axes`) carries no entry
+    to a later search. The same axis settled by the user's words carries one."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
     )
-    if aligned is not None:
-        reading["planner_axes"] = [aligned]
+    digest = answer_digest(answer, skill_descriptions={})
+    reading = SearchReading.from_part(
+        {
+            "variable": "health aid",
+            "status": "definite",
+            "spec_id": digest["spec_id"],
+            **reading_facts(digest["spec_block"]),
+        }
+    ).model_dump(mode="json")
+    reading["planner_axes"] = planner_axes
     resolver = _resolver(_digest())
     tools, ctx = _tools(resolver)
-    ctx.state["orchestrator:searches"] = [
-        SearchReading.model_validate(reading).model_dump(mode="json")
-    ]
+    ctx.state["orchestrator:searches"] = [reading]
 
     await tools["search"](ctx, [{"variable": "US total ODA"}])
 
     (parsed,) = resolver.calls
-    assert [entry.axis for entry in parsed["context"].carried_entries] == axes
+    assert [entry.axis for entry in parsed["context"].carried_entries] == carried
 
 
 async def test_a_search_keeps_its_reading_and_relays_its_warnings():
@@ -1034,6 +1175,7 @@ async def test_search_returns_a_refusal_as_an_error_and_stops_at_its_budget():
     spent = await tools["search"](ctx, [{"variable": "x"}])
 
     assert "limit" in spent["error"]
+    assert texts_.ASK_AGAIN not in spent["error"]
     assert _stated(spent) == (HarnessCode.TOOL_BUDGET_SPENT, "do_not_retry")
 
 
@@ -1046,31 +1188,65 @@ GUESSED = {"code": "time_text_not_parsed", "severity": "degraded", "message": "t
 CLOSEST = {"code": "closest_match", "text": "These readings are the closest measures."}
 
 
-def _recorded_envelope() -> dict[str, Any]:
-    """A definite, a no_data and a candidates part, the definite one from a recorded block."""
-    spec = copy.deepcopy(ROLE_OPEN_SPEC)
-    spec["resolved"]["headline"]["recent_years"] = [
-        {"year": 2024, "observations": 239, "series": 239, "role_counts": {}},
-        {"year": 2023, "observations": 1807, "series": 300, "role_counts": {}},
+def _v2_warning(warning: Mapping[str, str]) -> dict[str, str]:
+    """`warning`, a digest warning, as a `/v2` part states it."""
+    severity = {"degraded": "degraded", "info": "info"}.get(warning["severity"], "warn")
+    return {"code": warning["code"], "severity": severity, "detail": warning["message"]}
+
+
+def _dataset(spec_id: str) -> dict[str, str]:
+    return {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}
+
+
+def _digest_of(*parts: dict[str, Any], **asked: Any) -> dict[str, Any]:
+    """The digest the Studio resolver returns for a `/v2` answer holding `parts`
+    (`answer_digest`), each stated at its index."""
+    answer = {"parts": [{"index": index, **part} for index, part in enumerate(parts)]}
+    return answer_digest(answer, skill_descriptions={}, **asked)
+
+
+def _definite_part(question: str = "education aid", **fields: Any) -> dict[str, Any]:
+    """The recorded definite part, education aid to Kenya with every donor open, as
+    route 4 describes its dataset (`described`), asked as `question`."""
+    return {**described(ROLE_OPEN_SPEC), "question": question, **fields}
+
+
+_LIFE_CANDIDATE = {"dataset": _dataset(SPEC_LIFE), "sentence": "Life expectancy in Nigeria"}
+
+
+def _recorded_answer() -> list[dict[str, Any]]:
+    """A definite, a no_data and a candidates part, the definite one from a recorded
+    block."""
+    return [
+        _definite_part(),
+        {
+            "status": "no_data",
+            "question": "aid to Atlantis",
+            "refusal": {"code": "role_not_resolved", "detail": "no role reads Atlantis"},
+        },
+        {
+            "status": "candidates",
+            "question": "health spending",
+            "warnings": [_v2_warning(GUESSED)],
+            "departures": [{"code": CLOSEST["code"], "detail": CLOSEST["text"]}],
+            "candidates": [_LIFE_CANDIDATE],
+        },
     ]
-    return {
-        "status": "mixed",
-        "parts": [
-            {"status": "definite", "variable_text": "education aid", "spec": spec},
-            {
-                "status": "no_data",
-                "variable_text": "aid to Atlantis",
-                "no_data": {"category": "unresolved", "reason": "role_not_resolved"},
-            },
-            {
-                "status": "candidates",
-                "variable_text": "health spending",
-                "warnings": [GUESSED],
-                "departures": [CLOSEST],
-                "candidates": {"specs": [SINGLE_BLOCK]},
-            },
-        ],
-    }
+
+
+def _answer_digest_of(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """The digest of the `/v2` answer stating each definite part of `envelope`, a
+    recorded resolve envelope, as route 4 describes its dataset (`described_block`),
+    with the sources its restatement names as asked or left out."""
+    parts = []
+    for asked in envelope["parts"]:
+        part = {**described_block(asked["spec"]), "question": asked["variable_text"]}
+        for mention in (asked.get("restatement") or {}).get("sources") or ():
+            origin = "asked" if mention["polarity"] == "include" else "excluded"
+            name = {"kind": "source", "label": mention["text"], "origin": origin}
+            part["names"].append(name | ({"node": mention["ref"]} if mention["ref"] else {}))
+        parts.append(part)
+    return _digest_of(*parts)
 
 
 @pytest.mark.parametrize(
@@ -1089,20 +1265,14 @@ async def test_a_no_data_part_shows_the_model_only_its_model_warnings(
     read and found empty, which the harness states as `unsupported`, shows every model
     warning. The stored reading keeps every warning."""
     stated = ["time_window_defaulted", "time_text_not_parsed", "skills_not_matchable"]
-    envelope = {
+    code = "role_not_resolved" if category == "unresolved" else "no_observations"
+    part = {
         "status": "no_data",
-        "parts": [
-            {
-                "status": "no_data",
-                "variable_text": "aid to Atlantis",
-                "warnings": [
-                    {"code": code, "severity": "info", "message": code} for code in stated
-                ],
-                "no_data": {"category": category, "reason": "no_observations"},
-            }
-        ],
+        "question": "aid to Atlantis",
+        "warnings": [{"code": code, "severity": "info", "detail": code} for code in stated],
+        "refusal": {"code": code, "detail": "nothing to read"},
     }
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+    tools, ctx = _tools(_resolver(_digest_of(part)))
 
     found = await tools["search"](ctx, [{"variable": "aid to Atlantis"}])
 
@@ -1113,20 +1283,17 @@ async def test_a_no_data_part_shows_the_model_only_its_model_warnings(
 
 
 async def test_search_stores_a_reading_for_every_part_and_warnings_for_every_spec():
-    envelope = _recorded_envelope()
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+    tools, ctx = _tools(_resolver(_digest_of(*_recorded_answer())))
 
     found = await tools["search"](ctx, [{"variable": "education aid"}])
 
     # The model sees the part summaries, which carry none of the stored facts.
-    assert found["parts"] == graph_envelope(envelope)["part_digests"]
+    assert all("coverage_kind" not in part for part in found["parts"])
     definite, no_data, candidates = (
         SearchReading.model_validate(stored) for stored in ctx.state["orchestrator:searches"]
     )
     assert (definite.status, definite.spec_id) == ("definite", ROLE_OPEN_ID)
-    assert (definite.coverage_kind, definite.requested_window_kind) == ("exact", "range")
-    assert definite.roles == ("destination",)
-    assert [(axis.column, axis.members) for axis in definite.open_axes] == [("origin", 55)]
+    assert definite.coverage_kind == "exact"
     assert definite.recent_years == ()
     assert definite.observed_at is not None
     assert (no_data.status, no_data.spec_id, no_data.refusal_code) == (
@@ -1138,6 +1305,19 @@ async def test_search_stores_a_reading_for_every_part_and_warnings_for_every_spe
     assert [c.spec_id for c in candidates.candidates] == [SPEC_LIFE]
     assert ctx.state["orchestrator:spec_warnings"] == {ROLE_OPEN_ID: [], SPEC_LIFE: [GUESSED]}
     assert set(ctx.state["orchestrator:specs"]) == {ROLE_OPEN_ID, SPEC_LIFE}
+
+
+async def test_search_stores_the_roles_a_part_binds_and_the_axes_it_leaves_open():
+    """Education aid to Kenya, every donor open: the reading holds the recipient side
+    bound and the donor side open with its 55 members, which a loose match's note reads
+    (`harness.cards.records.text.loose_match_notes`)."""
+    tools, ctx = _tools(_resolver(_digest_of(_definite_part())))
+
+    await tools["search"](ctx, [{"variable": "education aid"}])
+
+    (definite,) = (SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"])
+    assert definite.roles == ("destination",)
+    assert [(axis.column, axis.members) for axis in definite.open_axes] == [("origin", 55)]
 
 
 DROPPED_ROLE = {"code": "role_text_not_recognised", "severity": "degraded", "message": "role"}
@@ -1155,96 +1335,38 @@ def test_a_search_offering_a_settled_spec_as_a_candidate_keeps_its_block_and_war
     spec_id among its candidates under other warnings. The block and warnings of the
     search that settled on it stand for the spec_id."""
     state: dict[str, Any] = {}
-    settled = {
-        "status": "definite",
-        "variable_text": "education aid",
-        "warnings": settled_with,
-        "spec": copy.deepcopy(ROLE_OPEN_SPEC),
-    }
-    store_search(state, resolver_digest({"status": "definite", "parts": [settled]}))
+    settled = _definite_part(warnings=[_v2_warning(w) for w in settled_with])
+    store_search(state, _digest_of(settled))
     block = copy.deepcopy(state["orchestrator:specs"][ROLE_OPEN_ID])
-    offered = copy.deepcopy(ROLE_OPEN_SPEC)
-    offered["resolved"]["rendered_sentence"] = "aid offered in its place"
+    offered = {"dataset": _dataset(ROLE_OPEN_ID), "sentence": "aid offered in its place"}
     candidates = {
         "status": "candidates",
-        "variable_text": "aid",
-        "warnings": offered_with,
-        "candidates": {"specs": [offered, SINGLE_BLOCK]},
+        "question": "aid",
+        "warnings": [_v2_warning(w) for w in offered_with],
+        "candidates": [offered, _LIFE_CANDIDATE],
     }
 
-    store_search(state, resolver_digest({"status": "candidates", "parts": [candidates]}))
+    store_search(state, _digest_of(candidates))
 
     assert state["orchestrator:specs"][ROLE_OPEN_ID] == block
     assert state["orchestrator:spec_warnings"][ROLE_OPEN_ID] == settled_with
     assert state["orchestrator:spec_warnings"][SPEC_LIFE] == offered_with
 
 
-async def test_search_shows_no_year_counts_of_a_part_searched_for_the_latest_period():
-    envelope = _recorded_envelope()
-    spec = envelope["parts"][0]["spec"]
-    spec["definition"]["identity"]["requested_window"] = {"kind": "latest"}
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
-
-    found = await tools["search"](ctx, [{"variable": "education aid"}])
-
-    # The block's headline counts its recent years, and the model is shown none of them.
-    assert spec["resolved"]["headline"]["recent_years"]
-    assert reading_facts(spec)["requested_window_kind"] == "latest"
-    assert "recent_years" not in reading_facts(spec)
-    assert all("recent_years" not in part for part in found["parts"])
-
-
 def test_comparison_intent_reaches_the_stored_search_ledger() -> None:
     state: dict[str, Any] = {}
-    envelope = {
-        "parts": [
-            {"status": "no_data", "variable_text": "health aid", "separate": True},
-            {"status": "no_data", "variable_text": "education aid"},
-        ]
-    }
+    parts = [
+        {"status": "no_data", "question": "health aid"},
+        {"status": "no_data", "question": "education aid"},
+    ]
+    asked = [{"variable": "health aid", "separate": True}, {"variable": "education aid"}]
 
-    store_search(state, graph_envelope(envelope))
+    store_search(state, _digest_of(*parts, request_parts=asked))
     readings = [SearchReading.model_validate(row) for row in state["orchestrator:searches"]]
 
     assert [reading.separate for reading in readings] == [True, False]
     assert state["orchestrator:searches"][0]["separate"] is True
     assert "separate" not in state["orchestrator:searches"][1]
-
-
-def test_a_qualifier_refusal_reaches_the_stored_ledger_without_offering_a_source() -> None:
-    envelope = {
-        "parts": [
-            {
-                "status": "no_data",
-                "variable_text": "aid to Kenya for HIV",
-                "no_data": {
-                    "category": "absent",
-                    "reason": "qualifier_not_bound",
-                    "unbound_qualifiers": [{"text": "HIV"}],
-                    "flagged_match": {
-                        "spec_id": "spec_health",
-                        "resolved": {
-                            "rendered_sentence": "Gross ODA disbursements to Kenya for health."
-                        },
-                    },
-                },
-            }
-        ]
-    }
-    state: dict[str, Any] = {}
-
-    parts = store_search(state, graph_envelope(envelope))
-    (stored,) = (SearchReading.model_validate(row) for row in state["orchestrator:searches"])
-
-    assert parts[0]["unbound_qualifiers"] == ["HIV"]
-    assert stored.unbound_qualifiers == ("HIV",)
-    assert stored.flagged_match == "Gross ODA disbursements to Kenya for health."
-    assert "spec_health" not in state.get("orchestrator:specs", {})
-    assert "spec_health" not in stored.model_dump_json()
-    rendered = render_readings([stored], budget=10_000)
-    assert "refused phrases: HIV" in rendered.text
-    assert "broader unused match: Gross ODA disbursements to Kenya for health." in rendered.text
-    assert rendered.spec_ids == ()
 
 
 async def test_search_keeps_the_readings_of_earlier_searches_in_the_turn():
@@ -1277,22 +1399,78 @@ async def test_fetch_adds_its_summary_or_refusal_to_the_reading_of_its_spec_id()
     assert aid.fetch is None
 
 
+_MENU_OTHER = "spec_" + "7" * 32
+
+
+async def _menu(reason: str = "name_ambiguous") -> tuple[dict[str, Any], OrchestratorCall]:
+    """The tools after a search that offered two datasets, each for `reason`."""
+    other = {"dataset": _dataset(_MENU_OTHER), "sentence": "Life expectancy in Niger"}
+    part = {
+        "status": "candidates",
+        "question": "life expectancy",
+        "sentence": '"Niger" can mean two places.',
+        "candidates": [{**each, "reason": reason} for each in (_LIFE_CANDIDATE, other)],
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
+    await tools["search"](ctx, [{"variable": "life expectancy"}])
+    return tools, ctx
+
+
+_WHICH = [{"question": "Which?", "options": [{"label": "Nigeria", "spec_id": SPEC_LIFE}]}]
+
+
+@pytest.mark.parametrize(
+    ("reason", "before", "refused"),
+    [
+        pytest.param("name_ambiguous", "nothing", True, id="unasked"),
+        pytest.param("name_ambiguous", "asking", True, id="asked-and-not-answered"),
+        pytest.param("name_ambiguous", "answered", False, id="answered"),
+        pytest.param("name_ambiguous", "searched-again", True, id="a-menu-after-the-answer"),
+        pytest.param("name_ambiguous", "read-earlier", False, id="read-in-an-earlier-turn"),
+        pytest.param("name_ambiguous", "no-question-left", True, id="no-question-left"),
+        pytest.param("nominated", "nothing", False, id="another-reason"),
+    ],
+)
+async def test_a_fetch_of_one_meaning_of_a_name_waits_for_the_user(
+    reason: str, before: str, refused: bool
+) -> None:
+    tools, ctx = await _menu(reason)
+    if before == "searched-again":
+        menu = ctx.state.pop(ORCHESTRATOR_SEARCHES_KEY)
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+        ctx.state[ORCHESTRATOR_SEARCHES_KEY] = menu
+    elif before in ("asking", "answered"):
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+    elif before == "no-question-left":
+        ctx.state[ORCHESTRATOR_CALLS_KEY] = {"ask_user": 2}
+    elif before == "read-earlier":
+        read = SearchReading(text="life", status="definite", spec_id=SPEC_LIFE)
+        ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": [read.model_dump(mode="json")]}
+    if before != "asking":
+        ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
+
+    found = await tools["fetch"](SPEC_LIFE, ctx)
+
+    assert (found.get("code") == HarnessCode.CHOICE_IS_THE_USERS.value) is refused
+    if refused:
+        assert [c["spec_id"] for c in found["candidates"]] == [SPEC_LIFE, _MENU_OTHER]
+        assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("fetch") is None
+
+
 async def test_fetch_of_a_nearest_series_adds_a_settled_reading_for_it():
     """A `no_data` part's nearest real series is fetched as a candidate is:
     its block is stored, so the fetch adds a `chosen` reading the planner
     may pin with no second search. The stored block is marked for a scope
     read, since Search states no scope choices on a nearest series."""
-    envelope = {
+    nearest = {"relation": "nearest", **_LIFE_CANDIDATE}
+    part = {
         "status": "no_data",
-        "parts": [
-            {
-                "status": "no_data",
-                "variable_text": "net flows",
-                "no_data": {"reason": "no_observations", "nearest_real": [SINGLE_BLOCK]},
-            }
-        ],
+        "question": "net flows",
+        "refusal": {"code": "no_observations", "detail": "none held"},
+        "alternatives": [nearest],
     }
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+    digest = _digest_of(part)
+    tools, ctx = _tools(_resolver(digest))
     await tools["search"](ctx, [{"variable": "net flows"}])
 
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -1303,15 +1481,15 @@ async def test_fetch_of_a_nearest_series_adds_a_settled_reading_for_it():
         ("chosen", SPEC_LIFE, "net flows"),
     ]
     assert ctx.state["orchestrator:specs"][SPEC_LIFE] == {
-        **SINGLE_BLOCK,
+        **digest["part_digests"][0]["candidate_blocks"][SPEC_LIFE],
         SCOPE_UNREAD_BLOCK_KEY: True,
     }
 
 
 async def test_fetch_of_a_chosen_candidate_adds_a_reading_for_it():
-    envelope = _recorded_envelope()
-    envelope["parts"][2]["separate"] = True
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+    asked = [{"variable": "education aid"}, {"variable": "aid to Atlantis"}]
+    asked.append({"variable": "health spending", "separate": True})
+    tools, ctx = _tools(_resolver(_digest_of(*_recorded_answer(), request_parts=asked)))
     await tools["search"](ctx, [{"variable": "education aid"}])
 
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -1336,19 +1514,30 @@ async def test_fetch_of_a_chosen_candidate_adds_a_reading_for_it():
     assert readings[0].fetch is not None
 
 
-# A recorded search for "climate finance": three SDG worldwide series, offered
-# as candidates under `retrieval_score_weak`.
-CLIMATE_ENVELOPE = json.loads(
-    (
-        Path(__file__).parents[1] / "fixtures" / "public_mcp" / "search_climate_finance_weak.json"
-    ).read_text()
-)
 CLIMATE_TOTAL = "spec_8380f22015251b410d800a2774893073"
 WEAK = "retrieval_score_weak"
 
 
 async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match():
-    tools, ctx = _tools(_resolver(resolver_digest(CLIMATE_ENVELOPE)))
+    """A search for "climate finance" offering three SDG worldwide series as candidates
+    under `retrieval_score_weak`."""
+    part = {
+        "status": "candidates",
+        "question": "climate finance",
+        "warnings": [
+            {"code": "place_scope_defaulted", "severity": "info", "detail": "worldwide"},
+            {"code": WEAK, "severity": "info", "detail": "a weak match"},
+        ],
+        "candidates": [
+            {"dataset": _dataset(spec_id), "sentence": sentence}
+            for spec_id, sentence in (
+                (CLIMATE_TOTAL, "Climate-related support, worldwide."),
+                ("spec_" + "8" * 32, "Climate mitigation support, worldwide."),
+                ("spec_" + "9" * 32, "Climate adaptation support, worldwide."),
+            )
+        ],
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
 
     found = await tools["search"](ctx, [{"variable": "climate finance"}])
     await tools["fetch"](CLIMATE_TOTAL, ctx)
@@ -1366,6 +1555,10 @@ async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match
     assert loose_match_notes(ctx.state["orchestrator:searches"], specs=specs, plans=[]) == []
 
 
+# A dataset no search of the turn named.
+_SPEC_OTHER = "spec_" + "e" * 32
+
+
 @pytest.mark.parametrize(
     ("stored", "earlier"),
     [
@@ -1378,29 +1571,31 @@ async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match
     ],
     ids=["this_turns_blocks", "an_earlier_turns_blocks", "this_turns_block_wins"],
 )
-async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
+async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
     stored: dict[str, Any], earlier: dict[str, Any]
 ):
-    """An earlier turn's block is read through the conversation
-    (`current_earlier_blocks`), not from the turn's session state."""
+    """A family's fetch sends no reading, so get_data reads the dataset as stored, one
+    series per indicator, whichever turn's block names it."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state.update(stored)
     current_earlier_blocks.set(lambda: earlier.get)
+    _copying(**{_SPEC_OTHER: US_TOTAL_DEFINITION})
+    copy_, _ = over_window(US_TOTAL_DEFINITION, (2015, 2020))
 
     aid = await tools["fetch"](SPEC_AID, ctx)
     life = await tools["fetch"](SPEC_LIFE, ctx)
     unknown = await tools["fetch"](
-        "spec_other", ctx, scope={"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
+        _SPEC_OTHER,
+        ctx,
+        edit=_edit({"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}),
     )
 
+    # A window reads the dataset's copy over it, as stored.
     assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": SPEC_AID, "stat_vars": "sum"},
+        {"spec_id": SPEC_AID},
         {"spec_id": SPEC_LIFE},
-        {
-            "spec_id": "spec_other",
-            "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
-        },
+        {"spec_id": copy_},
     ]
     assert aid["frames"] == [{"frame": frame_id_for(REF), "view": VIEW}]
     assert life["summary"] == "64 observations"
@@ -1411,23 +1606,13 @@ async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
             "ref": REF,
             "view": VIEW,
             "fetch_args": {
-                "spec_id": "spec_other",
-                "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
+                "spec_id": _SPEC_OTHER,
+                "edit": {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}},
             },
+            "part": _SPEC_OTHER,
+            "years_asked": True,
         }
     }
-
-
-async def test_fetch_keeps_the_reading_a_plan_step_used_for_its_spec():
-    executor = FakeExecutor()
-    tools, ctx = _tools(executor=executor)
-    ctx.state["orchestrator:readings"] = {SPEC_LIFE: "sum"}
-
-    await tools["fetch"](SPEC_LIFE, ctx)
-
-    assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": SPEC_LIFE, "stat_vars": "sum"}
-    ]
 
 
 @pytest.mark.parametrize(
@@ -1521,14 +1706,14 @@ async def test_fetch_returns_a_refusal_when_get_data_does_not_complete(error: Ex
 
 
 class SurfaceExecutor(FakeExecutor):
-    """An executor whose `get_data` call goes to `surface`, as `McpExecutor`'s does."""
+    """An executor whose data-mcp calls go to `surface`, as `McpExecutor`'s do."""
 
     def __init__(self, surface: Any) -> None:
         super().__init__()
         self.surface = surface
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data":
+        if tool in ("get_data", VERSION_TYPES_TOOL):
             await self.surface.call_tool(op=tool, arguments=args)
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
@@ -1564,18 +1749,98 @@ async def test_fetch_answers_a_surface_failure_by_whether_a_retry_can_help(surfa
 )
 async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(surface: Any):
     served = await budgets.served_pairs(
-        SurfaceExecutor(surface), {"spec_id": SPEC_LIFE, "place_types": True}
+        SurfaceExecutor(surface),
+        KindAsk(
+            VERSION_TYPES_TOOL,
+            {"frame_ref": {"spec_id": SPEC_LIFE, "content_version": "cv_" + "1" * 32}},
+        ),
     )
 
     assert served is None
 
 
-def _role_open_block(spec_id: str, **identity: Any) -> dict[str, Any]:
-    """The recorded education-aid block under `spec_id`, its identity members replaced."""
+async def test_the_kind_read_of_a_frame_fetched_over_a_window_reads_its_copy_as_stored():
+    """A frame a fetch over a window registered keeps that fetch's arguments, its edit
+    included. `get_data` reads datasets as stored, so the frame's kinds read reads the
+    dataset's copy over the window, as the fetch did."""
+    _copying(**{_SPEC_OTHER: US_TOTAL_DEFINITION})
+    copy_, _ = over_window(US_TOTAL_DEFINITION, (2015, 2020))
+    executor = FakeExecutor()
+    window = {"kind": "range", "from": 2015, "to": 2020}
+    frame = {
+        "ref": REF,
+        "view": VIEW,
+        "fetch_args": {"spec_id": _SPEC_OTHER, "edit": {"set": {"window": window}}},
+    }
+
+    await budgets.served_pairs(executor, budgets._fetched_again(frame))
+
+    assert [args for tool, args in executor.calls if tool == "get_data"] == [
+        {"spec_id": copy_, "place_types": True}
+    ]
+
+
+# dfo-apis' stored definition of each dataset `_role_open_block` holds a block of.
+_DEFINITIONS: dict[str, dict[str, Any]] = {}
+
+
+@pytest.fixture(autouse=True)
+def _definitions_on_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fetch reads the definitions in `_DEFINITIONS`, and route 6's of any other
+    dataset, which a test's `/v2` routes serve where it installs them and none
+    otherwise."""
+    _DEFINITIONS.clear()
+    on_route_6 = fetch_.read_dataset_definition
+
+    async def read(dataset_id: str) -> dict[str, Any] | None:
+        definition = _DEFINITIONS.get(dataset_id)
+        if definition is None:
+            return await on_route_6(dataset_id)
+        return copy.deepcopy(definition)
+
+    monkeypatch.setattr(fetch_, "read_dataset_definition", read)
+
+
+def _role_open_block(
+    spec_id: str, *, held_back: Sequence[Mapping[str, Any]] = (), **identity: Any
+) -> dict[str, Any]:
+    """The recorded education-aid part under `spec_id` as the block a search holds, its
+    coverage stating the runs `held_back` names, with dfo-apis storing the recorded
+    definition for it with its identity members replaced (`stored_definition`)."""
     block = copy.deepcopy(ROLE_OPEN_SPEC)
     block["spec_id"] = spec_id
     block["definition"]["identity"].update(identity)
-    return block
+    _DEFINITIONS[spec_id] = stored_definition(block)
+    part = described(block)
+    if held_back:
+        runs = [
+            {key: value for key, value in run.items() if key != "kind"}
+            | {"partial": run["kind"] == "partial"}
+            for run in held_back
+        ]
+        part["coverage"] = {**part.get("coverage", {}), "held_back_runs": runs}
+    return spec_block_view(part)
+
+
+def _copying(**held: Mapping[str, Any]) -> _UnitSearch:
+    """dfo-apis' routes holding each dataset `held` names, by id, with its definition
+    (`_DEFINITIONS` holds the definition of each `_role_open_block`), so route 5
+    copies it over a window a fetch asks for (`harness.pipeline.window_copy`)."""
+    search = _UnitSearch()
+    for dataset_id, definition in held.items():
+        search.hold(oda_dataset(dataset_id, definition))
+    return search
+
+
+def _read_windows(search: _UnitSearch, executor: FakeExecutor) -> list[dict[str, Any]]:
+    """The window each `get_data` call reads over, as a `get_data` scope states a
+    window (`requested_window`): the window of the definition `search` stores for the
+    dataset it reads, a copy over a window included."""
+    return [
+        requested_window(search.definition(args["spec_id"]).get("window")) or {}
+        for tool, args in executor.calls
+        if tool == "get_data"
+    ]
 
 
 GHANA = {"entities": {"destination": ["country/GHA"]}}
@@ -1585,17 +1850,12 @@ WINDOW_2023 = {"kind": "range", "start_year": 2023, "end_year": 2023}
 @pytest.mark.parametrize(
     ("second", "scope", "calls"),
     [
-        # The identities differ only in the window the scope replaces.
+        # The identities differ only in the window the edit sets.
         ({"requested_window": {"kind": "latest"}}, {"window": WINDOW_2023}, 1),
-        # The identities differ in the entities no scope replaces.
+        # The identities differ in the places no edit sets.
         (GHANA, {"window": WINDOW_2023}, 2),
-        # The scope replaces the entities the identities differ in.
-        (GHANA, {"entities": {"destination": ["Kenya"]}}, 1),
-        # A scope on the other side leaves the second's open origin open.
-        ({"open_roles": ["origin"]}, {"entities": {"destination": ["Kenya"]}}, 2),
-        # A scope on the open side, in a caller's word for it, is not read as
-        # closing the second's open origin, so the two requests key apart.
-        ({"open_roles": ["origin"]}, {"entities": {"donor": ["France"]}}, 2),
+        # The edit sets the role whose places the identities differ in.
+        (GHANA, {"entities": {"recipient": ["dcid:country/KEN"]}}, 1),
     ],
 )
 async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
@@ -1607,62 +1867,139 @@ async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
         SPEC_AID: _role_open_block(SPEC_AID),
         SPEC_LIFE: _role_open_block(SPEC_LIFE, **second),
     }
+    _copying(**{spec_id: _DEFINITIONS[spec_id] for spec_id in (SPEC_AID, SPEC_LIFE)})
 
-    first = await tools["fetch"](SPEC_AID, ctx, scope=scope)
-    again = await tools["fetch"](SPEC_LIFE, ctx, scope=scope)
+    first = await tools["fetch"](SPEC_AID, ctx, edit=_edit(scope))
+    again = await tools["fetch"](SPEC_LIFE, ctx, edit=_edit(scope))
 
     assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == calls
     assert again["frames"] == first["frames"]
     assert again.get("same_data_as") == (SPEC_AID if calls == 1 else None)
 
 
-class _ServedExecutor(FakeExecutor):
-    """Answers every `get_data` with how its frame was served: the example
-    part's identity with its regional bucket left out."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.served = served_facts(served_manifest(served_identity(residuals=False)))
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        outcome = await super().__call__(tool=tool, args=args, on_progress=on_progress)
-        if tool == "get_data":
-            outcome["served"] = self.served
-        return outcome
+# A definition holding the recipient open, as route 6 stores it.
+_RECIPIENT_OPEN = {"roles": {"provider": ["country/USA"]}, "open_roles": ["recipient"]}
 
 
-async def test_fetch_keeps_how_its_data_was_served_on_the_readings_and_from_the_turns_cache():
-    """A fetch keeps the served record on its spec_id's reading, and a fetch
-    of the same data again keeps the cached one, though `get_data` runs once
-    and the model reads none of it."""
-    executor = _ServedExecutor()
+@pytest.mark.parametrize(
+    ("edit", "definition", "posted"),
+    [
+        pytest.param(
+            {"clear": ["roles.origin"]},
+            _RECIPIENT_OPEN,
+            {"clear": ["roles.provider"]},
+            id="clear-keyed-as-set",
+        ),
+        pytest.param(
+            {"set": {"roles": {"destination": ["country/GHA"]}}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"recipient": ["country/GHA"]}}, "clear": ["open_roles.recipient"]},
+            id="bound-role-leaves-open-roles",
+        ),
+        pytest.param(
+            {"set": {"roles": {"recipient": ["country/GHA"]}, "open_roles": ["origin"]}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"recipient": ["country/GHA"]}, "open_roles": ["provider"]}},
+            id="stated-open-roles-take-no-clear",
+        ),
+        pytest.param(
+            {"set": {"roles": {"recipient": ["country/GHA"]}}},
+            None,
+            {"set": {"roles": {"recipient": ["country/GHA"]}}, "clear": ["open_roles.recipient"]},
+            id="definition-unread",
+        ),
+        pytest.param(
+            {"set": {"roles": {"provider": ["country/FRA"]}}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"provider": ["country/FRA"]}}},
+            id="role-not-open",
+        ),
+    ],
+)
+def test_a_fetch_edit_is_posted_as_route_5_reads_it(
+    edit: dict[str, Any], definition: dict[str, Any] | None, posted: dict[str, Any]
+) -> None:
+    """A fetch's edit keys every role it sets, lists open or clears by the definition's
+    noun, and clears from `open_roles` a role it binds that the dataset holds open, or
+    may (its definition unread), unless it states the open roles itself, which route 5
+    refuses beside a clear of one."""
+    stated = fetch_._edit_arg(fetch_.FetchEdit.model_validate(edit), definition)
+
+    assert stated == posted
+
+
+def _v2_block(spec_id: str) -> dict[str, Any]:
+    """The recorded route 4 part answering health aid, as the block a search holds,
+    under the dataset id `spec_id`."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    (part,) = answer["parts"]
+    part = {**part, "dataset": {**part["dataset"], "id": spec_id}}
+    return spec_block_view(part)
+
+
+def _v2_definitions(
+    monkeypatch: pytest.MonkeyPatch, windows: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """dfo-apis' stored definition of each dataset in `windows`: one health-aid
+    definition with that dataset's window."""
+
+    async def read(dataset_id: str) -> dict[str, Any] | None:
+        return identity_v2.made(
+            roles={"recipient": ["country/KEN"]}, open_roles=[], window=dict(windows[dataset_id])
+        )
+
+    monkeypatch.setattr(fetch_, "read_dataset_definition", read)
+
+
+async def test_a_v2_fetch_with_no_window_reads_the_stored_dataset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fetch of a route 4 part with no window of its own sends no scope, so get_data
+    reads the dataset as stored, over the window dfo-apis stores for it."""
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
+    _v2_definitions(
+        monkeypatch,
+        {SPEC_AID: {"kind": "range", "from": 2015, "to": 2022, "include": ["projected"]}},
+    )
+
+    await tools["fetch"](SPEC_AID, ctx)
+
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    assert sent == {"spec_id": SPEC_AID}
+
+
+async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fetch_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two route 4 datasets whose stored definitions differ only in the window a
+    fetch's scope replaces retrieve the same data: the second is answered by the first."""
+    executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state["orchestrator:specs"] = {
-        SPEC_AID: _role_open_block(SPEC_AID),
-        SPEC_LIFE: _role_open_block(SPEC_LIFE, requested_window={"kind": "latest"}),
+        SPEC_AID: _v2_block(SPEC_AID),
+        SPEC_LIFE: _v2_block(SPEC_LIFE),
     }
-    ctx.state["orchestrator:searches"] = [
-        SearchReading.from_part({**example_part(), "spec_id": spec_id}).model_dump(mode="json")
-        for spec_id in (SPEC_AID, SPEC_LIFE)
-    ]
-
-    first = await tools["fetch"](SPEC_AID, ctx, scope={"window": WINDOW_2023})
-    again = await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
-
-    readings = [SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"]]
-    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
-    assert [
-        r.fetch.served.residuals("destination") for r in readings if r.fetch and r.fetch.served
-    ] == [
-        frozenset(),
-        frozenset(),
-    ]
-    assert "served" not in first and "served" not in again
-    assert basis_line(ctx.state["orchestrator:searches"], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
+    _v2_definitions(monkeypatch, {SPEC_AID: {"kind": "latest"}, SPEC_LIFE: {"kind": "all"}})
+    _copying(
+        **{
+            spec_id: {**US_TOTAL_DEFINITION, "window": window}
+            for spec_id, window in ((SPEC_AID, {"kind": "latest"}), (SPEC_LIFE, {"kind": "all"}))
+        }
     )
+
+    first = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": WINDOW_2023}))
+    again = await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": WINDOW_2023}))
+
+    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
+    assert again["frames"] == first["frames"]
+    assert again["same_data_as"] == SPEC_AID
 
 
 _WINDOW_TO_2025 = {"kind": "range", "start_year": 2023, "end_year": 2025}
@@ -1672,24 +2009,19 @@ _IDS_2026 = {"kind": "projected", "source": "dfo/ids", "start_year": 2026, "end_
 
 def _held_block(*held_back: dict[str, Any], **identity: Any) -> dict[str, Any]:
     """The education-aid block under `SPEC_AID`, its coverage stating `held_back`."""
-    block = _role_open_block(SPEC_AID, **identity)
-    block["resolved"]["coverage"] = {
-        **block["resolved"].get("coverage", {}),
-        "held_back": list(held_back),
-    }
-    return block
+    return _role_open_block(SPEC_AID, held_back=held_back, **identity)
 
 
 @pytest.mark.parametrize(
     ("searched", "scope", "named_years", "projection", "sent_window"),
     [
         pytest.param(
-            {**_WINDOW_TO_2025, "include": ["partial"]},
-            None,
+            {"kind": "latest"},
+            {"window": {**_WINDOW_TO_2025, "include": ["partial"]}},
             (),
             False,
             _WINDOW_TO_2025,
-            id="a-search-time-opting-in-unnamed",
+            id="a-model-window-opting-in-unnamed",
         ),
         pytest.param(
             {"kind": "latest"},
@@ -1707,8 +2039,8 @@ def _held_block(*held_back: dict[str, Any], **identity: Any) -> dict[str, Any]:
             id="a-model-window-keeping-only-the-named-class",
         ),
         pytest.param(
-            {"kind": "latest", "include": ["projected"]},
-            None,
+            {"kind": "latest"},
+            {"window": {"kind": "latest", "include": ["projected"]}},
             (),
             True,
             {"kind": "latest"},
@@ -1723,15 +2055,16 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     projection: bool,
     sent_window: dict[str, Any],
 ) -> None:
-    """On the fetch path, the window serving 2025 came from the model's
-    search time or its own scope, and the user's words do not name the year, so
-    the fetch reads the window without that class and says so. A window that is
+    """On the fetch path, the window serving 2025 came from the model's own edit,
+    and the user's words do not name the year, so the fetch reads the window
+    without that class and says so. A window that is
     not a range with both ends keeps no `include`, licensed or not."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state["orchestrator:specs"] = {
         SPEC_AID: _held_block({**_CRS_2025, "served": True}, _IDS_2026, requested_window=searched)
     }
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     words = "How much health aid went to Africa?"
     ctx.state[STATED_SCOPE_STATE_KEY] = StatedScopeRecord(
         words=words,
@@ -1739,12 +2072,14 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     ).model_dump(mode="json")
     token = current_user_message.set(words)
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope=scope)
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit(scope))
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == sent_window
+    # The window, with the classes kept, is the window of the copy `get_data` reads.
+    assert _read_windows(search, executor) == [sent_window]
+    ((_, sent),) = [call for call in executor.calls if call[0] == "get_data"]
+    assert as_asked(search, sent["spec_id"]) == SPEC_AID
     assert "window_note" in found
 
 
@@ -1861,7 +2196,7 @@ async def test_fetch_keeps_an_include_the_users_words_license(
 ) -> None:
     """The conversation's licence, `held` from earlier turns and set by the
     turn's words read through the stated-scope reader, licenses what they name
-    or the projections they ask for. A licensed class stays where the block
+    or the projections they ask for in a window the model writes. A licensed class stays where the block
     states a run of it the read reaches, and is dropped with no note where the
     read reaches none. A turn with no words of
     the user's, such as a count chip re-fetching a stored reading, reads the held
@@ -1876,16 +2211,15 @@ async def test_fetch_keeps_an_include_the_users_words_license(
         named_years=held.named, projection=held.projection
     ).model_dump(mode="json")
     ctx.state["orchestrator:specs"] = {SPEC_AID: _held_block(*held_back, requested_window=window)}
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set(words)
     try:
-        found = await tools["fetch"](SPEC_AID, ctx)
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": window}))
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    sent_window = (sent.get("scope") or {}).get("window", window)
     expected = {key: value for key, value in window.items() if key != "include"}
-    assert sent_window == ({**expected, "include": kept} if kept else expected)
+    assert _read_windows(search, executor) == [{**expected, "include": kept} if kept else expected]
     # Only a class the words do not license is noted. One that cannot change the
     # read is dropped quietly.
     assert ("window_note" in found) is noted
@@ -1898,18 +2232,20 @@ async def test_fetch_with_no_reader_drops_a_model_written_include(on_record: boo
     whether or not a block on record states the runs the read reaches."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
+    search = _copying(**{SPEC_AID: {**US_TOTAL_DEFINITION, "window": {"kind": "latest"}}})
     if on_record:
         ctx.state["orchestrator:specs"] = {
             SPEC_AID: _held_block(_CRS_2025, _IDS_2026, requested_window={"kind": "latest"})
         }
     token = current_user_message.set("Kenya ODA 2015 to 2025")
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": _BOTH_TO_2027})
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": _BOTH_TO_2027}))
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2023, "end_year": 2027}
+    assert _read_windows(search, executor) == [
+        {"kind": "range", "start_year": 2023, "end_year": 2027}
+    ]
     assert "window_note" in found
 
 
@@ -1929,29 +2265,24 @@ async def test_a_typed_follow_up_keeps_the_licence_an_earlier_turn_set() -> None
 
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor, stated_scope=reader)
-    held = {"held_back": [_CRS_2025, _IDS_2026]}
     ctx.state["orchestrator:specs"] = {
-        spec_id: {
-            **(block := _role_open_block(spec_id, requested_window={"kind": "latest"})),
-            "resolved": {
-                **block["resolved"],
-                "coverage": {**block["resolved"].get("coverage", {}), **held},
-            },
-        }
+        spec_id: _role_open_block(
+            spec_id, held_back=(_CRS_2025, _IDS_2026), requested_window={"kind": "latest"}
+        )
         for spec_id in (SPEC_AID, SPEC_LIFE)
     }
+    search = _copying(**{spec_id: _DEFINITIONS[spec_id] for spec_id in (SPEC_AID, SPEC_LIFE)})
     found = []
     for (words, _), spec_id in zip(readings.items(), (SPEC_AID, SPEC_LIFE), strict=True):
         token = current_user_message.set(words)
         try:
-            found.append(await tools["fetch"](spec_id, ctx, scope={"window": _BOTH_TO_2027}))
+            found.append(await tools["fetch"](spec_id, ctx, edit=_edit({"window": _BOTH_TO_2027})))
         finally:
             current_user_message.reset(token)
 
     # Turn 2 asks for the same data over the same window, so turn 1's read
     # answers it, where a window without `include` would be read again.
-    sent = [args["scope"]["window"] for tool, args in executor.calls if tool == "get_data"]
-    assert sent == [_BOTH_TO_2027]
+    assert _read_windows(search, executor) == [_BOTH_TO_2027]
     assert found[1]["same_data_as"] == SPEC_AID
     assert ["window_note" in result for result in found] == [False, False]
 
@@ -1971,63 +2302,26 @@ async def test_a_reader_fault_licenses_nothing_for_the_fetch_and_is_raised_to_th
     ctx.state["orchestrator:specs"] = {
         SPEC_AID: _held_block(_CRS_2025, _IDS_2026, requested_window={"kind": "latest"})
     }
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": _BOTH_TO_2027})
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": _BOTH_TO_2027}))
         with pytest.raises(ValueError):
             await read_stated_scope(ctx.state, reader)
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2023, "end_year": 2027}
+    assert _read_windows(search, executor) == [
+        {"kind": "range", "start_year": 2023, "end_year": 2027}
+    ]
     assert "window_note" in found
 
 
-class _ManifestSurface:
-    """Answers `retrieval_manifest` with `manifest` for every frame, as the
-    Studio surface recorder answers it for a frame `get_data` minted."""
-
-    def __init__(self, manifest: dict[str, Any]) -> None:
-        self.manifest = manifest
-
-    def retrieval_manifest(self, *, frame_ref: Mapping[str, str | None]) -> dict[str, Any] | None:
-        return self.manifest
-
-
-async def test_fetch_states_the_held_lines_of_the_manifest_it_read() -> None:
-    """A fetch with no search this turn reads a window ending in 2024 that left
-    the partly reported 2025 out: its result says 2025 is held and left out, in
-    the line the get_data digest gives, with no `include` hint, and the same
-    fetch again answers the same line. A projected run the window does not
-    reach is not named."""
-    manifest = {
-        "definition": {"spec_id": SPEC_AID},
-        "coverage": {
-            "window": {"start_year": 2015, "end_year": 2024},
-            "held_back": [_CRS_2025, {**_IDS_2026, "start_year": 2027}],
-        },
-    }
-    executor = FakeExecutor()
-    tools, ctx = _tools(executor=executor, surface=_ManifestSurface(manifest))
-    ctx.state["orchestrator:specs"] = {
-        SPEC_AID: _held_block(_CRS_2025, requested_window={"kind": "latest"})
-    }
-
-    found = await tools["fetch"](SPEC_AID, ctx)
-    again = await tools["fetch"](SPEC_AID, ctx)
-
-    assert found["held"] == ["held: 2025 partial, left out"]
-    assert again["held"] == found["held"]
-    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
-
-
-async def test_fetch_of_a_block_with_a_null_identity_reads_with_no_window() -> None:
+async def test_fetch_of_a_dataset_with_no_definition_on_record_reads_with_no_window() -> None:
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
-    block = _role_open_block(SPEC_AID)
-    block["definition"]["identity"] = None
-    ctx.state["orchestrator:specs"] = {SPEC_AID: block}
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _role_open_block(SPEC_AID)}
+    del _DEFINITIONS[SPEC_AID]
 
     found = await tools["fetch"](SPEC_AID, ctx)
 
@@ -2058,77 +2352,36 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
         {"kind": "range", "start_year": start, "end_year": 2027, "include": ["projected"]}
         for start in (2021, 2022, 2023)
     ]
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
-        found = [await tools["fetch"](SPEC_AID, ctx, scope={"window": w}) for w in windows]
+        found = [await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": w})) for w in windows]
         refusal = await read_stated_scope(ctx.state, reader)
     finally:
         current_user_message.reset(token)
 
     assert len(reads) == 2
-    sent = [args["scope"]["window"] for tool, args in executor.calls if tool == "get_data"]
-    assert sent == [{k: v for k, v in w.items() if k != "include"} for w in windows]
+    assert _read_windows(search, executor) == [
+        {k: v for k, v in w.items() if k != "include"} for w in windows
+    ]
     assert all("window_note" in result for result in found)
     assert refusal is not None
     assert refusal["code"] == ProblemCode.STATED_SCOPE_UNAVAILABLE.value
     assert ctx.state[LICENCE_STATE_KEY] == held
 
 
-class _NotedExecutor(FakeExecutor):
-    """Answers every `get_data` with `note` as its period note, or with none."""
-
-    def __init__(self, note: str | None) -> None:
-        super().__init__()
-        self.note = note
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        outcome = await super().__call__(tool=tool, args=args, on_progress=on_progress)
-        if tool == "get_data" and self.note:
-            outcome["period_note"] = self.note
-        return outcome
-
-
-@pytest.mark.parametrize("searched", [True, False], ids=["after_a_search", "no_search_reading"])
-async def test_fetch_states_the_period_note_its_data_carries(searched: bool):
-    """The note travels with the retrieved data, so a fetch of a spec_id no
-    search read this turn states it as a fetch after a search does, and so
-    does the same fetch again from the turn's cache."""
-    tools, ctx = _tools(
-        _resolver(resolver_digest(_recorded_envelope())), executor=_NotedExecutor("2025 has 9")
-    )
-    if searched:
-        await tools["search"](ctx, [{"variable": "education aid"}])
-    assert bool(ctx.state.get("orchestrator:searches")) is searched
-
-    found = await tools["fetch"](ROLE_OPEN_ID if searched else SPEC_LIFE, ctx)
-    again = await tools["fetch"](ROLE_OPEN_ID if searched else SPEC_LIFE, ctx)
-
-    assert found["period_note"] == "2025 has 9"
-    assert found["summary"] == "64 observations"
-    assert again["same_data_as"] == found["spec_id"]
-    assert again["period_note"] == "2025 has 9"
-
-
-async def test_fetch_of_data_with_nothing_to_note_has_no_period_note():
-    tools, ctx = _tools(executor=_NotedExecutor(None))
-
-    found = await tools["fetch"](SPEC_LIFE, ctx)
-    again = await tools["fetch"](SPEC_LIFE, ctx)
-
-    assert "period_note" not in found
-    assert "period_note" not in again
-
-
 async def test_fetch_of_one_spec_with_other_arguments_retrieves_again():
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
+    search = _copying(**{SPEC_LIFE: US_TOTAL_DEFINITION})
 
     await tools["fetch"](SPEC_LIFE, ctx)
     again = await tools["fetch"](SPEC_LIFE, ctx)
-    await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
+    await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": WINDOW_2023}))
     await tools["fetch"]("spec_other", ctx)
 
-    assert [args["spec_id"] for tool, args in executor.calls if tool == "get_data"] == [
+    # The window reads SPEC_LIFE's copy over 2023.
+    assert _fetched_ids(executor, search) == [
         SPEC_LIFE,
         SPEC_LIFE,
         "spec_other",
@@ -2147,15 +2400,41 @@ async def test_fetch_leaves_a_breakdown_beside_a_sum_for_get_data_to_judge():
     assert (sent["stat_vars"], sent["breakdown"]) == ("sum", breakdown)
 
 
+async def test_fetch_gives_the_note_on_a_breakdown_with_one_group_each_time():
+    note = "The code system has codes below it, and this data has no amounts on them."
+
+    class Noted(FakeExecutor):
+        async def __call__(self, *, tool: str, args: dict[str, Any], **kwargs: Any) -> Any:
+            if tool != "get_data":
+                return await super().__call__(tool=tool, args=args, **kwargs)
+            self.calls.append((tool, args))
+            return {
+                "outcome": "ok",
+                "frame_refs": [REF],
+                "summary": "9 observations",
+                "breakdown_note": note,
+            }
+
+    executor = Noted()
+    tools, ctx = _tools(executor=executor)
+    breakdown = {"code_system": "crsPurpose", "level": 3}
+
+    found = [await tools["fetch"](SPEC_AID, ctx, breakdown=breakdown) for _ in range(2)]
+
+    assert [result["breakdown_note"] for result in found] == [note, note]
+    assert found[1]["same_data_as"] == SPEC_AID
+    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
+
+
 @pytest.mark.parametrize(
     ("stated", "sent"),
     [
-        # A stated reading wins over the family rule's total.
         ({"stat_vars": "separate"}, {"stat_vars": "separate"}),
-        # A breakdown reads the family separately.
+        ({"stat_vars": "sum"}, {"stat_vars": "sum"}),
+        # A breakdown goes as stated, with no reading added.
         (
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
-            {"stat_vars": "separate", "breakdown": {"code_system": "crsPurpose", "level": 0}},
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
         ),
     ],
 )
@@ -2192,6 +2471,15 @@ async def test_the_download_surface_fetches_once_and_never_plans():
 
 async def test_make_charts_draws_several_charts_in_one_call():
     executor = FakeExecutor()
+    # Two warnings a model reads, one of them with no detail, and one only the
+    # harness does.
+    executor.written["warnings"] = [
+        *(
+            {"code": code, "severity": "warn", "detail": code, "params": {}}
+            for code in ("places_or_donors_overlap", "revision_unavailable")
+        ),
+        {"code": "members_left_out", "severity": "warn"},
+    ]
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     frame = frame_id_for(REF)
@@ -2210,6 +2498,45 @@ async def test_make_charts_draws_several_charts_in_one_call():
     assert all(w["frame_ref"] == REF for w in writes)
     assert len(executor.landed) == 2
     assert all("reply_figures" in chart for chart in drawn["charts"])
+    read = [
+        {"code": "places_or_donors_overlap", "detail": "places_or_donors_overlap"},
+        {"code": "members_left_out"},
+    ]
+    assert [chart["warnings"] for chart in drawn["charts"]] == [read, read]
+    # Asked for again, the card is read back from the canvas with its warnings.
+    again = await tools["make_charts"](
+        [{"frame": frame, "type": "line_chart", "title": "Over time", "select_json": select}],
+        ctx,
+    )
+    assert "already_on_canvas" in again["charts"][0]
+    assert again["charts"][0]["warnings"] == read
+    # The turn keeps the part it asked charts of, and the card it read back.
+    asked = {"component_id": None, "reads": [SPEC_LIFE]}
+    assert ctx.state["orchestrator:charted"] == [
+        asked,
+        {**asked, "component_id": "cmp_01j9zc3aqwm4p7q9r1sv"},
+    ]
+
+
+async def test_a_chart_that_is_not_drawn_keeps_the_part_it_was_asked_of() -> None:
+    tools, ctx = _tools()
+    await tools["fetch"](SPEC_LIFE, ctx)
+    assert "orchestrator:charted" not in ctx.state
+
+    refused = await tools["make_charts"](
+        [
+            {
+                "frame": frame_id_for(REF),
+                "type": "line_chart",
+                "title": "Over time",
+                "select_json": "{",
+            }
+        ],
+        ctx,
+    )
+
+    assert "error" in refused["charts"][0]
+    assert ctx.state["orchestrator:charted"] == [{"component_id": None, "reads": [SPEC_LIFE]}]
 
 
 @pytest.mark.parametrize(
@@ -2247,8 +2574,14 @@ async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
     )
 
     assert executor.landed_steps == [named, None]
+    # A plan's frame names no part, since its plan names its sources.
+    assert executor.landed_parts[0] is None
     # The second fetch read nothing again and gave back the frames of the first.
     assert [tool for tool, _ in executor.calls].count("get_data") == 1
+
+
+async def _no_nodes(_dcids: list[str]) -> list[dict[str, Any]]:
+    return []
 
 
 def _figures(card: dict[str, Any]) -> list[tuple[Any, ...]]:
@@ -2281,8 +2614,10 @@ async def test_make_charts_returns_what_a_card_holds_and_the_figures_a_reply_may
     drawn = await tools["make_charts"]([_one_chart(frame_id_for(REF))[0] | asked], ctx)
 
     (card,) = drawn["charts"]
-    assert set(card) == {"title", "holds", "reply_figures"}
+    assert set(card) == {"title", "holds", "reply_figures", "extremes"}
     assert (card["holds"]["series_count"], card["holds"]["series"]) == (1, ["NGA"])
+    (extremes,) = card["extremes"]
+    assert extremes["highest"]["periods"] == ["2024"]
     assert (card["holds"]["first_period"], card["holds"]["last_period"]) == ("2000", "2024")
     assert _figures(card) == figures
 
@@ -2298,6 +2633,7 @@ async def test_a_card_whose_figures_cannot_be_read_keeps_its_entry_and_the_chart
         monkeypatch.setattr(charts_, "card_result", read)
         raise TypeError("'<' not supported between instances of 'NoneType' and 'int'")
 
+    monkeypatch.setattr(charts_, "read_graph_nodes", _no_nodes)
     monkeypatch.setattr(charts_, "card_result", unreadable_once)
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
@@ -2316,7 +2652,11 @@ async def test_a_card_whose_figures_cannot_be_read_keeps_its_entry_and_the_chart
     assert _figures(after) == [("NGA", 54.5, "2024")]
     assert len(executor.landed) == 2
     assert ctx.state["orchestrator:calls"]["make_charts"] == 1
-    assert ["Unread" in record.getMessage() for record in caplog.records] == [True]
+    assert [
+        "Unread" in record.getMessage()
+        for record in caplog.records
+        if record.name == charts_.__name__
+    ] == [True]
 
 
 @pytest.mark.parametrize("removed_first", [True, False])
@@ -2350,6 +2690,27 @@ async def test_a_redraw_of_a_series_on_the_canvas_as_the_turn_began_states_no_fi
     assert _figures(next_turn["charts"][0]) == ([("NGA", 54.5, "2024")] if removed_first else [])
 
 
+def _node_batch(nodes: list[dict[str, Any]]) -> httpx2.Response:
+    items = [
+        {
+            "id": node["ref"],
+            "kind": "place" if node["kind"] == "country" else node["kind"],
+            "label": node["label"],
+            "origin": "base",
+            "detail": {
+                **node,
+                "types": [],
+                "description": None,
+                "links": {},
+                "gaps": [],
+                "built_from": {},
+            },
+        }
+        for node in nodes
+    ]
+    return httpx2.Response(200, json={"mode": "batch", "items": items})
+
+
 _PEACE = "civilian peace-building, conflict prevention and resolution"
 
 
@@ -2381,8 +2742,9 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
     asked: list[list[str]] = []
 
     def graph(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/graph/nodes"
-        dcids = json.loads(request.content)["dcids"]
+        assert (request.method, request.url.path) == ("GET", "/internal/graph/nodes")
+        assert request.headers["x-dfo-principal"] == "refresh"
+        dcids = request.url.params.get_list("id")
         asked.append(dcids)
         code = {
             "ref": "CRSPurposeCode15220",
@@ -2390,7 +2752,7 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
             "label": f"{_PEACE} (CRS Purpose)",
             "code": {"property": "crsPurpose", "code_system": {"label": "CRS Purpose"}},
         }
-        return httpx2.Response(200, json={"nodes": [code]})
+        return _node_batch([code])
 
     runner_holder.set(
         RunnerClient(
@@ -2399,7 +2761,9 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=httpx2.MockTransport(graph),
+            api_readers=Readers(native=True),
+            live_refresh_principal="refresh",
+            transport=StubTransport(graph, apis=None),
         )
     )
     frame_reads: list[object] = []
@@ -2459,10 +2823,11 @@ async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
     }
 
     def graph(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/graph/nodes"
-        dcids = json.loads(request.content)["dcids"]
+        assert (request.method, request.url.path) == ("GET", "/internal/graph/nodes")
+        assert request.headers["x-dfo-principal"] == "refresh"
+        dcids = request.url.params.get_list("id")
         asked.append(dcids)
-        return httpx2.Response(200, json={"nodes": [places[dcid] for dcid in dcids]})
+        return _node_batch([places[dcid] for dcid in dcids])
 
     runner_holder.set(
         RunnerClient(
@@ -2471,7 +2836,9 @@ async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=httpx2.MockTransport(graph),
+            api_readers=Readers(native=True),
+            live_refresh_principal="refresh",
+            transport=StubTransport(graph, apis=None),
         )
     )
     tools, ctx = _tools(executor=executor)
@@ -2632,181 +2999,6 @@ async def test_a_redraw_is_judged_against_every_series_of_every_card_on_the_canv
 
     assert card["holds"]["series_count"] == len(drawn)
     assert _figures(card) == figures
-
-
-FOURTEEN_DONORS = {f"donor/{number:02d}": {"2024": float(number + 76)} for number in range(14)}
-NAMED_STORE_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
-REPLAYED_REF = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
-
-
-class ReplayingPlatform(FakeExecutor):
-    """Draws every card on `REPLAYED_REF`, as a write the rolling-card rules
-    moved to a replayed frame comes back: the revision's input frame is the
-    replayed one, not the frame the intent named. The card is a bar chart of
-    `FOURTEEN_DONORS`, whose platform summary states the coordinates of
-    twelve."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        envelope = drawn_cards.chart("bar_chart", FOURTEEN_DONORS)
-        envelope["provenance"]["inputs"] = [REPLAYED_REF]
-        self.written = drawn_cards.write_reply(envelope, drawn_cards.stored(FOURTEEN_DONORS))
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data":
-            fetched = await super().__call__(tool=tool, args=args, on_progress=on_progress)
-            return {**fetched, "store_refs": [NAMED_STORE_REF]}
-        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
-
-
-def _runner_file(rows: list[dict[str, Any]]) -> DerivedFile:
-    """`rows` as dfo-apis' analysis runner serves a derived frame, a Parquet
-    file whose `unit` column is text."""
-    buffer = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows), buffer)
-    return DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
-
-
-async def two_derived_files(ref: FrameRef) -> DerivedFile:
-    """dfo-apis' derived files. The replayed frame holds `FOURTEEN_DONORS`, and
-    the frame the intent named holds the same donors one value lower."""
-    shift = {REPLAYED_REF["content_version"]: 0.0, NAMED_STORE_REF["content_version"]: 1.0}
-    rows = [
-        {
-            **drawn_cards.coordinates(code),
-            "time_period": period,
-            "value": value - shift[ref.content_version],
-        }
-        for code, points in FOURTEEN_DONORS.items()
-        for period, value in points.items()
-    ]
-    return _runner_file(rows)
-
-
-async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A card the rolling-card rules moved to a replayed frame draws that
-    frame's values, so a series the platform's summary states no coordinates
-    for is placed by its rows, not by those of the frame the intent named."""
-
-    async def no_ranking(_: FrameRef) -> None:
-        return None
-
-    monkeypatch.setattr(frame_rows, "derived_file", two_derived_files)
-    monkeypatch.setattr(frame_rows, "derived_ranking", no_ranking)
-    tools, ctx = _tools(executor=ReplayingPlatform())
-    await tools["fetch"](SPEC_LIFE, ctx)
-    # The card's select names the donors it draws, as dfo-apis matches them
-    # among the replayed frame's rows.
-    chart = _one_chart(frame_id_for(REF))[0] | {
-        "select_json": json.dumps({"observationAbout": list(FOURTEEN_DONORS)}),
-        "state_values_for": ["donor/12"],
-    }
-
-    (card,) = (await tools["make_charts"]([chart], ctx))["charts"]
-
-    assert "not_matched" not in card
-    assert ("12", 88.0, "2024") in _figures(card)
-
-
-async def _held_per_capita_sides(store: InMemoryMaterialisationStore) -> tuple[FrameRef, FrameRef]:
-    """Aid to Kenya in US dollars and Kenya's population, 2020 to 2022, each held as
-    `get_data` holds a fetched frame."""
-    sides = []
-    for spec, stat_var, unit, values in (
-        (
-            "d",
-            "dcid:OfficialDevelopmentAssistanceNet_Disbursement",
-            "dcid:USDollar",
-            (100.0, 120.0, 150.0),
-        ),
-        ("e", "dcid:Count_Person", None, (50.0, 50.0, 60.0)),
-    ):
-        frame = Frame.build(
-            role_keys=["observationAbout"],
-            rows=[
-                {
-                    "stat_var": stat_var,
-                    "observationAbout": "country/KEN",
-                    "time_period": period,
-                    "value": value,
-                    "unit": unit,
-                }
-                for period, value in zip(("2020", "2021", "2022"), values, strict=True)
-            ],
-        )
-        ref = FrameRef(spec_id="spec_" + spec * 32, content_version="cv_" + spec * 32)
-        await hold_root(
-            store,
-            ref,
-            frame=frame,
-            trace=MaterialisationTrace(
-                upstream_trace={"graph_revision": "rev_test", "facets": []},
-                spec_id=ref.spec_id,
-                content_version=ref.content_version,
-            ),
-        )
-        sides.append(ref)
-    return sides[0], sides[1]
-
-
-async def test_make_charts_reads_a_derived_frame_once_a_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two cards on one quotient each read its rows for a covering select and a
-    drawn period, and dfo-apis serves the file once for the whole call. A
-    quotient's rows carry a composed unit, which dfo-apis serves as the JCS text
-    of its object, so a quotient make_charts could not decode would be refused as
-    unread; read, each empty select is written as one naming every series."""
-    reads: list[Any] = []
-    read_file = frame_rows.derived_file
-
-    async def counting(ref: Any) -> Any:
-        reads.append(ref)
-        return await read_file(ref)
-
-    monkeypatch.setattr(frame_rows, "derived_file", counting)
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    try:
-        aid, population = await _held_per_capita_sides(store)
-        result = await verbs.quotient_of(
-            frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
-        )
-        assert result.is_error is False, result.content[0].text
-        quotient = {
-            "spec_id": result.structured_content["spec_id"],
-            "content_version": result.structured_content["content_version"],
-        }
-        series = f"dcid:{quotient['spec_id']}"
-        view = {"dimensions": [{"name": "stat_var", "values": [series], "plural": False}]}
-        executor = FakeExecutor()
-        tools, ctx = _tools(executor=executor)
-        register_frames(ctx.state, [(quotient, view, None)])
-
-        drawn = await tools["make_charts"](
-            [
-                {
-                    "frame": frame_id_for(quotient),
-                    "type": chart_type,
-                    "title": "Aid per person",
-                    "select_json": "{}",
-                }
-                for chart_type in ("line_chart", "table")
-            ],
-            ctx,
-        )
-    finally:
-        set_store(None)
-
-    assert all("error" not in chart for chart in drawn["charts"]), drawn
-    assert len(reads) == 1
-    # The quotient sums each side per period, so its one series is its own stat_var.
-    writes = [
-        args["intent"]["select"] for tool, args in executor.calls if tool == "write_component"
-    ]
-    assert writes == [{"stat_var": series}] * 2
 
 
 async def test_make_charts_refuses_an_empty_list_and_says_it_cannot_clear_the_canvas():
@@ -3017,15 +3209,15 @@ async def test_make_charts_stops_after_its_cap_of_calls_that_drew_nothing():
 
 
 class ScopedFrameExecutor(FakeExecutor):
-    """Serves `scoped_ref` for a fetch with a scope, as a narrower retrieval
-    states its own frame."""
+    """Serves `scoped_ref` for a read of a dataset other than `SPEC_LIFE`, such as its
+    copy over a window, as a narrower retrieval states its own frame."""
 
     def __init__(self, scoped_ref: dict[str, Any]) -> None:
         super().__init__()
         self.scoped_ref = scoped_ref
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data" and "scope" in args:
+        if tool == "get_data" and args["spec_id"] != SPEC_LIFE:
             self.calls.append((tool, args))
             return {"outcome": "ok", "frame_refs": [self.scoped_ref], "summary": "8 observations"}
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -3035,9 +3227,10 @@ REF_NARROW = {"spec_id": SPEC_LIFE, "content_version": "cv_2"}
 
 
 async def _fetched(tools: dict[str, Any], ctx: Any, executor: FakeExecutor, ref: dict) -> None:
-    """A fetch with a different scope, whose `get_data` states `ref`."""
+    """A fetch over another window, whose `get_data` of the copy over it states `ref`."""
+    _copying(**{SPEC_LIFE: US_TOTAL_DEFINITION})
     window = {"kind": "range", "start_year": 2015, "end_year": 2020}
-    await tools["fetch"](SPEC_LIFE, ctx, scope={"window": window})
+    await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": window}))
 
 
 async def _handed_back(tools: dict[str, Any], ctx: Any, executor: FakeExecutor, ref: dict) -> None:
@@ -3183,12 +3376,6 @@ class WideFrameExecutor(FakeExecutor):
         self.view = copy.deepcopy(view or WIDE_VIEW)
         self.view["dimensions"][1]["total_count"] = providers
         self.refusals: list[Refusal] = []
-        # The scope each retrieval of the wide frame was minted with.
-        self.scope: dict[str, Any] = {}
-
-    def record_of(self, ref: Mapping[str, Any]) -> MintRecord:
-        """Every frame of the wide retrieval is minted from the pair apis serves it under."""
-        return mint_record(ref, dataset=WIDE_REF, **self.scope)
 
     def platform_rows(self) -> list[dict[str, Any]]:
         """The rows dfo-apis holds for the frame: the store's, or for a store
@@ -3216,6 +3403,14 @@ class WideFrameExecutor(FakeExecutor):
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "write_component" and (refusal := self.platform_refusal(args["intent"])):
             return self.refuse(args, refusal)
+        if tool == VERSION_TYPES_TOOL:
+            # A kinds read of the frame's own version, registered with its types.
+            self.calls.append((tool, args))
+            return {
+                "outcome": "ok",
+                "frame_refs": [KINDS_STORE_REF],
+                "store_refs": [KINDS_STORE_REF],
+            }
         if tool == "get_data":
             self.calls.append((tool, args))
             store_ref = KINDS_STORE_REF if args.get("place_types") else WIDE_STORE_REF
@@ -3749,8 +3944,8 @@ async def test_make_charts_cuts_a_select_over_the_cap_at_one_period(
 
     (intent,) = _intents(executor)
     covered, drawn, holding, period = _CUT_TITLE.match(intent["title"]).groups()
-    # A cut line chart or table draws every year its frame covers, and says so.
-    assert covered == (None if type_ == "bar_chart" else ", 1900 to 2024")
+    # A cut line chart or table draws the years its series hold, and says so.
+    assert covered == (None if type_ == "bar_chart" else ", 2023 to 2024")
     members = intent["select"]["financingProvider"]
     assert (period, int(holding)) == ("2024", 20)
     assert len(members) == int(drawn) == kept
@@ -3876,15 +4071,19 @@ class BarPlatform(WideFrameExecutor):
 
 
 async def _draw_ten(
-    monkeypatch: pytest.MonkeyPatch, cap: int = 2
+    monkeypatch: pytest.MonkeyPatch,
+    cap: int = 2,
+    *,
+    values: dict[str, dict[str, float]] = TEN_PROVIDERS,
+    **chart: Any,
 ) -> tuple[BarPlatform, OrchestratorCall]:
-    """Draw `TEN_PROVIDERS` as one bar chart under a series cap of `cap`."""
+    """Draw `values` as one bar chart under a series cap of `cap`."""
     admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=cap))
-    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
-    executor = BarPlatform(TEN_PROVIDERS)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(values))
+    executor = BarPlatform(values)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
-    await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
+    await tools["make_charts"]([_wide_chart(type="bar_chart", **chart)], ctx)
     return executor, ctx
 
 
@@ -3897,7 +4096,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
-    assert charts_.cut_cards(ctx.state) == (frozenset({drawn}) if cap == 2 else frozenset())
+    assert charts_.card_records(ctx.state).keys() == ({drawn} if cap == 2 else set())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -3948,6 +4147,36 @@ async def test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at(
     assert intent["select"]["financingProvider"] == ["A", "B"]
     assert intent["window"] == {"start": "2023", "end": "2023"}
     assert intent["title"] == "Aid to Kenya (2 largest of 10 in 2023)"
+
+
+@pytest.mark.parametrize(
+    ("order", "members", "direction", "words"),
+    [
+        (None, ["FALL", "P9"], "descending", "largest, positive or negative,"),
+        ("largest_first", ["P9", "P8"], "descending", "highest"),
+        ("smallest_first", ["FALL", "P1"], "ascending", "lowest"),
+    ],
+)
+async def test_make_charts_keeps_the_largest_fall_unless_the_user_asks_for_an_order(
+    monkeypatch: pytest.MonkeyPatch,
+    order: str | None,
+    members: list[str],
+    direction: str,
+    words: str,
+) -> None:
+    """Of nine rises and one deep fall the fall is drawn, unless the user asks for the
+    largest first. The title says how the bars were chosen, and the card records the order
+    its user asked for."""
+    values = {f"P{n}": {"2023": float(n)} for n in range(1, 10)} | {"FALL": {"2023": -50.0}}
+
+    executor, ctx = await _draw_ten(monkeypatch, values=values, order=order)
+
+    (intent,) = _intents(executor)
+    assert intent["select"]["financingProvider"] == members
+    assert intent["order"] == {"by": "value", "direction": direction}
+    assert intent["title"] == f"Aid to Kenya (2 {words} of 10 in 2023)"
+    (record,) = charts_.card_records(ctx.state).values()
+    assert record.chosen_order == (order and direction)
 
 
 # `TEN_PROVIDERS` described as the frame apis serves them, over the years they hold.
@@ -4013,6 +4242,116 @@ async def test_make_charts_writes_the_period_a_card_shows_into_its_title(
     (intent,) = _intents(executor)
     assert (intent["title"], intent.get("window")) == (title, window)
     assert result["charts"][0]["title"] == title
+
+
+_BARS = {"type": "bar_chart", "select_json": _ten_select(["C", "D"])}
+
+
+@pytest.mark.parametrize(
+    ("window", "chart", "drawn"),
+    [
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, _BARS, "2024", id="years"),
+        pytest.param({"kind": "range", "from": 2023}, _BARS, "2024", id="open-ended"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart"},
+            "2023",
+            id="cut",
+        ),
+        pytest.param({"kind": "all"}, _BARS, None, id="no-years-asked"),
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, {}, None, id="table"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart", "select_json": _ten_select("D")},
+            None,
+            id="a-bar-a-year",
+        ),
+    ],
+)
+async def test_a_bar_chart_of_one_year_names_the_years_its_data_was_read_for(
+    monkeypatch: pytest.MonkeyPatch,
+    window: dict[str, Any],
+    chart: dict[str, Any],
+    drawn: str | None,
+) -> None:
+    """A bar chart comparing providers draws one year. On data read for several stated
+    years its entry says which it drew and which the data was read for. A chart that
+    draws every year, and one of data read for no years in particular, says nothing."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
+    _v2_definitions(monkeypatch, {SPEC_AID: window})
+    await tools["fetch"](SPEC_AID, ctx)
+
+    result = await tools["make_charts"]([_wide_chart(**chart)], ctx)
+
+    (entry,) = result["charts"]
+    assert "error" not in entry
+    assert entry.get("one_period") == (
+        None if drawn is None else {"drawn": drawn, "read_for": ["2023", "2025"]}
+    )
+    assert ("read for 2023 to 2025" in entry.get("note", "")) is (drawn is not None)
+
+
+@pytest.mark.parametrize("rolling", [False, True])
+async def test_make_charts_draws_one_bar_chart_for_each_named_year(
+    monkeypatch: pytest.MonkeyPatch, rolling: bool
+) -> None:
+    """`period` draws the year it names, so two bar charts of one frame show two years,
+    each title stating its own, on a frame that moves with the data too."""
+    bars = _wide_chart(type="bar_chart", select_json=_ten_select(["C", "D"]))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view={**TEN_VIEW, "rolling": rolling})
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    result = await tools["make_charts"]([bars | {"period": "2023"}, bars | {"period": "2024"}], ctx)
+
+    assert [intent["window"] for intent in _intents(executor)] == [
+        {"start": "2023", "end": "2023"},
+        {"start": "2024", "end": "2024"},
+    ]
+    assert [card["title"] for card in result["charts"]] == [
+        "Aid to Kenya, 2023",
+        "Aid to Kenya, 2024",
+    ]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"period": "2023", "latest_periods": 2}, {"period": "2026"}, {"period": "recent"}],
+    ids=["beside-latest-periods", "outside-the-frame", "no-period"],
+)
+async def test_make_charts_refuses_a_period_it_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, asked: dict[str, Any]
+) -> None:
+    """A period the frame does not hold, or one beside `latest_periods`, writes no card."""
+    executor, result = await _draw_wide(
+        monkeypatch, RowFrames(TEN_PROVIDERS), providers=10, view=TEN_VIEW, **asked
+    )
+
+    assert result["charts"][0]["code"] == HarnessCode.TOOL_ARGUMENTS_INVALID
+    assert _writes(executor) == 0
+
+
+@pytest.mark.parametrize(
+    ("coverage", "held"), [(["2025", "2025"], "2025"), (["2023", "2025"], "2023 to 2025")]
+)
+async def test_make_charts_names_the_periods_a_frame_holds(
+    monkeypatch: pytest.MonkeyPatch, coverage: list[str], held: str
+) -> None:
+    """The refusal of a period outside the frame states one year held as that year."""
+    _, result = await _draw_wide(
+        monkeypatch,
+        RowFrames(TEN_PROVIDERS),
+        providers=10,
+        view={**TEN_VIEW, "coverage": coverage},
+        period="2026",
+    )
+
+    assert f"holds {held}, " in result["charts"][0]["error"]
 
 
 # One provider's aid to Kenya over three fixed years, and the frame described over them.
@@ -4504,6 +4843,137 @@ class _NoCalls:
         raise AssertionError(f"the edit called {tool}({args})")
 
 
+async def _edited(
+    stored: dict[str, Any], record: CardRecord, change: dict[str, Any], *, view: dict[str, Any]
+) -> tuple[dict[str, Any], CardRecord]:
+    """The intent and the record Studio's edit `change` writes of the `stored` card, one
+    naming a type as a recreate."""
+    draft = {**stored, **change} if "type" in change else change
+    recreate = draft if "type" in change else None
+    studio = await decide.decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=decide.drafted_edit(
+            stored, patch=None if recreate else draft, recreate=recreate, record=record
+        ),
+        drafted=draft,
+        recreate=recreate is not None,
+        viewed={"outcome": "ok", "view": copy.deepcopy(view)},
+        write_deadline_s=60.0,
+        record=record,
+    )
+    assert isinstance(studio, decide.EditDecided), studio
+    return studio.written, studio.record
+
+
+_APART = {
+    "A": {str(year): 1.0 for year in range(2008, 2018)},
+    "B": {str(year): 2.0 for year in range(2018, 2026)},
+    "C": {str(year): 3.0 for year in range(2010, 2026)},
+}
+_APART_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2008", "2025"]}
+
+
+@pytest.mark.parametrize(
+    ("title", "kept", "edited"),
+    [
+        (None, True, "Aid to Kenya, 2018 to 2025"),
+        ("Aid to Kenya, 2008 to 2025", False, "Aid to Kenya, 2018 to 2025"),
+        (
+            "Pledges since the Paris Agreement, 2015",
+            True,
+            "Pledges since the Paris Agreement, 2015",
+        ),
+        ("SDG progress, 2000-2015", True, "SDG progress, 2000-2015"),
+    ],
+    ids=["written-by-dfo", "stored-with-no-record", "a-year-of-the-users", "a-range-of-the-users"],
+)
+async def test_an_edit_restates_the_years_dfo_wrote_and_keeps_those_the_user_wrote(
+    monkeypatch: pytest.MonkeyPatch, title: str | None, kept: bool, edited: str
+) -> None:
+    """Members A and B hold different years. A card of A edited to B states B's years where
+    DFO wrote A's, or for a card stored before its record, the frame's; a year the user
+    wrote is theirs, whether the edit cuts the card or not."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
+    monkeypatch.setattr(
+        frame_rows, "get_frame_store", lambda: RowFrames(_APART, wide=WIDE_REF, carried=True)
+    )
+    executor = WideFrameExecutor(providers=3, view=copy.deepcopy(_APART_VIEW))
+    tools, ctx = _tools(executor=executor)
+    planned = HandBack(executor)
+    await planned.describe(WIDE_REF, tool="aggregate", store_ref=WIDE_REF)
+    planned.listing(ctx.state, None)
+    await tools["make_charts"]([_wide_chart(type="line_chart", select_json=_ten_select("A"))], ctx)
+    (drawn,) = _intents(executor)
+    record = next(iter(card_records(ctx.state).values()), NO_RECORD)
+    assert drawn["title"] == "Aid to Kenya, 2008 to 2017"
+    if title is not None:
+        drawn = {**drawn, "title": title}
+    record = record if kept else NO_RECORD
+    other = {"select": json.loads(_ten_select("B"))}
+
+    shown, after = await _edited(drawn, record, other, view=_APART_VIEW)
+
+    assert shown["title"] == edited
+    # A second edit reads the period the first one kept.
+    back, _ = await _edited(
+        shown, after, {"select": json.loads(_ten_select("A"))}, view=_APART_VIEW
+    )
+    assert back["title"] == edited.replace("2018 to 2025", "2008 to 2017")
+    every, _ = await _edited(
+        drawn, record, {"select": {"financingRecipient": "country/KEN"}}, view=_APART_VIEW
+    )
+    subject = edited.removesuffix(", 2018 to 2025")
+    assert every["title"].startswith(f"{subject}{', 20' if subject != edited else ' ('}")
+    assert every["title"].endswith("(2 largest of 2 in 2025)")
+
+
+async def test_an_edit_of_the_years_with_no_rows_read_drops_the_years_dfo_wrote() -> None:
+    """A title keeps no "2008 to 2017" on a card edited to start in 2012, whose last year the
+    unread rows would give."""
+    stored = {
+        "type": "line_chart",
+        "frame_ref": WIDE_REF,
+        "title": "Aid to Kenya, 2008 to 2017",
+        "select": json.loads(_ten_select("A")),
+    }
+
+    shown, _ = await _edited(
+        stored,
+        CardRecord(period="2008 to 2017"),
+        {"window": {"start": "2012"}},
+        view=_APART_VIEW,
+    )
+
+    assert shown["title"] == "Aid to Kenya"
+
+
+@pytest.mark.parametrize("fault", ["raises", "slow"])
+async def test_a_chart_is_drawn_where_the_rows_that_word_its_title_are_not_read(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """A line chart of one member reads its rows for its title alone. Where that read fails, or
+    outlasts the turn, the chart is drawn under the years its frame covers."""
+
+    async def unread(*_: Any) -> Any:
+        if fault == "raises":
+            raise RuntimeError("frame read failed")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(charts_, "placement_facts", unread)
+    monkeypatch.setattr(charts_, "turn_time_left", lambda: 0.05)
+
+    async with asyncio.timeout(5):
+        executor, result = await _draw_wide(
+            monkeypatch, HeldFrames(), type="line_chart", select_json=_ten_select("donor/01")
+        )
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == "Aid to Kenya, 2023 to 2024"
+    assert "error" not in result["charts"][0]
+
+
 async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studios_edits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4520,7 +4990,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         WIDE_REF, tool="aggregate", store_ref=WIDE_REF, left_out="without France"
     )
     hand_back.listing(ctx.state, None)
-    title = "Aid to Kenya, without France, 2023 to 2025 (2 largest of 10 in 2023)"
+    title = "Aid to Kenya, without France, 2023 to 2024 (2 largest of 10 in 2023)"
 
     await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
     # The fake platform gives every card one id, so the first card's record is read here.
@@ -4533,26 +5003,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
 
     async def edited(change: dict[str, Any]) -> str:
         nonlocal drawn, record
-        draft = {**drawn, **change} if "type" in change else change
-        recreate = draft if "type" in change else None
-        studio = await decide.decided_edit(
-            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
-            component_id="cmp_1",
-            stored=drawn,
-            edit=decide.drafted_edit(
-                drawn,
-                patch=None if recreate else draft,
-                recreate=recreate,
-                record=record,
-            ),
-            drafted=draft,
-            recreate=recreate is not None,
-            viewed={"outcome": "ok", "view": copy.deepcopy(TEN_VIEW)},
-            write_deadline_s=60.0,
-            record=record,
-        )
-        assert isinstance(studio, decide.EditDecided), studio
-        drawn, record = studio.written, studio.record
+        drawn, record = await _edited(drawn, record, change, view=TEN_VIEW)
         return drawn["title"]
 
     # An edit of the title alone is written as drafted.
@@ -4580,7 +5031,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         await edited(two | {"title": "Aid to Kenya, without France"}),
     ] == [
         f"{said}, 2023 to 2024 (2 largest of 10 in 2023)",
-        f"{said}, 2023 to 2024 (2 smallest of 10 in 2023)",
+        f"{said}, 2023 (2 smallest of 10 in 2023)",
         f"{said} (2 smallest of 10 in 2023)",
         "Aid, without France (2 smallest of 10 in 2023)",
         "Aid without France (2 smallest of 10 in 2023)",
@@ -4588,6 +5039,40 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         "Aid, without France, 2023 to 2024",
         said,
     ]
+
+
+@pytest.mark.parametrize(
+    ("member", "stated"),
+    [
+        ("A", "2008 to 2017"),
+        ("B", "2018 to 2025"),
+        (["A", "B"], "2008 to 2025"),
+    ],
+)
+async def test_a_card_states_the_years_its_series_hold(
+    monkeypatch: pytest.MonkeyPatch,
+    member: str | list[str],
+    stated: str,
+) -> None:
+    """Two series of one frame hold different years, and a card of either states its own,
+    whatever its view covers."""
+    values = {
+        "A": {str(year): 1.0 for year in range(2008, 2018)},
+        "B": {str(year): 2.0 for year in range(2018, 2026)},
+    }
+    select = {"financingRecipient": "country/KEN", "financingProvider": member}
+
+    executor, _ = await _draw_wide(
+        monkeypatch,
+        RowFrames(values),
+        providers=2,
+        view={**WIDE_VIEW, "coverage": ["2008", "2025"]},
+        type="line_chart",
+        select_json=json.dumps(select),
+    )
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == f"Aid to Kenya, {stated}"
 
 
 async def test_a_card_whose_frame_is_unread_names_no_period(
@@ -4671,9 +5156,7 @@ async def test_a_cut_bar_chart_draws_every_bar_at_the_period_in_its_title(
 
 
 def _kind_reads(executor: FakeExecutor) -> int:
-    return sum(
-        tool == "get_data" and bool(args.get("place_types")) for tool, args in executor.calls
-    )
+    return sum(tool == VERSION_TYPES_TOOL for tool, _ in executor.calls)
 
 
 async def test_make_charts_reads_a_frames_kinds_once_a_turn(
@@ -4694,15 +5177,15 @@ async def test_make_charts_reads_a_frames_kinds_once_a_turn(
 
 
 class KindReadFails(WideFrameExecutor):
-    """The retrieval asked again with `place_types` fails as `failure` says,
-    until `failure` is None."""
+    """The kinds read of the frame's version fails as `failure` says, until `failure`
+    is None."""
 
     def __init__(self, failure: str | None) -> None:
         super().__init__()
         self.failure = failure
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if self.failure is not None and tool == "get_data" and args.get("place_types"):
+        if self.failure is not None and tool == VERSION_TYPES_TOOL:
             self.calls.append((tool, args))
             if self.failure == "refused":
                 return {"outcome": "refusal", "refusal": {"code": "service_unavailable"}}
@@ -4924,10 +5407,10 @@ async def test_make_charts_ranks_parties_only_over_the_cap(
     assert _kind_reads(executor) == (0 if carried else 1)
 
 
-# The scope the wide retrieval's mint record states.
-_WIDE_SCOPE = {"financingRecipient": ["country/KEN"]}
-# The kind read of the wide retrieval, as its mint record states it.
-_WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": True}
+# The edit the wide retrieval was fetched under.
+_WIDE_EDIT = {"set": {"roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]}}}
+# The kind read of the wide retrieval, named as the dataset its copy copies.
+_WIDE_KIND_READ = {"spec_id": SPEC_AID, "place_types": True}
 
 
 @pytest.mark.parametrize(
@@ -4941,7 +5424,7 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": Tru
         ),
         (
             SPEC_AID,
-            {"fetch_args": {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE}},
+            {"fetch_args": {"spec_id": SPEC_AID, "edit": _WIDE_EDIT}},
             _WIDE_KIND_READ,
         ),
         ("ops_" + "e" * 32, {}, None),
@@ -4955,11 +5438,14 @@ async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_
     asked: dict[str, Any] | None,
 ) -> None:
     """A frame with no complete store pair names no mint record, so its kinds are read
-    by asking its fetch again, scope included. A frame a plan step registered carries
+    by asking its fetch again, edit included, which reads route 5's copy under the
+    edit as stored. A frame a plan step registered carries
     no fetch arguments: its kinds are read from its spec alone. An analysis result,
     which no retrieval serves, is not narrowed. An entry that states no store pair, or
     one with a member missing, is read from the store by its own pair."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
+    _role_open_block(SPEC_AID)
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     executor = WideFrameExecutor()
     tools, ctx = _tools(executor=executor)
     ref = {**WIDE_REF, "spec_id": spec_id}
@@ -4972,12 +5458,20 @@ async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_
         [{"frame": "fplan", "type": "table", "title": "t", "select_json": select}], ctx
     )
 
-    calls = [args for tool, args in executor.calls if tool == "get_data"]
+    calls = [
+        {**args, "spec_id": as_asked(search, args["spec_id"])}
+        for tool, args in executor.calls
+        if tool == "get_data"
+    ]
     if asked is None:
         assert calls == []
         assert "error" in result["charts"][0]
     else:
         assert calls == [asked]
+        copied = [
+            args["spec_id"] != SPEC_AID for tool, args in executor.calls if tool == "get_data"
+        ]
+        assert copied == ["fetch_args" in stored]
         assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
@@ -5018,13 +5512,13 @@ class _KindsServedAs(HeldFrames):
 
 
 class _KindsRefusedForNow(WideFrameExecutor):
-    """`WideFrameExecutor`, which with `refuse_kinds` refuses a kinds read's `get_data`
-    for now, as a mint still running is."""
+    """`WideFrameExecutor`, which with `refuse_kinds` refuses a kinds read for now, as a
+    build still running is."""
 
     refuse_kinds = False
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if self.refuse_kinds and tool == "get_data" and args.get("place_types"):
+        if self.refuse_kinds and tool == VERSION_TYPES_TOOL:
             self.calls.append((tool, args))
             refusal = {"code": "mint_busy", "retry_mode": RetryMode.RETRY_AFTER_DELAY.value}
             return {"outcome": "refused", "refusal": refusal}
@@ -5041,7 +5535,6 @@ _UNCUT = (HarnessCode.SHOW_OVER_CAP, RetryMode.CORRECT_AND_RETRY)
 @pytest.mark.parametrize(
     ("fault", "refused"),
     [
-        ("record-unread", _RETRY),
         ("refused-for-now", _RETRY),
         ("no-budget", _RETRY),
         ("store-failed", _RETRY),
@@ -5057,8 +5550,7 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
 ) -> None:
     """A table of thirty providers on a dataset frame whose rows carry no kinds needs
     them read for its cut. A read that fails for now refuses the chart as one to call
-    again, as `/mcp` refuses it: its mint record unread just now, its `get_data`
-    refused for now, or its served frame unread for rows other reads hold or a store
+    again, as `/mcp` refuses it: its `get_data` refused for now, or its served frame unread for rows other reads hold or a store
     error that may pass. With no time left in the turn it is refused as the turn's spent
     time is stated. A served frame larger than the whole row budget, a store error the
     same pair meets again, a read of a dataset that has moved on, which leaves a member
@@ -5066,12 +5558,6 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     store = _KindsServedAs(fault)
     budget = RowBudget(max_rows=_KINDS_BUDGET)
     monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
-    if fault == "record-unread":
-
-        async def unread(*_: Any, **__: Any) -> Any:
-            return verdict_of(StoreUnread())
-
-        monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     if fault == "out-of-time":
         monkeypatch.setattr(budgets, "turn_time_left", lambda: 0.0)
         monkeypatch.setattr(charts_, "turn_time_left", lambda: 0.0)
@@ -5102,18 +5588,17 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     ],
     ids=["under-cap", "listed-over-cap", "listed-over-cap-no-time"],
 )
-async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
+async def test_a_chart_over_its_cap_offers_a_cut_within_the_turns_time(
     monkeypatch: pytest.MonkeyPatch,
     providers: int,
     listed: bool,
     left_s: float | None,
     outcome: str,
 ) -> None:
-    """Whether a dataset frame's members' kinds can be read is read from its mint
-    record only when a chart lists more members of a typed role than it draws, whose
-    offer to leave the list out depends on it, and within the turn's time: a table under
-    its cap reads no record, and one over it with no time left in the turn is refused
-    as the turn's spent time is stated."""
+    """A table under its cap is drawn. One listing more members of a typed role than it
+    draws is refused with the offer to leave the list out, since a dataset frame's
+    members' kinds can be read, and with no time left in the turn it is refused as the
+    turn's spent time is stated."""
     held = HeldFrames(providers=providers)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
     monkeypatch.setattr(budgets, "turn_time_left", lambda: left_s)
@@ -5133,47 +5618,38 @@ async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
 
     if outcome == "drawn":
         assert isinstance(decided, ChartIntent), decided
-        assert executor.retrieved == []
         return
     assert isinstance(decided, ChartRefusal), decided
     if outcome == "offered":
-        assert executor.retrieved == [WIDE_STORE_REF]
         assert decided.cuts_without_show is True
         return
-    assert executor.retrieved == []
     assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
-@pytest.mark.parametrize(
-    ("title", "subject"),
-    [
-        pytest.param(
-            "Aid to Kenya, 2020 to 2023 (8 smallest of 40 in 2023)", "Aid to Kenya", id="held-cut"
-        ),
-        pytest.param(
-            "Aid to Kenya (24 largest of 53 in 1995)",
-            "Aid to Kenya (24 largest of 53 in 1995)",
-            id="users-words",
-        ),
-    ],
-)
+@pytest.mark.parametrize("ranking", [None, *Ranking])
 async def test_make_charts_cut_title_carries_one_suffix(
-    monkeypatch: pytest.MonkeyPatch, title: str, subject: str
+    monkeypatch: pytest.MonkeyPatch, ranking: Ranking | None
 ) -> None:
-    """A title copied from a cut card of the conversation ends in one suffix. A user's own words that read as a cut stay in the title."""
+    """A chart titled with the title of a card already cut, one drawn this turn or one the
+    conversation holds with a cut by `ranking`, ends in one suffix."""
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
-    executor = WideFrameExecutor(providers=30, view=copy.deepcopy(WIDE_VIEW))
-    state = ConversationState(conversation_id="c1")
-    held = Cut(drawn=8, ranking=Ranking.SMALLEST, holding=40, period="2023")
-    record = CardRecord(title=CutTitle(subject="Aid to Kenya", clause=", 2020 to 2023", cut=held))
-    state.components["cmp_held"] = {CARD_RECORD_KEY: record.as_json()}
-    tools, ctx = _tools(executor=executor, cut_titles=state.cut_titles)
+    held = CutTitle(
+        subject="Aid to Kenya",
+        clause=", 2019 to 2022",
+        cut=Cut(drawn=8, ranking=ranking or Ranking.LARGEST, holding=30, period="2022"),
+    )
+    executor, tools, ctx = _landing_tools(WideFrameExecutor(), cut_titles=lambda: [held])
     await tools["fetch"](SPEC_LIFE, ctx)
+    copied = held.text
+    if ranking is None:
+        drawn = await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
+        copied = drawn["charts"][0]["title"]
+        assert copied != held.text
 
-    await tools["make_charts"]([_wide_chart(type="table", title=title)], ctx)
+    await tools["make_charts"]([_wide_chart(type="table", title=copied)], ctx)
 
-    (intent,) = _intents(executor)
-    assert intent["title"] == f"{subject}, 2023 to 2024 (24 largest of 30 in 2024)"
+    title = _intents(executor)[-1]["title"]
+    assert title == "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
 class Landing:
@@ -5216,13 +5692,19 @@ class Landing:
         return written | {"component": component}
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
-        del plan_step
+        del plan_step, part
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
-def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
+def _landing_tools(
+    executor: FakeExecutor, **callables: Any
+) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
     """The tools over `executor`, its cards landing on one conversation's
     canvas, which the tools read through the Studio interfaces."""
     state = ConversationState(conversation_id="c1")
@@ -5232,6 +5714,7 @@ def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], Sim
         canvas_series=state.canvas_series_ids,
         canvas_cards=state.canvas_cards,
         remove_cards=_remove_callable(state),
+        **callables,
     )
     return landing, tools, ctx
 
@@ -5303,9 +5786,9 @@ async def test_make_charts_reads_the_figures_asked_of_a_card_on_the_canvas(
     assert [args for tool, args in executor.calls if tool == "describe_component"] == [
         {"component_id": "cmp_01"}
     ]
-    # The turn keeps the card's id, that it was cut and its title as data, none of its points.
+    # The turn keeps the card's id and the record of its cut, none of its points.
     assert [set(card) for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()] == [
-        {"component_id", "revision", "cut", "record"}
+        {"component_id", "revision", "record"}
     ]
     assert card["holds"]["series_count"] == 24
     assert _figures(card) == [("Provider donor/19", 81.0, "2023")] + (
@@ -5525,7 +6008,7 @@ _LISTED = {
         ),
     ],
 )
-async def test_make_charts_orders_by_value_without_reading_the_frame(
+async def test_make_charts_orders_by_value_without_ranking_the_frame(
     monkeypatch: pytest.MonkeyPatch,
     type_: str,
     select: dict[str, Any],
@@ -5533,8 +6016,8 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
     order: dict[str, str] | None,
 ) -> None:
     """A chart naming an `order` is written with the select as the model listed it and an
-    `order` in that direction with no period, which the platform ranks at, and
-    reads no frame to rank it."""
+    `order` in that direction with no period, which the platform ranks at. Its one read of
+    the frame is for the period its title states."""
     store = CountedFrames(providers=5, carried=True)
 
     executor, _ = await _draw_wide(
@@ -5549,8 +6032,7 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
     (intent,) = _intents(executor)
     assert intent["select"] == select
     assert intent.get("order") == order
-    # Only a bar chart or a stat card reads the frame, for the period it draws.
-    assert store.opens == (1 if type_ in {"bar_chart", "stat_card"} else 0)
+    assert store.opens == 1
 
 
 async def test_make_charts_keeps_a_table_under_the_platforms_row_cap(
@@ -5793,405 +6275,41 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
 
 
 _DERIVED_REF = {"spec_id": "ops_" + "d" * 32, "content_version": "ocv_" + "d" * 32}
-_THREE_DERIVED_ROWS = [
-    {
-        "stat_var": "dcid:x",
-        "observationAbout": f"country/{code}",
-        "time_period": "2024",
-        "value": 1.0,
-    }
-    for code in ("KEN", "NGA", "GHA")
-]
-_UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=False)
-
-
-_CORRUPT_FOOTER = b"PAR1 not a footer"
 
 
 @pytest.mark.parametrize(
-    ("first", "later_fails", "errors", "reads", "recurs"),
+    ("ref", "stored", "carried", "offered"),
     [
-        pytest.param(TimeoutError("dfo-apis timeout"), False, 0, [None, 3, 3, 3], 2, id="timeout"),
-        pytest.param(
-            ConnectionError("dfo-apis unreachable"), False, 0, [None, 3, 3, 3], 2, id="transport"
-        ),
-        pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            False,
-            0,
-            [None, 3, 3, 3],
-            2,
-            id="retryable",
-        ),
-        pytest.param(
-            TimeoutError("dfo-apis timeout"), True, 0, [None] * 4, 2, id="timeout-persistent"
-        ),
-        pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            True,
-            0,
-            [None] * 4,
-            2,
-            id="retryable-persistent",
-        ),
-        pytest.param(
-            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
-            False,
-            0,
-            [None] * 4,
-            1,
-            id="not-retryable",
-        ),
-        pytest.param(_UNDECODABLE_FILE, False, 1, [None] * 4, 1, id="undecodable"),
-        pytest.param(_CORRUPT_FOOTER, False, 1, [None] * 4, 1, id="corrupt-footer"),
+        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, False, True),
+        (WIDE_REF, {}, False, True),
     ],
-)
-async def test_a_failed_derived_read_is_asked_again_once_when_it_may_pass(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    first: Exception | DerivedFile | bytes,
-    later_fails: bool,
-    errors: int,
-    reads: list[int | None],
-    recurs: int,
-) -> None:
-    """Four passes of one make_charts call read a derived frame whose first
-    read fails. A refusal dfo-apis marks not retryable, a file that does not
-    decode and a file whose Parquet footer does not parse (read by
-    `derived_file` itself) leave the frame unread for the call after one
-    request, logged at error. A timeout, a transport error or a retryable
-    refusal is asked once more: a second failure leaves the frame unread for
-    the call, two requests in all, and a success charts it."""
-    served: list[FrameRef] = []
-
-    async def read_file(ref: FrameRef) -> bytes:
-        served.append(ref)
-        assert isinstance(first, bytes)
-        return first
-
-    async def derived(ref: FrameRef) -> DerivedFile:
-        if isinstance(first, bytes):
-            return await derived_frames.derived_file(ref)
-        served.append(ref)
-        if len(served) > 1 and not later_fails:
-            return _runner_file(_THREE_DERIVED_ROWS)
-        if isinstance(first, Exception):
-            raise first
-        return first
-
-    async def manifest(_: FrameRef) -> dict[str, Any]:
-        return {}
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
-    monkeypatch.setattr(derived_frames, "read_derived_file", read_file)
-
-    with (
-        caplog.at_level(logging.ERROR, logger=frame_rows.logger.name),
-        frame_rows.frame_reads_once(),
-    ):
-        read = [
-            await frame_rows.frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
-            for _ in range(4)
-        ]
-
-    assert read == reads
-    assert len(served) == recurs
-    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == errors
-
-
-class _WorkError(Exception):
-    pass
-
-
-@pytest.mark.parametrize("ref", [WIDE_STORE_REF, _DERIVED_REF], ids=["stored", "derived"])
-async def test_a_failure_of_the_work_on_a_read_frame_propagates(
-    monkeypatch: pytest.MonkeyPatch, ref: dict[str, str]
-) -> None:
-    """A stored or a derived frame read and decoded, whose work raises, raises
-    that error to the pass. Only a failed read or decode answers None."""
-    monkeypatch.setattr(frame_rows, "get_frame_store", FirstReadFails)
-
-    async def derived(_: FrameRef) -> DerivedFile:
-        return _runner_file(_THREE_DERIVED_ROWS)
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
-
-    def work(_: Any) -> None:
-        raise _WorkError
-
-    with frame_rows.frame_reads_once(), pytest.raises(_WorkError):
-        await frame_rows.frame_work(ref, work)
-
-
-@pytest.mark.parametrize(
-    ("carried", "computed"),
-    [(True, False), (False, False), (True, True)],
-    ids=["kinds", "no-kinds", "computed-member"],
-)
-async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
-    monkeypatch: pytest.MonkeyPatch, carried: bool, computed: bool
-) -> None:
-    """A line chart of twenty providers on a frame dfo-apis' analysis runner
-    computed is cut from the derived file to the largest eight, ranked by the kind
-    cells its rows carry, with no kinds read. Rows carrying none are not cut and read
-    nothing, since the frame's roots were read without them. A member the analysis
-    added, the largest, which the engine writes `untyped`, is of another kind and is
-    left out of the cut."""
-    members = [f"donor/{number:02d}" for number in range(20)] + (["donor/99"] if computed else [])
-    rows = [
-        {
-            "stat_var": "dcid:aid",
-            "financingProvider": member,
-            "financingRecipient": "country/KEN",
-            "time_period": period,
-            "value": float(int(member[-2:]) if period == "2024" else 100 - int(member[-2:])),
-            "unit": "USDollar",
-        }
-        | (
-            {"financingProvider_party_kind": "untyped" if member == "donor/99" else "party"}
-            if carried
-            else {}
-        )
-        for member in members
-        for period in ("2023", "2024")
-    ]
-    served = _runner_file(rows)
-    reads: list[Any] = []
-    kind_reads: list[Any] = []
-
-    async def derived(ref: FrameRef) -> DerivedFile:
-        reads.append(ref)
-        return served
-
-    member_cells = charts_._member_cells
-
-    async def reading_kinds(*args: Any) -> Any:
-        kind_reads.append(args[1])
-        return await member_cells(*args)
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
-    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=20))
-    monkeypatch.setattr(charts_, "_member_cells", reading_kinds)
-    executor = WideFrameExecutor(providers=20, view=copy.deepcopy(WIDE_VIEW))
-    chart = charts_.Chart.model_validate(
-        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
-    )
-    frame_id = frame_id_for(_DERIVED_REF)
-    state = {
-        ORCHESTRATOR_FRAMES_KEY: {frame_id: {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}}
-    }
-    frame = state[ORCHESTRATOR_FRAMES_KEY][frame_id]
-    request = charts_._chart_request(chart, {"financingRecipient": "country/KEN"})
-
-    with frame_rows.frame_reads_once():
-        plan = await charts_._decided(chart, request, frame, state, executor)
-
-    assert len(reads) == 1
-    get_data = [args for tool, args in executor.calls if tool == "get_data"]
-    assert (kind_reads, executor.retrieved, get_data) == ([], [], [])
-    if not carried:
-        assert isinstance(plan, ChartRefusal), plan
-        return
-    assert isinstance(plan, ChartIntent), plan
-    assert plan.cut is not None
-    assert plan.cut.other_kinds == (1 if computed else 0)
-    assert plan.select.get("financingProvider") == [
-        f"donor/{number:02d}" for number in range(19, 11, -1)
-    ]
-
-
-_RANKED_REF = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
-
-
-@pytest.mark.parametrize(
-    ("providers", "drawn", "titles"),
-    [
-        pytest.param(
-            30,
-            range(24),
-            (
-                "Change (24 lowest of 30 in 2024)",
-                "Change (24 of 30 in 2024, ranked by another measure)",
-                "Change (24 highest of 30 in 2024)",
-            ),
-            id="over-the-cap",
-        ),
-        pytest.param(10, None, ("Change, 2024",) * 3, id="under-the-cap"),
-    ],
-)
-async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_ranking(
-    monkeypatch: pytest.MonkeyPatch,
-    providers: int,
-    drawn: range | None,
-    titles: tuple[str, str, str],
-) -> None:
-    """A plan ranks providers by the change of their aid, lowest first, and joins the
-    percent change beside it. Provider 00 fell the most and has the highest percent
-    change. A chart of either value keeps the members the ranking puts first and draws
-    them lowest first; the one of the other value says another measure ranked them. A
-    chart asked for largest first keeps the highest, and only its card records an order
-    its user chose. Each cut card records its title's parts, and a title copied from one
-    loses its cut."""
-    members = [f"donor/{number:02d}" for number in range(providers)]
-    values = {
-        "USDollar": lambda number: float(number - 15),
-        "Percent": lambda number: float(20 - number),
-    }
-
-    def rows(*units: str) -> list[dict[str, Any]]:
-        return [
-            {
-                "stat_var": "dcid:aid",
-                "financingProvider": member,
-                "financingProvider_party_kind": "party",
-                "time_period": "2024",
-                "value": values[unit](number),
-                "unit": unit,
-            }
-            for unit in units
-            for number, member in enumerate(members)
-        ]
-
-    ranked = {
-        "frame": _RANKED_REF,
-        "op_spec": {
-            "verb": "rank",
-            "parameters": {"rank_by": ["financingProvider"], "ascending": True},
-        },
-        "inputs": {"frame_ref": {"root": 0}},
-    }
-    joined = {
-        "frame": _DERIVED_REF,
-        "op_spec": {"verb": "join", "parameters": {"join_keys": ["financingProvider"]}},
-        "inputs": {"frame_ref": ranked, "right_frame_ref": {"root": 0}},
-    }
-    served = {
-        _RANKED_REF["spec_id"]: (ranked, _runner_file(rows("USDollar"))),
-        _DERIVED_REF["spec_id"]: (joined, _runner_file(rows("USDollar", "Percent"))),
-    }
-
-    reads: list[str] = []
-
-    async def manifest(ref: FrameRef) -> dict[str, Any]:
-        reads.append(ref.spec_id)
-        return {"recipe": {"tree": served[ref.spec_id][0]}}
-
-    async def file(ref: FrameRef) -> bytes:
-        reads.append(ref.spec_id)
-        return served[ref.spec_id][1].data
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
-    monkeypatch.setattr(derived_frames, "read_derived_file", file)
-    view = {
-        "dimensions": [
-            {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
-            {
-                "name": "financingProvider",
-                "values": members,
-                "plural": True,
-                "total_count": providers,
-            },
-            {"name": "unit", "values": list(values), "plural": True, "total_count": 2},
-        ],
-        "period_grain": "year",
-        "coverage": ["2024", "2024"],
-    }
-    executor = FakeExecutor()
-    tools, ctx = _tools(executor=executor)
-    register_frames(ctx.state, [(_DERIVED_REF, view, None)])
-    chart = {"frame": frame_id_for(_DERIVED_REF), "type": "bar_chart", "title": "Change"}
-    asked = [
-        {"select_json": json.dumps({"unit": "USDollar"})},
-        {
-            "select_json": json.dumps({"unit": "Percent"}),
-            "title": titles[0] if drawn else "Change",
-        },
-        {"select_json": json.dumps({"unit": "USDollar"}), "order": "largest_first"},
-    ]
-
-    result = await tools["make_charts"]([chart | one for one in asked], ctx)
-
-    lowest, other, largest = intents = _intents(executor)
-    assert [intent["title"] for intent in intents] == list(titles), result
-    assert [intent["order"]["direction"] for intent in intents] == [
-        "ascending",
-        "ascending",
-        "descending",
-    ]
-    records = [
-        CardRecord.from_json(card.get("record"))
-        for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()
-    ]
-    assert [record.chosen_order for record in records] == [None, None, "descending"]
-    stated = [record.title for record in records if record.title is not None]
-    assert [title.text for title in stated] == (list(titles) if drawn else [])
-    assert {title.subject for title in stated} == ({"Change"} if drawn else set())
-    # The ranked frame is read only for a cut.
-    own, ranked_reads = (reads.count(ref["spec_id"]) for ref in (_DERIVED_REF, _RANKED_REF))
-    assert (own <= 2, ranked_reads) == (True, 0 if drawn is None else 2), reads
-    if drawn is None:
-        return
-    first = [members[number] for number in drawn]
-    assert lowest["select"]["financingProvider"] == first
-    assert other["select"]["financingProvider"] == first
-    assert largest["select"]["financingProvider"] == members[:5:-1]
-    notes = [one["note"] for one in result["charts"]]
-    assert "24 lowest" in notes[0]
-    assert "ranks another value than this card shows, lowest first" in notes[1]
-    assert "24 highest" in notes[2]
-
-
-class _RecordOf(WideFrameExecutor):
-    """`WideFrameExecutor`, whose frames' mint record is `record`: none, or one minted
-    with options no `get_data` call sends."""
-
-    def __init__(self, record: str) -> None:
-        super().__init__(view=copy.deepcopy(WIDE_VIEW))
-        self.record = record
-
-    def record_of(self, ref: Mapping[str, Any]) -> Any:
-        if self.record == "none":
-            return FrameNotNamed()
-        minted = mint_record(ref, dataset=WIDE_REF)
-        if self.record == "csv":
-            return minted.model_copy(update={"options": {**DEFAULT_MINT_OPTIONS, "format": "csv"}})
-        return minted
-
-
-@pytest.mark.parametrize(
-    ("ref", "stored", "record", "carried", "offered"),
-    [
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "own", False, True),
-        (WIDE_REF, {}, "none", False, True),
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "none", False, False),
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "csv", False, False),
-        (_DERIVED_REF, {}, "none", False, False),
-        (_DERIVED_REF, {}, "none", True, True),
-    ],
-    ids=[
-        "dataset",
-        "dataset-no-store-pair",
-        "dataset-no-record",
-        "dataset-options-unsent",
-        "derived-no-kinds",
-        "derived-kinds",
-    ],
+    ids=["dataset", "dataset-no-store-pair"],
 )
 async def test_every_cut_a_studio_refusal_offers_is_drawn(
     monkeypatch: pytest.MonkeyPatch,
     ref: dict[str, Any],
     stored: dict[str, Any],
-    record: str,
     carried: bool,
     offered: bool,
 ) -> None:
+    await _assert_every_cut_a_studio_refusal_offers_is_drawn(
+        monkeypatch, ref, stored, carried, offered
+    )
+
+
+async def _assert_every_cut_a_studio_refusal_offers_is_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+    ref: dict[str, Any],
+    stored: dict[str, Any],
+    carried: bool,
+    offered: bool,
+    runner_file: Callable[[list[dict[str, Any]]], object] | None = None,
+) -> None:
     """A table listing thirty providers is refused `listed_over_cap`, which offers
-    leaving the list out only where the chart is then cut: on a dataset frame whose
-    own retrieval can be minted again with kinds, or, with no store pair stated, read
-    again by its spec, and on a derived frame whose rows carry kinds. A dataset frame
-    with no record or one minted with options no `get_data` call sends, and a derived
-    frame whose rows carry none, are not offered it. Each offer, taken, draws the cut."""
+    leaving the list out only where the chart is then cut: on a dataset frame, whose
+    dataset is read again with kinds, or, with no store pair stated, whose fetch is,
+    and on a derived frame whose rows carry kinds. A derived frame whose rows carry
+    none is not offered it. Each offer, taken, draws the cut."""
     # The store holds the rows under the pair the frame is read by.
     held = HeldFrames(wide=stored.get("store_ref", ref))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
@@ -6203,13 +6321,14 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
             view["dimensions"].append(
                 {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1}
             )
-        served = _runner_file(rows)
+        assert runner_file is not None
+        served = runner_file(rows)
 
-        async def derived(_: FrameRef) -> DerivedFile:
+        async def derived(_: FrameRef) -> object:
             return served
 
         monkeypatch.setattr(frame_rows, "derived_file", derived)
-    executor = _RecordOf(record)
+    executor = WideFrameExecutor(view=copy.deepcopy(WIDE_VIEW))
     frame = {"ref": ref, "view": view, **stored}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(ref): frame}}
     chart = charts_.Chart.model_validate(_wide_chart() | {"frame": frame_id_for(ref)})
@@ -6230,7 +6349,7 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
 
     assert isinstance(listed, ChartRefusal), listed
     assert listed.rule == "listed_over_cap"
-    assert ("unbound to draw the largest" in listed.refusal["message"]) is offered
+    assert ("unbound to draw those that rank first" in listed.refusal["message"]) is offered
     assert isinstance(unlisted, ChartIntent) is offered, unlisted
     if offered:
         assert unlisted.select["financingProvider"] == every[29:5:-1]
@@ -6241,32 +6360,16 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
 ) -> None:
     """Through Studio's own executor, `McpExecutor` behind the recording wrapper, a
     table of thirty providers on a dataset frame whose rows carry no kinds reads them
-    from the frame's mint record, read once for the chart, and is cut to the largest
-    24."""
-    record = MintRecord(
-        frame=FrameRef(**WIDE_STORE_REF),
-        dataset=FrameRef(**WIDE_REF),
-        options=dict(DEFAULT_MINT_OPTIONS),
-        scope=_WIDE_SCOPE,
-    )
-    asked: list[tuple[str, str]] = []
-
-    async def mint_record(spec_id: str, content_version: str, **_: Any) -> Any:
-        asked.append((spec_id, content_version))
-        return record
-
-    # Below `frame_verdict`, so the call's one record read (`lookups_for_call`) shows.
-    monkeypatch.setattr(frame_rows, "frame_verdict", real_frame_verdict)
-    monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)
+    from the frame's own version with its types, and is cut to the largest 24."""
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     studio = McpExecutor(settings=Settings())
     sent: list[dict[str, Any]] = []
 
-    async def get_data(args: dict[str, Any], **_: Any) -> dict[str, Any]:
+    async def version_types(args: dict[str, Any], **_: Any) -> dict[str, Any]:
         sent.append(args)
-        return {"outcome": "ok", "frame_refs": [WIDE_REF], "store_refs": [KINDS_STORE_REF]}
+        return {"outcome": "ok", "frame_refs": [KINDS_STORE_REF], "store_refs": [KINDS_STORE_REF]}
 
-    monkeypatch.setattr(studio, "_get_data", get_data)
+    monkeypatch.setattr(studio, "_version_types", version_types)
     executor = RecordingExecutor(studio, store=unconnected_store())
     frame_id = frame_id_for(WIDE_REF)
     view = copy.deepcopy(WIDE_VIEW)
@@ -6279,8 +6382,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     with frame_rows.frame_reads_once():
         plan = await charts_._decided(chart, request, frame, state, executor)
 
-    assert asked == [(WIDE_STORE_REF["spec_id"], WIDE_STORE_REF["content_version"])]
-    assert sent == [_WIDE_KIND_READ]
+    assert sent == [{"frame_ref": dict(WIDE_STORE_REF)}]
     assert isinstance(plan, ChartIntent), plan
     assert plan.select["financingProvider"] == [
         f"donor/{number:02d}" for number in range(29, 5, -1)
@@ -6296,7 +6398,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
     answered: list[Any] = []
 
     def asks_again(*_: Any, **__: Any) -> Reads:
-        return Reads(query=cast(Any, None))
+        return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
 
     async def answer(ref: Any, query: Any) -> frame_rows.PlacementFacts:
         answered.append(query)
@@ -6578,34 +6680,46 @@ class RollingPlatform(FakeExecutor):
 
 
 async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is_cut(
-    runner: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A frame the rolling-card rules call rolling is described as rolling,
-    so a select over the cap on it is not cut: its empty select names no
-    series the view lists in full, and no write reaches those rules. They would refuse the title a cut writes, for
-    naming the frame's latest period, and would admit a window of that period
-    under a title that leaves it out."""
-    async with one_reporter_ahead(runner) as scene:
-        ref, recipe = await scene.rolling()
-        cards = RollingCards(replay=Replays(scene))
-        platform = RollingPlatform(cards, ref.model_dump())
-        tools, ctx = _tools(executor=platform)
-        await tools["fetch"](SPEC_LIFE, ctx)
-        chart = {"frame": frame_id_for(ref.model_dump()), "type": "bar_chart", "title": "Growth"}
+    ref = FrameRef(spec_id="spec_" + "e" * 32, content_version="cv_" + "f" * 32)
+    async with _timing_client(
+        monkeypatch,
+        ref,
+        lambda: _timing_reply(dataset=ref.spec_id, version=ref.content_version, periods=("2022",)),
+    ) as asked:
+        await _assert_an_over_cap_rolling_chart_is_refused(RollingCards(native=True), ref, "2022")
 
-        (refused,) = (await tools["make_charts"]([chart | {"select_json": "{}"}], ctx))["charts"]
+    assert (
+        asked
+        == [
+            f"/internal/presentation/datasets/{ref.spec_id}/versions/{ref.content_version}"
+            "/reference?expand=timing"
+        ]
+        * 3
+    )
 
-        period = recipe["anchor"]["period"]
-        every = {"reporter": list(REPORTERS)}
-        cut = {"type": "bar_chart", "frame_ref": ref.model_dump(), "select": every}
-        titled = await platform(
-            tool="write_component",
-            args={"intent": cut | {"title": f"Growth (3 largest of 3 in {period})"}},
-        )
-        pinned = await platform(
-            tool="write_component",
-            args={"intent": cut | {"title": "Growth", "window": {"start": period, "end": period}}},
-        )
+
+async def _assert_an_over_cap_rolling_chart_is_refused(
+    cards: RollingCards, ref: FrameRef, period: str
+) -> None:
+    platform = RollingPlatform(cards, ref.model_dump())
+    tools, ctx = _tools(executor=platform)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    chart = {"frame": frame_id_for(ref.model_dump()), "type": "bar_chart", "title": "Growth"}
+
+    (refused,) = (await tools["make_charts"]([chart | {"select_json": "{}"}], ctx))["charts"]
+
+    every = {"reporter": list(REPORTERS)}
+    cut = {"type": "bar_chart", "frame_ref": ref.model_dump(), "select": every}
+    titled = await platform(
+        tool="write_component",
+        args={"intent": cut | {"title": f"Growth (3 largest of 3 in {period})"}},
+    )
+    pinned = await platform(
+        tool="write_component",
+        args={"intent": cut | {"title": "Growth", "window": {"start": period, "end": period}}},
+    )
 
     assert _stated(refused) == (HarnessCode.SELECT_INVALID, "correct_and_retry")
     assert _writes(platform) == 2
@@ -6730,11 +6844,9 @@ def test_ask_user_records_the_question_and_refuses_a_second_hand_off():
     assert _stated(second) == ("hand_off_pending", "do_not_retry")
 
 
-@pytest.mark.parametrize("constant", [False, True], ids=["counts", "counts_and_prices"])
-async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constant: bool):
+async def test_search_names_the_count_it_chose_and_the_others_by_spec_id():
     # Search's answer to "Bilateral plus imputed multilateral aid from France to
-    # Kenya", and the same answer offering the gross count in constant prices
-    # as dfo-apis lists it: axis "unit", labelled by its prices.
+    # Kenya".
     envelope = json.loads(
         (
             Path(__file__).parents[3]
@@ -6745,16 +6857,7 @@ async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constan
             / "resolve_aid_france_kenya.json"
         ).read_text()
     )
-    if constant:
-        resolved = envelope["parts"][0]["spec"]["resolved"]
-        resolved["alternative_measures"].append(
-            {"label": "constant prices", "axis": "unit", "definition": {"spec_id": SPEC_CONSTANT}}
-        )
-        resolved["price_bases"] = [
-            {"prices": "current", "via": "served"},
-            {"prices": "constant", "via": "alternative"},
-        ]
-    tools, ctx = _tools(resolver=_resolver(resolver_digest(envelope)))
+    tools, ctx = _tools(resolver=_resolver(_answer_digest_of(envelope)))
 
     found = await tools["search"](ctx, [{"variable": "aid"}])
 
@@ -6763,37 +6866,34 @@ async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constan
     assert part["alternatives"] == [
         {"spec_id": "spec_c67524ce5da3bfd4d94994a76c560b28", "label": "net disbursements"}
     ]
-    assert part.get("other_prices") == (
-        [{"spec_id": SPEC_CONSTANT, "label": "constant prices"}] if constant else None
-    )
-    # The answer spans 1978 to 2024 in current US dollars and the question named
-    # no prices. The recording predates `price_bases`, so the gate stays closed
-    # on it; with the constant sibling and a listed route the prices are open.
-    if constant:
-        assert part["open_prices"] == [
-            {"label": "current prices"},
-            {"spec_id": SPEC_CONSTANT, "label": "constant prices"},
-        ]
-    else:
-        assert "open_prices" not in part
+    assert "other_prices" not in part
+    assert "open_prices" not in part
 
 
 SPEC_NET = "spec_" + "c" * 32
-SPEC_CONSTANT = "spec_" + "e" * 32
-# `FAMILY_BLOCK` counted as gross disbursements, offering net disbursements
-# and constant prices, each under its own spec_id, as search's
-# `resolved.alternative_measures` states them.
-COUNTED_BLOCK = {
-    **FAMILY_BLOCK,
-    "resolved": {
-        **FAMILY_BLOCK["resolved"],
-        "measure_label": "gross disbursements",
-        "alternative_measures": [
-            {"label": "net disbursements", "axis": "what", "definition": {"spec_id": SPEC_NET}},
-            {"label": "constant prices", "axis": "unit", "definition": {"spec_id": SPEC_CONSTANT}},
+# `FAMILY_BLOCK`'s part counted as gross disbursements, offering net disbursements
+# under its own dataset, as a `/v2` part's measure alternative states it.
+COUNTED_BLOCK = _block_of(
+    {
+        **FAMILY_BLOCK[ANSWER_ENTRY_KEY],
+        "names": [
+            {
+                "kind": "measure",
+                "label": "gross disbursements",
+                "node": "amount",
+                "origin": "assumed",
+            }
         ],
-    },
-}
+        "alternatives": [
+            {
+                "relation": "measure",
+                "axis": "what",
+                "label": "net disbursements",
+                "dataset": {"id": SPEC_NET, "href": f"/v2/datasets/{SPEC_NET}"},
+            }
+        ],
+    }
+)
 
 
 def _count_question(net: str) -> dict[str, Any]:
@@ -6817,19 +6917,6 @@ _PRICES_QUESTION = {
     ("questions", "refused"),
     [
         ([_count_question(SPEC_NET), _PRICES_QUESTION], None),
-        (
-            [
-                _count_question(SPEC_NET),
-                {
-                    "question": "In which prices?",
-                    "options": [
-                        {"label": "Current US dollars"},
-                        {"label": "constant prices", "spec_id": SPEC_CONSTANT},
-                    ],
-                },
-            ],
-            None,
-        ),
         ([_count_question("spec_" + "d" * 32)], "which no search result named this turn"),
         (
             [
@@ -6838,7 +6925,7 @@ _PRICES_QUESTION = {
                     "question": "In which prices?",
                     "options": [
                         {"label": "current prices", "spec_id": SPEC_AID},
-                        {"label": "constant prices", "spec_id": SPEC_CONSTANT},
+                        {"label": "constant prices"},
                     ],
                 },
             ],
@@ -6882,7 +6969,6 @@ _PRICES_QUESTION = {
     ],
     ids=[
         "offered",
-        "prices_offered",
         "unnamed",
         "elected_on_both_first_options",
         "repeated",
@@ -6919,62 +7005,6 @@ async def test_ask_user_offers_a_count_only_under_a_spec_id_this_turns_search_na
         assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("ask_user") is None
 
 
-# The net count in constant prices, which the constant-prices sibling of the
-# elected gross count offers as its other count.
-FRANCE_KENYA_NET_CONSTANT = "spec_" + "d" * 32
-
-
-def _prices_offered() -> dict[str, Any]:
-    """Search's answer for aid from France to Kenya with its one sibling, under
-    `FRANCE_KENYA_NET`'s spec_id, offered as the gross count in constant
-    prices (axis `unit`)."""
-    envelope = copy.deepcopy(FRANCE_KENYA)
-    (sibling,) = envelope["parts"][0]["spec"]["resolved"]["alternative_measures"]
-    sibling.update(axis="unit", label="constant prices")
-    return envelope
-
-
-def _constant_prices_envelope() -> dict[str, Any]:
-    """Search's answer for the constant-prices sibling's definition: the gross
-    count search elected, offering current prices back and the net count in
-    constant prices."""
-    envelope = _net_family_envelope()
-    resolved = envelope["parts"][0]["spec"]["resolved"]
-    (current,) = resolved["alternative_measures"]
-    net = copy.deepcopy(current)
-    net["definition"]["spec_id"] = FRANCE_KENYA_NET_CONSTANT
-    resolved["alternative_measures"] = [
-        {**net, "label": "net disbursements"},
-        {**current, "axis": "unit", "label": "current prices"},
-    ]
-    resolved["measure_label"] = "gross disbursements"
-    return envelope
-
-
-# How search offers `FRANCE_KENYA_NET` beside the gross count it elected: the
-# search answer, the sibling's own definition, and the lines the offering
-# reading and the sibling's reading render, with `{gross}` and `{net}` for
-# the two spec_ids.
-_SIBLINGS = {
-    "another-count": (
-        FRANCE_KENYA,
-        _net_family_envelope,
-        (
-            "   counted as gross disbursements; other counts: net disbursements [{net}]",
-            "   counted as net disbursements, another count of {gross}",
-        ),
-    ),
-    "other-prices": (
-        _prices_offered(),
-        _constant_prices_envelope,
-        (
-            "   counted as gross disbursements; other prices: constant prices [{net}]",
-            "   counted as gross disbursements in constant prices, other prices of {gross}",
-        ),
-    ),
-}
-
-
 async def _searched_france_kenya(
     definition_surface, envelope: dict[str, Any] = FRANCE_KENYA
 ) -> tuple[dict[str, Any], Any, FakeExecutor]:
@@ -6983,7 +7013,7 @@ async def _searched_france_kenya(
     `harness.studio` keeps them."""
     executor = FakeExecutor()
     tools = build_orchestrator_tools(
-        resolver=_resolver(resolver_digest(envelope)),
+        resolver=_resolver(_answer_digest_of(envelope)),
         executor=executor,
         definition_surface=definition_surface,
     )
@@ -6996,130 +7026,60 @@ async def _searched_france_kenya(
     return by_name, ctx, executor
 
 
-@pytest.mark.parametrize("offered", _SIBLINGS)
-async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading(offered: str):
-    """A fetched sibling gains a reading stating the count it reads, linked
-    to the reading that offered it, which a later turn renders."""
-    searched, definition, lines = _SIBLINGS[offered]
-    surface = FakeSurface(ToolCallResult(is_error=False, **search_result_parts(definition())))
-    tools, ctx, executor = await _searched_france_kenya(surface, searched)
-
-    found = await tools["fetch"](FRANCE_KENYA_NET, ctx)
-
-    ((op, arguments),) = surface.calls
-    assert (op, arguments["spec_id"]) == ("resolve_definition", FRANCE_KENYA_NET)
-    assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": FRANCE_KENYA_NET, "stat_vars": "sum"}
-    ]
-    assert found["summary"] == "64 observations"
-    assert ctx.state["orchestrator:specs"][FRANCE_KENYA_NET]["spec_id"] == FRANCE_KENYA_NET
-    elected, chosen = (SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"])
-    assert (chosen.status, chosen.spec_id, chosen.text) == (
-        "chosen",
-        FRANCE_KENYA_NET,
-        elected.text,
-    )
-    assert chosen.fetch is not None and chosen.fetch.summary == "64 observations"
-    assert elected.fetch is None
-    assert (elected.sibling_of, chosen.sibling_of and chosen.sibling_of.spec_id) == (
-        None,
-        elected.spec_id,
-    )
-    rendered = render_readings([elected, chosen], budget=10_000).text.splitlines()
-    for line in lines:
-        assert line.format(gross=elected.spec_id, net=FRANCE_KENYA_NET) in rendered
-
-
 async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() -> None:
-    """The net count an earlier turn's search offered, fetched in a later
+    """The gross count an earlier turn's search offered, fetched in a later
     turn that searched nothing, gains a reading linked to the earlier turn's
     reading, as a fetch in the offering turn gives it."""
-    surface = FakeSurface(
-        ToolCallResult(is_error=False, **search_result_parts(_net_family_envelope()))
-    )
-    tools, earlier, _ = await _searched_france_kenya(surface)
-    (offering,) = earlier.state["orchestrator:searches"]
-    later = OrchestratorCall(
-        state={
-            "surface": "studio",
-            ORCHESTRATOR_PRIOR_LEDGER_KEY: {"readings": [offering], "warnings": {}, "spec_ids": []},
-        },
-        turn_id="turn-2",
-    )
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    tools, earlier, _ = await _searched_us_total(search)
+    later = _next_turn(ConversationState(conversation_id="c1"), earlier.state, 2)
 
-    await tools["fetch"](FRANCE_KENYA_NET, later)
+    await tools["fetch"](gross, later, edit=_edit(_IN_CURRENT_USD))
 
-    (reading,) = (SearchReading.model_validate(r) for r in later.state["orchestrator:searches"])
+    (reading,) = (SearchReading.model_validate(r) for r in later.state[ORCHESTRATOR_SEARCHES_KEY])
     assert (reading.spec_id, reading.other_count_of, reading.counted_as) == (
-        FRANCE_KENYA_NET,
-        offering["spec_id"],
-        "net disbursements",
+        gross,
+        _US_TOTAL_ID,
+        "gross disbursements",
     )
     assert reading.fetch is not None and reading.fetch.summary == "64 observations"
 
 
-class _BySpecId:
-    """A data-mcp surface answering each `resolve_definition` with the
-    envelope `envelopes` holds for the spec_id it names."""
-
-    def __init__(self, envelopes: Mapping[str, dict[str, Any]]) -> None:
-        self.envelopes = envelopes
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
-        envelope = self.envelopes[arguments["spec_id"]]
-        return ToolCallResult(is_error=False, **search_result_parts(envelope))
-
-
-def _later_turn(readings: Sequence[Mapping[str, Any]], turn: int) -> OrchestratorCall:
-    """A later turn that searched nothing, its ledger holding the newest reading of
-    each spec_id among `readings`, as `ConversationState.prior_ledger_state` keeps it."""
-    newest = newest_per_spec_id([SearchReading.model_validate(r) for r in readings])
-    ledger = {"readings": [r.model_dump(mode="json") for r in newest], "warnings": {}}
-    return OrchestratorCall(
-        state={"surface": "studio", ORCHESTRATOR_PRIOR_LEDGER_KEY: {**ledger, "spec_ids": []}},
-        turn_id=f"turn-{turn}",
-    )
-
-
 async def test_a_round_trip_through_another_count_reads_the_elected_count_as_elected() -> None:
-    """Gross fetched, then net in a later turn, then gross again in a third, all
-    with no search: gross is the count Search elected, so its third-turn reading
+    """Net fetched, then gross in a later turn, then net again in a third, all
+    with no search: net is the count search elected, so its third-turn reading
     names no other count, and a plan pinning it from the ledger states how it is
-    counted, gross chosen beside net. Net stays the other count of gross."""
-    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    surface = _BySpecId({gross: FRANCE_KENYA, FRANCE_KENYA_NET: _net_family_envelope()})
-    tools, first, _ = await _searched_france_kenya(surface)
-    await tools["fetch"](gross, first)
-    readings = list(first.state["orchestrator:searches"])
-    second = _later_turn(readings, 2)
-    await tools["fetch"](FRANCE_KENYA_NET, second)
-    readings += second.state["orchestrator:searches"]
-    third = _later_turn(readings, 3)
+    counted, net chosen beside gross. Gross stays the other count of net."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    conversation = ConversationState(conversation_id="c1")
+    tools, first, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_IN_CURRENT_USD))
+    second = _next_turn(conversation, first.state, 2)
+    await tools["fetch"](gross, second, edit=_edit(_IN_CURRENT_USD))
+    third = _next_turn(conversation, second.state, 3)
 
-    await tools["fetch"](gross, third)
+    await tools["fetch"](_US_TOTAL_ID, third, edit=_edit(_IN_CURRENT_USD))
 
-    readings += third.state["orchestrator:searches"]
-    (net,) = (SearchReading.model_validate(r) for r in second.state["orchestrator:searches"])
-    (again,) = (SearchReading.model_validate(r) for r in third.state["orchestrator:searches"])
-    assert (net.other_count_of, again.other_count_of, again.counted_as) == (
-        gross,
+    (counted,) = (SearchReading.model_validate(r) for r in second.state[ORCHESTRATOR_SEARCHES_KEY])
+    (again,) = (SearchReading.model_validate(r) for r in third.state[ORCHESTRATOR_SEARCHES_KEY])
+    assert (counted.other_count_of, again.other_count_of, again.counted_as) == (
+        _US_TOTAL_ID,
         None,
-        "gross disbursements",
+        "net disbursements",
     )
-    ledger = _later_turn(readings, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]["readings"]
+    ledger = _next_turn(conversation, third.state, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]
     pins = reading_pins._pin_sources(
-        [SearchReading.model_validate(r) for r in ledger],
-        [gross],
-        blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
+        [SearchReading.model_validate(r) for r in ledger["readings"]],
+        [_US_TOTAL_ID],
+        blocks={_US_TOTAL_ID: first.state["orchestrator:specs"][_US_TOTAL_ID]},
         earlier=(),
         warnings={},
     )
-    choice = submission_service.measure_choices(pins)[gross]
-    assert (pins[gross].other_count_of, choice.chosen) == (None, "gross disbursements")
-    assert choice.options == ("gross disbursements", "net disbursements")
+    choice = submission_service.measure_choices(pins)[_US_TOTAL_ID]
+    assert (pins[_US_TOTAL_ID].other_count_of, choice.chosen) == (None, "net disbursements")
+    assert choice.options == ("net disbursements", "gross disbursements")
 
 
 async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candidate() -> None:
@@ -7128,7 +7088,7 @@ async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candi
     net reads it as that offer, the other count of gross in this turn's
     words."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    surface = _BySpecId({FRANCE_KENYA_NET: _net_family_envelope()})
+    surface = describing(_net_family_envelope())
     open_count = SearchReading.from_part(
         {
             "variable": "earlier words",
@@ -7158,42 +7118,12 @@ async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candi
     )
 
 
-@pytest.mark.parametrize(
-    ("offered", "count_of", "options", "chosen", "rationale"),
-    [
-        (
-            "another-count",
-            True,
-            ("gross disbursements", "net disbursements"),
-            "net disbursements",
-            "Chosen in place of gross disbursements, the measure search elected.",
-        ),
-        (
-            "other-prices",
-            False,
-            ("gross disbursements", "net disbursements"),
-            "gross disbursements",
-            "Search elected gross disbursements for this source.",
-        ),
-    ],
-)
 @pytest.mark.parametrize("gross_first", [True, False], ids=["gross-first", "net-first"])
-async def test_a_fetched_sibling_states_the_measure_search_elected(
-    gross_first: bool,
-    offered: str,
-    count_of: bool,
-    options: tuple[str, ...],
-    chosen: str,
-    rationale: str,
-):
+async def test_a_fetched_sibling_states_the_measure_search_elected(gross_first: bool):
     """The net count's own block names net as its measure and offers gross
     back; a plan pinning net after a fetch of it still says search elected
-    gross, whichever source the planner is shown first. The gross count in
-    constant prices settles as its own source: its block elects the gross
-    count search elected, and offers the net count in constant prices."""
-    searched, definition, _ = _SIBLINGS[offered]
-    surface = FakeSurface(ToolCallResult(is_error=False, **search_result_parts(definition())))
-    tools, ctx, _ = await _searched_france_kenya(surface, searched)
+    gross, whichever source the planner is shown first."""
+    tools, ctx, _ = await _searched_france_kenya(describing(_net_family_envelope()))
     await tools["fetch"](FRANCE_KENYA_NET, ctx)
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     shown = [gross, FRANCE_KENYA_NET] if gross_first else [FRANCE_KENYA_NET, gross]
@@ -7211,11 +7141,11 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     )
 
     assert pins[FRANCE_KENYA_NET].settled
-    assert pins[FRANCE_KENYA_NET].other_count_of == (gross if count_of else None)
+    assert pins[FRANCE_KENYA_NET].other_count_of == gross
     assert (decision.options, decision.chosen, decision.rationale) == (
-        options,
-        chosen,
-        rationale,
+        ("gross disbursements", "net disbursements"),
+        "net disbursements",
+        "Chosen in place of gross disbursements, the measure search elected.",
     )
 
 
@@ -7227,7 +7157,13 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
             ToolErrorCode.DEFINITION_NOT_HELD.value,
         ),
         (
-            ToolCallResult(is_error=False, **search_result_parts(FRANCE_KENYA)),
+            ToolCallResult(
+                is_error=False,
+                structured_content={
+                    "status": "definite",
+                    "parts": [{**us_total_part(_US_TOTAL_ID), "index": 0}],
+                },
+            ),
             ToolErrorCode.DEFINITION_NOT_HELD.value,
         ),
         (
@@ -7243,17 +7179,37 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     ],
     ids=["refused", "another-dataset", "unreachable"],
 )
-async def test_a_fetch_of_another_count_search_cannot_read_is_refused_without_get_data(
+async def test_a_fetch_of_a_dataset_on_record_search_cannot_read_is_refused_without_get_data(
     answer: ToolCallResult, code: str
 ):
-    tools, ctx, executor = await _searched_france_kenya(FakeSurface(answer))
+    """US bilateral ODA, on record from an earlier turn and offered by no reading,
+    is described again through data-mcp before it is fetched. A refusal, an answer
+    describing another dataset, or Search out of reach refuses the fetch, and
+    `get_data` is never called."""
+    search = _UnitSearch()
+    executor = FakeExecutor()
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(
+            resolver=_answering(search_answer(search, _US_TOTAL_ID)),
+            executor=executor,
+            definition_surface=FakeSurface(answer),
+        )
+    }
+    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
+    on_record = RecordedIdentity(identity=US_BILATERAL_DEFINITION)
+    token = current_recorded_identity.set({US_BILATERAL_ID: on_record}.get)
+    try:
+        await tools["search"](ctx, [{"variable": "US total ODA"}])
 
-    refused = await tools["fetch"](FRANCE_KENYA_NET, ctx)
+        refused = await tools["fetch"](US_BILATERAL_ID, ctx)
+    finally:
+        current_recorded_identity.reset(token)
 
     assert refused["code"] == code
-    assert FRANCE_KENYA_NET in refused["refusal"]
+    assert US_BILATERAL_ID in refused["refusal"]
     assert not [call for call in executor.calls if call[0] == "get_data"]
-    assert FRANCE_KENYA_NET not in ctx.state["orchestrator:specs"]
+    assert US_BILATERAL_ID not in ctx.state["orchestrator:specs"]
 
 
 def test_plan_records_the_brief_once_per_turn():
@@ -7767,11 +7723,17 @@ _COUNTS = (
     "countries. Aid data covers 172 donors and 235 recipients from 1960 to 2024."
 )
 _SEARCH_CATALOGUE_BODY = {
+    "examples": [],
     "catalogue_version": "2026-10-11T04:00:00Z",
     "counts": {
         "indicators": 108905,
         "datasets": 92,
         "publishers": 42,
+        "by_origin": {
+            "dfo": {"indicators": 108905, "datasets": 92, "publishers": 42},
+            "data_commons": {"indicators": 0, "datasets": 0, "publishers": 0},
+            "un": {"indicators": 0, "datasets": 0, "publishers": 0},
+        },
         "countries": 230,
         "aid": {"donors": 172, "recipients": 235, "years": {"first": 1960, "last": 2024}},
     },
@@ -7782,7 +7744,11 @@ class _CatalogueClient:
     """The upstream client `data_mcp.upstream.catalogue_counts` reads, answering the search
     catalogue route with `body`, or raising `error`."""
 
-    def __init__(self, body: object = None, error: Exception | None = None) -> None:
+    def __init__(
+        self, body: object = None, error: Exception | None = None, *, malformed: bool = False
+    ) -> None:
+        self.malformed = malformed
+        self.api_readers = Readers(native=False)
         self.body = body
         self.error = error
         self.requests: list[tuple[str, str]] = []
@@ -7791,22 +7757,19 @@ class _CatalogueClient:
         self.requests.append((method, path))
         if self.error is not None:
             raise self.error
+        if self.api_readers.native:
+            checked_body(
+                method,
+                path,
+                200,
+                self.body,
+                off_contract_reason="catalogue missing its counts" if self.malformed else None,
+            )
         return SimpleNamespace(json=lambda: self.body)
 
 
-@pytest.fixture
-def search_catalogue_client():
-    """A search catalogue client installed as data-mcp's own for the test, so
-    `explain_dfo` reads no network."""
-    client = _CatalogueClient(_SEARCH_CATALOGUE_BODY)
-    client_holder.set_client(client)  # ty: ignore[invalid-argument-type]
-    yield client
-    client_holder.set_client(None)
-
-
-@pytest.mark.parametrize(
-    ("client", "counts"),
-    [
+def _catalogue_cases():
+    return [
         (_CatalogueClient(_SEARCH_CATALOGUE_BODY), _COUNTS),
         # apis answers 503 while no search catalogue is published.
         (
@@ -7817,32 +7780,40 @@ def search_catalogue_client():
         # A body of the wrong shape is a pydantic ValidationError, and one that is
         # not JSON a ValueError: neither fails the turn.
         (
-            _CatalogueClient({"catalogue_version": "v", "counts": {}}),
+            _CatalogueClient({"catalogue_version": "v", "counts": {}}, malformed=True),
             COUNTS_UNAVAILABLE,
         ),
-    ],
-    ids=["read", "no_catalogue_published", "never_answered", "wrong_shape"],
-)
-async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from_the_catalogue(
-    client: _CatalogueClient, counts: str
-):
-    """dfo-faq comes through the bare surface: the recording one would put more
-    steps beside `explain_dfo`'s own. The counts are read as library code from the
-    search catalogue and call no tool. Counts that could not be read are named
-    unavailable, never quoted."""
-    recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
-    bare = FakeSurface(ToolCallResult(is_error=False, text="# The DFO\nBuilt by ONE Data."))
-    tools, _ = _tools(surface=recorded, dfo_faq_surface=bare)
+    ]
+
+
+_CATALOGUE_CASES = ["read", "no_catalogue_published", "never_answered", "wrong_shape"]
+
+
+@pytest.mark.parametrize(("client", "counts"), _catalogue_cases(), ids=_CATALOGUE_CASES)
+async def test_explain_dfo_reads_the_bundled_faq_on_v2(
+    client: _CatalogueClient,
+    counts: str,
+) -> None:
+    data_settings.set(
+        DataSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+    )
+    client.api_readers = Readers(native=True)
+    bare = FakeSurface(
+        ToolCallResult(is_error=True, structured_content={"code": "skill_not_found"})
+    )
+    tools, _ = _tools(dfo_faq_surface=bare)
+
     client_holder.set_client(client)  # ty: ignore[invalid-argument-type]
     try:
         explained = await tools["explain_dfo"]()
     finally:
         client_holder.set_client(None)
 
-    assert bare.calls == [("get_skill", {"skill_id": "dfo-faq"})]
-    assert recorded.calls == []
-    assert client.requests == [("GET", "/api/search/catalogue")]
-    assert explained == {"explainer": "# The DFO\nBuilt by ONE Data.", "counts": counts}
+    assert explained["explainer"].startswith("# The Development Finance Observatory\n")
+    assert "It brings data from the OECD, World Bank, IMF" in explained["explainer"]
+    assert explained["counts"] == counts
+    assert client.requests == [("GET", "/internal/search/catalogue")]
+    assert bare.calls == []
 
 
 @pytest.mark.parametrize(
@@ -7947,45 +7918,6 @@ async def test_a_transient_sources_failure_and_its_retry_leave_room_for_the_ref_
     fourth = await tools["sources"](ctx)
     assert _stated(fourth)[0] == "tool_budget_spent"
     assert len(surface.calls) == 3
-
-
-@pytest.mark.parametrize(
-    ("surface", "said"),
-    [
-        (
-            FakeSurface(
-                ToolCallResult(is_error=True, structured_content={"code": "capability_unavailable"})
-            ),
-            CANNOT_DESCRIBE_DFO,
-        ),
-        (
-            FakeSurface(
-                ToolCallResult(is_error=True, structured_content={"code": "skill_not_found"})
-            ),
-            CANNOT_DESCRIBE_DFO,
-        ),
-        (
-            FakeSurface(
-                ToolCallResult(is_error=True, structured_content={"code": "service_unavailable"})
-            ),
-            DFO_FAQ_NOT_READ,
-        ),
-        (UnreachableSurface(ToolCallResult(is_error=False, text="")), DFO_FAQ_NOT_READ),
-    ],
-)
-async def test_explain_dfo_says_plainly_when_dfo_faq_cannot_be_read(
-    surface: FakeSurface, said: str, search_catalogue_client: _CatalogueClient
-):
-    tools, _ = _tools(dfo_faq_surface=surface)
-
-    answered = await tools["explain_dfo"]()
-
-    assert answered["error"] == said
-    assert _stated(answered) == (
-        ("tool_not_configured", "do_not_retry")
-        if said == CANNOT_DESCRIBE_DFO
-        else ("transient_unavailable", "retry_after_delay")
-    )
 
 
 # --- recall -----------------------------------------------------------------
@@ -8165,8 +8097,8 @@ async def test_recall_is_limited_per_turn_and_unavailable_without_a_conversation
 
 
 class EmptyExecutor(FakeExecutor):
-    """get_data's outcome for apis' real zero-row mint (Kenya health spending,
-    1960-1970, on dev 2026-10-07): 200, `coverage.rows` 0 and an `empty_result` warning."""
+    """get_data's outcome for a version with no rows: `coverage.rows` 0 and an
+    `empty_result` warning."""
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data":
@@ -8180,7 +8112,7 @@ class EmptyExecutor(FakeExecutor):
                     {
                         "code": "empty_result",
                         "severity": "warn",
-                        "message": "The materialised frame holds zero observations.",
+                        "detail": "The version holds zero observations.",
                     }
                 ],
             }
@@ -8280,34 +8212,39 @@ async def test_remove_cards_stops_at_its_turn_budget():
     assert [b.component_id for b in state.composition.blocks] == ["cmp_new"]
 
 
-async def test_source_name_choices_reach_the_agent_and_saved_ledger():
-
-    groups = [
-        {
-            "text": "shared",
-            "candidates": [
-                {"ref": "provenance/a", "label": "Publisher A", "kind": "provenance"},
-                {"ref": "provenance/b", "label": "Publisher B", "kind": "provenance"},
-            ],
-        }
-    ]
-    envelope = {
-        "status": "no_data",
-        "parts": [
-            {
-                "status": "no_data",
-                "variable_text": "aid",
-                "no_data": {
-                    "category": "unresolved",
-                    "reason": "source_ambiguous",
-                    "ambiguous_sources": groups,
-                },
-            }
-        ],
+def _source_named(node: str, label: str) -> dict[str, Any]:
+    """Route 4's edit alternative re-asking aid with the wording "shared" set to the
+    source `node`, labelled `label`."""
+    sources = [{"text": "shared", "node": node}]
+    return {
+        "relation": "edit",
+        "label": label,
+        "ask": {"parts": [{"variable": "aid", "sources": sources}]},
     }
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+
+
+async def test_source_name_choices_reach_the_agent_and_saved_ledger():
+    """A part refused `source_ambiguous` offers each source the wording could name as
+    an edit alternative; the agent's result and the saved reading name each one."""
+    part = {
+        "status": "no_data",
+        "question": "aid",
+        "refusal": {
+            "code": "source_ambiguous",
+            "detail": "two sources answer to 'shared'",
+            "alternatives": [
+                _source_named("provenance/a", "Publisher A"),
+                _source_named("provenance/b", "Publisher B"),
+            ],
+        },
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
     found = await tools["search"](ctx, [{"variable": "aid", "sources": [{"text": "shared"}]}])
-    assert found["parts"][0]["ambiguous_sources"] == groups
+    candidates = [
+        {"ref": "provenance/a", "label": "Publisher A"},
+        {"ref": "provenance/b", "label": "Publisher B"},
+    ]
+    assert found["parts"][0]["ambiguous_sources"] == [{"text": "shared", "candidates": candidates}]
     reading = SearchReading.model_validate(ctx.state["orchestrator:searches"][0])
     rendered = render_readings([reading], budget=10000).text
     assert "Publisher A [provenance/a]" in rendered
@@ -8315,28 +8252,27 @@ async def test_source_name_choices_reach_the_agent_and_saved_ledger():
 
 
 async def test_source_alias_confirmation_survives_an_orchestrator_pin():
-
-    envelope = {
+    """Search confirms the source the user called "DAC" is OECD DAC2a, naming it as the
+    source the part was asked for, so a pin of the part meets a requirement naming
+    "DAC"."""
+    part = {
         "status": "definite",
-        "parts": [
+        "question": "aid",
+        "dataset": _dataset(SPEC_LIFE),
+        "sentence": "Life expectancy in Nigeria",
+        "members": {"count": 1, "served": 1},
+        "names": [
             {
-                "status": "definite",
-                "variable_text": "aid",
-                "restatement": {"sources": [{"text": "DAC", "polarity": "include", "ref": None}]},
-                "spec": {
-                    **SINGLE_BLOCK,
-                    "resolved": {
-                        **SINGLE_BLOCK["resolved"],
-                        "facets": {
-                            "provenance": {"ref": "provenance/OECDDAC2A", "label": "OECD DAC2a"}
-                        },
-                    },
-                },
+                "kind": "source",
+                "node": "provenance/OECDDAC2A",
+                "label": "OECD DAC2a",
+                "origin": "asked",
             }
         ],
     }
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
-    await tools["search"](ctx, [{"variable": "aid", "sources": [{"text": "DAC"}]}])
+    asked = {"variable": "aid", "sources": [{"text": "DAC"}]}
+    tools, ctx = _tools(_resolver(_digest_of(part, request_parts=[asked])))
+    await tools["search"](ctx, [asked])
     source = source_from_spec_block(ctx.state["orchestrator:specs"][SPEC_LIFE])
     requirement = DatasetRequirement(
         id="aid",
@@ -8351,38 +8287,33 @@ async def test_source_alias_confirmation_survives_an_orchestrator_pin():
 
 
 async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
-    envelope = copy.deepcopy(FRANCE_KENYA)
+    """US total ODA was asked for from "DAC", which its part names as the source asked.
+    A fetch of the gross count it offers, which route 4 describes with no words, keeps
+    that confirmation on the count's block, so a plan pinning the count meets a
+    requirement naming "DAC"."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    held = search.search.datasets[_US_TOTAL_ID]
+    asked = {"kind": "source", "label": "DAC", "origin": "asked"}
+    search.hold(replace(held, part={**held.part, "names": [*held.part["names"], asked]}))
     mention = {"text": "DAC", "ref": None, "polarity": "include"}
-    envelope["parts"][0]["restatement"] = {"sources": [mention]}
-    surface = FakeSurface(
-        ToolCallResult(is_error=False, **search_result_parts(_net_family_envelope()))
-    )
-    tools = build_orchestrator_tools(
-        resolver=_resolver(resolver_digest(envelope)),
-        executor=FakeExecutor(),
-        definition_surface=surface,
-    )
-    by_name = {fn.__name__: fn for fn in tools}
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(
+            resolver=_answering(search_answer(search, _US_TOTAL_ID)),
+            executor=FakeExecutor(),
+            definition_surface=search,
+        )
+    }
     ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
-    conversation = ConversationState(conversation_id="c1")
-    token = current_recorded_identity.set(conversation.recorded_identity)
-    try:
-        await by_name["search"](ctx, [{"variable": "aid", "sources": [{"text": "DAC"}]}])
-        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
-        before = conversation.recorded_identity(FRANCE_KENYA_NET)
-        assert before is not None
-        assert [m.model_dump() for m in before.resolved_sources] == [mention]
+    await tools["search"](ctx, [{"variable": "US total ODA", "sources": [{"text": "DAC"}]}])
+    elected = source_from_spec_block(ctx.state["orchestrator:specs"][_US_TOTAL_ID])
+    assert [m.model_dump() for m in elected.resolved_sources] == [mention]
 
-        await by_name["fetch"](FRANCE_KENYA_NET, ctx)
+    await tools["fetch"](gross, ctx, edit=_edit(_IN_CURRENT_USD))
 
-        block = ctx.state["orchestrator:specs"][FRANCE_KENYA_NET]
-        assert [m.model_dump() for m in source_from_spec_block(block).resolved_sources] == [mention]
-        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
-        after = conversation.recorded_identity(FRANCE_KENYA_NET)
-        assert after is not None
-        assert after.resolved_sources == before.resolved_sources
-    finally:
-        current_recorded_identity.reset(token)
+    counted = source_from_spec_block(ctx.state["orchestrator:specs"][gross])
+    assert counted.resolved_sources == elected.resolved_sources
 
 
 class _Counted:
@@ -8865,9 +8796,17 @@ _CUT_CASES = {
 }
 
 
-@pytest.mark.parametrize("case", _CUT_CASES)
+@pytest.mark.parametrize("case", [case for case, cell in _CUT_CASES.items() if not cell.derived])
 async def test_a_chart_over_its_limit_ends_cut_or_refused(
     monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    await _assert_a_chart_over_its_limit_ends_cut_or_refused(monkeypatch, case)
+
+
+async def _assert_a_chart_over_its_limit_ends_cut_or_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    runner_file: Callable[[list[dict[str, Any]]], object] | None = None,
 ) -> None:
     """A chart whose select the harness counts past its limit from the frame's
     rows is drawn cut to its largest members, or refused before any write:
@@ -8887,8 +8826,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
         returned.append(await read(ref, work))
         return returned[-1]
 
-    async def reading_rows(ref: Any, work: Any) -> Any:
-        returned.append(await read_rows(ref, work))
+    async def reading_rows(ref: Any, work: Any, **options: Any) -> Any:
+        returned.append(await read_rows(ref, work, **options))
         return returned[-1]
 
     monkeypatch.setattr(charts_, "frame_work", reading)
@@ -8899,9 +8838,12 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     if cell.derived:
         rows = cell.make().rows()
 
-        async def derived(ref: FrameRef) -> DerivedFile:
+        assert runner_file is not None
+        read_runner_file = runner_file
+
+        async def derived(ref: FrameRef) -> object:
             derived_reads.append(ref)
-            return _runner_file(rows)
+            return read_runner_file(rows)
 
         for module in (budgets, frame_rows):
             monkeypatch.setattr(module, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
@@ -8973,10 +8915,15 @@ async def test_a_fault_placing_one_chart_leaves_the_others_drawn(
     to cut it before its write, refuses that chart `chart_not_drawn` and draws
     the table after it."""
 
-    async def fails(*_: Any) -> Any:
-        raise RuntimeError("frame read failed")
+    placed = charts_.placement_facts
+    faults = iter([RuntimeError("frame read failed")])
 
-    monkeypatch.setattr(charts_, "placement_facts", fails)
+    async def fails_once(*args: Any) -> Any:
+        for fault in faults:
+            raise fault
+        return await placed(*args)
+
+    monkeypatch.setattr(charts_, "placement_facts", fails_once)
 
     faulted, table = await _draw_beside_a_table(monkeypatch, providers=30, view=WIDE_VIEW)
 
@@ -8995,7 +8942,7 @@ class ClaimingExecutor(CapExecutor):
         self.rows = rows
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "write_component" or (tool == "get_data" and args.get("place_types")):
+        if tool in ("write_component", VERSION_TYPES_TOOL):
             with self.budget.claim(self.rows):
                 return await super().__call__(tool=tool, args=args, on_progress=on_progress)
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -9027,9 +8974,9 @@ async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
 
     assert "error" not in entry, entry
     assert _intents(executor)[-1]["select"] == _TOP_EIGHT
-    assert [args.get("place_types") for tool, args in executor.calls if tool == "get_data"] == [
-        None,
-        True,
+    assert [tool for tool, _ in executor.calls if tool in ("get_data", VERSION_TYPES_TOOL)] == [
+        "get_data",
+        VERSION_TYPES_TOOL,
     ]
     assert budget.in_flight == 0
 
@@ -9199,8 +9146,8 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
 ) -> None:
     """A line chart already listing eight providers, in any order, with repeats,
     or with the weakest swapped for another, refused over its lines, or a table
-    listing five, refused over its rows, is within the view's bound, so the frame
-    is not read: it is written once, and the platform's refusal is relayed."""
+    listing five, refused over its rows, is within the view's bound: it is
+    written once, and the platform's refusal is relayed."""
     store = CountedFrames(providers=20, carried=True)
     executor, result = await _draw_scripted(
         monkeypatch,
@@ -9216,7 +9163,6 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
     assert written["select"] == once
     (entry,) = result["charts"]
     assert entry == _relayed(refusal)
-    assert store.opens == 0
 
 
 @pytest.mark.parametrize("select_json", ["[1, 2]", '"country/KEN"', "null"])
@@ -9324,52 +9270,174 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 # --- prices of a trend ---------------------------------------------------
 
 
-# dev Search's block for US bilateral ODA, 2010 to 2023, in current US
-# dollars, from the same recording as `_US_TOTAL`.
-_US_BILATERAL = json.loads(
-    (
-        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_bilateral"]["part"]
+# US total ODA's `/v2` part as the readers that read blocks hold it.
+_US_TOTAL = spec_block_view(us_total_part(_US_TOTAL_ID))
+
+
+def _hold_us_bilateral(search: _UnitSearch) -> str:
+    """Hold US bilateral ODA, 2010 to 2023, in current US dollars, in `search`: its id."""
+    return search.hold(
+        oda_dataset(US_BILATERAL_ID, US_BILATERAL_DEFINITION, sentence=US_BILATERAL_SENTENCE)
+    )
 
 
 async def _searched_us_total(
-    definition_surface: _UnitSearch, *blocks: dict[str, Any]
+    search: _UnitSearch, *datasets: str
 ) -> tuple[dict[str, Any], OrchestratorCall, FakeExecutor]:
-    """The tools after one search for US total ODA answered by `_US_TOTAL`,
-    with a part for each of `blocks` beside it."""
-    return await _searched_parts(definition_surface, _US_TOTAL, *blocks)
+    """The tools after one search for US total ODA answered by its `/v2` part, with a
+    part for each of `datasets`, held in `search`, beside it."""
+    return await _searched_parts(search, _US_TOTAL_ID, *datasets)
 
 
-def _fetched_ids(executor: FakeExecutor) -> list[str]:
-    return [args["spec_id"] for tool, args in executor.calls if tool == "get_data"]
+def _asked(search: _UnitSearch | None, args: Mapping[str, Any]) -> str:
+    """The dataset a `get_data` call with `args` reads, a copy over a window `search`
+    stored named as the dataset it copies (`as_asked`)."""
+    return as_asked(search, args["spec_id"]) if search is not None else args["spec_id"]
+
+
+def _copy_window(search: _UnitSearch, dataset_id: str) -> dict[str, Any]:
+    """The `/v2` window `search` stored the dataset `dataset_id` over as a copy
+    (`StubDataset.made_by`); `{}` for a dataset stored as no copy over a window."""
+    held = search.search.datasets.get(dataset_id)
+    for body in held.made_by if held is not None else ():
+        if (window := (body.get("set") or {}).get("window")) is not None:
+            return dict(window)
+    return {}
+
+
+def _fetched_ids(executor: FakeExecutor, search: _UnitSearch) -> list[str]:
+    """The datasets `executor`'s `get_data` calls read, each copy over a window named
+    as the dataset it copies (`as_asked`)."""
+    return [
+        as_asked(search, args["spec_id"]) for tool, args in executor.calls if tool == "get_data"
+    ]
+
+
+# US total ODA counted as gross disbursements: a dataset of its own, its definition one
+# netting basis apart.
+_US_TOTAL_GROSS_DEFINITION: dict[str, Any] = {
+    **US_TOTAL_DEFINITION,
+    "shape": {
+        **US_TOTAL_DEFINITION["shape"],
+        "slots": {**US_TOTAL_DEFINITION["shape"]["slots"], "nettingBasis": "Gross"},
+    },
+}
+
+
+# A fetch scope naming current US dollars, so a trend reads the dataset's own series
+# where an unscoped one would read its constant-price copy.
+_IN_CURRENT_USD = {"facets": {"unit": {"ref": "CurrencyUSD"}}}
+
+
+def _offering_the_gross_count(search: _UnitSearch) -> str:
+    """Hold US total ODA counted as gross disbursements in `search`, and have each of
+    US total ODA's part and the gross count's name the measure it is counted as and
+    offer the other count as another measure, by its dataset alone: the gross count's
+    id."""
+    gross = search.hold(
+        oda_dataset(
+            minted_id(_US_TOTAL_GROSS_DEFINITION),
+            _US_TOTAL_GROSS_DEFINITION,
+            sentence=US_TOTAL_SENTENCE.replace("net", "gross"),
+        )
+    )
+    for counted, other, label, other_label in (
+        (_US_TOTAL_ID, gross, "net disbursements", "gross disbursements"),
+        (gross, _US_TOTAL_ID, "gross disbursements", "net disbursements"),
+    ):
+        held = search.search.datasets[counted]
+        offered = {
+            "relation": "measure",
+            "axis": "what",
+            "label": other_label,
+            "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
+        }
+        measure = {"kind": "measure", "label": label, "node": "amount", "origin": "assumed"}
+        part = {
+            **held.part,
+            "names": [*held.part["names"], measure],
+            "alternatives": [*held.part["alternatives"], offered],
+        }
+        search.hold(replace(held, part=part))
+    return gross
+
+
+async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() -> None:
+    """US total ODA's `/v2` part, counted as net disbursements, offers its gross count
+    as another measure, by its dataset alone. A fetch of the gross count reads its
+    block off route 4's part describing its dataset, fetches it, and gains a reading
+    of its own, another count of the part search elected, counted as the alternative
+    names it and in the elected reading's words, which a later turn renders. The fetch
+    names current US dollars, so it reads the gross count's own series, where an
+    unscoped trend would read its constant-price copy."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    tools, ctx, executor = await _searched_us_total(search)
+    assert gross not in ctx.state["orchestrator:specs"]
+
+    found = await tools["fetch"](gross, ctx, edit=_edit(_IN_CURRENT_USD))
+
+    assert "refusal" not in found, found
+    assert gross in search.search.described()
+    assert _fetched_ids(executor, search) == [gross]
+    assert found["summary"] == "64 observations"
+    block = ctx.state["orchestrator:specs"][gross]
+    assert served_unit(block) == UnitChoice(currency="USD", prices=UnitPrices.CURRENT)
+    elected, counted = (
+        SearchReading.model_validate(r) for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
+    )
+    assert (counted.spec_id, counted.other_count_of, counted.counted_as) == (
+        gross,
+        _US_TOTAL_ID,
+        "gross disbursements",
+    )
+    assert (counted.status, counted.text) == ("chosen", elected.text)
+    assert elected.counted_as == "net disbursements"
+    assert counted.fetch is not None and counted.fetch.summary == "64 observations"
+    assert elected.fetch is None
+    rendered = render_readings([elected, counted], budget=10_000).text.splitlines()
+    for line in (
+        f"   counted as net disbursements; other counts: gross disbursements [{gross}]",
+        f"   counted as gross disbursements, another count of {_US_TOTAL_ID}",
+    ):
+        assert line in rendered
 
 
 async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
     """The control: the search answered by dev Search's US total ODA block
     leaves the part's prices open, and a fetch with no surface to re-read it
     on fetches it as searched."""
-    _, ctx, executor = await _searched_us_total(_UnitSearch())
+    search = _UnitSearch()
+    _, ctx, executor = await _searched_us_total(search)
     ctx_without = OrchestratorCall(state=ctx.state, turn_id="turn-1")
 
     assert set(open_parts(ctx.state)) == {_US_TOTAL_ID}
     unchanged, _ = _tools(executor=executor)
-    await unchanged["fetch"](_US_TOTAL_ID, ctx_without, scope=_TREND)
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    await unchanged["fetch"](_US_TOTAL_ID, ctx_without, edit=_edit(_TREND))
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
 
 
 class _RefusingExecutor(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` refuses every spec_id but `served`,
-    stating `code` and `retry_mode`."""
+    """A `FakeExecutor` whose `get_data` refuses every spec_id but `served` and its
+    copies over a window `search` stored (`as_asked`), stating `code` and
+    `retry_mode`."""
 
-    def __init__(self, served: str, *, retry_mode: str, code: str = "upstream_error") -> None:
+    def __init__(
+        self,
+        served: str,
+        *,
+        retry_mode: str,
+        code: str = "upstream_error",
+        search: _UnitSearch | None = None,
+    ) -> None:
         super().__init__()
         self.served = served
         self.retry_mode = retry_mode
         self.code = code
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data" and args["spec_id"] != self.served:
+        if tool == "get_data" and _asked(self.search, args) != self.served:
             self.calls.append((tool, args))
             return {
                 "outcome": "refusal",
@@ -9392,14 +9460,14 @@ async def test_a_trend_fetch_of_current_money_serves_constant_prices_by_default(
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    (posted,) = search.posted
-    assert posted["identity"]["facets"]["unit"]["request"] == _CONSTANT_2024
-    constant = posted["spec_id"]
+    (posted,) = _unit_requests(search)
+    assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
+    (constant,) = stored_copies(search)
     assert constant != _US_TOTAL_ID
-    assert _fetched_ids(executor) == [constant]
+    assert _fetched_ids(executor, search) == [constant]
     assert found["spec_id"] == again["spec_id"] == _US_TOTAL_ID
     assert (
         found["unit_served"]
@@ -9420,12 +9488,13 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     and offers current US dollars (`harness.cards.units.changes.card_unit_change`)."""
     tools, ctx, _ = await _searched_us_total(_UnitSearch())
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     (frame,) = found["frames"]
-    fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
+    registered = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]
+    fetched = registered["fetch_args"]
     series = fetched["spec_id"]
-    assert series != _US_TOTAL_ID
+    assert (series != _US_TOTAL_ID, registered["part"]) == (True, _US_TOTAL_ID)
     change = changes_.card_unit_change(
         card_unit.UnitCard(spec_id=series, args=fetched),
         ctx.state["orchestrator:specs"][series],
@@ -9444,11 +9513,11 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     unit, and an answer of current prices replaces the default."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    (posted,) = search.posted
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    (series,) = stored_copies(search)
 
     readings = [r["spec_id"] for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]]
-    assert posted["spec_id"] not in readings
+    assert series not in readings
     assert (units_served(ctx.state), held_._answered_parts(ctx)) == ({}, {})
     assert unit_settled(ctx.state) == set()
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("source") == "default"
@@ -9456,9 +9525,9 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     assert asked[HANDED_OFF] == "ask"
 
     await _answered(ctx.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    assert (found["spec_id"], _fetched_ids(executor)[-1]) == (_US_TOTAL_ID, _US_TOTAL_ID)
+    assert (found["spec_id"], _fetched_ids(executor, search)[-1]) == (_US_TOTAL_ID, _US_TOTAL_ID)
     assert "unit_served" not in found
 
 
@@ -9472,24 +9541,26 @@ async def _answered(state: Any, surface: _UnitSearch, answer: dict[str, Any]) ->
 
 
 async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() -> None:
-    """US total ODA was searched in turn 1 and not fetched. A typed turn 2
-    fetching it over several years reads its block from the definition on
-    record, and serves the series in constant prices: the block's compiled
-    identity with the unit stated, posted with none of the scope entries its
-    reading holds (the recorded "net" measure basis), since the compiled
-    identity already counts them."""
+    """US total ODA was searched in turn 1 and not fetched, its part counted on the
+    net measure basis its words asked for. A typed turn 2 fetching it over several
+    years serves the series in constant prices: the part's dataset with the unit set,
+    posted with none of the scope options its reading holds (the active net measure
+    basis), since the dataset already counts them."""
     search = _UnitSearch()
+    _with_net_basis(search, _US_TOTAL_ID)
     tools, first, executor = await _searched_us_total(search)
     (reading,) = [SearchReading.model_validate(r) for r in first.state[ORCHESTRATOR_SEARCHES_KEY]]
-    assert reading.scope is not None and reading.scope.entries
+    held = [(choice.axis, choice.alternatives.active) for choice in reading.held_choices]
+    assert [(axis, active.id if active else None) for axis, active in held] == [
+        ("measure_basis", "measure_basis:net")
+    ]
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    found = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_TREND))
 
     (posted,) = _unit_requests(search)
-    assert posted["identity"] == _in_unit(_US_TOTAL["definition"]["identity"])
-    assert not posted.get("scope_entries")
-    assert _fetched_ids(executor) == [posted["spec_id"]]
+    assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
+    assert _fetched_ids(executor, search) == stored_copies(search)
     assert found["spec_id"] == _US_TOTAL_ID
     assert found["unit_served"]["source"] == "default"
 
@@ -9497,28 +9568,28 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
 async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_the_default():
     """The user answered current prices for US total ODA in turn 1. A typed
     turn 2 fetching it over several years serves it in current prices, with
-    no unit named, while US bilateral ODA, which the user set no unit for,
-    still defaults to constant prices."""
+    no unit named, and so is US bilateral ODA, which the user set no unit for and the same
+    answer shows."""
     search = _UnitSearch()
-    tools, first, executor = await _searched_us_total(search, _US_BILATERAL)
+    bilateral = _hold_us_bilateral(search)
+    tools, first, executor = await _searched_us_total(search, bilateral)
     await _answered(first.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    chosen = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
-    other = await tools["fetch"](_US_BILATERAL["spec_id"], second, scope=_TREND)
+    chosen = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_TREND))
+    other = await tools["fetch"](bilateral, second, edit=_edit(_TREND))
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
-    (posted,) = _unit_requests(search)
-    assert other["spec_id"] == _US_BILATERAL["spec_id"]
-    assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, posted["spec_id"]]
+    assert (other["spec_id"], "unit_served" in other) == (bilateral, False)
+    assert _unit_requests(search) == []
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, bilateral]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
     """An earlier turn whose record holds only the series a fetch defaulted
     still gives a later turn a prior ledger naming it."""
     conversation = ConversationState(conversation_id="c1")
-    link = {"part": _US_TOTAL_ID, "unit": _CONSTANT_2024, "sibling": None, "facets": None}
+    link = {"part": _US_TOTAL_ID, "unit": _CONSTANT_2024, "facets": None}
     conversation.turn.unit_defaults = {"spec_series": [link]}
     conversation.close_turn(final_text="Here it is.")
 
@@ -9561,7 +9632,7 @@ async def _decided_by(
     elif how == "picked-constant":
         await _answered(first.state, search, {"kind": "unit", **_CONSTANT_2024})
     else:
-        found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+        found = await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
         keep_turn_records(conversation, first.state)
         conversation.close_turn(final_text="Here it is.")
         conversation.begin_turn()
@@ -9597,16 +9668,16 @@ async def test_only_a_users_pick_keeps_the_part_out_of_a_later_turns_default(
     tools, first, executor = await _searched_us_total(search)
     conversation = await _decided_by(how, search, tools, first)
     requests = len(_unit_requests(search))
-    fetched = len(_fetched_ids(executor))
+    fetched = len(_fetched_ids(executor, search))
     later = _next_turn(conversation, {}, 3)
 
-    found = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert found["spec_id"] == _US_TOTAL_ID
     assert (found.get("unit_served") or {}).get("source") == ("default" if defaults else None)
     if not defaults:
         assert len(_unit_requests(search)) == requests
-        assert _fetched_ids(executor)[fetched:] == [_US_TOTAL_ID]
+        assert _fetched_ids(executor, search)[fetched:] == [_US_TOTAL_ID]
 
 
 @pytest.mark.parametrize(
@@ -9621,31 +9692,26 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     the same part (`harness.cards.units.price_decisions.part_identity`): a fetch over
     several years serves it in the unit the pick left it in, current US
     dollars as searched, or constant 2024 US dollars through its series,
-    with no default named. US bilateral ODA, searched beside it, still
-    defaults."""
-    window = copy.deepcopy(_US_TOTAL)
-    window["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start": 2000,
-        "end": 2009,
-    }
-    other = spec_id_for(canonicalize(window["definition"]["identity"]))
-    window["spec_id"] = window["definition"]["spec_id"] = other
+    with no default named. US bilateral ODA, searched beside it, is read in
+    the same unit."""
     search = _UnitSearch()
+    other, definition = over_window(US_TOTAL_DEFINITION, (2000, 2009))
+    search.hold(oda_dataset(other, definition, years=(2000, 2009)))
+    bilateral = _hold_us_bilateral(search)
     tools, first, executor = await _searched_us_total(search)
     conversation = await _decided_by(how, search, tools, first)
     later = _next_turn(conversation, {}, 3)
-    again, _, _ = await _searched_parts(search, window, _US_BILATERAL, executor=executor)
+    again, _, _ = await _searched_parts(search, other, bilateral, executor=executor)
     await again["search"](later, [{"variable": "US total ODA"}, {"variable": "US bilateral ODA"}])
-    fetched = len(_fetched_ids(executor))
+    fetched = len(_fetched_ids(executor, search))
 
-    found = await again["fetch"](other, later, scope=_TREND)
-    defaulted = await again["fetch"](_US_BILATERAL["spec_id"], later, scope=_TREND)
+    found = await again["fetch"](other, later, edit=_edit(_TREND))
+    defaulted = await again["fetch"](bilateral, later, edit=_edit(_TREND))
 
     assert found["spec_id"] == other
     assert "unit_served" not in found
-    assert (_fetched_ids(executor)[fetched] != other) is constant
-    assert defaulted["unit_served"]["source"] == "default"
+    assert (_fetched_ids(executor, search)[fetched] != other) is constant
+    assert ("unit_served" in defaulted) is constant
 
 
 @pytest.mark.parametrize(
@@ -9668,9 +9734,9 @@ async def test_a_fetch_keeps_current_prices_over_one_year_a_scoped_unit_or_the_u
     if settle is not None:
         await _answered(ctx.state, search, settle)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
 
-    assert (_unit_requests(search), _fetched_ids(executor)) == ([], [_US_TOTAL_ID])
+    assert (_unit_requests(search), _fetched_ids(executor, search)) == ([], [_US_TOTAL_ID])
     assert found["spec_id"] == _US_TOTAL_ID
     assert "unit_served" not in found
 
@@ -9678,74 +9744,130 @@ async def test_a_fetch_keeps_current_prices_over_one_year_a_scoped_unit_or_the_u
 async def test_a_chip_turn_takes_the_default() -> None:
     """A turn applying a chip is no choice of a unit: a fetch over several
     years there still defaults to constant prices."""
-    tools, ctx, executor = await _searched_us_total(_UnitSearch())
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
     ctx.state[APPLY_CHOICE_STATE_KEY] = {
         "choice_id": "c",
         "option_id": "o",
         "spec_id": _US_TOTAL_ID,
     }
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert found["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_served_series(ctx.state, found)]
+    assert _fetched_ids(executor, search) == [_served_series(ctx.state, found)]
 
 
-# dev Search's block for US bilateral ODA to Kenya in current US dollars,
-# which binds its provenance (`provenance/ONEDAC2aBilateral`), from the same
-# recording as `_US_TOTAL`.
-_US_TO_KENYA = json.loads(
-    (
-        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_to_kenya"]["part"]
+# The definition dfo-apis stores for US bilateral ODA to Kenya in 2019, in current US
+# dollars, which binds its provenance (`provenance/ONEDAC2aBilateral`).
+_US_TO_KENYA_DEFINITION: dict[str, Any] = identity_v2.made(
+    facets={"provenance": "provenance/ONEDAC2aBilateral"},
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/USA"], "recipient": ["country/KEN"]},
+    shape={
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net",
+        },
+        "stat_type": "measuredValue",
+    },
+    window={"from": 2019, "kind": "range", "to": 2019},
+)
+_US_TO_KENYA_ID = "spec_bb3d9a6f736e7435996fd415efa2928b"
 
 
-def _in_unit(
-    identity: dict[str, Any],
-    facets: dict[str, Any] | None = None,
-    unit: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """`identity` with `facets`, a scope's, in place of its own when given, and
-    `unit`, a unit binding, stated: by default a request for constant 2024 US
-    dollars."""
-    own = identity.get("facets") or {}
-    replaced = (
-        {axis: {"state": "value", "ref": facet["ref"]} for axis, facet in facets.items()}
-        if facets is not None
-        else own
-    )
-    stated = unit or {"state": "value", "request": _CONSTANT_2024}
-    return {**identity, "facets": {**replaced, "unit": stated}}
-
-
-def _provider_entry_part() -> dict[str, Any]:
-    """`_US_TOTAL` whose reading holds an explicit provider entry beside its
-    "net" measure basis."""
-    block = copy.deepcopy(_US_TOTAL)
-    block["resolved"]["scope_choices"]["entries"].append(
+def _with_net_basis(search: _UnitSearch, dataset_id: str) -> str:
+    """Hold the dataset `dataset_id` in `search` again, its part listing the measure
+    bases dfo-apis lists on an ODA flow's `measure_basis` axis: net disbursements, the
+    basis its definition binds, active as the question's words asked, and gross
+    disbursements with the ready route 5 edit counting it so. Returns `dataset_id`."""
+    held = search.search.datasets[dataset_id]
+    bases = [
         {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
-            "provenance": "explicit",
-            "origin": {"kind": "text", "text": "bilateral", "start": 0, "end": 9},
+            "relation": "scope",
+            "axis": "measure_basis",
+            "id": "measure_basis:net",
+            "label": "net disbursements, current USD",
+            "active": True,
+            "available": True,
+            "settled_by": "asked",
+        },
+        {
+            "relation": "scope",
+            "axis": "measure_basis",
+            "id": "measure_basis:gross",
+            "label": "gross disbursements, current USD",
+            "active": False,
+            "available": True,
+            "edit": {"base": dataset_id, "options": ["measure_basis:gross"]},
+        },
+    ]
+    alternatives = [*held.part["alternatives"], *bases]
+    return search.hold(replace(held, part={**held.part, "alternatives": alternatives}))
+
+
+# US total ODA in constant 2024 US dollars, the dataset route 5 stores for the unit
+# edit a price default posts on US total ODA (`in_unit`).
+_US_TOTAL_2024_ID, _US_TOTAL_2024_DEFINITION = in_unit(US_TOTAL_DEFINITION, _CONSTANT_2024)
+
+
+def _shown(search: _UnitSearch, how: str) -> tuple[str, ...]:
+    """The datasets a search answers with, as `how` names them, held in `search`: US
+    total ODA alone, beside its copy in constant 2024 US dollars (`sibling`), with the
+    provider its words asked for active on its provider axis (`provider-entry`), or US
+    bilateral ODA to Kenya alone. The first lists the net measure basis active
+    (`_with_net_basis`)."""
+    if how == "sibling":
+        copy_ = oda_dataset(
+            _US_TOTAL_2024_ID,
+            _US_TOTAL_2024_DEFINITION,
+            sentence=US_TOTAL_SENTENCE.replace("Current", "Constant 2024"),
+            unit_ref="ConstantUSD_2024",
+        )
+        return (_with_net_basis(search, _US_TOTAL_ID), search.hold(copy_))
+    if how == "provider-entry":
+        held = search.search.datasets[_US_TOTAL_ID]
+        provider = {
+            "relation": "scope",
+            "axis": "flow_scope",
+            "id": "flow_scope:bilateral",
+            "label": "bilateral",
+            "active": True,
+            "available": True,
+            "settled_by": "asked",
         }
-    )
-    return block
+        alternatives = [*held.part["alternatives"], provider]
+        search.hold(replace(held, part={**held.part, "alternatives": alternatives}))
+    if how == "us-to-kenya":
+        search.hold(
+            oda_dataset(
+                _US_TO_KENYA_ID,
+                _US_TO_KENYA_DEFINITION,
+                sentence="USA's net disbursements (bilateral flows) to Kenya for official "
+                "development assistance in 2019. Current US dollars · OECD DAC2a.",
+                years=(2019, 2019),
+            )
+        )
+        return (_with_net_basis(search, _US_TO_KENYA_ID),)
+    return (_with_net_basis(search, _US_TOTAL_ID),)
 
 
 _PROVENANCE = {"provenance": {"ref": "provenance/OECDDAC1"}}
 
 
 @pytest.mark.parametrize(
-    ("part", "facets"),
+    ("how", "facets"),
     [
-        (_US_TOTAL, None),
-        (_US_TOTAL, _PROVENANCE),
-        (_sibling_part(), None),
-        (_sibling_part(), _PROVENANCE),
-        (_provider_entry_part(), _PROVENANCE),
-        (_US_TO_KENYA, {"measurementMethod": {"ref": "dcAggregate/Sum"}}),
+        ("us-total", None),
+        ("us-total", _PROVENANCE),
+        ("sibling", None),
+        ("sibling", _PROVENANCE),
+        ("provider-entry", _PROVENANCE),
+        ("us-to-kenya", {"measurementMethod": {"ref": "dcAggregate/Sum"}}),
     ],
     ids=[
         "unit-request",
@@ -9756,42 +9878,45 @@ _PROVENANCE = {"provenance": {"ref": "provenance/OECDDAC1"}}
         "replaces-the-part-s-facets",
     ],
 )
-async def test_a_defaulted_fetch_posts_the_compiled_identity_and_sends_no_facets(
-    part: dict[str, Any], facets: dict[str, Any] | None
+async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
+    how: str, facets: dict[str, Any] | None
 ) -> None:
-    """A fetch over several years defaulted to constant prices resolves the
-    series from the part's compiled identity, or on the sibling route the
-    constant reading's, with the scope's facets in place of its own and the
-    unit stated, and no scope entries, under the spec_id that identity
-    hashes to. `get_data` gets the series with the scope's window and no
-    facets, and the part's reading keeps the model's arguments."""
+    """A fetch over several years defaulted to constant prices posts route 5 the
+    part's dataset with the unit set and the edit's facets set, and reads the series
+    as the dataset route 5 stored. Where the search showed the part's copy in constant
+    2024 US dollars beside it, the edit setting no facet lands on that copy's dataset,
+    one id per definition. `get_data` reads the series' copy over the edit's window
+    (a second route 5 edit) as stored, and the part's reading, which offers chips,
+    keeps the model's arguments."""
     search = _UnitSearch()
-    tools, ctx, executor = await _searched_parts(search, part)
+    shown = _shown(search, how)
+    part = shown[0]
+    tools, ctx, executor = await _searched_parts(search, *shown)
     scope = {**_TREND, **({"facets": facets} if facets is not None else {})}
 
-    found = await tools["fetch"](part["spec_id"], ctx, scope=scope)
+    found = await tools["fetch"](part, ctx, edit=_edit(scope))
 
-    alternatives = part["resolved"].get("alternative_measures") or ()
-    if alternatives:
-        (alternative,) = alternatives
-        identity = alternative["definition"]["identity"]
-        expected = _in_unit(identity, facets, identity["facets"]["unit"])
-    else:
-        expected = _in_unit(part["definition"]["identity"], facets)
-    (posted,) = search.posted
-    assert posted["identity"] == expected
-    assert posted["spec_id"] == spec_id_for(canonicalize(expected))
-    assert not posted.get("scope_entries")
+    edit = _edit(scope)
+    bound = edit["set"].get("facets") or {}
+    unit = {"unit": _CONSTANT_2024}
+    expected = {"base": part, "set": {**unit, **({"facets": bound} if bound else {})}}
+    assert other_edits(search) == [expected]
+    (series,) = stored_copies(search)
+    assert (series == _US_TOTAL_2024_ID) is (how in ("us-total", "sibling") and not bound)
+    assert window_edits(search) == [
+        {"base": series, "set": {"window": {"kind": "range", "from": 2010, "to": 2022}}}
+    ]
+    assert series in search.search.described()
     ((_, args),) = [call for call in executor.calls if call[0] == "get_data"]
-    assert args["spec_id"] == posted["spec_id"] == _served_series(ctx.state, found)
-    assert args["scope"] == {"window": _TREND["window"]}
+    assert set(args) == {"spec_id"}
+    assert as_asked(search, args["spec_id"]) == series == _served_series(ctx.state, found)
     (reading,) = [
         SearchReading.model_validate(r)
         for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
-        if r["spec_id"] == part["spec_id"]
+        if r["spec_id"] == part
     ]
     assert reading.fetch is not None
-    assert reading.fetch.args == ({"scope": scope},)
+    assert reading.fetch.args == ({"edit": edit},)
 
 
 _RESOLVE_AGAIN_CODES = ("definition_not_held", "upstream_version_changed", "frame_unavailable")
@@ -9827,15 +9952,15 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     more in the same fetch. The part stays as searched for the rest of the
     turn."""
     search = _UnitSearch()
-    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    series = search.posted[0]["spec_id"]
+    series = stored_copies(search)[0]
     asked = [series, series] if code in _RESOLVE_AGAIN_CODES else [series]
     assert series not in json.dumps(found)
-    assert _fetched_ids(executor) == [*asked, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [*asked, _US_TOTAL_ID]
     assert found["frames"]
     served = found["unit_served"]
     assert (served["source"], served["unit"]) == (
@@ -9844,10 +9969,13 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     )
     assert f"The mint of {_US_TOTAL_ID} failed." in served["reason"]
     assert ORCHESTRATOR_UNAVAILABLE_KEY not in ctx.state
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    third = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    third = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     assert again["unit_served"]["source"] == third["unit_served"]["source"] == "default_refused"
-    assert (_fetched_ids(executor), len(search.posted)) == ([*asked, _US_TOTAL_ID], len(asked))
+    assert (_fetched_ids(executor, search), len(search.posted)) == (
+        [*asked, _US_TOTAL_ID],
+        len(asked),
+    )
 
 
 @pytest.mark.parametrize(
@@ -9866,12 +9994,12 @@ async def test_a_series_get_data_that_raises_serves_the_part_as_searched(
     runs past its deadline: the part is fetched as searched, its frames
     returned with `default_refused`."""
     search = _UnitSearch()
-    executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    assert _fetched_ids(executor) == [search.posted[0]["spec_id"], _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [stored_copies(search)[0], _US_TOTAL_ID]
     assert found["frames"]
     assert found["unit_served"]["source"] == "default_refused"
 
@@ -9881,14 +10009,16 @@ async def test_a_part_refused_after_its_series_failed_is_the_models_refusal() ->
     refusal is returned, under the part's spec_id, saying the default was not
     served."""
     search = _UnitSearch()
-    executor = _RefusingExecutor("none", retry_mode="correct_and_retry", code="entity_not_found")
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    executor = _RefusingExecutor(
+        "none", retry_mode="correct_and_retry", code="entity_not_found", search=search
+    )
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "entity_not_found")
     assert found["unit_served"]["source"] == "default_refused"
-    assert search.posted[0]["spec_id"] not in json.dumps(found)
+    assert stored_copies(search)[0] not in json.dumps(found)
 
 
 @pytest.mark.parametrize("left", [0.0, 5.0], ids=["none-left", "some-left"])
@@ -9901,44 +10031,53 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     the part is fetched."""
     search = _UnitSearch()
     executor = _RefusingExecutor(
-        _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable"
+        _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable", search=search
     )
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     now = [0.0]
     budget = TurnBudget(
         model_time_s=90, model_calls_max=30, wall_s=left, first_chunk_s=12, clock=lambda: now[0]
     )
     token = current_turn_budget.set(budget)
     try:
-        found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     finally:
         current_turn_budget.reset(token)
 
-    series = search.posted[0]["spec_id"]
+    series = stored_copies(search)[0]
     assert found["unit_served"]["source"] == "default_refused"
     if left:
-        assert _fetched_ids(executor) == [series, _US_TOTAL_ID]
+        assert _fetched_ids(executor, search) == [series, _US_TOTAL_ID]
         assert found["frames"]
     else:
-        assert _fetched_ids(executor) == [series]
+        assert _fetched_ids(executor, search) == [series]
         assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "deadline_exceeded")
 
 
 class _SeriesExecutor(FakeExecutor):
     """A `FakeExecutor` whose `get_data` raises `raises` for every spec_id but
-    `part`, or answers every spec_id with no observations when `empty`."""
+    `part` and its copies over a window `search` stored (`as_asked`), or answers every
+    spec_id with no observations when `empty`."""
 
-    def __init__(self, part: str, *, raises: Exception | None = None, empty: bool = False) -> None:
+    def __init__(
+        self,
+        part: str,
+        *,
+        raises: Exception | None = None,
+        empty: bool = False,
+        search: _UnitSearch | None = None,
+    ) -> None:
         super().__init__()
         self.part = part
         self.raises = raises
         self.empty = empty
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data" and self.empty:
             self.calls.append((tool, args))
             return {"outcome": "ok", "rows": 0}
-        if tool == "get_data" and args["spec_id"] != self.part and self.raises is not None:
+        if tool == "get_data" and _asked(self.search, args) != self.part and self.raises:
             self.calls.append((tool, args))
             raise self.raises
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -9958,6 +10097,158 @@ class _NamingExecutor(FakeExecutor):
         return data
 
 
+async def test_a_later_turn_reads_the_unit_of_the_last_turn_that_showed_money() -> None:
+    """A fetch served a trend in constant prices; the turn after it showed no money."""
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [{"money_shown": [{"unit": _CURRENT_USD}], "price_decisions": {}}]
+    for state in (ctx.state, {}):
+        keep_turn_records(conversation, state)
+        stored = ConversationState(conversation_id="c1")
+        apply_delta(stored, serialize_durable(conversation))
+        conversation = stored
+        conversation.close_turn(final_text="Here it is.")
+        conversation.begin_turn()
+
+    later = _next_turn(conversation, {}, 4)
+
+    assert last_money(later.state) == [ShownMoney(unit=UnitChoice.model_validate(_CONSTANT_2024))]
+
+
+@pytest.mark.parametrize("together", [False, True])
+async def test_the_fetches_of_one_turn_show_one_unit(together: bool) -> None:
+    """A year fetched after a trend, or beside it before Search has served the trend."""
+    search = _UnitSearch()
+    bilateral = _hold_us_bilateral(search)
+    tools, ctx, _ = await _searched_us_total(search, bilateral)
+    reads = [(_US_TOTAL_ID, _TREND), (bilateral, _ONE_YEAR)]
+    if together:
+        calls = _sibling_calls(ctx.state, 2)
+        found = await asyncio.gather(
+            *(
+                tools["fetch"](spec_id, call, edit=_edit(scope))
+                for (spec_id, scope), call in zip(reads, calls, strict=True)
+            )
+        )
+    else:
+        found = [await tools["fetch"](one, ctx, edit=_edit(scope)) for one, scope in reads]
+
+    assert [each["unit_served"]["unit"] for each in found] == [_CONSTANT_2024] * 2
+    assert not any("prices_note" in each for each in found)
+
+
+async def test_a_trend_fetched_after_a_year_in_current_prices_says_they_changed() -> None:
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    last = {"unit": _CURRENT_USD, "by_default": True}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert found["unit_served"]["unit"] == _CONSTANT_2024
+    now, before = found["prices_note"].split(", while ")
+    assert "constant 2024" in now and "current" in before
+
+
+_CONSTANT_SHOWN = {"money_shown": [{"unit": _CONSTANT_2024}]}
+_EUROS_SHOWN = {"money_shown": [{"unit": {**_CONSTANT_2024, "currency": "EUR"}}]}
+
+
+@pytest.mark.parametrize(
+    ("words", "last", "ref", "kept"),
+    [
+        ("Add Italy", _CONSTANT_SHOWN, "CurrencyUSD", True),
+        ("Add Italy", _EUROS_SHOWN, "CurrencyUSD", True),
+        ("Add Italy", _CONSTANT_SHOWN, "CurrencyEUR", True),
+        ("Add Italy", _EUROS_SHOWN, "ConstantEUR_2024", False),
+        ("Add Italy, in euros", _CONSTANT_SHOWN, "CurrencyEUR", False),
+        ("Add Italy, in current prices", _CONSTANT_SHOWN, "CurrencyUSD", False),
+        ("Aid from Italy", {}, "CurrencyUSD", False),
+    ],
+    ids=[
+        "the-model-alone",
+        "after-euros",
+        "another-currency",
+        "the-euros-shown",
+        "the-user-s-currency",
+        "the-user-s-prices",
+        "nothing-shown",
+    ],
+)
+async def test_current_prices_only_the_model_names_replace_none_the_reader_saw(
+    words: str, last: dict[str, Any], ref: str, kept: bool
+) -> None:
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = last
+    scope = {**_TREND, "facets": {"unit": {"ref": ref}}}
+    token = current_user_message.set(words)
+    try:
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
+        again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    finally:
+        current_user_message.reset(token)
+
+    if kept:
+        assert found["code"] == "unit_not_served"
+        assert again["unit_served"]["unit"] == _CONSTANT_2024
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert found["frames"]
+        assert set(_fetched_ids(executor, search)) == {_US_TOTAL_ID}
+
+
+@pytest.mark.parametrize("last", [_CONSTANT_SHOWN, _EUROS_SHOWN], ids=["dollars", "euros"])
+@pytest.mark.parametrize(
+    ("code", "retry_mode", "moves"),
+    [
+        ("upstream_error", "retry_after_delay", False),
+        ("frame_unavailable", "refresh_then_retry", False),
+        ("spec_not_exportable", "do_not_retry", True),
+    ],
+)
+async def test_a_passing_fault_moves_no_prices_the_reader_saw(
+    code: str, retry_mode: str, moves: bool, last: dict[str, Any]
+) -> None:
+    """The reader saw constant prices, and the series in them fails. Only data that has none
+    is read in current ones. After a passing fault the next fetch reads the series again."""
+    search = _UnitSearch()
+    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = last
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert (_US_TOTAL_ID in _fetched_ids(executor, search)) is moves
+    if moves:
+        assert found["unit_served"]["source"] == "default_refused"
+        return
+    assert _stated(found) == ("unit_not_served", "retry_after_delay")
+    executor.served = stored_copies(search)[0]
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    assert again["unit_served"]["unit"] == _CONSTANT_2024
+
+
+async def test_a_series_search_ran_out_of_time_for_moves_no_prices_the_reader_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = _CONSTANT_SHOWN
+
+    async def timed_out(*_args: object) -> dict[str, Any]:
+        return {"status": "no_data", "refusal": {"code": "timed_out"}}
+
+    with monkeypatch.context() as patched:
+        patched.setattr("harness.cards.units.series.edited_part", timed_out)
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert _stated(found) == ("unit_not_served", "retry_after_delay")
+    assert _fetched_ids(executor, search) == []
+
+
 async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     """A fetch served US total ODA in constant prices by default, through a
     series whose summary and frame view name it. Every surface the model
@@ -9966,16 +10257,16 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     names the series."""
     search = _UnitSearch()
     executor = _NamingExecutor()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     conversation = ConversationState(conversation_id="c1")
     keep_turn_records(conversation, ctx.state)
     conversation.close_turn(final_text="Here it is.")
     conversation.begin_turn()
 
-    series = search.posted[0]["spec_id"]
+    series = stored_copies(search)[0]
     assert _served_series(ctx.state, found) == series
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     surfaces = {
@@ -9992,6 +10283,104 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     assert found["frames"][0]["view"]["spec_id"] == _US_TOTAL_ID
 
 
+class _SummedExecutor(WideFrameExecutor):
+    """A `WideFrameExecutor` whose frame holds the sum of the dataset fetched, under a
+    variable named for that dataset, as dfo-apis names one."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "get_data":
+            self.variable = f"dcid:{args['spec_id']}"
+            self.view["dimensions"][0]["values"] = [self.variable]
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+class _SummedFrames(HeldFrames):
+    """`HeldFrames`, its rows under the variable `executor` fetched."""
+
+    def __init__(self, executor: _SummedExecutor) -> None:
+        super().__init__(providers=3)
+        self.executor = executor
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [{**row, "stat_var": self.executor.variable} for row in super().rows()]
+
+
+@pytest.mark.parametrize("bound", [True, False], ids=["variable-named", "empty-select"])
+async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
+    monkeypatch: pytest.MonkeyPatch, bound: bool
+) -> None:
+    """A fetch served in constant prices by default holds one variable, named in its rows for
+    the served dataset. The view shows a number for it, and a select of that number, of its own
+    id, of a blank or of none draws it. One of another name is refused, and no answer names the
+    served dataset."""
+    search = _UnitSearch()
+    executor = _SummedExecutor(providers=3)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _SummedFrames(executor))
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    (shown,) = found["frames"][0]["view"]["dimensions"][0]["values"]
+    assert shown == "variable 1"
+    select = {"stat_var": shown, "financingRecipient": "country/KEN"} if bound else {}
+
+    async def charted(*names: str) -> dict[str, Any]:
+        selects = [select, *(select | {"stat_var": name} for name in names)]
+        cards = [_wide_chart(select_json=json.dumps(one)) for one in selects]
+        return await tools["make_charts"](cards, ctx)
+
+    result = await charted("", executor.variable)
+
+    assert not [chart for chart in result["charts"] if "error" in chart], result
+    assert {intent["select"]["stat_var"] for intent in _intents(executor)} == {executor.variable}
+    _, *others = (await charted("variable 2", "dcid:Amount_GDP"))["charts"]
+    assert all("error" in chart for chart in others), others
+    assert executor.variable not in json.dumps(result)
+
+
+async def test_a_chart_names_one_of_several_variables_by_its_number() -> None:
+    """A view numbers the variables it lists, each with its label, whether a fetch or a plan
+    gave the frame. A chart by number is written with the variable's own id, and the
+    platform's answer about it is given back by number."""
+    grants = "dcid:Amount_Grant"
+    # One variable's id starts another's.
+    loans = f"{grants}_Loan"
+    view = {
+        **WIDE_VIEW,
+        "dimensions": [
+            {"name": "stat_var", "values": [grants, loans], "plural": True, "total_count": 2},
+            *WIDE_VIEW["dimensions"][1:],
+        ],
+        "labels": {grants: "Grants", loans: "Loans", "country/KEN": "Kenya"},
+    }
+    executor = WideFrameExecutor(providers=1, view=copy.deepcopy(view))
+    tools, ctx = _tools(executor=executor)
+    fetched = (await tools["fetch"](SPEC_LIFE, ctx))["frames"][0]["view"]
+    planned = HandBack(executor)
+    await planned.describe(WIDE_REF, tool="aggregate", store_ref=None)
+    (given,) = planned.listing(ctx.state, None)["frames"]
+
+    for shown in (fetched, given["view"]):
+        assert shown["dimensions"][0]["values"] == ["variable 1", "variable 2"]
+        assert shown["labels"] == {
+            "variable 1": "Grants",
+            "variable 2": "Loans",
+            "country/KEN": "Kenya",
+        }
+    unlabelled, _ = variables_numbered(view | {"labels": {loans: "Loans"}})
+    assert unlabelled["labels"] == {"variable 1": grants, "variable 2": "Loans"}
+
+    select = {"stat_var": "variable 2", "financingRecipient": "country/KEN"}
+    await tools["make_charts"](
+        [_wide_chart(type="line_chart", select_json=json.dumps(select))], ctx
+    )
+
+    (intent, *_) = _intents(executor)
+    assert intent["select"]["stat_var"] == loans
+    entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(WIDE_REF)]
+    assert as_named_to_model({"advice": f"{loans}, {grants}"}, entry) == {
+        "advice": "variable 2, variable 1"
+    }
+
+
 async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> None:
     """The series a default chose holds no observations, so the part's first
     fetch is refused as `empty_result`, served in constant prices by
@@ -9999,16 +10388,16 @@ async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> 
     again replays the refusal with no unit served, since the user chose it."""
     search = _UnitSearch()
     executor = _SeriesExecutor(_US_TOTAL_ID, empty=True)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     await _answered(ctx.state, search, {"kind": "unit", **_CONSTANT_2024})
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (first["code"], first["unit_served"]["source"]) == ("empty_result", "default")
     assert (again["code"], again["same_data_as"]) == ("empty_result", _US_TOTAL_ID)
     assert "unit_served" not in again
-    assert len(_fetched_ids(executor)) == 1
+    assert len(_fetched_ids(executor, search)) == 1
 
 
 async def test_a_resolve_the_turn_has_no_time_for_serves_the_part_as_searched() -> None:
@@ -10017,28 +10406,28 @@ async def test_a_resolve_the_turn_has_no_time_for_serves_the_part_as_searched() 
     search = _UnitSearch(raises=NoTimeLeftError("no time left"))
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
     assert found["frames"]
     assert found["unit_served"]["source"] == "default_refused"
 
 
 class _WindowRefusingExecutor(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` refuses, not to retry, every spec_id
-    but `served` fetched over a window starting in `start_year`."""
+    """A `FakeExecutor` whose `get_data` refuses, not to retry, the copy `search`
+    stored over a window starting in `start_year` of every dataset but `served`."""
 
-    def __init__(self, served: str, *, start_year: int) -> None:
+    def __init__(self, served: str, *, start_year: int, search: _UnitSearch) -> None:
         super().__init__()
         self.served = served
         self.start_year = start_year
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        window = (args.get("scope") or {}).get("window") or {}
         if (
             tool == "get_data"
-            and args["spec_id"] != self.served
-            and window.get("start_year") == self.start_year
+            and _asked(self.search, args) != self.served
+            and _copy_window(self.search, args["spec_id"]).get("from") == self.start_year
         ):
             self.calls.append((tool, args))
             return {
@@ -10057,29 +10446,16 @@ async def test_a_series_refused_over_one_scope_keeps_the_part_as_searched_for_th
     serves US total ODA as searched. One unit per part per turn: a fetch over
     2015 to 2022 serves it as searched too, with no series asked for."""
     search = _UnitSearch()
-    executor = _WindowRefusingExecutor(_US_TOTAL_ID, start_year=2010)
-    envelope = {
-        "status": "resolved",
-        "parts": [{"status": "definite", "variable_text": "US total ODA", "spec": _US_TOTAL}],
-    }
-    tools = {
-        fn.__name__: fn
-        for fn in build_orchestrator_tools(
-            resolver=_resolver(resolver_digest(envelope)),
-            executor=executor,
-            definition_surface=search,
-        )
-    }
-    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
-    await tools["search"](ctx, [{"variable": "US total ODA"}])
-    refused = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    executor = _WindowRefusingExecutor(_US_TOTAL_ID, start_year=2010, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    refused = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     later = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=later)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(later))
 
     assert refused["unit_served"]["source"] == "default_refused"
     assert found["unit_served"]["source"] == "default_refused"
-    assert _fetched_ids(executor)[-1] == _US_TOTAL_ID
+    assert _fetched_ids(executor, search)[-1] == _US_TOTAL_ID
 
 
 async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_current() -> None:
@@ -10090,42 +10466,48 @@ async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_cur
     search = _UnitSearch(refusal={"code": "requested_option_unavailable"})
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert len(search.posted) == 1
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
     served = found["unit_served"]
     assert {key: served[key] for key in ("unit", "source")} == {
         "unit": {"currency": "USD", "prices": "current"},
         "source": "default_refused",
     }
-    assert served["reason"]
+    assert "requested_option_unavailable" in served["reason"]
     assert (again["same_data_as"], again["unit_served"]) == (_US_TOTAL_ID, served)
 
 
 async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_the_turn() -> None:
     """Search cannot resolve the part in constant prices just now: the fetch
     serves the part as searched, saying so, and so does every later fetch
-    of it this turn, Search asked nothing more. The next turn asks again."""
+    of it this turn, Search asked nothing more. The next turn asks again. The reason
+    names no refusal code, as the reason of a refusal for good does."""
     search = _UnitSearch(
-        refusal={"code": "upstream_error", "retry_mode": "retry_after_delay", "message": "busy"}
+        refusal={
+            "code": "service_unavailable",
+            "retry_mode": "retry_after_delay",
+            "message": "busy",
+        }
     )
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     search.refusal = None
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     later = _next_turn(ConversationState(conversation_id="c1"), ctx.state, 2)
     await tools["search"](later, [{"variable": "US total ODA"}])
-    next_turn = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    next_turn = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert (found["spec_id"], found["unit_served"]["source"]) == (_US_TOTAL_ID, "default_refused")
+    assert "service_unavailable" not in found["unit_served"]["reason"]
     assert found["frames"]
     assert again["unit_served"]["source"] == "default_refused"
     assert next_turn["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, search.posted[1]["spec_id"]]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, stored_copies(search)[0]]
 
 
 # --- one unit per part, decided by its first fetch -------------------------
@@ -10156,59 +10538,121 @@ class _SeriesSwitch(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this_turn() -> None:
-    """US total ODA was served in constant prices. A fetch over other facets
-    whose series Search refuses is refused, typed, with no data served as
-    searched, and a later fetch over the first facets is still served in
-    constant prices: one unit for the part all turn."""
+@pytest.mark.parametrize("source", ["default", "user"])
+async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_unless_chosen(
+    source: Literal["default", "user"],
+) -> None:
+    """US total ODA was served in constant prices. Search refuses them over other facets: a
+    default gives way there to current prices, saying why, and a unit the user chose is
+    refused. A later fetch over the first facets is still served in constant prices."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    if source == "user":
+        user_prices(ctx.state, [_US_TOTAL_ID], first["unit_served"]["unit"])
     search.refusal = {"code": "requested_option_unavailable"}
 
     other = await tools["fetch"](
-        _US_TOTAL_ID, ctx, scope={**_TREND, "facets": {"provenance": {"ref": "x/OECDDAC1"}}}
+        _US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": {"provenance": {"ref": "x/OECDDAC1"}}})
     )
     search.refusal = None
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
-    assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
-    assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
-    assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert later["frames"] and _fetched_ids(executor, search)[-1] == _served_series(
+        ctx.state, first
+    )
+    if source == "user":
+        assert other["code"] == HarnessCode.UNIT_NOT_SERVED.value
+        assert "frames" not in other
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert other["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
+        assert other["unit_served"]["reason"] and other["prices_note"]
+
+
+@contextlib.contextmanager
+def _user_says(words: str) -> Iterator[None]:
+    token = current_user_message.set(words)
+    try:
+        yield
+    finally:
+        current_user_message.reset(token)
 
 
 @pytest.mark.parametrize(
-    "facets", [{"unit": {"ref": "CurrencyUSD"}}, {"unit": {"ref": "ConstantUSD_2020"}}]
+    ("facets", "switch"),
+    [
+        ({"unit": {"ref": "CurrencyUSD"}}, "in current US dollars"),
+        ({"unit": {"ref": "ConstantUSD_2020"}}, "in constant 2020 US dollars"),
+        ({"unit": {"ref": "CurrencyEUR"}}, None),
+        ({"unit": {"ref": "Percent"}}, None),
+    ],
 )
 async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refused(
-    facets: dict[str, Any],
+    facets: dict[str, Any], switch: str | None
 ) -> None:
     """US total ODA was served in constant 2024 US dollars by default. A
-    later fetch whose scope names another unit cannot be served in that
-    unit: it is refused, typed, and nothing is fetched as searched."""
+    later fetch whose scope names another unit is refused, typed, and nothing is
+    fetched as searched. Where the user can ask for that unit in words, the refusal quotes
+    them, and the same fetch is served once the user sends them. The prices a user names are
+    read in the currency of the search, so euros, which the data offers, come by the menu alone."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    dataset = search.search.datasets[_US_TOTAL_ID]
+    (usd,) = dataset.currencies
+    (euros,) = json.loads(json.dumps([usd]).replace("USD", "EUR").replace("US dollars", "euros"))
+    ctx.state[ORCHESTRATOR_CURRENCIES_KEY] = {_US_TOTAL_ID: [usd, euros]}
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    asked = _edit({**_TREND, "facets": facets})
 
-    other = await tools["fetch"](_US_TOTAL_ID, ctx, scope={**_TREND, "facets": facets})
+    other = await tools["fetch"](_US_TOTAL_ID, ctx, edit=asked)
 
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    quoted = re.findall(r'"([^"]*)"', other["refusal"])
+    assert quoted == ([switch] if switch else [])
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    for words in quoted:
+        with _user_says(words):
+            assert (await tools["fetch"](_US_TOTAL_ID, ctx, edit=asked)).get("frames")
 
 
-def _other_provenance_part() -> dict[str, Any]:
-    """US total ODA read from another provenance: its own spec_id, one
-    identity apart in a facet a scope's facets replace."""
-    part = copy.deepcopy(_US_TOTAL)
-    identity = part["definition"]["identity"]
-    identity["facets"] = {
-        **(identity.get("facets") or {}),
-        "provenance": {"state": "value", "ref": "provenance/ONEDAC2a"},
-    }
-    part["spec_id"] = part["definition"]["spec_id"] = spec_id_for(canonicalize(identity))
-    return part
+async def test_prices_named_in_another_currency_leave_a_default_as_it_is() -> None:
+    """US total ODA was served in constant US dollars nobody chose, and the prices a user
+    names are read in the currency of the search, so "in current euros" is no choice of
+    current US dollars."""
+    tools, ctx, _ = await _searched_us_total(_UnitSearch())
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    with _user_says("show it in current euros"):
+        shown = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert shown["unit_served"]["unit"]["prices"] == "constant"
+
+
+@pytest.mark.parametrize("facets", [{}, {"unit": {"ref": "CurrencyUSD"}}], ids=["none", "stated"])
+async def test_the_prices_a_message_names_replace_a_default_an_earlier_turn_served(
+    facets: dict[str, Any],
+) -> None:
+    """US total ODA was served in constant prices nobody chose. The next message asks for
+    current dollars, and a fetch reads it in them, whether or not its scope states the unit."""
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    with _user_says("show it as current dollars"):
+        shown = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": facets}))
+
+    assert shown["frames"], shown
+    assert _fetched_ids(executor, search)[-1] == _US_TOTAL_ID
+
+
+def _hold_other_provenance(search: _UnitSearch) -> str:
+    """Hold US total ODA read from another provenance in `search`: a dataset of its own,
+    its definition one provenance facet apart, which a scope's facets replace. Returns
+    its id."""
+    definition = {**US_TOTAL_DEFINITION, "facets": {"provenance": "provenance/ONEDAC2a"}}
+    return search.hold(oda_dataset(minted_id(definition), definition))
 
 
 async def test_a_value_facet_fetch_of_a_part_is_served_through_its_series() -> None:
@@ -10219,16 +10663,13 @@ async def test_a_value_facet_fetch_of_a_part_is_served_through_its_series() -> N
     tools, ctx, executor = await _searched_us_total(search)
     by_value = {**_TREND, "facets": {"provenance": "provenance/OECDDAC1"}}
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=by_value)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_PROVENANCE_SCOPE)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(by_value))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_PROVENANCE_SCOPE))
 
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     (posted,) = _unit_requests(search)
-    assert posted["identity"]["facets"]["provenance"] == {
-        "state": "value",
-        "ref": "provenance/OECDDAC1",
-    }
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert posted["set"]["facets"] == {"provenance": "provenance/OECDDAC1"}
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 async def test_a_first_fetch_naming_its_unit_decides_the_part_for_the_turn() -> None:
@@ -10239,30 +10680,30 @@ async def test_a_first_fetch_naming_its_unit_decides_the_part_for_the_turn() -> 
     tools, ctx, executor = await _searched_us_total(search)
     named = {**_TREND, "facets": {"unit": {"ref": "CurrencyUSD"}}}
 
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=named)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(named))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
     assert "unit_served" not in first
     assert later["spec_id"] == _US_TOTAL_ID
     assert _unit_requests(search) == []
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, _US_TOTAL_ID]
 
 
 class _EmptyFrom(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` of any spec_id but `part` over a
-    window starting at or after `year` serves no observations."""
+    """A `FakeExecutor` whose `get_data` of the copy `search` stored over a window
+    starting at or after `year` of any dataset but `part` serves no observations."""
 
-    def __init__(self, part: str, year: int) -> None:
+    def __init__(self, part: str, year: int, *, search: _UnitSearch) -> None:
         super().__init__()
         self.part = part
         self.year = year
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        window = (args.get("scope") or {}).get("window") or {}
         if (
             tool == "get_data"
-            and args["spec_id"] != self.part
-            and window.get("start_year", 0) >= self.year
+            and _asked(self.search, args) != self.part
+            and _copy_window(self.search, args["spec_id"]).get("from", 0) >= self.year
         ):
             self.calls.append((tool, args))
             return {"outcome": "ok", "rows": 0}
@@ -10275,17 +10716,17 @@ async def test_an_empty_narrower_fetch_of_a_default_part_is_its_empty_result() -
     `empty_result`, the part's own answer, and the same fetch again answers
     from that, with no second `get_data`."""
     search = _UnitSearch()
-    executor = _EmptyFrom(_US_TOTAL_ID, 2022)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    executor = _EmptyFrom(_US_TOTAL_ID, 2022, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     narrow = {"window": {"kind": "range", "start_year": 2022, "end_year": 2023}}
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=narrow)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=narrow)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(narrow))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(narrow))
 
     assert (empty["code"], again["code"]) == ("empty_result", "empty_result")
     assert empty["unit_served"]["source"] == "default"
-    assert len(_fetched_ids(executor)) == 2
+    assert len(_fetched_ids(executor, search)) == 2
 
 
 @pytest.mark.parametrize("source", ["default", "user"])
@@ -10305,13 +10746,13 @@ async def test_an_empty_default_series_on_a_first_fetch_is_the_part_s_empty_resu
     `empty_result` in constant prices, the part's own answer, with no fetch
     of the part as searched, and the part stays decided in them."""
     search = _UnitSearch()
-    executor = _EmptyFrom(_US_TOTAL_ID, 2010)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    executor = _EmptyFrom(_US_TOTAL_ID, 2010, search=search)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (empty["code"], empty["unit_served"]["source"]) == ("empty_result", "default")
-    assert _fetched_ids(executor) == [search.posted[0]["spec_id"]]
+    assert _fetched_ids(executor, search) == [stored_copies(search)[0]]
     decision = spec_price_decision(ctx.state, _US_TOTAL_ID) or {}
     assert (decision.get("source"), decision.get("unit")) == ("default", _CONSTANT_2024)
 
@@ -10327,7 +10768,7 @@ class _EmptyNaming(FakeExecutor):
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data" and args["spec_id"] != self.part:
             self.calls.append((tool, args))
-            warning = {"code": "empty_result", "message": f"{args['spec_id']} holds nothing"}
+            warning = {"code": "empty_result", "detail": f"{args['spec_id']} holds nothing"}
             return {"outcome": "ok", "rows": 0, "warnings": [warning]}
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
@@ -10338,13 +10779,13 @@ async def test_an_empty_series_refusal_names_the_part_never_the_series() -> None
     part in its place, as every surface the model reads does."""
     search = _UnitSearch()
     executor = _EmptyNaming(_US_TOTAL_ID)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    series = search.posted[0]["spec_id"]
+    series = stored_copies(search)[0]
     assert empty["code"] == "empty_result"
-    assert _fetched_ids(executor) == [series]
+    assert _fetched_ids(executor, search) == [series]
     assert series not in json.dumps(empty)
     assert f"{_US_TOTAL_ID} holds nothing" in empty["refusal"]
 
@@ -10360,16 +10801,16 @@ async def test_a_conversation_with_an_old_turn_takes_no_default_but_keeps_a_new_
     tools, ctx, executor = await _searched_us_total(search)
     ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = old.prior_ledger_state()
 
-    trend = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    trend = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     undecided = spec_price_decision(ctx.state, _US_TOTAL_ID)
     await _answered(ctx.state, search, {"kind": "unit", **_CONSTANT_2024})
-    picked = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    picked = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert "unit_served" not in trend
     assert undecided is None
     assert _unit_requests(search)
-    series = search.posted[-1]["spec_id"]
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, series]
+    series = stored_copies(search)[-1]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, series]
     assert "unit_served" not in picked
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("unit") == _CONSTANT_2024
 
@@ -10391,12 +10832,22 @@ async def test_a_unit_question_left_in_an_old_conversation_writes_no_default() -
 
 async def test_a_unit_answer_on_a_part_whose_served_unit_is_unread_decides_nothing() -> None:
     """Search refuses to read US total ODA in the constant 2024 US dollars
-    the user picked, and the part's own unit cannot be read off its block:
-    the unit it goes on in is not known, so no decision is written."""
-    unread = copy.deepcopy(_US_TOTAL)
-    unread["resolved"]["facets"]["unit"] = {"ref": "SomeUnit", "currency": "Dollarz"}
+    the user picked, and the part's own unit cannot be read off its part: its active
+    unit option states no unit and its unit name names no currency the harness reads.
+    The unit it goes on in is not known, so no decision is written."""
     search = _UnitSearch(refusal={"code": "requested_option_unavailable"})
-    _, ctx, _ = await _searched_parts(search, unread)
+    held = search.search.datasets[_US_TOTAL_ID]
+    names = [
+        {**name, "node": "SomeUnit", "label": "Dollarz"} if name["kind"] == "unit" else name
+        for name in held.part["names"]
+    ]
+    alternatives = [
+        {key: value for key, value in row.items() if key != "params"} if row["active"] else row
+        for row in held.part["alternatives"]
+    ]
+    search.hold(replace(held, part={**held.part, "names": names, "alternatives": alternatives}))
+    _, ctx, _ = await _searched_parts(search, _US_TOTAL_ID)
+    assert served_unit(ctx.state["orchestrator:specs"][_US_TOTAL_ID]) is None
 
     offer = unit_offer([_US_TOTAL])
     assert offer is not None
@@ -10522,13 +10973,13 @@ async def test_a_series_refusal_on_a_decided_part_is_its_own_unless_it_names_the
     marking the part unavailable for the turn."""
     search = _UnitSearch()
     executor = _SeriesRefusing(_US_TOTAL_ID, code)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     user_prices(ctx.state, [_US_TOTAL_ID], _CONSTANT_2024)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    series = search.posted[0]["spec_id"]
-    assert _fetched_ids(executor) == [series]
+    series = stored_copies(search)[0]
+    assert _fetched_ids(executor, search) == [series]
     assert series not in json.dumps(found)
     if own:
         assert (found["code"], found["retry_mode"]) == (code, "correct_and_retry")
@@ -10547,41 +10998,42 @@ async def test_a_unit_picked_mid_turn_reads_a_series_in_it_over_the_same_facets(
     the one held for 2024."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     picked = {"currency": "USD", "prices": "constant", "base_year": 2020}
     user_prices(ctx.state, [_US_TOTAL_ID], picked)
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    requested = [
-        posted["identity"]["facets"]["unit"]["request"] for posted in _unit_requests(search)
-    ]
+    requested = [posted["set"]["unit"] for posted in _unit_requests(search)]
     assert requested == [_CONSTANT_2024, picked]
-    series = [posted["spec_id"] for posted in search.posted]
+    series = stored_copies(search)
     assert len(set(series)) == 2
-    assert _fetched_ids(executor) == series
+    assert _fetched_ids(executor, search) == series
     assert first["unit_served"]["source"] == "default"
     assert "unit_served" not in again
 
 
 async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_unit() -> None:
-    """A trend fetch served US total ODA in constant prices by default. A
-    later search answers the same part with no price bases listed, so its
-    prices are no longer open: the next fetch still serves it in constant
-    prices, through the series held, since the decision holds for every
-    read of the part."""
+    """A trend fetch served US total ODA in constant prices by default. Route 7 then
+    lists US dollars for the part with no constant basis, so its prices are no longer
+    open: the next fetch still serves it in constant prices, through the series held,
+    since the decision holds for every read of the part."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    closed = copy.deepcopy(_US_TOTAL)
-    del closed["resolved"]["price_bases"]
-    ctx.state["orchestrator:specs"] = {**ctx.state["orchestrator:specs"], _US_TOTAL_ID: closed}
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    (usd,) = search.search.datasets[_US_TOTAL_ID].currencies
+    closed = {key: value for key, value in usd.items() if key != "constant"}
+    ctx.state[ORCHESTRATOR_CURRENCIES_KEY] = {
+        **ctx.state.get(ORCHESTRATOR_CURRENCIES_KEY, {}),
+        _US_TOTAL_ID: [closed],
+    }
+    assert _US_TOTAL_ID not in open_parts(ctx.state)
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert again["unit_served"]["source"] == "default"
     assert _served_series(ctx.state, again) == _served_series(ctx.state, first)
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 async def test_a_series_reused_by_its_link_in_a_later_turn_keeps_its_block() -> None:
@@ -10591,11 +11043,11 @@ async def test_a_series_reused_by_its_link_in_a_later_turn_keeps_its_block() -> 
     reads its changes from."""
     search = _UnitSearch()
     tools, first, _ = await _searched_us_total(search)
-    found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
     series = _served_series(first.state, found)
     later = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    again = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert _served_series(later.state, again) == series
     assert len(_unit_requests(search)) == 1
@@ -10606,20 +11058,18 @@ async def test_two_parts_one_series_serves_are_both_linked_to_it() -> None:
     """Two parts one provenance apart are fetched over the same provenance
     facet, so one series serves both in constant prices. `get_data` is called
     once, and the series is linked to each part."""
-    other = _other_provenance_part()
     search = _UnitSearch()
-    tools, ctx, executor = await _searched_parts(search, _US_TOTAL, other)
+    other = _hold_other_provenance(search)
+    tools, ctx, executor = await _searched_parts(search, _US_TOTAL_ID, other)
 
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_PROVENANCE_SCOPE)
-    second = await tools["fetch"](other["spec_id"], ctx, scope=_PROVENANCE_SCOPE)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_PROVENANCE_SCOPE))
+    second = await tools["fetch"](other, ctx, edit=_edit(_PROVENANCE_SCOPE))
 
     series = _served_series(ctx.state, first)
+    assert other != _US_TOTAL_ID
     assert first["unit_served"]["source"] == second["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [series]
-    assert {link["part"] for link in unit_defaults(ctx.state)[series]} == {
-        _US_TOTAL_ID,
-        other["spec_id"],
-    }
+    assert _fetched_ids(executor, search) == [series]
+    assert {link["part"] for link in unit_defaults(ctx.state)[series]} == {_US_TOTAL_ID, other}
 
 
 @pytest.mark.parametrize("code", ["definition_not_held", "upstream_version_changed"])
@@ -10629,15 +11079,15 @@ async def test_a_stale_series_is_resolved_again_in_the_same_fetch(code: str) -> 
     prices, and so does every later fetch of the part this turn."""
     search = _UnitSearch()
     executor = _SeriesSwitch(_US_TOTAL_ID, code=code, stale=1)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
-    series = search.posted[0]["spec_id"]
+    series = stored_copies(search)[0]
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
-    assert _fetched_ids(executor) == [series, series, series]
+    assert _fetched_ids(executor, search) == [series, series, series]
 
 
 async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() -> None:
@@ -10646,13 +11096,13 @@ async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() 
     nothing more."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
+    headline = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
 
-    (posted,) = search.posted
+    (series,) = stored_copies(search)
     assert headline["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [posted["spec_id"], posted["spec_id"]]
+    assert _fetched_ids(executor, search) == [series, series]
 
 
 async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> None:
@@ -10662,15 +11112,15 @@ async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> No
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
 
-    headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
-    trend = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    headline = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
+    trend = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert "unit_served" not in headline
     assert trend["unit_served"]["source"] == "default_refused"
     assert trend["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
     assert trend["unit_served"]["reason"]
     assert search.posted == []
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, _US_TOTAL_ID]
 
 
 async def test_a_constant_default_lasts_the_conversation() -> None:
@@ -10678,13 +11128,13 @@ async def test_a_constant_default_lasts_the_conversation() -> None:
     fetch of it, over one year, is served in constant prices too."""
     search = _UnitSearch()
     tools, first, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    headline = await tools["fetch"](_US_TOTAL_ID, second, scope=_ONE_YEAR)
+    headline = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_ONE_YEAR))
 
     assert headline["unit_served"]["source"] == "default"
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 class _GatedUnitSearch(_UnitSearch):
@@ -10733,26 +11183,26 @@ async def test_two_fetches_of_one_part_at_once_decide_once(first: str) -> None:
     The second waits while the first is still serving its fetch."""
     search = _GatedUnitSearch()
     executor = _GatedExecutor()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     scopes = {"trend": _TREND, "headline": _ONE_YEAR}
     second = "headline" if first == "trend" else "trend"
     gate = search if first == "trend" else executor
 
-    leading = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, scope=scopes[first]))
+    leading = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scopes[first])))
     await gate.entered.wait()
-    trailing = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, scope=scopes[second]))
+    trailing = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scopes[second])))
     await _settled()
     assert not trailing.done()
     search.release.set()
     executor.release.set()
     found = {first: await leading, second: await trailing}
 
-    ids = _fetched_ids(executor)
+    ids = _fetched_ids(executor, search)
     if first == "trend":
-        (posted,) = search.posted
+        (series,) = stored_copies(search)
         assert found["trend"]["unit_served"]["source"] == "default"
         assert found["headline"]["unit_served"]["source"] == "default"
-        assert ids == [posted["spec_id"], posted["spec_id"]]
+        assert ids == [series, series]
     else:
         assert search.posted == []
         assert "unit_served" not in found["headline"]
@@ -10770,42 +11220,39 @@ _PROVENANCE_SCOPE = {**_TREND, "facets": {"provenance": {"ref": "provenance/OECD
         ("first-fails", 1, 2, "default_refused"),
         ("later-headline", 0, 1, "default"),
         ("later-new-facets", 1, 1, "default"),
-        ("later-fails", 1, 1, None),
+        ("later-fails", 1, 2, "default_refused"),
         ("later-turn", 0, 1, "default"),
     ],
 )
 async def test_each_fetch_path_makes_the_calls_the_design_counts(
-    path: str, resolves: int, fetched: int, source: str | None
+    path: str, resolves: int, fetched: int, source: str
 ) -> None:
     """The Search resolves and `get_data` calls of the fetch each path ends
     on: a first trend fetch, one whose series fails, and after a trend
     fetch served in constant prices a headline over the same facets, a fetch
-    over new facets, one whose series fails, which is refused, and a later
+    over new facets, one whose series fails, read as searched, and a later
     turn's first fetch over the same facets, served through the series the
     earlier turn resolved."""
     search = _UnitSearch()
     executor = _SeriesSwitch(_US_TOTAL_ID)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     if path.startswith("later"):
-        await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+        await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     if path == "later-turn":
         ctx = _next_turn(ConversationState(conversation_id="c1"), ctx.state, 2)
     executor.refusing = path.endswith("fails")
-    posted, calls = len(search.posted), len(_fetched_ids(executor))
+    posted, calls = len(search.posted), len(_fetched_ids(executor, search))
     scope = {"later-headline": _ONE_YEAR, "later-new-facets": _PROVENANCE_SCOPE}.get(
         path, _PROVENANCE_SCOPE if path == "later-fails" else _TREND
     )
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
 
-    assert (len(search.posted) - posted, len(_fetched_ids(executor)) - calls) == (
+    assert (len(search.posted) - posted, len(_fetched_ids(executor, search)) - calls) == (
         resolves,
         fetched,
     )
-    if source is None:
-        assert found["code"] == HarnessCode.UNIT_NOT_SERVED.value
-    else:
-        assert found["unit_served"]["source"] == source
+    assert found["unit_served"]["source"] == source
 
 
 class _UndescribedExecutor(_NamingExecutor):
@@ -10824,9 +11271,262 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
     refusal names the series: the fetch's `frames_unavailable` names the
     part."""
     search = _UnitSearch()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=_UndescribedExecutor())
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=_UndescribedExecutor())
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
-    assert search.posted[0]["spec_id"] not in json.dumps(found)
+    assert stored_copies(search)[0] not in json.dumps(found)
+
+
+async def test_a_fetch_over_another_window_reads_route_5_s_copy_over_it() -> None:
+    """A one-year fetch of US total ODA, a dataset over 2010 to 2023: one route 5 edit
+    copies it over 2022, and `get_data` reads that copy as stored, with no scope."""
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
+
+    copy, _ = over_window(US_TOTAL_DEFINITION, (2022, 2022))
+    windowed = window_edits(search)
+    assert windowed == [
+        {"base": _US_TOTAL_ID, "set": {"window": {"kind": "range", "from": 2022, "to": 2022}}}
+    ]
+    assert [args for tool, args in executor.calls if tool == "get_data"] == [{"spec_id": copy}]
+    assert found["spec_id"] == _US_TOTAL_ID
+    assert copy not in json.dumps(found)
+
+
+_EVERY_YEAR_DEFINITION = {**US_TOTAL_DEFINITION, "window": {"kind": "all"}}
+
+
+@pytest.mark.parametrize(
+    ("definition", "window"),
+    [
+        (US_TOTAL_DEFINITION, {"kind": "range", "start_year": 2010, "end_year": 2023}),
+        (_EVERY_YEAR_DEFINITION, {"kind": "all"}),
+    ],
+    ids=["its-own-range", "every-year"],
+)
+async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
+    definition: dict[str, Any], window: dict[str, Any]
+) -> None:
+    """A fetch over the window the dataset's definition states, such as every year on a
+    dataset over every year, reads the dataset itself: no route 5 edit sets a window,
+    and `get_data` is sent no scope."""
+    search = _UnitSearch()
+    dataset = search.hold(oda_dataset(minted_id(definition), definition))
+    tools, ctx, executor = await _searched_parts(search, dataset)
+
+    await tools["fetch"](dataset, ctx, edit=_edit({"window": window}))
+
+    assert window_edits(search) == []
+    reads = [args for tool, args in executor.calls if tool == "get_data"]
+    assert reads
+    assert all("scope" not in args for args in reads), reads
+
+
+def _recorded_yearly_chart() -> dict[str, Any]:
+    """The recorded turn that charted ODA to Ghana from 2015 to 2022 on a search of 2022
+    alone: the three datasets it read, the version and the drawn card."""
+    path = Path(__file__).parents[1] / "fixtures/turn/years_of_a_priced_dataset.json"
+    return json.loads(path.read_text())
+
+
+class _RecordedEdits(_UnitSearch):
+    """`_UnitSearch` holding the recorded datasets of ODA to Ghana. An edit of one that the
+    recording lacks stores the dataset described as the recording describes one in the same
+    prices, over the years and recipient the edit sets. With `held`, each dataset states
+    its series hold data over those years, whatever years it reads."""
+
+    def __init__(self, recorded: Mapping[str, Any], *, held: tuple[int, int] | None = None) -> None:
+        super().__init__()
+
+        def part(stored: dict[str, Any]) -> dict[str, Any]:
+            return stored if held is None else with_years_held(stored, *held)
+
+        self.searched, self.priced, self.copied = (
+            self.hold(
+                StubDataset(**{**one, "made_by": tuple(one["made_by"]), "part": part(one["part"])})
+            )
+            for one in recorded["datasets"]
+        )
+
+    @override
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
+        base = self.search.datasets[body["base"]]
+        definition = _set_on(base.definition, body.get("set") or {}, body.get("clear") or ())
+        dataset = minted_id(definition)
+        part = copy.deepcopy(dict(base.part))
+        if "unit" in (body.get("set") or {}):
+            part = copy.deepcopy(dict(self.search.datasets[self.priced].part))
+        part["dataset"] = {"id": dataset, "href": f"/v2/datasets/{dataset}"}
+        window = definition["window"]
+        part["coverage"] |= {"from": window["from"], "to": window["to"]}
+        (place,) = definition["roles"]["recipient"]
+        for name in part["names"]:
+            if name["kind"] == "recipient":
+                name |= {"node": place, "label": place.removeprefix("country/")}
+        return StubDataset(part=part, definition=definition, made_by=(dict(body),))
+
+
+_GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
+_TO_KENYA = {"entities": {"recipient": ["country/KEN"]}}
+_BY_METHOD = {"facets": {"measurementMethod": {"ref": "dcAggregate/Sum"}}}
+_IN_CURRENT = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize(
+    ("scope", "unit", "years", "place"),
+    [
+        pytest.param(_GHANA_YEARS, _CONSTANT_2024, (2015, 2022), "country/GHA", id="years-priced"),
+        pytest.param(
+            {"window": {"kind": "range", "start_year": 2021, "end_year": 2021}},
+            _IN_CURRENT,
+            (2021, 2021),
+            "country/GHA",
+            id="years",
+        ),
+        pytest.param(_TO_KENYA, _IN_CURRENT, (2022, 2022), "country/KEN", id="places"),
+        pytest.param(
+            {**_GHANA_YEARS, **_TO_KENYA},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/KEN",
+            id="places-priced",
+        ),
+        pytest.param(_BY_METHOD, _IN_CURRENT, (2022, 2022), "country/GHA", id="facets"),
+        pytest.param(
+            {**_GHANA_YEARS, **_BY_METHOD},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/GHA",
+            id="facets-priced",
+        ),
+    ],
+)
+@pytest.mark.parametrize("held", [None, (1990, 2023)], ids=["its-own-years", "years-held"])
+async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it_draws(
+    scope: dict[str, Any],
+    unit: dict[str, Any],
+    years: tuple[int, int],
+    place: str,
+    held: tuple[int, int] | None,
+) -> None:
+    """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
+    reads route 5's copy, of the series in constant prices over several years. The card
+    drawn on the copy offers currencies, years and places of that copy, in its prices, its
+    donor too, which is the published total of official donors, and
+    no search is said to have found it. The years are every one its series hold where the
+    copy states them (`held`), else the copy's own. A change of its years then reads an edit
+    of the copy, so it keeps the prices shown."""
+    recorded = _recorded_yearly_chart()
+    search = _RecordedEdits(recorded, held=held)
+    tools, first, executor = await _searched_parts(search, search.searched)
+    conversation = ConversationState(conversation_id="c1")
+    ctx = _next_turn(conversation, first.state, 2)
+
+    found = await tools["fetch"](search.searched, ctx, edit=_edit(scope))
+
+    (read,) = [args for tool, args in executor.calls if tool == "get_data"]
+    copied = read["spec_id"]
+    assert (copied == search.copied) is (scope == _GHANA_YEARS)
+    assert copied not in json.dumps(found)
+    assert copied not in ctx.state.get(ORCHESTRATOR_SPECS_KEY, {})
+    keep_turn_records(conversation, ctx.state)
+    version, component = recorded["version"], recorded["card"]
+    version["dataset"]["id"] = copied
+    component["provenance"]["inputs"][0]["spec_id"] = copied
+    component["fact_summary"]["window"] = {"start": str(years[0]), "end": str(years[1])}
+    frame = {"spec_id": copied, "content_version": version["id"]}
+    manifest = {"version": version, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
+    lineage = CardLineage(
+        component["component_id"],
+        (copied, version["id"]),
+        (ProvenanceInput(copied, version["id"], manifest, requested_spec(read)),),
+    )
+    blocks = card_unit.ConversationBlocks(
+        conversation.turn.specs, conversation.turns, definitions=conversation.held_definition
+    )
+    card = card_unit.unit_card(component, lineage, blocks)
+    assert card is not None
+    block = blocks.get(card.spec_id)
+    card = card_unit.encoded(card, block, intent=recorded["intent"], component=component)
+
+    offered_units = changes_.card_unit_change(card, block)
+    changes = changes_.card_changes(
+        card, block, fact_summary=component["fact_summary"], places=True
+    )
+
+    assert offered_units is not None
+    assert changes is not None
+    assert offered_units.spec_id == changes.spec_id == card.drawn == copied
+    assert offered_units.offer.start.model_dump(mode="json", exclude_none=True) == unit
+    assert [
+        (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
+    ] == [("destination", [place]), ("origin", ["DACOfficialDonors"])]
+    if held is None and years[0] == years[1]:
+        assert changes.window is None
+        return
+    assert changes.window is not None
+    assert (changes.window.start_year, changes.window.end_year) == years
+    assert (changes.window.first_year, changes.window.last_year) == (held or years)
+
+    start = 2018 if held is None else 2000
+    moved = await _years_changed(search, conversation, component, card, (start, 2021))
+
+    assert moved["roles"]["recipient"] == [place]
+    assert moved["window"] == {"kind": "range", "from": start, "to": 2021}
+    # The recorded dataset is served in current dollars, which its definition leaves unsaid.
+    assert moved.get("unit", _IN_CURRENT) == unit
+
+
+async def _years_changed(
+    search: _UnitSearch,
+    conversation: ConversationState,
+    component: Mapping[str, Any],
+    card: card_unit.UnitCard,
+    years: tuple[int, int],
+) -> dict[str, Any]:
+    """The definition of the dataset a change of `card`, drawn as `component`, to `years`
+    reads through the price gate, as the user's change of the card does."""
+    component_id = component["component_id"]
+    canvas = CompositionManifest(
+        composition_id="cps_1",
+        revision=1,
+        actor=CompositionActor.MODEL,
+        blocks=[
+            CompositionBlock(
+                component_id=component_id, revision=1, type="line_chart", title="ODA to Ghana"
+            )
+        ],
+        counts=CompositionCounts(all=1, stats=0, tables=0, charts=1, notes=0),
+    )
+    entry = {
+        card_unit.CARD_UNIT_KEY: card.as_json(),
+        "fact_summary": component["fact_summary"],
+        "type": "line_chart",
+    }
+    pick = ApplyChange(
+        component_id=component_id,
+        spec_id=card.spec_id,
+        change=WindowChange(kind="window", start_year=years[0], end_year=years[1]),
+    )
+    move = await moves.change_move(
+        canvas,
+        {component_id: entry},
+        conversation.turn.specs,
+        conversation.turns,
+        "c1",
+        pick,
+        reader=None,
+        definitions=conversation.held_definition,
+    )
+    assert isinstance(move, moves.ChangeMove), move
+    read = await read_change(search, move, conversation)
+    assert isinstance(read, Read)
+    executor = FakeExecutor()
+    gated = await gated_fetch(search, executor, conversation, move, move.card, read, None)
+    assert not isinstance(gated, str), gated
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    return search.definition(sent["spec_id"])

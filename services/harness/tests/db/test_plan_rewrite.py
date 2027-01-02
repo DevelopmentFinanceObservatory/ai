@@ -36,6 +36,7 @@ from harness.db.plan_rewrite import (
     Mode,
     Targets,
 )
+from harness.db.version_1 import scope_names
 from harness.graph.nodes.execute import REAPPROVE_NOTE, _not_run
 from harness.pipeline.execution.ledger import (
     idempotency_key,
@@ -49,6 +50,7 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.studio.translate.questions import plan_from_payload
+from harness.turn.conversation.store.serialize import KEY_CONVERTED
 from harness.turn.conversation.store.standing import ConversationStale
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.node import NodeCtx, StopScope, TurnKey
@@ -185,6 +187,36 @@ async def test_at_this_release_nothing_moves_and_every_byte_stays(
     assert await plan_snapshot(pg_engine) == before
 
 
+async def test_a_plan_naming_the_version_1_scope_axis_is_read_and_left_as_stored(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    seeded = await seed(pg_engine, clock, "conversation-1")
+    stored = [entry["plan"] for entry in CORPUS if scope_names(entry["plan"]) != entry["plan"]]
+    assert stored
+    async with pg_engine.begin() as conn:
+        for plan in stored:
+            await store_plan_on(conn, seeded.pk, legacy_revision(plan), json.dumps(plan))
+        record = (await conn.execute(text("SELECT record FROM runs"))).scalar_one()
+    before = await plan_snapshot(pg_engine)
+
+    status, summary, _ = await run_rewrite(pg_engine, Mode.APPLY)
+
+    counts = ("unreadable", "model_drift", "revisions_moving")
+    assert (status, *(summary[name] for name in counts)) == (0, 0, 0, 0)
+    assert await plan_snapshot(pg_engine) == before
+    for plan in stored:
+        submission = {
+            "revision": legacy_revision(plan),
+            "workflow": plan["workflow"],
+            "requirements": [r for r in plan["evidence_requirements"] if r["kind"] == "dataset"],
+        }
+        found = plan_rewrite.Analysis()
+        read = plan_rewrite.read_run(found, (1,), record, submission, request=False)
+        assert read is not None, found.details
+        _, (stored_digest, live_digest), _ = read
+        assert stored_digest == live_digest
+
+
 async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
@@ -214,7 +246,7 @@ async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(
     for mode in (Mode.COUNT, Mode.APPLY):
         status, summary, lines = await run_rewrite(pg_engine, mode, targets=MOVED)
         assert (status, summary["model_drift"], summary["rewritten"]) == (1, 1, 0)
-        assert summary["remainder"] == {"model_drift": [seeded.pk]}
+        assert summary["remainder"] == {"model_drift": 1 if mode is Mode.COUNT else [seeded.pk]}
         assert lines[0]["reason"] == "model_drift"
         assert (lines[0]["details"], lines[0]["details_omitted"]) == ([drift], 0)
     assert await plan_snapshot(pg_engine) == before
@@ -390,9 +422,9 @@ async def test_a_live_lease_is_busy_and_a_lapsed_one_is_cleared_from_its_holder(
 
     assert (status, summary["busy"], summary["rewritten"]) == (3, 1, 1)
     assert summary["remainder"] == {"busy": [busy]}
-    assert [(line["conversation_id"], line["outcome"]) for line in lines] == [
-        (lapsed.conversation_id, "rewritten"),
-        ("conversation-2", "skipped"),
+    assert [(line["conversation"], line["outcome"]) for line in lines] == [
+        (lapsed.pk, "rewritten"),
+        (busy, "skipped"),
     ]
     renewal = await lapsed.store.renew(PRINCIPAL, lapsed.conversation_id, lapsed.segment_id)
     assert renewal.held is False
@@ -808,6 +840,27 @@ async def test_drop_backup_removes_the_tables_and_refuses_one_conversation(
         assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is None
 
 
+async def test_drop_backup_refuses_while_a_conversation_is_not_converted(
+    pg_engine: AsyncEngine,
+) -> None:
+    """A load converting a conversation records it in the tables `--drop-backup`
+    drops, so they stay while any conversation lacks the conversion's stamp."""
+    assert plan_rewrite.CONVERSION_STAMP == KEY_CONVERTED
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO conversations (principal, conversation_id, turn_state) "
+                "VALUES ('p', 'conv-v1', CAST(:state AS jsonb))"
+            ),
+            {"state": json.dumps({"turn_index": 1, "turn_recorded": True})},
+        )
+
+    assert (await run_rewrite(pg_engine, Mode.DROP_BACKUP))[0] == 1
+
+    for name in (BACKUP_TABLE, MAP_TABLE, CONVERSATIONS_TABLE):
+        assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is not None
+
+
 def test_a_moving_prefix_shared_with_another_stored_revision_is_a_collision() -> None:
     moving, shared_prefix = "a" * 64, "a" * 12 + "b" * 52
     for revisions, seen in (
@@ -1156,19 +1209,31 @@ def test_a_conversation_line_lists_twenty_problems_and_counts_the_rest() -> None
         found.refuse(plan_rewrite.Reason.VERIFY_FAILED, ("runs", (1, f"run_{index}"), None))
     found.reason = plan_rewrite.Reason.VERIFY_FAILED
 
-    line = json.loads(
-        json.dumps(plan_rewrite._conversation_line(1, "skipped", found, public_id="c"))
-    )
+    line = json.loads(json.dumps(plan_rewrite._conversation_line(1, "skipped", found)))
 
     assert (line["problems"], line["details_omitted"]) == ({"verify_failed": 25}, 5)
     assert [detail["key"] for detail in line["details"]] == [[1, f"run_{i}"] for i in range(20)]
+
+
+async def test_a_count_gives_each_named_conversations_public_id_to_its_ids_stream(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    named = await seed(pg_engine, clock, "conversation-1")
+    await seed(pg_engine, clock, "conversation-2")
+
+    status, _, lines = await run_rewrite(pg_engine, Mode.COUNT, conversations=[named.pk])
+
+    assert status == 0
+    assert [(line["conversation_id"], line["outcome"]) for line in lines] == [
+        (named.conversation_id, "unchanged")
+    ]
 
 
 async def test_a_conversation_that_is_gone_is_reported(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
     status, summary, lines = await run_rewrite(pg_engine, Mode.COUNT, conversations=[404, 404])
-    assert (status, summary["conversations"], summary["remainder"]) == (1, 1, {"gone": [404]})
+    assert (status, summary["conversations"], summary["remainder"]) == (1, 1, {"gone": 1})
     assert [(line["conversation"], line["conversation_id"]) for line in lines] == [(404, None)]
 
 

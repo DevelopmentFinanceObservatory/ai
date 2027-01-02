@@ -22,12 +22,13 @@ import asyncio
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from common.mcp.refusal import RetryMode
+from common.apis.identity_view import is_version_2
+from common.mcp.refusal import RetryMode, render_validation_errors_without_input
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -46,11 +47,14 @@ from harness.cards.units.price_decisions import (
     merged_decisions,
     merged_links,
     part_key,
+    placed,
     read_decision,
 )
 from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.surface.context import ADDED_LINE
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
+from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.settings import DIGEST_HISTORY, HistorySettings
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
@@ -71,6 +75,7 @@ from harness.turn.conversation.digest import (
     SERIES_IDS,
     TITLE_BYTE_CAP,
     block_title,
+    card_reads,
     card_record,
     card_runs,
     copied_sources,
@@ -79,7 +84,7 @@ from harness.turn.conversation.digest import (
     digest_entry,
     history_turn,
     keep_card_record,
-    model_entry,
+    recalled_entry,
     turn_component_entry,
     turn_identities,
     validated,
@@ -87,7 +92,14 @@ from harness.turn.conversation.digest import (
 from harness.turn.conversation.draft import TurnDraft
 from harness.turn.conversation.pending import CanvasRank, PendingInterrupt
 from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, history_arm
+from harness.turn.conversation.withdrawals import (
+    ANSWER_WITHHELD,
+    CARD_WITHHELD,
+    CHANGE_WITHHELD,
+    CitedVersion,
+)
 from harness.turn.segment import Segment, wire_id
+from harness.turn.slots.frames import PlanStepRef
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
     ComponentType,
@@ -425,8 +437,70 @@ class ConversationState:
     # turn that assigned it, the first to begin under `split`. None until
     # then. A forced `STUDIO_HISTORY` leaves it as it is (`fix_history`).
     history_assignment: dict[str, Any] | None = None
+    # Each version 1 dataset the conversation's records held, by its id, to the
+    # `/v2` dataset its conversion replaced it with
+    # (`harness.turn.conversation.store.convert.converted`). Read only where an id enters
+    # from outside the harness's state (`harness.turn.conversation.store.convert.canonical_id`).
+    aliases: dict[str, str] = field(default_factory=dict)
+    # Each withdrawn dataset version an earlier turn used, `{"from", "until", "cards"}` by
+    # `CitedVersion.key`: the first turn that used it, None where only a card names it, the
+    # turn that learnt of the withdrawal, and the cards drawn from it. `_turns_read` and the
+    # canvas views leave out what may state its figures.
+    withdrawn: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Whether the conversation's records hold `/v2` datasets only: set by its
+    # conversion, and on a conversation this release creates, which holds none
+    # other. `StudioStore.load` converts a conversation stored without it.
+    converted: bool = True
     # The open turn's record-in-progress, replaced by `begin_turn`.
     turn: TurnDraft = field(default_factory=TurnDraft)
+
+    def note_withdrawn(self, key: str, uses: Sequence[CitedVersion]) -> None:
+        """Note that the open turn learnt the version `key` was withdrawn, which earlier
+        turns used as `uses` state."""
+        cards = {use.component_id for use in uses if use.component_id is not None}
+        turns = {use.turn for use in uses if use.turn is not None}
+        turns |= {
+            number
+            for number, record in enumerate(self.turns, start=1)
+            if any(card.get("component_id") in cards for card in record.get("cards") or ())
+        }
+        self.withdrawn[key] = {
+            "from": min(turns, default=None),
+            "until": self.turn_index,
+            "cards": sorted(cards),
+        }
+
+    def _turns_read(self) -> list[dict[str, Any]]:
+        """`turns` as a model may read them: one that may state a withdrawn version's
+        figures keeps its question alone."""
+        spans = [
+            range(held["from"], held["until"])
+            for held in self.withdrawn.values()
+            if held["from"] is not None
+        ]
+        read = []
+        for number, turn in enumerate(self.turns, start=1):
+            seen = dict(turn)
+            if hidden := any(number in span for span in spans):
+                seen = {key: turn[key] for key in ("user", "error", "ended_by") if key in turn}
+                seen["assistant"] = ANSWER_WITHHELD
+            elif cards := turn.get("cards"):
+                seen["cards"] = [
+                    {**card, "title": CARD_WITHHELD}
+                    if self._card_withheld(card.get("component_id") or "")
+                    else card
+                    for card in cards
+                ]
+            # The harness writes a card change's `user` line, and names the card by its title.
+            change = turn.get("card_change")
+            if change and (hidden or self._card_withheld(change["component_id"])):
+                seen["user"] = CHANGE_WITHHELD
+            read.append(seen)
+        return read
+
+    def _card_withheld(self, component_id: str) -> bool:
+        """Whether card `component_id` was drawn from a withdrawn version."""
+        return any(component_id in held["cards"] for held in self.withdrawn.values())
 
     def take_unreported_removal(self) -> bool:
         """Whether `remove_cards` changed the canvas since the last call: the
@@ -509,7 +583,10 @@ class ConversationState:
         return flags
 
     def _view_block(self, rank: CanvasRank, component_id: str) -> dict[str, Any]:
-        """One card of a canvas view in full, with its flags (`_view_flags`)."""
+        """One card of a canvas view in full, with its flags (`_view_flags`). A withheld
+        card (`_card_withheld`) states its type alone."""
+        if self._card_withheld(component_id):
+            return self._compact_entry(rank, component_id)
         return digest_block(component_id, self.components[component_id]) | self._view_flags(
             rank, component_id
         )
@@ -520,7 +597,9 @@ class ConversationState:
         return {
             "component_id": cut_text(component_id, BLOCK_ID_BYTES),
             "type": cut_text(str(entry.get("type")), BLOCK_TYPE_BYTES),
-            "title": cut_text(str(entry.get("title")), TITLE_BYTE_CAP),
+            "title": CARD_WITHHELD
+            if self._card_withheld(component_id)
+            else cut_text(str(entry.get("title")), TITLE_BYTE_CAP),
         } | self._view_flags(rank, component_id)
 
     def canvas_summary_state(self, *, focus: str | None = None) -> dict[str, Any] | None:
@@ -612,7 +691,7 @@ class ConversationState:
 
     def conversation_digest_state(self) -> dict[str, Any] | None:
         """The newest turns as compact {user, assistant, plans, cards}
-        records, the models' cross-turn memory.
+        records (`_turns_read`), the models' cross-turn memory.
 
         Each ask is whole and so is the newest turn's answer. An older
         turn's answer keeps the leading sentences that fit
@@ -625,7 +704,7 @@ class ConversationState:
         orchestrator can `recall` past all of these bounds."""
         if not self.turns:
             return None
-        newest = self.turns[-_HISTORY_TURN_CAP:]
+        newest = self._turns_read()[-_HISTORY_TURN_CAP:]
 
         def digest(window: list[dict[str, Any]]) -> dict[str, Any]:
             return {"turns": window, "total_turns": len(self.turns)}
@@ -685,7 +764,8 @@ class ConversationState:
         an Edit Card, a reply the harness wrote or a `digest` turn, it is
         `previous_turn_carried_none`. The reason is `close_failed` when the
         turn closed `done` and its closing write failed (`mark_carry_lost`),
-        `model_changed` when another model wrote it, since its thought
+        `data_withdrawn` when the open turn learnt that data an earlier one used was
+        withdrawn (`withdrawn`), `model_changed` when another model wrote it, since its thought
         signatures are that model's, `no_usage` when no call in it reported
         usage, `token_cap` when its largest call reported more than
         `CARRIED_HISTORY_TOKEN_CAP` tokens, and `unloadable` when `loads`
@@ -710,6 +790,8 @@ class ConversationState:
             )
         elif isinstance(lost := carried.get("reset"), str):
             reason = lost
+        elif any(held["until"] == self.turn_index for held in self.withdrawn.values()):
+            reason = "data_withdrawn"
         elif carried.get("model") != model_name:
             reason = "model_changed"
         elif not isinstance(tokens := carried.get("tokens"), int) or tokens <= 0:
@@ -763,11 +845,15 @@ class ConversationState:
         """The cards on the canvas that `make_charts` drew, in canvas order,
         each its id with the intent it was written from and the revision it
         was drawn as. A card the canvas holds at another revision, revised
-        since it was drawn, is not listed."""
+        since it was drawn, is not listed, nor one withheld (`_card_withheld`)."""
         cards: list[dict[str, Any]] = []
         for block in self.composition.blocks if self.composition is not None else []:
             drawn = (self.components.get(block.component_id) or {}).get(DRAWN_CARD)
-            if isinstance(drawn, dict) and drawn.get("revision") == block.revision:
+            if (
+                isinstance(drawn, dict)
+                and drawn.get("revision") == block.revision
+                and not self._card_withheld(block.component_id)
+            ):
                 cards.append({"component_id": block.component_id, **drawn})
         return cards
 
@@ -785,13 +871,13 @@ class ConversationState:
         component_id: str | None = None,
         runs: Mapping[str, RunStatus] | None = None,
     ) -> dict[str, Any]:
-        """One earlier part of this conversation, in full: the plan records
+        """One earlier part of this conversation: the plan records
         (`plan`) or search readings (`readings`) of turn number `turn`
         (1-based; the newest turn that has any when `turn` is None), each
         rendered to at most `_RECALL_TEXT_BUDGET` characters, a plan record's
         status read from its run in `runs`, the run ledger's statuses by run
         id (`PlanRecord.with_run_status`), or the stored
-        entry of the canvas component `component_id`, or, with no
+        entry of the canvas component `component_id` (`recalled_entry`), or, with no
         `component_id`, the canvas listing (`canvas_listing_state`). Raises
         `RecallRefusedError` naming the legal values when the target does not
         exist."""
@@ -811,10 +897,15 @@ class ConversationState:
                 "part": part,
                 "component_id": component_id,
                 "on_canvas": composed,
-                **model_entry(entry),
+                **(
+                    {"type": entry.get("type"), "title": CARD_WITHHELD}
+                    if self._card_withheld(component_id or "")
+                    else recalled_entry(entry)
+                ),
             }
         key = "plans" if part == "plan" else "readings"
-        holding = [number for number, t in enumerate(self.turns, start=1) if t.get(key)]
+        turns = self._turns_read()
+        holding = [number for number, t in enumerate(turns, start=1) if t.get(key)]
         if turn is None and holding:
             turn = holding[-1]
         if turn not in holding:
@@ -823,7 +914,7 @@ class ConversationState:
                 f"holds a {part}",
                 {"turns": holding},
             )
-        record = self.turns[turn - 1]
+        record = turns[turn - 1]
         if part == "plan":
             plans = [
                 plan.with_run_status(runs or {})
@@ -845,9 +936,10 @@ class ConversationState:
         `turn.user_words` too when the user wrote it (an amendment, an
         answer). A switch's line names an option's label, which Search would
         read as scope the user stated, so it goes in the record only."""
-        self.turn.user_message += f"\n(then: {line})"
+        added = f"{ADDED_LINE}{line})"
+        self.turn.user_message += added
         if user_words:
-            self.turn.user_words += f"\n(then: {line})"
+            self.turn.user_words += added
 
     def turn_cards_shown(self) -> list[dict[str, Any]]:
         """The cards the open turn made that the user still sees, once each, in
@@ -861,6 +953,21 @@ class ConversationState:
             if component_id and (on_canvas is None or component_id in on_canvas):
                 shown.setdefault(str(component_id), card)
         return list(shown.values())
+
+    def turn_cards_described(self) -> list[dict[str, Any]]:
+        """The cards the open turn's lines speak for: those it made (`turn_cards_shown`), and
+        each card of an earlier turn on the canvas whose figures the turn read back for its
+        reply (`TurnDraft.charted`)."""
+        shown = self.turn_cards_shown()
+        made = {card.get("component_id") for card in self.turn.components}
+        on_canvas = set(_block_ids(self.composition)) if self.auto_add else None
+        return shown + [
+            card
+            for card in self.turn.charted
+            if (component_id := card.get("component_id")) is not None
+            and component_id not in made
+            and (on_canvas is None or component_id in on_canvas)
+        ]
 
     def cards_answer(self) -> str:
         """The answer the record keeps for an open turn its cards answered, the
@@ -975,6 +1082,10 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
+        if self.turn.money_shown and not error:
+            record["money_shown"] = list(self.turn.money_shown)
+        if self.turn.currencies:
+            record["currencies"] = dict(self.turn.currencies)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -1069,7 +1180,7 @@ class ConversationState:
         # conversation, so no other is kept but the block of each retrieval a
         # card change drew (`turn.identities`), and of the part each card's
         # default series stood for.
-        identities = turn_identities(self.turn.specs, plans, held=self._held_identities())
+        identities = turn_identities(plans, held=self._held_identities())
         copied = copied_sources(
             [source for plan in plans for source in plan.sources],
             {**self._earlier_identities(), **identities},
@@ -1121,8 +1232,9 @@ class ConversationState:
         for spec_id, stored in self.turn.identities.items():
             try:
                 held[spec_id] = RecordedIdentity.model_validate(stored)
-            except ValidationError:
-                logger.warning("skipping the stored identity of %s", spec_id, exc_info=True)
+            except ValidationError as exc:
+                fields = render_validation_errors_without_input(exc, RecordedIdentity)
+                logger.warning("skipping the stored identity of %s: %s", spec_id, fields)
         return held
 
     def take_identity(
@@ -1164,9 +1276,7 @@ class ConversationState:
         change it.
         """
         plans = validated(PlanRecord, self.turn.plans, reader="identity", what="plan record")
-        recorded = turn_identities(self.turn.specs, plans, held=self._held_identities()).get(
-            spec_id
-        )
+        recorded = turn_identities(plans, held=self._held_identities()).get(spec_id)
         if recorded is not None:
             return recorded
         for turn in reversed(self.turns):
@@ -1190,14 +1300,17 @@ class ConversationState:
         `readings` holds them oldest first, each spec_id held by its newest
         reading only (`newest_per_spec_id`), as `SearchReading` JSON.
         `warnings` holds, for each spec_id a reading names as its own or as
-        a candidate, the warnings of the part that named it, as
+        a candidate, the warnings of the part that named it and the candidate's own, as
         `harness.turn.slots.keys.ORCHESTRATOR_SPEC_WARNINGS_KEY` holds a turn's own; the newest
         reading that names a spec_id decides. `spec_ids` lists the spec_ids
         `earlier_block` resolves. No block is included. A pin or a fetch
         reads one through `earlier_block`. `price_decisions` holds those
         turns' lasting decisions on prices and `unit_defaults` the links of
         each series a fetch or a card change served by default
-        (`earlier_decisions`), each left out when empty.
+        (`earlier_decisions`), and `currencies` route 7's currencies
+        of each dataset those turns read them for (`earlier_currencies`), each left out
+        when empty. `money_shown` holds the units of money the newest turn that showed
+        any used (`TurnDraft.money_shown`), left out when none did.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1206,7 +1319,11 @@ class ConversationState:
         readings, blocks, warnings = self._earlier_ledger()
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
-        if not readings and not decisions and not defaults and not before:
+        currencies = self.earlier_currencies()
+        shown = next(
+            (held for turn in reversed(self.turns) if (held := turn.get("money_shown"))), None
+        )
+        if not (readings or decisions or defaults or before or currencies or shown):
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1219,6 +1336,8 @@ class ConversationState:
             "spec_ids": list(blocks),
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
+            **({"currencies": currencies} if currencies else {}),
+            **({"money_shown": shown} if shown else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
@@ -1233,15 +1352,34 @@ class ConversationState:
         (`harness.cards.units.price_decisions.merged_decisions`), and the
         links of each series a `fetch` or a card change served by default in
         them (`unit_defaults`). A turn record with no `price_decisions` holds
-        none, and marks the conversation (`prices_before_decisions`)."""
+        none, and marks the conversation (`prices_before_decisions`). A pick stored with no
+        place among the user's words comes after those of its turn (`placed`)."""
         decisions: dict[str, dict[str, Any]] = {}
         defaults: dict[str, list[dict[str, Any]]] = {}
+        spoken = 0
         for turn in self.turns:
+            spoken += bool(turn.get("user_words"))
             held = turn.get("price_decisions")
             if isinstance(held, Mapping):
-                decisions = merged_decisions(decisions, held)
+                decisions = merged_decisions(decisions, placed(held, after=(spoken, 0)))
             defaults = merged_links(defaults, turn.get("unit_defaults") or {})
         return decisions, defaults
+
+    def earlier_currencies(self) -> dict[str, list[dict[str, Any]]]:
+        """Route 7's currencies of each dataset the earlier turns read them for, by
+        dataset id (`TurnDraft.currencies`), the newest turn's deciding."""
+        currencies: dict[str, list[dict[str, Any]]] = {}
+        for turn in self.turns:
+            held = turn.get("currencies")
+            if isinstance(held, Mapping):
+                currencies.update({str(k): list(v) for k, v in held.items() if isinstance(v, list)})
+        return currencies
+
+    def held_currencies(self) -> HeldCurrencies:
+        """Route 7's currencies of each dataset the conversation read them for, the
+        earlier turns' and the open turn's (`earlier_currencies`, `turn.currencies`), as
+        `harness.turn.slots.units.held_currency_offers` reads them in a turn."""
+        return held_currency_map({**self.earlier_currencies(), **self.turn.currencies})
 
     def prices_before_decisions(self) -> bool:
         """Whether the conversation holds a turn record with no
@@ -1263,6 +1401,22 @@ class ConversationState:
                 return block
         return None
 
+    def held_definition(self, spec_id: str) -> dict[str, Any] | None:
+        """The identity version 2 definition on record for the dataset `spec_id`, which
+        a part's decisions on prices are keyed by
+        (`harness.cards.units.price_decisions.part_key`), as
+        `harness.turn.slots.units.definitions_on_record` looks one up in a turn: the
+        version 2 identity a search or plan of the conversation recorded for it
+        (`recorded_identity`), the definition a stored version 1 dataset was converted
+        to among them (`harness.turn.conversation.store.convert`). A version 1 id the
+        conversion moved reads the definition of the `/v2` dataset it became
+        (`aliases`), as a converted card's stored version names its dataset by its
+        version 1 id. `None` when none did."""
+        recorded = self.recorded_identity(self.aliases.get(spec_id, spec_id))
+        if recorded is None or not is_version_2(recorded.identity):
+            return None
+        return dict(recorded.identity)
+
     def unit_defaults(self) -> dict[str, list[dict[str, Any]]]:
         """The links of each series a `fetch` or a card change served by
         default, over the conversation: the earlier turns' and the open turn's
@@ -1275,12 +1429,16 @@ class ConversationState:
         as `harness.turn.slots.units.spec_price_decision` reads a turn's, by
         the one read rule (`harness.cards.units.price_decisions.read_decision`)."""
         earlier = self.earlier_decisions()[0]
-        for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
+        for key in decision_keys(
+            [spec_id], self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        ):
             held = read_decision(
                 self.turn.price_decisions,
                 earlier,
                 keys=[key, spec_id],
-                key_of=lambda raw: part_key(raw, block=self._held_block(raw)),
+                key_of=lambda raw: part_key(
+                    raw, block=self._held_block(raw), definition_of=self.held_definition
+                ),
             )
             if held is not None:
                 return held[0]
@@ -1291,7 +1449,9 @@ class ConversationState:
         for this turn (`turn.price_decisions`,
         `harness.cards.units.price_decisions.decision_keys`), as
         `harness.turn.slots.units.user_prices` writes a turn's own."""
-        keys = decision_keys(spec_ids, self._held_block, self.unit_defaults())
+        keys = decision_keys(
+            spec_ids, self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        )
         self.turn.price_decisions = merged_decisions(
             self.turn.price_decisions, {key: decided(unit, source="user") for key in keys}
         )
@@ -1352,7 +1512,9 @@ class ConversationState:
                         blocks.pop(spec_id, None)
                     else:
                         blocks[spec_id] = block
-                    warnings[spec_id] = [w.model_dump(mode="json") for w in reading.warnings]
+                    warnings[spec_id] = [
+                        w.model_dump(mode="json") for w in reading.warnings_of(spec_id)
+                    ]
         return readings, blocks, warnings
 
     @property
@@ -1572,6 +1734,8 @@ def land_component(
     unit_card: dict[str, Any] | None = None,
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
+    part: str | None = None,
+    plan_step: PlanStepRef | None = None,
     record: CardRecord | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
@@ -1586,8 +1750,8 @@ def land_component(
     `make_charts` wrote from `intent`, that intent with the revision it
     was drawn as (`canvas_cards`), and for a card whose unit can change, its
     `unit_card` (`harness.cards.units.card.UnitCard.as_json`), and for a card drawn
-    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`), and for a cut card and
-    one drawn in an order its user asked for, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
+    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`), and for a card cut to some of
+    its members or drawn in an order its user asked for, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
     there is no block to append: the component still streams to the
     client, but nothing here composes for it, and the return is `"held"`.
     Otherwise a new block is appended and the return is `"created"`.
@@ -1596,7 +1760,10 @@ def land_component(
     the digest entry resolved one (the `time` of `_digest_shows`) and the
     partial and projected runs of the card and of the manifests of its frame's
     `lineage` (`card_runs`), which the reply's closing line and projection
-    chip read (`harness.cards.records.text.held_back_line`).
+    chip read (`harness.cards.records.text.held_back_line`), and the datasets the card
+    draws (`card_reads`), by `part`, the spec_id its frame was fetched by, or its
+    `lineage`, and the plan step its frame came from (`plan_step`), which the basis line
+    reads (`harness.cards.records.chips.basis_line`).
     `close_turn` folds it into `conversation.turns`, in landing order, where
     the conversation digest reads it without the runs.
 
@@ -1622,6 +1789,8 @@ def land_component(
             action="created",
             window=entry.get("time"),
             runs=card_runs(component, lineage),
+            reads=card_reads(part, lineage),
+            plan_step=plan_step,
         )
     )
     if not conversation.auto_add:
@@ -1646,7 +1815,8 @@ def land_component(
 class CardRemoval(NamedTuple):
     """What `remove_cards` did: the ids it took off, in canvas order; the
     named ids the conversation never held; the pinned ids it left on the
-    canvas, in canvas order; and the title of each card taken off or kept."""
+    canvas, in canvas order; and the title of each card taken off or kept, a
+    withheld card's left out (`ConversationState.withdrawn`)."""
 
     removed: list[str]
     missing: list[str]
@@ -1670,7 +1840,11 @@ def remove_cards(
     targeted = [b for b in blocks_now if all_cards or b.component_id in named]
     removed = [b.component_id for b in targeted if not b.pinned]
     kept_pinned = [b.component_id for b in targeted if b.pinned]
-    titles = {b.component_id: cut_text(b.title, TITLE_BYTE_CAP) for b in targeted}
+    titles = {
+        b.component_id: cut_text(b.title, TITLE_BYTE_CAP)
+        for b in targeted
+        if not conversation._card_withheld(b.component_id)
+    }
     present = _block_ids(previous)
     missing = [
         cid

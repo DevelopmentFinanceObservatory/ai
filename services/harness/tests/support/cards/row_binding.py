@@ -16,6 +16,7 @@ from types import ModuleType
 from typing import Any
 
 from analysis_mcp.opspec.units import coordinate_text
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_analysis_engine.vocabulary.place_type import (
     TYPED_ROLES,
     enrichment_role,
@@ -37,7 +38,6 @@ from harness.cards.charts.binding import (
 from harness.cards.charts.cuts import RankedMembers
 from harness.cards.charts.reply_figures import DrawnSeries
 from harness.cards.charts.rows import Unranked, narrowed
-from harness.cards.frames.derived import Direction
 from harness.tools import charts
 from presentation_mcp.assembler.contract import ChartLimits
 from testkit.harness.chart_limits import LIMITS
@@ -222,8 +222,8 @@ def plan_cut(
     periods: int | None = None,
     within: Any = None,
     kept: Mapping[str, Any] | None = None,
+    direction: Any = None,
     ranked: RankedMembers | None = None,
-    direction: Direction | None = None,
 ) -> Any:
     if held.rank_positions:
         return Unranked("not_ranked")
@@ -262,8 +262,10 @@ def plan_cut(
             dimension=dimension,
             limit=chart_draws(type_=type_, periods=periods, limits=limits),
             cells=cells,
-            ranked=ranked if ranked is not None and ranked.column == dimension else None,
             direction=direction,
+            ranked=ranked
+            if ranked is not None and ranked.column == column_word(dimension)
+            else None,
         )
     except RollingError:
         return Unranked("not_ranked")

@@ -21,6 +21,7 @@ class ToolErrorCode(StrEnum):
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     UPSTREAM_ERROR = "upstream_error"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
     DEFINITION_NOT_HELD = "definition_not_held"
     REQUEST_INVALID = "request_invalid"
     NODE_NOT_HELD = "node_not_held"
@@ -33,11 +34,10 @@ class ToolErrorCode(StrEnum):
     OPEN_ROLE_UNAVAILABLE = "open_role_unavailable"
     MEMBER_NOT_RESOLVABLE = "member_not_resolvable"
     FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
-    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
-    PROVENANCE_UNAVAILABLE = "provenance_unavailable"
-    LICENCE_NOT_REDISTRIBUTABLE = "licence_not_redistributable"
     FRAME_UNAVAILABLE = "frame_unavailable"
-    RENDERING_NOT_RECORDED = "rendering_not_recorded"
+    FRAME_NOT_HELD = "frame_not_held"
+    VERSION_WITHDRAWN = "version_withdrawn"
+    SNAPSHOT_REVOKED = "snapshot_revoked"
 
 
 # Locked table: two upstream `retryable: false` codes land on different modes
@@ -54,6 +54,8 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ENTITY_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
+    # The allowance starts again at the next hour or UTC midnight, which no caller waits for.
+    ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DEFINITION_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.REQUEST_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.NODE_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
@@ -66,15 +68,16 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OPEN_ROLE_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.MEMBER_NOT_RESOLVABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.FRAME_REF_INCOMPLETE: RetryMode.CORRECT_AND_RETRY,
-    # The allowance resets at the next UTC midnight and `retry_after_s` names when,
-    # but a model should not hold the conversation open that long.
-    ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
-    ToolErrorCode.PROVENANCE_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
-    ToolErrorCode.LICENCE_NOT_REDISTRIBUTABLE: RetryMode.DO_NOT_RETRY,
     # Every server gives this code this mode. The receiver fetches the frame again,
     # then retries with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
-    ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
+    # The caller corrects the frame: a pair `get_data` returns now, or the datasets a
+    # computed result was made from.
+    ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.VERSION_WITHDRAWN: RetryMode.DO_NOT_RETRY,
+    # A corrected version stands, which a new search finds. dfo-apis' `version_replaced`,
+    # under the code its registry defines for a caller of a tool.
+    ToolErrorCode.SNAPSHOT_REVOKED: RetryMode.CORRECT_AND_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and
@@ -86,12 +89,13 @@ if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
 # and the public schema hides it (`server.PUBLIC_SHAPES`).
 TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "search": ("parts",),
-    "get_data": ("spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"),
+    "get_data": ("spec_id", "scope", "stat_vars", "breakdown", "goal"),
     "describe": ("ids",),
     "get_skill": ("skill_id", "path", "offset", "digest"),
     "sources": ("ref",),
-    "export_data": ("frame_ref", "format", "bundle"),
-    "resolve_definition": ("spec_id", "identity", "entity_groups", "scope_entries", "whole"),
+    "download_data": ("frame_ref", "format", "bundle"),
+    "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
+    "read_version_types": ("frame_ref",),
 }
 
 # Five keeps `entity_ambiguous` payloads bounded without starving the model

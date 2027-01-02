@@ -1027,7 +1027,7 @@ async def test_a_turn_that_ends_with_no_stream_flushes_the_abandoned_close_it_wr
 
 class _SlowDataClient:
     """A data-mcp stand-in whose `call_tool` answers a background mint as
-    `posted` once `release` is set."""
+    `queued` once `release` is set."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -1038,7 +1038,7 @@ class _SlowDataClient:
         await self.release.wait()
         return SimpleNamespace(
             is_error=False,
-            structured_content={BACKGROUND_OUTCOME_KEY: "posted", "spec_id": arguments["spec_id"]},
+            structured_content={BACKGROUND_OUTCOME_KEY: "queued", "spec_id": arguments["spec_id"]},
         )
 
 
@@ -1099,7 +1099,7 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
     assert paused[-1]["event"] == "plan.proposed"
     lines = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert len(lines) == 1
-    assert "outcome=posted" in lines[0]
+    assert "outcome=queued" in lines[0]
 
 
 async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the_turns_trace(

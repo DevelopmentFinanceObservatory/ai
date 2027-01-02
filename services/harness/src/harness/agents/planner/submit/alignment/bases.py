@@ -5,17 +5,18 @@ calculation input, and the refusals they raise.
 from __future__ import annotations
 
 import functools
+import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
-import rfc8785
-from data_mcp.search.scope import ChoiceOrigin
+from common.apis.identity_view import engine_view
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.pins import (
     ALIGNED_AXES,
+    BASIS_AXIS,
     MIXED,
     NARROWING_SLOTS,
     PROVIDER_ALIGNED,
@@ -23,9 +24,10 @@ from harness.agents.planner.submit.alignment.pins import (
     ScopeRead,
     SearchedPin,
     Unpinned,
+    WindowWanted,
     unpinned,
 )
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import own_parties
 from harness.pipeline.prices import AbsorbedRows, PricesAnswers
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -38,7 +40,7 @@ from harness.pipeline.translation.stated_drop import (
     stated_drop_answer,
 )
 from harness.plan.model.decisions import ScopeWords
-from harness.plan.model.plan import DecisionPick, Plan
+from harness.plan.model.plan import DecisionPick, Plan, exact_codes
 from harness.plan.model.requirements import (
     AlignedInput,
     ComparisonRequirement,
@@ -54,20 +56,34 @@ from harness.plan.model.requirements import (
     reached,
     whole_of_fault,
 )
+from harness.plan.search.alternatives import (
+    SWITCHED,
+    AxisAlternatives,
+    HeldScope,
+    ScopeAlternative,
+    answered_part,
+    part_held,
+)
+from harness.plan.search.answer import (
+    answer_exact_codes,
+    dataset_id,
+    source_of_answer,
+)
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.families import countries_apart, slot_codes, stat_var_reading_of
-from harness.plan.search.groups import block_group, is_country
+from harness.plan.search.families import (
+    UnreadSlotBindingError,
+    countries_apart,
+    definition_slot_codes,
+    stat_var_reading_of,
+)
+from harness.plan.search.groups import is_country, mapping
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     BILATERAL_REPORTERS,
-    MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
-    Option,
-    PartScope,
     ProviderMoney,
-    ScopeChoice,
+    in_compile_order,
     option_axis,
-    part_scope,
     planner_axes,
 )
 from harness.plan.state.plan_slots import (
@@ -77,15 +93,17 @@ from harness.plan.state.plan_slots import (
     PinSource,
     PinVerdict,
     WindowedPin,
-    dataset_of,
+    series_key,
 )
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.records import Breakdown, StatVarReading
+from harness.plan.terms.records import Breakdown, Period, StatVarReading
 from harness.plan.terms.workflow import SelectedSource
 
 # What a combination ask asks about: the `sum_of` requirement's id and the
 # datasets its sides read (`_sum_datasets`).
 type Combination = tuple[str, frozenset[str]]
+
+logger = logging.getLogger(__name__)
 
 
 class ReferralAnswers(NamedTuple):
@@ -99,13 +117,14 @@ class ReferralAnswers(NamedTuple):
     `picked_ever` holds the user's standing picks from asks raised under any
     referral of the session, which a later referral does not clear: a later
     answer to an ask offering the same ids replaces them, and a message the
-    user typed or an amendment of the approval card releases them all.
+    user typed or an amendment of the approval card releases them all. Each
+    comes with the ids its question offered, itself included.
     """
 
     answered: bool
     picked: tuple[str, ...]
     unanswered: frozenset[str]
-    picked_ever: tuple[str, ...]
+    picked_ever: Mapping[str, frozenset[str]]
 
 
 class SessionView(Protocol):
@@ -155,6 +174,11 @@ class SessionView(Protocol):
         the row's slot (`unit_slot` in `harness.pipeline.prices`), which the plan
         this proposal revises states in place of the one it held. Empty
         outside such a revision."""
+        ...
+
+    def revised_in_code(self) -> bool:
+        """Whether the proposal is a card switch the server applies, with no model to
+        answer a refusal."""
         ...
 
     def decision_pick(self) -> DecisionPick | None:
@@ -265,15 +289,28 @@ class SourceReadings:
     once and an unreadable one logs its warning once.
     """
 
-    def __init__(self, block_of: Callable[[str], Mapping[str, Any] | None]) -> None:
+    def __init__(
+        self,
+        block_of: Callable[[str], Mapping[str, Any] | None],
+        answered_of: Callable[[str], PinSource | None] | None = None,
+    ) -> None:
         self._block_of = block_of
+        self._answered_of = answered_of
         self._blocks: dict[str, Mapping[str, Any] | None] = {}
         self._sources: dict[str, SelectedSource | None] = {}
 
     @classmethod
     def of_shown(cls, shown: Mapping[str, PinSource]) -> SourceReadings:
-        """The readings of the blocks of the datasets the planner was shown (`pin_block`)."""
-        return cls(lambda spec_id: pin_block(spec_id, shown))
+        """The readings of the datasets the planner was shown: each one's `/v2` part
+        with its stored definition (`answered_pin`), else its block (`pin_block`)."""
+        return cls(
+            lambda spec_id: pin_block(spec_id, shown), lambda spec_id: answered_pin(spec_id, shown)
+        )
+
+    def answered(self, spec_id: str) -> PinSource | None:
+        """The source of `spec_id` holding its `/v2` part (`PinSource.answer`), `None`
+        when none is held."""
+        return self._answered_of(spec_id) if self._answered_of is not None else None
 
     def block(self, spec_id: str) -> Mapping[str, Any] | None:
         """The spec block of `spec_id`, `None` when none is held."""
@@ -281,12 +318,48 @@ class SourceReadings:
             self._blocks[spec_id] = self._block_of(spec_id)
         return self._blocks[spec_id]
 
+    def series(self, spec_id: str) -> str:
+        """The series the dataset `spec_id` holds, whatever years it was asked for
+        (`series_key`). The years a requirement reads are its own (`Reads.period`):
+        `_window_pins` puts each pin on them after alignment."""
+        shown = self.answered(spec_id)
+        part = (shown.answer if shown is not None else None) or answered_part(self.block(spec_id))
+        return series_key(
+            shown.definition if shown is not None else None,
+            dataset=dataset_id(part or {}) or spec_id,
+        )
+
     def get(self, spec_id: str) -> SelectedSource | None:
-        """The source `spec_id`'s block states, `None` where no block is held or it is not readable."""
+        """The source `spec_id`'s `/v2` part and stored definition state: read through
+        the block that keeps the part (`readable_source`), which carries the rows the
+        search bound (`_bound_refs`), else from the part alone (`source_of_answer`);
+        with no part held, its block's. `None` where neither is held or the one held is
+        not readable."""
         if spec_id not in self._sources:
-            block = self.block(spec_id)
-            self._sources[spec_id] = readable_source(block) if block is not None else None
+            answered = self._answered_of(spec_id) if self._answered_of is not None else None
+            if answered is not None and answered.answer:
+                block = answered.block
+                self._sources[spec_id] = (
+                    readable_source(block, definition=answered.definition)
+                    if block is not None
+                    else _answer_source(answered.answer, answered.definition)
+                )
+            else:
+                block = self.block(spec_id)
+                self._sources[spec_id] = readable_source(block) if block is not None else None
         return self._sources[spec_id]
+
+
+def _answer_source(
+    part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> SelectedSource | None:
+    """The source `part`, a `/v2` part whose dataset's stored definition is `definition`,
+    states; `None`, logged, when it is not readable."""
+    try:
+        return source_of_answer(part, definition=definition)
+    except ValueError as exc:
+        logger.warning("a /v2 part shown to the planner is not readable as a source: %s", exc)
+        return None
 
 
 @dataclass(frozen=True)
@@ -299,36 +372,45 @@ class InputBasis:
     requirement to. `stated` says the user stated it: an explicit entry settled the
     choice, or a carried one, the user's choice earlier in the conversation,
     and the pin's block does not mark the axis as the planner's
-    (`PLANNER_AXES_BLOCK_KEY` in `harness.plan.search.scope_choices`), or Search settled the
-    provider row on the words it searched (`_provider_read_in_words`). `held`
+    (`PLANNER_AXES_BLOCK_KEY` in `harness.plan.search.scope_choices`), or the words
+    Search searched settled the provider row (`_Origin.stated`). `held`
     is the pin as alignment reads it on every axis (`_Origin`), and `reads`
     what the requirement reads of it (`Reads`), which alignment sees before
     `_window_pins` puts each pin on its own period, so two inputs holding one
-    `held.part`, one option on every axis and one `reads` read one series.
+    `held.series`, one option on every axis and one `reads` read one series.
     `wanted` is the provider option the requirement declares, which it is counted on
     whatever calculation reads it (`declared_claims`); `None` for any other input.
+
+    `choice` is the pin's options on the axis as the typed reader reads them
+    (`harness.plan.search.alternatives.AxisAlternatives`), from its `/v2` part or its
+    block's scope record, and `active` the option the input is counted on.
+    `switched` says the user switched the axis on the plan card (`_Origin.switched`).
     """
 
     requirement_id: str
     pin: str
-    choice: ScopeChoice
+    choice: AxisAlternatives
+    active: str
     stated: bool
     held: _Origin
     reads: Reads
     wanted: str | None = None
+    switched: bool = False
 
     @property
     def own(self) -> str:
         """The option this input is counted on before a calculation aligns it:
         `wanted`, else the one its pin is counted on."""
-        return self.wanted if self.wanted is not None else self.choice.active
+        return self.wanted if self.wanted is not None else self.active
+
+    @property
+    def active_option(self) -> ScopeAlternative | None:
+        """The option `active` names; `None` when the choice lists none by that id."""
+        return self.choice.option(self.active)
 
     def label(self, option_id: str) -> str:
         """The reader's label of `option_id` on this input, or the id when the choice lists none."""
-        return next(
-            (option.label for option in self.choice.options if option.option_id == option_id),
-            option_id,
-        )
+        return self.choice.label(option_id)
 
 
 class Reads(NamedTuple):
@@ -336,7 +418,7 @@ class Reads(NamedTuple):
 
     `period` is the requirement's period and whether its end is open.
     `entities` holds each entity it names as the refs of the members its pin's
-    source resolves the name to (`named_members`), so
+    source resolves the name to (`own_parties`), so
     "United States" and "United States of America" bound to one ref read
     alike, or as its case-folded name where the source resolves none.
     `across`, `breakdown` and `stat_vars` are what else shapes the frame its
@@ -346,7 +428,7 @@ class Reads(NamedTuple):
     each recipient's aid and the recipients' total read different series.
     """
 
-    period: tuple[str, bool]
+    period: tuple[Period, bool]
     entities: frozenset[frozenset[tuple[str, str]] | str]
     across: frozenset[str]
     breakdown: Breakdown | None
@@ -357,16 +439,23 @@ class Reads(NamedTuple):
         """What `requirement` reads, its names resolved against `source`, its pin's
         source, `None` where its block is not held or not readable."""
         return cls(
-            period=(requirement.period.model_dump_json(), requirement.period_end_open),
+            period=(requirement.period, requirement.period_end_open),
             entities=frozenset(
                 frozenset((member.role, member.ref) for member in members)
-                if source is not None and (members := named_members(entity, source))
+                if source is not None and (members := own_parties(entity, source))
                 else entity.name.casefold()
                 for entity in requirement.entities
             ),
             across=frozenset(requirement.across),
             breakdown=requirement.breakdown,
             stat_vars=reading(requirement, source),
+        )
+
+    def years_meet(self, other: Reads) -> bool:
+        """Whether the two read a year in common, an open end reaching every later year."""
+        (period, is_open), (theirs, is_theirs_open) = self.period, other.period
+        return (is_open or theirs.start <= period.end) and (
+            is_theirs_open or period.start <= theirs.end
         )
 
 
@@ -384,64 +473,59 @@ def reading(
 
 @dataclass(frozen=True)
 class _Flows:
-    """Where one part's flows lie, as its scope record binds them.
+    """Where one part's flows lie, as its stored definition binds them.
 
     `donors` and `recipients` are the parties the part binds on its `origin`
-    and `destination` roles (`bound_parties`), empty for a part counting every
-    one. `slots` are the codes each summable slot the part binds admits, the
-    codes the code index widened its bound codes to included, by constraint
-    property (`slot_codes`), a slot whose codes are unknown
-    mapping to `None`, and empty where the block lists no readable slots.
-    Search marks a slot summable (`Slot.summable`) where its code system gives
-    each record one code and sibling codes add up to their parent, so two
-    summable bindings sharing no code count no record in common. Other slots,
+    and `destination` roles, empty for a part counting every one. `slots` are
+    the codes each summable slot the part binds admits, the codes the code index
+    widened its bound codes to included, by constraint property
+    (`definition_slot_codes`), a slot whose codes are unknown mapping to `None`.
+    A summable slot's code system gives each record one code and sibling codes
+    add up to their parent, so two summable bindings sharing no code count no
+    record in common. Other slots,
     such as DAC1's aid type, where the total line holds the bilateral one, or
     the netting basis, which counts one flow gross and net, are left out.
-    `years` are the first and last year its identity requests, the last
-    `None` for a window open at its end, and `years` is `None` for a window
-    stating no range.
+    The years a sum adds are those its requirements read (`Reads.years_meet`).
     """
 
     donors: frozenset[str]
     recipients: frozenset[str]
     slots: Mapping[str, frozenset[str] | None]
-    years: tuple[int, int | None] | None
 
     @classmethod
-    def of(cls, scope: PartScope, block: Mapping[str, Any] | None) -> _Flows:
-        """The flows of the part `scope` records, `block` its spec block."""
-        resolved = (block or {}).get("resolved") or {}
-        summable = {
-            slot["key"]["property"].get("ref")
-            for slot in resolved.get("slots") or ()
-            if isinstance(slot, Mapping)
-            and slot.get("summable") is True
-            and isinstance(slot.get("key"), Mapping)
-            and isinstance(slot["key"].get("property"), Mapping)
-        }
-        codes = slot_codes(resolved) or {}
-        window = scope.base.identity.get("requested_window") or {}
-        start, end = window.get("start_year"), window.get("end_year")
+    def of_definition(
+        cls, definition: Mapping[str, Any] | None, part: Mapping[str, Any] | None
+    ) -> _Flows:
+        """The flows of a `/v2` dataset whose stored definition is `definition`, which
+        `part` answers: the parties its roles bind and the codes each CRS code-system slot
+        it binds admits (`NARROWING_SLOTS`, read by `definition_slot_codes`). The CRS purpose, type of finance and cooperation
+        modality give each record one code, and sibling codes add up to their parent,
+        so they are the summable slots a `/v2` definition binds. A definition not on
+        record states nothing, which keeps two parts together. A definition binding a
+        slot in a form no reader reads (`UnreadSlotBindingError`) leaves the codes of
+        every summable slot unknown, which keeps them together too."""
+        roles = _definition_roles(definition)
+        try:
+            codes = definition_slot_codes(definition, part or {}) or {}
+        except UnreadSlotBindingError:
+            codes = dict.fromkeys(NARROWING_SLOTS)
         return cls(
-            donors=frozenset(bound_parties(scope, "origin")),
-            recipients=frozenset(bound_parties(scope, "destination")),
+            donors=frozenset(roles.get("origin", ())),
+            recipients=frozenset(roles.get("destination", ())),
             slots={
-                slot: frozenset(refs) if refs is not None else None
-                for slot, refs in codes.items()
-                if slot in summable
+                prop: frozenset(admitted) if admitted is not None else None
+                for prop, admitted in codes.items()
+                if prop in NARROWING_SLOTS
             },
-            years=(start, end)
-            if window.get("kind") == "range" and isinstance(start, int)
-            else None,
         )
 
     def meet(self, other: _Flows) -> bool:
         """Whether one flow can lie in both parts: no axis keeps them apart.
 
         Two parts are apart on donors or recipients when both bind countries
-        alone with none in common (`countries_apart`), on a
+        alone with none in common (`countries_apart`), and on a
         summable slot both bind to known codes sharing none, as grants and
-        loans are, and on years when both request ranges that share none.
+        loans are.
         Anything a part leaves open or does not state, and a slot whose codes
         are unknown, keeps them together.
         """
@@ -453,134 +537,139 @@ class _Flows:
             theirs = other.slots.get(slot)
             if codes is not None and theirs is not None and codes.isdisjoint(theirs):
                 return False
-        if self.years is None or other.years is None:
-            return True
-        (start, end), (other_start, other_end) = self.years, other.years
-        return (end is None or other_start <= end) and (other_end is None or start <= other_end)
+        return True
 
 
-def _part_rank(identity: Mapping[str, Any]) -> int:
-    """How narrow a part of `identity` is: 2 when it binds a sector or restriction
-    (`NARROWING_SLOTS`), 1 when it binds a recipient, 0 for a donor-only total."""
+def _definition_rank(definition: Mapping[str, Any] | None) -> int:
+    """How narrow a `/v2` dataset whose stored definition is `definition` is: 2 when
+    its shape binds a narrowing slot (`NARROWING_SLOTS`), 1 when it binds a recipient,
+    0 otherwise or with no definition on record."""
     bound = {
         slot.get("property")
-        for slot in identity.get("slots") or ()
+        for slot in engine_view(definition or {}).get("slots") or ()
         if isinstance(slot, Mapping)
-        and (slot.get("binding") or {}).get("state") in ("value", "set")
+        and mapping(slot.get("binding")).get("state") in ("value", "set")
     }
     if bound & NARROWING_SLOTS:
         return 2
-    return 1 if (identity.get("entities") or {}).get("destination") else 0
+    return 1 if _definition_roles(definition).get("destination") else 0
+
+
+def _definition_roles(definition: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
+    """The parties `definition`, a `/v2` stored definition, binds on each role column,
+    as its engine view keys them (`common.apis.identity_view.engine_view`)."""
+    return {
+        column: tuple(party for party in parties if isinstance(party, str))
+        for column, parties in mapping(engine_view(definition or {}).get("entities")).items()
+        if isinstance(parties, list)
+    }
 
 
 @dataclass(frozen=True)
 class _Origin:
     """A pin's origin as alignment reads it on every axis (`input_bases`), parsed once
-    per proposal: its spec block, `None` where it was not shown, and the scope
-    record the block states (`part_scope`).
+    per proposal: its spec block, `None` where it was not shown, how its part was
+    counted on each rule axis (`held`, `harness.plan.search.alternatives.held_scope`),
+    and what its dataset is: the `/v2` part it holds (`answer`) with its dataset's
+    stored definition (`definition`).
 
-    `rank` is how narrow its part is (`_part_rank`), `flows` where the part's
-    flows lie (`_Flows`) and `own_flows` the money its reporters' own flows count
-    (`_own_flows`), read on first use, since only the provider axis reads it.
-    `part` is the spec_id of the part before any choice (`PartScope.base`) and
-    `actives` the option each of its choices holds, by axis. The two together
-    are what the origin compiles to, and `series` the series that is (`Series`).
+    `axes` holds the part's options on each axis. `rank` is how narrow its part is
+    (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
+    `own_flows` the money its reporters' own flows count, read on first use, since
+    only the provider axis reads it. `series` is the series its dataset holds
+    (`SourceReadings.series`) and `actives` the option each of its axes holds.
+    `basis_picked` says the user picked the dataset among ones counted on different
+    measure bases, which states the basis it is counted on (`_basis_picked`).
     """
 
+    pin: str
+    series: str
     block: Mapping[str, Any] | None
-    scope: PartScope
+    held: HeldScope
+    answer: Mapping[str, Any] | None = None
+    definition: Mapping[str, Any] | None = None
+    basis_picked: bool = False
+
+    @functools.cached_property
+    def axes(self) -> dict[str, AxisAlternatives]:
+        return {axis.axis: axis for axis in self.held.alternatives.axes}
 
     @functools.cached_property
     def rank(self) -> int:
-        return _part_rank(self.scope.base.identity)
+        return _definition_rank(self.definition)
 
     @functools.cached_property
     def flows(self) -> _Flows:
-        return _Flows.of(self.scope, self.block)
+        return _Flows.of_definition(self.definition, self.answer)
 
     @functools.cached_property
     def own_flows(self) -> frozenset[ProviderMoney]:
-        return _own_flows(self.scope, self.block)
-
-    @property
-    def part(self) -> str:
-        return self.scope.base.spec_id
+        donors = _definition_roles(self.definition).get("origin", ())
+        if not donors:
+            return ANY_REPORTERS
+        return frozenset().union(*(_donor_money(donor) for donor in donors))
 
     @functools.cached_property
     def actives(self) -> tuple[tuple[str, str], ...]:
-        return tuple((choice.axis, choice.active) for choice in self.scope.choices)
+        return tuple(
+            (axis.axis, axis.active.id) for axis in self.axes.values() if axis.active is not None
+        )
 
-    @functools.cached_property
-    def series(self) -> Series:
-        return Series.of(self.scope, self.block)
+    def settled(self, axis: str) -> str | None:
+        """What settled `axis` (`HeldScope.settled_by`): `SWITCHED` for a switch or a
+        compile the harness posted, else what the part states settled it."""
+        return self.held.settled_by(axis)
 
+    def stated(self, axis: str) -> bool:
+        """Whether the user stated the option `axis` holds (`InputBasis.stated`): what
+        settled it is the question's words, a switch or an earlier choice, on an axis
+        the block does not mark as the planner's, or the provider option the words
+        Search searched picked (settled as `asked`), or a pick among datasets on
+        different measure bases (`basis_picked`)."""
+        if axis == BASIS_AXIS and self.basis_picked:
+            return True
+        how = self.settled(axis)
+        if how in (None, "assumed", "held"):
+            return False
+        read_in_words = axis == PROVIDER_AXIS and how == "asked"
+        return axis not in planner_axes(self.block) or read_in_words
 
-@dataclass(frozen=True)
-class Series:
-    """The series a pin compiles to: `core`, every field of its compiled identity
-    (`CompiledScope.identity`) but the facets and the years (`dataset_of`), as
-    canonical JSON, and `facets`, the value of each facet its read takes, by axis.
-    A pin's years are those of the search that found it, which alignment runs
-    before re-windowing (`_window_pins`), so the years read are compared apart
-    (`Reads.period`).
+    def switched(self, axis: str) -> bool:
+        """Whether the user switched `axis` on the plan card: a switch settled it, on
+        an axis the block does not mark as the planner's, as a compile alignment asks
+        for does."""
+        return self.settled(axis) == SWITCHED and axis not in planner_axes(self.block)
 
-    A facet's value is the one Search resolved for the read (`resolved.facets`),
-    bound or the fallback the data picks, else the one the identity binds. So
-    multilateral ODA searched with its source named, which binds DAC1's
-    provenance, and total ODA compiled onto the multilateral row, which leaves it
-    to the fallback that picks DAC1, are one series under two spec_ids, while CRS
-    health aid and the same aid with imputed multilateral flows, which binds a
-    composite provenance, are two. The order of slots, of a set's codes and of a
-    role's entities does not change the series.
-    """
-
-    core: bytes
-    facets: frozenset[tuple[str, object]]
-
-    @classmethod
-    def of(cls, scope: PartScope, block: Mapping[str, Any] | None) -> Series:
-        """The series of the part `scope` records, `block` its spec block."""
-        identity = scope.compiled.identity
-        slots = [
-            {**slot, "binding": {**binding, "refs": sorted(binding["refs"])}}
-            if isinstance(binding := slot.get("binding"), Mapping)
-            and isinstance(binding.get("refs"), list)
-            else slot
-            for slot in identity.get("slots") or ()
-        ]
-        core = {
-            **{key: value for key, value in dataset_of(identity).items() if key != "facets"},
-            "slots": sorted(slots, key=rfc8785.dumps),
-            "entities": {
-                role: sorted(refs) for role, refs in (identity.get("entities") or {}).items()
-            },
-        }
-        read = ((block or {}).get("resolved") or {}).get("facets") or {}
-        facets = {
-            axis: facet.get("ref")
-            for axis, facet in {**(identity.get("facets") or {}), **read}.items()
-            if isinstance(facet, Mapping)
-        }
-        return cls(core=rfc8785.dumps(core), facets=frozenset(facets.items()))
+    def chosen_earlier(self, axis: str) -> bool:
+        """Whether the option `axis` holds is a choice the user made earlier in the
+        conversation. An option settled as `asked` is not known to be: the assistant
+        writes the words Search was sent."""
+        return self.settled(axis) == "carried" and axis not in planner_axes(self.block)
 
 
 class _Input(NamedTuple):
     """One dataset requirement's pin as alignment reads it on every axis (`read_inputs`):
-    the spec_id it states, that pin as read (`held`), `None` where it carries no
-    choice on an aligned axis (`ALIGNED_AXES`), and what the requirement reads of
-    it (`reads`)."""
+    the spec_id it states, the series that holds (`SourceReadings.series`), that pin as
+    read (`held`), `None` where it carries no choice on an aligned axis
+    (`ALIGNED_AXES`), and what the requirement reads of it (`reads`)."""
 
     pin: str
+    series: str
     held: _Origin | None
     reads: Reads
 
 
 def read_inputs(
-    requirements: Sequence[EvidenceRequirement], *, sources: SourceReadings
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    sources: SourceReadings,
+    picked: Mapping[str, frozenset[str]] | None = None,
 ) -> dict[str, _Input]:
     """Each pinned dataset requirement among `requirements`, its pin as
     `input_bases` reads it on every axis, by requirement id. Each pin is parsed
-    once, its block and source read off `sources`."""
+    once, its block and source read off `sources`. `picked` are the datasets the user
+    picked answering an ask, each with those offered (`ReferralAnswers.picked_ever`)."""
+    picked = picked or {}
     held: dict[str, _Origin | None] = {}
     inputs: dict[str, _Input] = {}
     for requirement in requirements:
@@ -588,18 +677,54 @@ def read_inputs(
             continue
         pin = requirement.source_spec_id
         if pin not in held:
-            block = sources.block(pin)
-            scope = part_scope(pin, block)
-            held[pin] = (
-                _Origin(block=block, scope=scope)
-                if scope is not None
-                and any(choice.axis in ALIGNED_AXES for choice in scope.choices)
-                else None
+            origin = origin_of(pin, sources)
+            held[pin] = origin and replace(
+                origin, basis_picked=_basis_picked(picked.get(pin, frozenset()), sources)
             )
         inputs[requirement.id] = _Input(
-            pin=pin, held=held[pin], reads=Reads.of(requirement, sources.get(pin))
+            pin=pin,
+            series=sources.series(pin),
+            held=held[pin],
+            reads=Reads.of(requirement, sources.get(pin)),
         )
     return inputs
+
+
+def _basis_picked(offered: frozenset[str], sources: SourceReadings) -> bool:
+    """Whether the datasets a question `offered` are counted on different measure bases,
+    so that picking one of them picks a basis. A question of the source or the party
+    offers one basis, or datasets with no choice of basis, and leaves it to alignment."""
+    bases = {
+        dict(origin.actives).get(BASIS_AXIS)
+        for spec_id in offered
+        if (origin := origin_of(spec_id, sources)) is not None
+    }
+    return len(bases - {None}) > 1
+
+
+def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
+    """`pin` as `sources` hold it (`_Origin`): its `/v2` part with its stored
+    definition, else its block's scope record; `None` where it states neither."""
+    block = sources.block(pin)
+    shown = sources.answered(pin)
+    answer = (shown.answer if shown is not None else None) or answered_part(block)
+    if answer is not None:
+        return _Origin(
+            pin=pin,
+            series=sources.series(pin),
+            block=block,
+            held=part_held(answer, block),
+            answer=answer,
+            definition=shown.definition if shown is not None else None,
+        )
+    return None
+
+
+def origin_of(pin: str, sources: SourceReadings) -> _Origin | None:
+    """`pin` as alignment reads it on every axis (`held_origin`); `None` where it states
+    no option on an aligned axis (`ALIGNED_AXES`)."""
+    origin = held_origin(pin, sources)
+    return origin if origin is not None and origin.axes.keys() & set(ALIGNED_AXES) else None
 
 
 def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBasis]:
@@ -613,127 +738,40 @@ def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBa
         held = read.held
         if held is None:
             continue
-        choice = next((c for c in held.scope.choices if c.axis == axis), None)
-        if choice is None:
+        choice = held.axes.get(axis)
+        if choice is None or choice.active is None:
             continue
         bases[requirement_id] = InputBasis(
             requirement_id=requirement_id,
             pin=read.pin,
             choice=choice,
-            stated=choice.provenance != "default"
-            and (
-                axis not in planner_axes(held.block) or _provider_read_in_words(held.scope, choice)
-            ),
+            active=choice.active.id,
+            stated=held.stated(axis),
             held=held,
             reads=read.reads,
+            switched=held.switched(axis),
         )
     return bases
 
 
-def _provider_read_in_words(scope: PartScope, choice: ScopeChoice) -> bool:
-    """Whether Search settled `choice`, a provider choice of the part `scope` records,
-    on the words it searched: an explicit choice no entry from a choice
-    (`ChoiceOrigin`) holds on its axis.
-
-    Such a row is the one the words picked ("multilateral ODA"), so it counts as
-    stated even on a pin the planner searched for (`pin_by_search`),
-    whose block marks the axis as the planner's and so carries nothing to a later
-    search (`carried_entries` in `harness.plan.search.scope_choices`). An entry from a choice is one
-    the planner posted to align the pin (`compile_on_basis`) or a
-    carried one. A basis read in the planner's words stays the planner's.
-    """
-    return (
-        choice.axis == PROVIDER_AXIS
-        and choice.provenance == "explicit"
-        and not any(
-            entry.axis == choice.axis and isinstance(entry.origin, ChoiceOrigin)
-            for entry in scope.entries
-        )
-    )
-
-
-def _own_flows(scope: PartScope, block: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
-    """The money the reporters' own flows count in the part `scope` records, `block`
-    its spec block: bilateral money where every donor is a country, multilateral
-    money where every donor is a multilateral organisation, whose outflows spend
-    the core contributions its funders paid it, and either where some are or may
-    be.
-
-    Search states it on the donor side. Each donor bound there counts what the set
-    naming it states (`ResolvedGroup.holds_multilaterals`), where it is that
-    set's total or one of its members, or where the set names neither and Search
-    does not mark the donor a multilateral; any other donor counts `multilateral`
-    where Search marks it one (`_donor_money`), as IDA bound beside a set of DAC
-    members does. The part counts every money any of its donors counts, so DAC
-    countries' total beside IDA counts both. For a donor role left open, the donors there state it
-    (`role_axis_facts`). Search marks only parties the graph types `Organization`,
-    so an unmarked country (`is_country`) is none. Anything else states nothing: an unmarked
-    organisation or total, or an open role stating nothing, may hold one, as an
-    unreadable axis counts as overlapping. Where Search's donor set is not readable
-    (`block_group`), its marker is not read, so each donor
-    counts what Search marks of it alone (`_donor_money`).
-    """
-    resolved = (block or {}).get("resolved") or {}
-    donors = bound_parties(scope, "origin")
-    if not donors:
-        fact = next(
-            (
-                fact
-                for fact in resolved.get("role_axis_facts") or ()
-                if isinstance(fact, Mapping) and fact.get("role") == "origin"
-            ),
-            {},
-        )
-        stated = fact.get("holds_multilaterals")
-        if isinstance(stated, bool):
-            return ANY_REPORTERS if stated else BILATERAL_REPORTERS
-        return ANY_REPORTERS
-    try:
-        group = block_group(block or {}, "origin")
-    except ValueError:
-        group = None
-    marker = group.holds_multilaterals if group is not None else None
-    named = {group.total, *group.members} - {None} if group is not None else set()
-    entities = {
-        entity.get("ref"): entity
-        for entity in resolved.get("entities") or ()
-        if isinstance(entity, Mapping) and entity.get("role") == "origin"
-    }
-    money: set[ProviderMoney] = set()
-    for donor in donors:
-        entity = entities.get(donor)
-        # A set naming no one speaks for every donor but one Search marks a
-        # multilateral of its own, bound beside the set.
-        covered = donor in named or (not named and (entity or {}).get("multilateral") is not True)
-        if marker is not None and covered:
-            money |= ANY_REPORTERS if marker else BILATERAL_REPORTERS
-        else:
-            money |= _donor_money(donor, entity)
-    return frozenset(money)
-
-
-def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
-    """The money the bound donor `donor`'s own flows count, `entity` its resolved
-    entity where Search states one (`_own_flows`): multilateral money where Search
-    marks it a multilateral, bilateral money where it is a country
-    (`is_country`), which Search never marks one, else either."""
-    if entity is not None and entity.get("multilateral") is True:
-        return MULTILATERAL_REPORTERS
-    if is_country(donor):
-        return BILATERAL_REPORTERS
-    return ANY_REPORTERS
+def _donor_money(donor: str) -> frozenset[ProviderMoney]:
+    """The money the bound donor `donor`'s own flows count: bilateral money where it is
+    a country (`is_country`), else either, since an organisation may be a multilateral
+    whose outflows spend the core contributions its funders paid it."""
+    return BILATERAL_REPORTERS if is_country(donor) else ANY_REPORTERS
 
 
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
     """The stated choices `pin`, a search held for an unpinned input, left out, read
-    off its digest's block, less those the user accepted this turn
-    (`accepted_drops`); `None` for a pin held with none."""
+    off its `/v2` part, else its digest's block (`stated_drop_answer`), less those the
+    user accepted this turn (`accepted_drops`); `None` for a pin held with none."""
     if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
         return None
     block = (pin.digest or {}).get("spec_block")
     return stated_drop_answer(
         pin.spec_id,
         block if isinstance(block, Mapping) else None,
+        answer=pin.answer,
         accepted=accepted_drops(state),
     )
 
@@ -929,7 +967,7 @@ def realigned_pins(
     moves: dict[str, list[tuple[str, str]]] = {}
     for (requirement_id, axis), (target, step_id) in targets.items():
         moved = moves.setdefault(requirement_id, [])
-        if by_axis[axis][requirement_id].choice.active != target:
+        if by_axis[axis][requirement_id].active != target:
             moved.append((target, step_id))
     wanted: list[Realignment] = []
     realigned: dict[str, AlignedPin] = {}
@@ -937,7 +975,7 @@ def realigned_pins(
         if not moved:
             continue
         basis = next(bases[requirement_id] for bases in by_axis.values() if requirement_id in bases)
-        option_ids = tuple(sorted(target for target, _ in moved))
+        option_ids = in_compile_order(target for target, _ in moved)
         pin = compiled.get((basis.pin, option_ids))
         if pin is None:
             # A calculation's move names the calculation, so a compile names the
@@ -1011,23 +1049,20 @@ def declared_claims(
         if option_id is None or basis is None or _switched_by_user(basis):
             continue
         offered = [
-            option.option_id
+            option.id
             for option in basis.choice.options
-            if option.availability.status != "unavailable"
-            and (basis.pin, option.option_id) not in uncompiled
+            if option.status != "unavailable" and (basis.pin, option.id) not in uncompiled
         ]
-        if option_id == basis.choice.active or option_id in offered:
+        if option_id == basis.active or option_id in offered:
             claims[requirement.id] = option_id
             continue
-        offered_option = next(
-            (option for option in basis.choice.options if option.option_id == option_id), None
-        )
+        offered_option = basis.choice.option(option_id)
         refused = uncompiled.get((basis.pin, option_id))
         if refused is not None:
             cause, code = "Search does not compile it counted that way", refused
         elif offered_option is not None:
             cause = "Search does not publish it counted that way"
-            code = offered_option.availability.code or "unavailable"
+            code = offered_option.reason or "unavailable"
         else:
             cause, code = "the dataset has no option counting it that way", "not_offered"
         causes[requirement.id] = code
@@ -1114,7 +1149,7 @@ def half_declared(
         left = sorted(members - declared - users)
         if not stating or not left:
             continue
-        own = ", ".join(f"{rid!r} {bases[rid].choice.active!r}" for rid in left)
+        own = ", ".join(f"{rid!r} {bases[rid].active!r}" for rid in left)
         raise Unservable(
             problem(
                 ProblemCode.STATED_SCOPE_UNATTRIBUTED,
@@ -1130,7 +1165,38 @@ def half_declared(
         )
 
 
-_Settled = Literal["switched", "stated", "declared", "aligned", "default"]
+def searched_declarations(
+    requirements: Sequence[EvidenceRequirement],
+    bases: Mapping[str, InputBasis],
+    *,
+    searched: Collection[str],
+) -> dict[str, str]:
+    """The provider option each input of `searched` declares, by requirement id: the one
+    option the other inputs of its share, quotient or comparison declare
+    (`_contrasted_inputs`), where its dataset can be counted that way.
+
+    The words' option is declared on a read once its dataset is known to offer it
+    (`harness.agents.planner.draft.lower_reads`), and the dataset of these inputs is known
+    only from the search admission made for them."""
+    declared = {
+        requirement.id: requirement.provider_option
+        for requirement in requirements
+        if isinstance(requirement, DatasetRequirement)
+    }
+    found: dict[str, str] = {}
+    for members in _contrasted_inputs(requirements, bases.keys()).values():
+        options = {option for rid in members if (option := declared[rid]) is not None}
+        if len(options) != 1:
+            continue
+        (option_id,) = options
+        for rid in members & set(searched):
+            option = bases[rid].choice.option(option_id)
+            if declared[rid] is None and option is not None and option.status != "unavailable":
+                found.setdefault(rid, option_id)
+    return found
+
+
+_Settled = Literal["switched", "chosen", "declared", "aligned", "search"]
 _Words = Literal["named", "not_named", "not_read"]
 
 
@@ -1141,13 +1207,13 @@ class ProviderRecord:
     requirement's provider row takes this record: the row's words (`_provider_line`)
     and the caveat the reply states (`_unpublished_caveat`).
 
-    `basis` is the requirement's provider choice before alignment, `declared` the
-    option it declares (`DatasetRequirement.scope_options`), `counted` the option it
-    is counted on once alignment has moved it. `settled` says who settled that: the
-    user's switch on the plan card, the user's own entry (`InputBasis.stated`), the
-    planner's declaration, alignment beside the calculation's other inputs, or
-    Search's default. `words` says how the user's words (`Plan.scope_words`) stand to
-    `counted`: they name it, name other options and not it, or were never read.
+    `basis` is the requirement's provider choice before alignment, `counted` the option it
+    is counted on once alignment has moved it, and `declared` the option it declares
+    (`DatasetRequirement.scope_options`) where it is counted on that. `settled` says who settled `counted`: the
+    user's switch on the plan card or earlier choice (`_Origin.chosen_earlier`), while
+    the figure is counted on it, the planner's declaration, alignment beside the
+    calculation's other inputs, or Search, by default or from the words it was sent.
+    `words` says how the user's words (`Plan.scope_words`) stand to `counted`: they name it, name other options and not it, or were never read.
     `offered` are the options the words name that no figure of the plan is counted
     on and the card can switch to (`_reachable`), and `unpublished` those the pin
     offers only as unavailable, which it cannot. `combined` says a calculation reads
@@ -1215,7 +1281,7 @@ def provider_records(
         and requirement.whole_of is None
         and requirement.id in bases
     ]
-    own = {r.id: counted.get(r.id, bases[r.id].choice.active) for r in dataset}
+    own = {r.id: counted.get(r.id, bases[r.id].active) for r in dataset}
     mentions = frozenset(words.mentions) if words is not None else frozenset()
     summing = words.summing if words is not None else None
     # Words asking for a total name contributions on the figure that is the total:
@@ -1224,9 +1290,7 @@ def provider_records(
 
     def summing_options(basis: InputBasis) -> frozenset[str]:
         return frozenset(
-            option.option_id
-            for option in basis.choice.options
-            if option.provider_scope == "contributions"
+            option.id for option in basis.choice.options if option.provider_scope == "contributions"
         )
 
     contributions = frozenset().union(*(summing_options(bases[r.id]) for r in dataset))
@@ -1245,24 +1309,28 @@ def provider_records(
     for requirement in dataset:
         basis = bases[requirement.id]
         counted_on = own[requirement.id]
-        declared = requirement.provider_option
-        if _switched_by_user(basis):
+        # An option alignment left to the other side of a calculation (`_wholes_claimed`)
+        # says nothing of this figure, and a switch says more.
+        option = requirement.provider_option
+        declared = option if option == counted_on else None
+        unmoved = counted_on == basis.active
+        if unmoved and _switched_by_user(basis):
             settled: _Settled = "switched"
-        elif basis.stated:
-            settled = "stated"
+        elif unmoved and basis.held.chosen_earlier(PROVIDER_AXIS):
+            settled = "chosen"
         elif declared is not None:
             settled = "declared"
-        elif counted_on != basis.choice.active:
+        elif not unmoved:
             settled = "aligned"
         else:
-            settled = "default"
+            settled = "search"
         wanted = (
             []
             if requirement.id in summed
             else [
                 option
                 for option in basis.choice.options
-                if option.option_id in named(basis) and not holds(option.option_id)
+                if option.id in named(basis) and not holds(option.id)
             ]
         )
         records[requirement.id] = ProviderRecord(
@@ -1278,34 +1346,24 @@ def provider_records(
                 or (requirement.id in totals and counted_on in summing_options(basis))
                 else "not_named"
             ),
-            offered=tuple(sorted(o.option_id for o in wanted if _reachable(o))),
-            unpublished=tuple(sorted(o.option_id for o in wanted if not _reachable(o))),
+            offered=tuple(sorted(o.id for o in wanted if _reachable(o))),
+            unpublished=tuple(sorted(o.id for o in wanted if not _reachable(o))),
             combined=requirement.id in combined,
         )
     return records
 
 
-def _reachable(option: Option) -> bool:
+def _reachable(option: ScopeAlternative) -> bool:
     """Whether the plan card can switch to `option`: it is served, whole or for some
     years, or blocked only by another choice the user can change (`conflicts_with`),
     as `_scope_decision` reads it."""
-    return (
-        option.availability.status != "unavailable" or option.availability.code == "conflicts_with"
-    )
+    return option.status != "unavailable" or option.reason == "conflicts_with"
 
 
 def _switched_by_user(basis: InputBasis) -> bool:
-    """Whether the user switched `basis`'s provider choice on the plan card: an
-    explicit entry from a choice (`ChoiceOrigin`) on an axis its block does not mark
-    as the planner's, as a compile alignment asks for does."""
-    return (
-        basis.choice.provenance == "explicit"
-        and basis.choice.axis not in planner_axes(basis.held.block)
-        and any(
-            entry.axis == basis.choice.axis and isinstance(entry.origin, ChoiceOrigin)
-            for entry in basis.held.scope.entries
-        )
-    )
+    """Whether the user switched `basis`'s provider choice on the plan card
+    (`_Origin.switched`)."""
+    return basis.switched
 
 
 def whole_parts(
@@ -1399,34 +1457,42 @@ def declared_wholes(
     return wholes
 
 
+def answered_pin(pin: str, shown: Mapping[str, PinSource]) -> PinSource | None:
+    """The source of `pin` among the datasets the planner was shown when it holds a `/v2`
+    part (`PinSource.answer`); `None` when not shown or shown from the resolve route."""
+    source = shown.get(pin)
+    return source if source is not None and source.answer is not None else None
+
+
 def pin_block(pin: str, shown: Mapping[str, PinSource]) -> Mapping[str, Any] | None:
     """The spec block of `pin` among the datasets the planner was shown, `None` when not shown."""
     source = shown.get(pin)
     return source.spec_block(pin) if source is not None else None
 
 
-def bound_parties(scope: PartScope, column: str) -> tuple[str, ...]:
-    """The parties the part `scope` records binds on the role column `column`: those
-    of the identity its active options compile to (`PartScope.compiled`), so a party
-    a choice's option adds there (`EntitiesBinding`), as a region option adds its
-    donors, counts as the base identity's own do."""
-    return tuple((scope.compiled.identity.get("entities") or {}).get(column) or ())
+def pin_exact_codes(pin: str, shown: Mapping[str, PinSource]) -> frozenset[str]:
+    """The publisher codes the dataset of `pin` among the datasets the planner was shown is
+    exactly: its `/v2` part's (`answer_exact_codes`) or its block's (`exact_codes`); none
+    when it was not shown."""
+    source = shown.get(pin)
+    if source is not None and source.answer is not None:
+        return frozenset(answer_exact_codes(source.answer))
+    return exact_codes(pin_block(pin, shown))
 
 
-# The causes of a `SHARE_WHOLE_UNDERIVABLE` the harness states: before Search is
-# asked for the whole, the part has no pin (`declared_wholes`), no definition of its
-# pin is held, or its named sets cannot be read; after, Search's answer holds no one
-# derived whole, or one this release does not read as the whole asked for
-# (`source_reads.compile_whole`). None is Search refusing the whole, so none
-# earns an `unsupported_ask` decline.
+def bound_parties(origin: _Origin, column: str) -> tuple[str, ...]:
+    """The parties the part `origin` holds binds on the role column `column`: those its
+    `/v2` stored definition's roles bind; none with no definition on record."""
+    return _definition_roles(origin.definition).get(column, ())
+
+
+# The causes of a `SHARE_WHOLE_UNDERIVABLE` the harness states: before dfo-apis is
+# asked for the whole, the part has no pin (`declared_wholes`); after, dfo-apis
+# answers no whole this release reads (`source_reads.compile_whole`). Neither is
+# dfo-apis refusing the whole, so neither earns an `unsupported_ask` decline.
 PART_UNPINNED = "part_unpinned"
-PART_UNREAD = "part_unread"
-GROUPS_UNREADABLE = "groups_unreadable"
 WHOLE_REFUSED = "whole_refused"
-PART_MOVED = "part_moved"
-HARNESS_WHOLE_CAUSES = frozenset(
-    {PART_UNPINNED, PART_UNREAD, GROUPS_UNREADABLE, WHOLE_REFUSED, PART_MOVED}
-)
+HARNESS_WHOLE_CAUSES = frozenset({PART_UNPINNED, WHOLE_REFUSED})
 
 
 def share_whole_underivable(
@@ -1435,34 +1501,32 @@ def share_whole_underivable(
     part_spec_id: str | None,
     reason: str,
     cause: str | None,
-    alternatives: Sequence[tuple[str, str]] = (),
+    alternatives: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, object]:
-    """Return the `SHARE_WHOLE_UNDERIVABLE` problem for a declared whole Search does not derive from its part.
+    """Return the `SHARE_WHOLE_UNDERIVABLE` problem for a declared whole dfo-apis does not derive from its part.
 
     The planner can repair it: drop `whole_of` and leave the whole unpinned,
     so `propose_plan` searches for its total (`pin_by_search`), on the scope
-    an alternative names where Search offers one, or, where Search refused the
+    an alternative names where dfo-apis offers one, or, where dfo-apis refused the
     whole, decline the share, a decline the refusal earns
     (`source_reads.with_source_reads`). `part_spec_id` is the
     part's pin, `None` where it has none, `reason` says why no whole was
-    compiled, as a clause, and `cause` names that reason as a code: Search's
+    compiled, as a clause, and `cause` names that reason as a code: dfo-apis'
     own cause for refusing the whole (`part_outside_whole`, `part_is_whole`,
-    `whole_moves_provider`, `option_not_covered` and the others its whole
-    request states), `None` where an older Search states none; or, before
-    Search is asked, `part_unpinned` (the part has no pin), `part_unread` (no
-    definition of its pin is on record) or `groups_unreadable` (it names a set
-    this release cannot read); or `whole_refused` where Search answers with no
-    one derived whole, or one whose summed side its block does not leave open
-    (`source_reads._whole_fault`); or `part_moved` where Search derived
-    the whole of another part, or on another axis. A refusal the harness states
-    (`HARNESS_WHOLE_CAUSES`) offers no decline. `alternatives` are the options
-    Search offers as the whole in place of the one refused, each `(ref, label)`, named as what Search would count;
-    the planner cannot ask for one as the whole, so it searches for a total
-    counted that way. `detail.requirement_id` names the whole for the
-    refusal's sentence (`harness.cards.plan_card.sentences`).
+    `whole_moves_flow_scope`, `option_not_covered` and the others route 5 states),
+    `None` where it states none; or, before dfo-apis is asked, `part_unpinned` (the
+    part has no pin); or `whole_refused` where dfo-apis answers no whole this release
+    reads. A refusal the harness states (`HARNESS_WHOLE_CAUSES`) offers no decline.
+    `alternatives` are the wholes dfo-apis offers in place of the one refused, each
+    `{ref, label, edit}`: the option it takes, named as what dfo-apis would count,
+    and the ready route 5 edit that mints it. None is posted: the planner cannot ask
+    for one as the whole, so it searches for a total counted that way.
+    `detail.requirement_id` names the whole for the refusal's sentence
+    (`harness.cards.plan_card.sentences`).
     """
     counted = (
-        f" Search would count the whole as {', '.join(label for _, label in alternatives)} instead."
+        " Search would count the whole as "
+        f"{', '.join(str(alternative['label']) for alternative in alternatives)} instead."
         if alternatives
         else ""
     )
@@ -1485,7 +1549,14 @@ def share_whole_underivable(
                 "whole_id": whole_id,
                 "part_spec_id": part_spec_id,
                 "cause": cause,
-                "alternatives": [{"ref": ref, "label": label} for ref, label in alternatives],
+                "alternatives": [
+                    {
+                        key: alternative[key]
+                        for key in ("ref", "label", "edit")
+                        if key in alternative
+                    }
+                    for alternative in alternatives
+                ],
             },
         },
     )
@@ -1495,6 +1566,15 @@ def pinned(requirement: EvidenceRequirement, pins: Mapping[str, str]) -> Evidenc
     """`requirement` pinned to the dataset `pins` names for it, or as it stands."""
     if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
         return requirement.model_copy(update={"source_spec_id": pins[requirement.id]})
+    return requirement
+
+
+def declaring_option(
+    requirement: EvidenceRequirement, options: Mapping[str, str]
+) -> EvidenceRequirement:
+    """`requirement` declaring the provider option `options` gives it, or as it stands."""
+    if isinstance(requirement, DatasetRequirement) and requirement.id in options:
+        return requirement.model_copy(update={"scope_options": (options[requirement.id],)})
     return requirement
 
 
@@ -1568,6 +1648,32 @@ def scope_unread_problem(reads: Sequence[ScopeRead], proposer: Proposer) -> dict
     )
 
 
+def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict[str, object]:
+    """Return the `WINDOW_UNMINTED` problem naming each copy of a `/v2` dataset over a
+    requirement's period, without the group totals a rank or an aggregate reads, or
+    with a side open that a step names members of, that dfo-apis has not stored yet.
+
+    `source_reads.with_source_reads` answers it by posting each to route 5
+    (`source_reads.mint_window`) and proposing again, so the planner sees it only where
+    no tool surface reaches dfo-apis. `detail.requirement_id` names the first
+    requirement for the refusal's sentence (`harness.cards.plan_card.sentences`).
+    """
+    named = "; ".join(f"{item.requirement_id!r} pins {item.spec_id}" for item in wanted)
+    return problem(
+        ProblemCode.WINDOW_UNMINTED,
+        f"These datasets are pinned over other years than the ones each read covers, or "
+        f"with group totals a rank or an aggregate would count, or without a side a step "
+        f"names members of, and no copy could be made here: {named}. Pin each to a dataset a "
+        "search answered over the years it reads.",
+        outcome=Outcome.REFUSED,
+        action=proposer.action(needs=("evidence_requirements",)),
+        detail={
+            "requirement_id": wanted[0].requirement_id,
+            "window": [item.detail() for item in wanted],
+        },
+    )
+
+
 def bases_unaligned(
     wanted: Sequence[Realignment], by_axis: Mapping[str, Mapping[str, InputBasis]]
 ) -> dict[str, object]:
@@ -1590,7 +1696,7 @@ def bases_unaligned(
             for option_id in item.option_ids
         ]
         wanted = " and as ".join(
-            f"{basis.label(option_id)} in place of {basis.label(basis.choice.active)}"
+            f"{basis.label(option_id)} in place of {basis.label(basis.active)}"
             for basis, option_id in bases
         )
         return f"{item.requirement_id!r}, an input of {item.step_id!r}, is wanted as {wanted}"
@@ -1623,7 +1729,8 @@ def basis_unservable_for_view(
 
     `detail.basis` names the calculation, the input, and its pin and the
     option it cannot be counted on, `None` and no option for an input with
-    no pin.
+    no pin. An input no search found a dataset for permits the decline and does not
+    require it, since a plan that finds the figures another way answers the ask.
     """
     return basis_unservable(
         spec_id=spec_id,
@@ -1631,7 +1738,7 @@ def basis_unservable_for_view(
         requirement_id=requirement_id,
         step_id=step_id,
         reason=reason,
-        record=view.record_unsupported,
+        record=view.record_unsupported if spec_id is not None else view.record_optional_decline,
         proposer=proposer,
     )
 

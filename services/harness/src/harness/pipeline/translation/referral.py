@@ -88,6 +88,7 @@ from collections.abc import Collection, Mapping, Sequence
 from enum import StrEnum
 from typing import Final
 
+from common.mcp.search_gap import Gap
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -255,8 +256,9 @@ def dropped_scope(
 
     A column `held` closes, by binding entities on it or naming a group on
     it, is dropped when `found` leaves it open, when `found` binds on it
-    fewer than every entity `held` binds there, or when `held` names its
-    members only as a group and `found` names no group of that label there.
+    fewer than every entity `held` binds there, or when `held` holds it to a
+    group read as its published total alone and `found` names no group of that
+    label there. `found` keeps such a group read either way.
     A column `held` leaves open is never dropped: a source that closes it
     narrows the population to what the requirement names. Empty when `found`
     keeps the scope on every column. `columns`, when given, are the only
@@ -270,6 +272,8 @@ def dropped_scope(
     for column in sorted(judged):
         refs = {entity.ref for entity in held.entities if entity.role == column}
         group = next((group for group in held.groups if group.role == column), None)
+        if group is not None and group.total is not None:
+            refs -= {group.total}
         if group is not None:
             scope = group.label
         elif len(refs) == 1:
@@ -402,6 +406,17 @@ class StalePin(StrictModel):
         return self
 
 
+class UnitRefused(StrictModel):
+    """Why a read cannot be served in the unit its plan needs, apart from the referral's
+    `reason`, which can be longer than the planner is shown: `cause`, in dfo-apis' words where
+    it gives any; `way_on`, what the planner can do; and `gap`, the reason a decline of the ask
+    keeps for the reader (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`)."""
+
+    cause: str = Field(min_length=1)
+    way_on: str = Field(min_length=1)
+    gap: str = Field(min_length=1)
+
+
 class Referral(StrictModel):
     """One reason the plan goes back to the planner, and what it is about."""
 
@@ -410,6 +425,8 @@ class Referral(StrictModel):
     requirement_id: Identifier | None = None
     candidates: tuple[SelectedSource, ...] = ()
     no_data_reason: str | None = None
+    # Why a `no_data` answer has no series, which the referral's words read.
+    gap: Gap | None = Field(default=None, exclude_if=lambda gap: gap is None)
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntityReading, ...] = Field(
         default=(), exclude_if=lambda groups: not groups
@@ -427,6 +444,11 @@ class Referral(StrictModel):
     # The requirements whose units a `unit_not_served` referral's requirement
     # was paired with (`harness.turn.price_gate.UnitNotServed.partners`).
     partners: tuple[Identifier, ...] = Field(default=(), exclude_if=lambda partners: not partners)
+    # The requirement of the operation whose two sides no unit reconciles, on the
+    # `requirement_unmeetable` referral of its pinned side. A join shows the two apart.
+    unreconciled: Identifier | None = Field(default=None, exclude_if=lambda found: found is None)
+    # What a `unit_not_served` referral tells the planner and, in a decline, the reader.
+    unit_refused: UnitRefused | None = Field(default=None, exclude_if=lambda found: found is None)
 
     @property
     def outcome(self) -> Outcome:
@@ -529,7 +551,11 @@ class Referral(StrictModel):
                 "a requirement_unmeetable referral carries candidates only for a stated "
                 "source the sources found do not name"
             )
-        if self.kind is not ReferralKind.NO_DATA and self.no_data_reason is not None:
+        if self.unreconciled and self.kind is not ReferralKind.REQUIREMENT_UNMEETABLE:
+            raise ValueError(f"a {self.kind.value} referral names no unreconciled operation")
+        if self.kind is not ReferralKind.NO_DATA and (
+            self.no_data_reason is not None or self.gap is not None
+        ):
             raise ValueError(f"a {self.kind.value} referral carries no reason code")
         if self.stale_pins and self.kind is not ReferralKind.PINNED_SOURCE_NOT_FOUND:
             raise ValueError(f"a {self.kind.value} referral carries no stale pins")

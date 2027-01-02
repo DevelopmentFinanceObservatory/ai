@@ -21,11 +21,13 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 # The parsed door's limits on an entry: the user's message an entry's words
-# are read from, and every id or concept an entry names.
+# are read from, and every id or concept an entry names; and the most carried
+# entries one search sends.
 MAX_USER_MESSAGE_CHARS = 4000
 MAX_ENTRY_ID_CHARS = 200
+MAX_CARRIED_ENTRIES = 16
 
-ScopeAxis = Literal["sector", "region", "measure_basis", "provider"]
+ScopeAxis = Literal["sector", "region", "measure_basis", "flow_scope"]
 
 # How a part's scope choice came to hold its active option: the user's
 # words, a choice carried from earlier in the conversation, or Search's
@@ -45,11 +47,11 @@ ScopeReasonCode = Literal[
 ]
 
 # "<axis>:<value>": `sector:120+130`, `region:members_and_residuals`,
-# `measure_basis:gross`, `provider:inclusive`. One option has one id on every part.
+# `measure_basis:gross`, `flow_scope:inclusive`. One option has one id on every part.
 OptionId = Annotated[
     str,
     Field(
-        pattern=r"^(sector|region|measure_basis|provider):[A-Za-z0-9_+]+$",
+        pattern=r"^(sector|region|measure_basis|flow_scope):[A-Za-z0-9_+]+$",
         max_length=MAX_ENTRY_ID_CHARS,
     ),
 ]

@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as SchemaError
 
 from harness.public_mcp.catalogue import CHART, Catalogue, discriminator, frame_pair
+from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.refusals import stamped
 
 RUN_STEPS = "run_steps"
@@ -74,9 +75,11 @@ class Plan:
 # `frame_ref_incomplete` is a frame the plan lacks, passed as less than the whole pair a
 # result returned or asked of a `get_data` step, and is fixed by fetching the frame first.
 # `op_unknown` is an op the server does not run.
-REQUEST_INVALID = "request_invalid"
-FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
-OP_UNKNOWN = "op_unknown"
+REQUEST_INVALID: PublicCode = "request_invalid"
+FRAME_REF_INCOMPLETE: PublicCode = "frame_ref_incomplete"
+OP_UNKNOWN: PublicCode = "op_unknown"
+# The code of the refusal that lists them.
+_STEPS_INVALID: PublicCode = "steps_invalid"
 
 # One problem of a plan. `step` is the step it is in, by its id, or as `steps[i]` when its
 # id is malformed, repeated or a plan key, and `None` for the plan's own keys. `field` is
@@ -92,7 +95,9 @@ def _step_where(step_id: object, index: int, by_place: Collection[str]) -> str:
     return step_id if named and isinstance(step_id, str) else f"steps[{index}]"
 
 
-def _problem(at: str, say: str, *, step: str | None = None, code: str = REQUEST_INVALID) -> Problem:
+def _problem(
+    at: str, say: str, *, step: str | None = None, code: PublicCode = REQUEST_INVALID
+) -> Problem:
     """One problem, `{step, field, say, code}`, its field `at`."""
     return {"step": step, "field": at, "say": say, "code": code}
 
@@ -108,7 +113,7 @@ class _Fault:
     """What is wrong with one frame argument, and its code."""
 
     say: str
-    code: str = REQUEST_INVALID
+    code: PublicCode = REQUEST_INVALID
 
 
 def validate_plan(
@@ -399,7 +404,7 @@ def steps_invalid(problems: list[Problem]) -> ToolResult:
     noun = "problem" if len(problems) == 1 else "problems"
     return refusal_result(
         RefusalEnvelope(
-            code="steps_invalid",
+            code=_STEPS_INVALID,
             retry_mode=RetryMode.CORRECT_AND_RETRY,
             message=f"The plan was not run: {len(problems)} {noun}.\n{lines}",
             fix=stamped(

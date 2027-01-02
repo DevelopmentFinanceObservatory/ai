@@ -1,0 +1,117 @@
+{
+  "diagnostics": {
+    "engine_build": "a6d8b2b706e3debb2e21c2d31f62cc3786253d07",
+    "llm_usage": {
+      "cached_tokens": 0,
+      "input_tokens": 0,
+      "jev_input_tokens": 10583,
+      "jev_output_tokens": 2267,
+      "output_tokens": 0
+    },
+    "timed_out": false,
+    "timing_ms": {
+      "by_step": {
+        "coverage": 0
+      },
+      "total": 984
+    },
+    "trace_id": "b9af63f73b6744bb97504520f89a0dcd",
+    "warnings": []
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "assumptions": [],
+      "departures": [],
+      "no_data": {
+        "ambiguous_entities": [],
+        "ambiguous_sources": [],
+        "category": "unresolved",
+        "entity_terms": [],
+        "message": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator.",
+        "options": [],
+        "reason": "variable_not_resolved",
+        "source_terms": [],
+        "unbound_qualifiers": []
+      },
+      "operations": [],
+      "rendered_sentence": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator.",
+      "restatement": {
+        "entities": [
+          {
+            "role_text": "from",
+            "text": "China"
+          },
+          {
+            "role_text": "to",
+            "text": "Kenya"
+          }
+        ],
+        "operations": [],
+        "sources": [],
+        "variable_text": "net financial flows on external debt"
+      },
+      "sentence_plan": [
+        {
+          "entity_refs": [],
+          "kind": "text",
+          "segment": "heading",
+          "states": [],
+          "text": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator."
+        }
+      ],
+      "status": "no_data",
+      "timing_ms": {
+        "by_step": {
+          "bind": 196,
+          "phase_bind": 12,
+          "phase_check_entities": 0,
+          "phase_derive_shapes": 0,
+          "phase_prune_and_rank": 0,
+          "phase_resolve_places": 0,
+          "recall": 480,
+          "shape": 293,
+          "shape_admission": 0,
+          "shape_arcs": 3,
+          "shape_groups": 3,
+          "shape_labels": 4,
+          "shape_probe": 100,
+          "shape_probe_coverage": 10
+        },
+        "total": 981
+      },
+      "variable_text": "net financial flows on external debt",
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "message": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true,
+    "raw_query": "net financial flows on external debt from China to Kenya"
+  },
+  "rendered_sentence": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator.",
+  "schema_version": 1,
+  "sentence_plan": [
+    {
+      "entity_refs": [],
+      "kind": "text",
+      "part_index": 0,
+      "segment": "heading",
+      "states": [],
+      "text": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator."
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

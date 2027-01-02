@@ -33,8 +33,7 @@ context-baseline` because a deliberate change means re-measuring as well as rais
 number. The diff of `context_baseline.json` is the review artifact, and it shows which
 bucket moved and by how much.
 
-Three gates, following `services/data-mcp/tests/search/test_digest_budget.py`'s shape,
-because a checked-in baseline on its own rots: the pairing gate (every scenario has a
+Three gates, because a checked-in baseline on its own rots: the pairing gate (every scenario has a
 row and every row has a scenario), the ceilings as named constants in this file that
 regeneration cannot move, and mechanism assertions that state a property, not a
 number. The mechanism assertions are what survives someone running `just
@@ -123,11 +122,11 @@ _ENCODING = tiktoken.get_encoding("o200k_base")
 
 # The static prefix every planner request repeats, in o200k tokens: the system
 # instruction, and each tool declaration as compact JSON, as the request carries them.
-# Measured 1,795. It is the prefix the shared explicit cache holds and Gemini's
+# Measured 1,869. It is the prefix the shared explicit cache holds and Gemini's
 # implicit cache matches, so it is billed on every call that misses both, and every
 # token of it is read before the brief. The bound is deliberate: an instruction or
 # declaration edit that crosses it is a decision to raise it, not a re-measure.
-PREFIX_TOKEN_BOUND = 1_800
+PREFIX_TOKEN_BOUND = 1_872
 
 # The `get_skill` answer in the planner's `contents`, bucketed as
 # `functionResponse:get_skill`: one full page of a skill file

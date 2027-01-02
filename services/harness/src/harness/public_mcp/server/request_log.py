@@ -160,8 +160,7 @@ class RequestLog(Middleware):
 # serve, or a stored payload awaiting migration (503), and `capability_unavailable`
 # a surface or format this deployment does not mount (501).
 # `service_unavailable` includes a call the frame row budget (`common.service.row_budget`)
-# had no room for, which marks an instance sized below its load, as data-mcp's
-# `mint_slots_full` does for apis mint slots. `run_steps` answers `steps_not_run` when
+# had no room for, which marks an instance sized below its load. `run_steps` answers `steps_not_run` when
 # the call's deadline cut a step of a plan none of whose steps refused.
 # `operation_still_processing` is a call still running, which the caller collects
 # later, so it keeps the default level. Every other refusal answers something the
@@ -193,9 +192,10 @@ def _refusal_level(code: str | None) -> EventLevel:
 
 def _record_refusal(span: RequestSpan, result: ToolResult) -> str:
     """Mark `span` with the refusal `result` carries and return its code, `error`
-    for a refusal with none. The code and the upstream service's own are read
-    from `result`'s `_meta` under `REFUSAL_META_KEY`. The status message is the
-    code, followed by `: <upstream_code>` when the refusal names one."""
+    for a refusal with none. The code and the `upstream_code`, a child's or an
+    upstream service's own, are read from `result`'s `_meta` under `REFUSAL_META_KEY`.
+    The status message is the code, followed by `: <upstream_code>` when the refusal
+    names one."""
     refusal = (result.meta or {}).get(REFUSAL_META_KEY) or {}
     raw_code = refusal.get("code")
     code = str(raw_code) if raw_code else None

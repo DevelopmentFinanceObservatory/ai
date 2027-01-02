@@ -66,6 +66,7 @@ from fastmcp.tools import Tool
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
@@ -78,13 +79,14 @@ from presentation_mcp.assembler.tool_schema import (
 )
 from presentation_mcp.settings import settings
 from presentation_mcp.tools import (
+    CONTENT_KEYED,
     accepted_arguments,
     chart_worker,
     describe_component,
     describe_frame,
     write_component,
 )
-from presentation_mcp.views import theme
+from presentation_mcp.views import assets, theme
 from presentation_mcp.views.theme import (
     THEME_CSS,
     THEME_HASH,
@@ -96,13 +98,13 @@ from presentation_mcp.views.theme import (
 logger = logging.getLogger(__name__)
 
 
-# The `ui://` resource serving Prefab's CDN renderer page, a stub that loads
-# renderer.js and renderer.css from jsDelivr at the installed prefab-ui version,
+# The `ui://` resource serving the renderer page, which loads Prefab's
+# renderer.js and renderer.css from this service's `/prefab-<version>/` route,
 # with the script that merges a result's view state into the view. Its URI
 # carries a hash of the Prefab version, the CSP, and the page, so a host that
-# caches resources by URI fetches a changed page or CSP. The CSP admits
-# jsDelivr, the font hosts, and the origin `settings().presentation_public_url`
-# names, where the view's iframe loads the theme stylesheet from.
+# caches resources by URI fetches a changed page or CSP. The CSP admits only
+# the origin `settings().presentation_public_url` names, where the view's
+# iframe loads the renderer, the theme stylesheet, and its fonts from.
 # write_component and describe_component open it, declaring it in their listing's
 # `_meta` (`app_meta`), and so does the harness's `/mcp` `chart`, which writes
 # through write_component.
@@ -120,7 +122,7 @@ def app_meta() -> dict[str, Any]:
 # earlier revisions stay readable, so the write is additive. A second call
 # with the same arguments can store a second draft, so the write is not
 # idempotent. The write goes only to DFO's own component store, so the tool
-# is closed-world, like `export_data`.
+# is closed-world, like `download_data`.
 _WRITE_ANNOTATIONS = ToolAnnotations(
     read_only_hint=False,
     destructive_hint=False,
@@ -131,13 +133,18 @@ _WRITE_ANNOTATIONS = ToolAnnotations(
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
 # the platform does not hold again. The harness keeps `frame_unavailable` and
-# replays the frame itself.
-_PUBLIC_FRAME_TOOL = PublicShape(
-    hidden=frozenset({REBUILD_LOST_FRAMES}), forced={REBUILD_LOST_FRAMES: True}
-)
-PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
-    ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
-)
+# replays the frame itself. A public create keys its write token on the body it posts
+# (`content_keyed`), so the same chart call returns the same component at revision 1. A
+# native create sends an `Idempotency-Key` in its place (`PlatformAssembler.create_component`).
+PUBLIC_SHAPES: Mapping[str, PublicShape] = {
+    "write_component": PublicShape(
+        hidden=frozenset({REBUILD_LOST_FRAMES, CONTENT_KEYED}),
+        forced={REBUILD_LOST_FRAMES: True, CONTENT_KEYED: True},
+    ),
+    "describe_frame": PublicShape(
+        hidden=frozenset({REBUILD_LOST_FRAMES}), forced={REBUILD_LOST_FRAMES: True}
+    ),
+}
 # The call a view read through `/mcp` re-reads its component with: `/mcp`'s
 # `describe`, since `/mcp` lists none of this server's tools.
 PUBLIC_REREAD = theme.PUBLIC_REREAD
@@ -272,9 +279,9 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
         raise _ReleaseNotAdmittedError(msg)
     admitted = _admitted_release(release)
     try:
-        write_schema = write_component_schema(release=release)
+        write_schema = write_component_schema(release=release, native=settings().api_readers.native)
         frame_schema = describe_frame_schema(release=release)
-        describe_schema = describe_component_schema()
+        describe_schema = describe_component_schema(native=settings().api_readers.native)
         tool_names = _register_tools(
             write_schema=write_schema, frame_schema=frame_schema, describe_schema=describe_schema
         )
@@ -428,9 +435,9 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it. The dfo-apis client
     that resolves a frame the store holds no mint record for
-    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with the same bucket, under
-    its own startup failure, and released on shutdown after the platform client closes,
-    even when building or closing that client raises; the services of one process share
+    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with
+    a bucket and without one, under its own startup failure, and released on shutdown
+    after the platform client closes, even when building or closing that client raises; the services of one process share
     it, and the last to exit closes it.
 
     That install raises `ContentVersionDeriverUnregistered` in a standalone
@@ -462,17 +469,23 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
                     _set_health("degraded", f"could not install the frame store: {exc}")
                     yield
                     return
-                try:
-                    install_record_lookup(base_url=config.dfo_apis_url)
-                except Exception as exc:
-                    logger.exception("could not install the dfo-apis record lookup at startup")
-                    if config.presentation_release_required:
-                        raise
-                    _set_health("degraded", f"could not install the record lookup: {exc}")
-                    yield
-                    return
-                # Released last, after the assembler, even when building or closing it raises.
-                releases.push_async_callback(aclose_record_lookup)
+            try:
+                principal, live = config.dfo_caller_principal, config.live_refresh_principal
+                install_record_lookup(
+                    base_url=config.dfo_apis_url,
+                    names_frames=config.frame_store_bucket is not None,
+                    caller_principal=None if principal is None else principal.get_secret_value(),
+                    live_refresh_principal=None if live is None else live.get_secret_value(),
+                )
+            except Exception as exc:
+                logger.exception("could not install the dfo-apis record lookup at startup")
+                if config.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the record lookup: {exc}")
+                yield
+                return
+            # Released last, after the assembler, even when building or closing it raises.
+            releases.push_async_callback(aclose_record_lookup)
 
             running = PlatformAssembler(
                 settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
@@ -619,12 +632,55 @@ async def theme_css(request: Request) -> Response:
     theme, and still gets the current CSS, but is revalidated every time.
     """
     current = request.path_params["version"] == THEME_HASH
-    cache = "public, max-age=31536000, immutable" if current else "no-cache"
+    cache = assets.IMMUTABLE if current else "no-cache"
     return Response(
         THEME_CSS,
         media_type="text/css",
         headers={"Cache-Control": cache, "Access-Control-Allow-Origin": "*"},
     )
+
+
+def _asset(name: str, body: bytes | None) -> Response:
+    """A vendored file `body` named `name`, or 404 when there is none.
+
+    The view's iframe has an opaque origin and loads `renderer.js` as a
+    `crossorigin` module script and the fonts in CORS mode, so every file is
+    sent with `Access-Control-Allow-Origin: *`.
+    """
+    if body is None:
+        return Response(status_code=404)
+    return Response(
+        body,
+        media_type=assets.content_type(name),
+        headers={"Cache-Control": assets.IMMUTABLE, "Access-Control-Allow-Origin": "*"},
+    )
+
+
+@mcp.custom_route("/prefab-{version}/{name}", methods=["GET"])
+async def prefab_asset(request: Request) -> Response:
+    """A file of Prefab's renderer the renderer page loads (`views.assets`), at
+    the vendored prefab-ui version only. Open without the bearer, like the theme."""
+    name = request.path_params["name"]
+    return _asset(name, assets.prefab_file(request.path_params["version"], name))
+
+
+@mcp.custom_route("/fonts/{name}", methods=["GET"])
+async def font_asset(request: Request) -> Response:
+    """A font file the theme's `@font-face` rules name (`views.assets`). Open
+    without the bearer, like the theme."""
+    name = request.path_params["name"]
+    return _asset(name, assets.font_file(name))
+
+
+def asset_routes() -> list[Route]:
+    """The routes a view's iframe loads files from: the theme stylesheet,
+    Prefab's renderer files, and the fonts. The harness mounts these alone at
+    the path `PRESENTATION_PUBLIC_URL` names."""
+    return [
+        Route("/theme-{version}.css", theme_css, methods=["GET"]),
+        Route("/prefab-{version}/{name}", prefab_asset, methods=["GET"]),
+        Route("/fonts/{name}", font_asset, methods=["GET"]),
+    ]
 
 
 def main() -> None:

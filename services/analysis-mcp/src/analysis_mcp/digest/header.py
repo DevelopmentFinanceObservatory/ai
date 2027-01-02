@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from common.mcp.echoed_text import escape_control_chars, truncate_value
-from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model, gravity
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels, widest_cell_text
 from dfo_client_contract.analysis_summary import LIST_CAP
 
@@ -113,9 +113,10 @@ _WARNING_MESSAGE_CHARS = 600
 
 def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
     """The section naming each warning dfo-apis raised for the whole answer, by its
-    message, the first `LIST_CAP` in the order stated."""
+    message, in the order stated. Of more than `LIST_CAP` the gravest show (`gravity`)."""
     lines = ["Read before using these figures:"]
-    for warning in warnings[:LIST_CAP]:
+    gravest = sorted(range(len(warnings)), key=lambda at: gravity(warnings[at].severity))
+    for warning in (warnings[at] for at in sorted(gravest[:LIST_CAP])):
         message = escape_control_chars(warning.message)
         if len(message) > _WARNING_MESSAGE_CHARS and warning.code != ONE_YEAR_MEMBERS:
             message = message[:_WARNING_MESSAGE_CHARS] + _TRUNCATED
@@ -191,7 +192,7 @@ def render_summary_digest(
 
 
 # The sentence a digest states in place of a result too large to show.
-DETAIL_OMITTED_LINE = "Too large to show here, so chart draws it and export_data downloads it"
+DETAIL_OMITTED_LINE = "Too large to show here, so chart draws it"
 
 
 def render_header_digest(summary: VerbSummary) -> str:

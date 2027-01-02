@@ -1,0 +1,51 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "place",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/GTM"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_df6767482634908a7644cdbf144f577a",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_df6767482634908a7644cdbf144f577a/versions"
+      }
+    },
+    "location": "/v2/datasets/spec_df6767482634908a7644cdbf144f577a",
+    "status": 201
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_d47be386fd4c380776aac3a377f4f332\",\"set\":{\"window\":{\"from\":1960,\"kind\":\"range\",\"to\":2024}}}}"
+}

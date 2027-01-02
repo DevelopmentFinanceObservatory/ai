@@ -40,9 +40,17 @@ class CompileIssueCode(StrEnum):
     SOURCE_NOT_DISCOVERED_FOR_REQUIREMENT = "source_not_discovered_for_requirement"
     SOURCE_PIN_VIOLATED = "source_pin_violated"
     SOURCE_UNUSABLE = "source_unusable"
+    # A breakdown by sector of a source that names one code the graph holds nothing
+    # below (`harness.plan.search.breakdowns.leaf_code`), which the planner reads whole.
+    SECTOR_UNDIVIDED = "sector_undivided"
+    # A breakdown by sector of a source that names one code with others below it, and shows
+    # that all its amounts sit under one (`harness.plan.search.breakdowns.unsplit_code`),
+    # which the planner reads whole.
+    SECTOR_UNSPLIT = "sector_unsplit"
     # A dataset requirement asks for a set's members and its source binds the
     # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
-    # which the planner repairs by naming the members or stating `across`.
+    # which the planner repairs by naming the members or stating `across`. Or a step needs
+    # the members of a side the sum it reads adds together (`Build._drops`).
     MEMBERS_NOT_READ = "members_not_read"
     # An ask breaks down by `country` and its answer lists only the parties giving
     # the flow (`Build._check_country_breakdowns`).
@@ -57,12 +65,14 @@ class CompileIssueCode(StrEnum):
     ROLLING_ANCHOR_BEHIND = "rolling_anchor_behind"
     ENTITY_REQUIRED = "entity_required"
     UNKNOWN_ENTITY = "unknown_entity"
+    # A name a sum leaves out or a filter keeps of a side read member by member is no one
+    # member of that side the graph holds (`Build._member_nodes`).
+    MEMBER_UNKNOWN = "member_unknown"
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     ENTITY_UNRESOLVED = "entity_unresolved"
     ENTITY_NOT_ON_FRAME = "entity_not_on_frame"
     DEGENERATE_SIDES = "degenerate_sides"
     SUM_SIDES_OVERLAP = "sum_sides_overlap"
-    SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
     FAMILY_UNSUMMABLE = "family_unsummable"
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"
@@ -74,7 +84,6 @@ class CompileIssueCode(StrEnum):
     WHOLE_SUM_UNMATCHED = "whole_sum_unmatched"
     FRAME_UNITS_DIFFER = "frame_units_differ"
     FRAME_UNIT_UNBOUND = "frame_unit_unbound"
-    FRAME_UNIT_FORMS_DIFFER = "frame_unit_forms_differ"
     FRAME_PRICE_BASES_DIFFER = "frame_price_bases_differ"
     FRAME_UNITS_IRRECONCILABLE = "frame_units_irreconcilable"
     PERIODS_DISJOINT = "periods_disjoint"

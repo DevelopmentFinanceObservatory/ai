@@ -10,14 +10,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
+from harness.plan.search.scope_choices import option_axis
 
 from ..cards.turn_records import (
     switchable_scope,
 )
+from .route5_wholes import WHOLE_ANSWER_META_KEY, block_open_axes, compiled_answer, described_answer
 
 _FRANCE_KENYA = json.loads(
     (
@@ -30,10 +31,37 @@ _FRANCE_KENYA = json.loads(
     ).read_text()
 )["parts"][0]["spec"]
 
+
+def searched_answer(
+    part: Mapping[str, Any], definitions: dict[str, dict[str, Any]]
+) -> ToolCallResult:
+    """data-mcp's `search` answer whose one part is `part`, a resolve-route part
+    (`{status, spec}`): for a `definite` one, the route 4 part describing its spec block
+    with its stored definition in `definitions` (`compiled_answer`); for a `candidates`
+    one, the part offering `HEALTH` and `TOTAL` with neither chosen."""
+    if part.get("status") == "definite":
+        return compiled_answer(part["spec"], definitions)
+    assert part["status"] == "candidates", part
+    answered = {
+        "index": 0,
+        "status": "candidates",
+        "question": "US total ODA",
+        "names": [],
+        "alternatives": [],
+        "candidates": [
+            {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}}
+            for dataset in (HEALTH, TOTAL)
+        ],
+        "candidates_total": 2,
+    }
+    return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: described_answer(answered)})
+
+
 HEALTH = f"spec_{'1' * 32}"
 TOTAL = f"spec_{'2' * 32}"
 TOTAL_GROSS = f"spec_{'3' * 32}"
 TOTAL_NET = f"spec_{'4' * 32}"
+HEALTH_GROSS = f"spec_{'a' * 32}"
 
 # The spec_id Search answers the US donor total under, by the basis posted.
 _COMPILED = {"measure_basis:gross": TOTAL_GROSS, "measure_basis:net": TOTAL_NET}
@@ -56,6 +84,8 @@ def basis_block(
     base = f"{spec_id}_base"
     scope["id"] = scope["base"]["spec_id"] = base
     scope["compiled"]["spec_id"] = spec_id
+    for record in ("base", "compiled"):
+        scope[record]["identity"]["shape"]["population_type"] = "FinancialFlow"
     if not narrow:
         identity = scope["base"]["identity"]
         identity["slots"] = [s for s in identity["slots"] if s["property"] != "crsPurpose"]
@@ -90,16 +120,23 @@ def basis_block(
     return {
         **_FRANCE_KENYA,
         "spec_id": spec_id,
+        "definition": {
+            **_FRANCE_KENYA["definition"],
+            "identity": scope["compiled"]["identity"],
+        },
         "resolved": {**_FRANCE_KENYA["resolved"], "scope_choices": scope},
     }
 
 
 class BasisCompiles:
     """A tool surface whose `resolve_definition` compiles the US donor total on the
-    basis its explicit entry posts, gross disbursements as `TOTAL_GROSS` and net
-    as `TOTAL_NET`, over the base identity and entries posted, and whose `search`
-    answers `searched`, by default the US donor total as `TOTAL`, counted as
-    grant equivalents by default, or refuses with `search_refusal` when given,
+    measure basis option posted (route 5's `{base, options}`), gross disbursements as
+    `TOTAL_GROSS` and net as `TOTAL_NET`, or US health aid (`HEALTH`) as `HEALTH_GROSS`,
+    answering the route 4 part describing it
+    with its stored definition in `definitions` (`compiled_answer`), and whose
+    `search` answers `searched` (`searched_answer`), by default the US donor total as
+    `TOTAL`, counted as grant equivalents by default, or refuses with `search_refusal`
+    when given,
     recording each call's tool and arguments in `calls`."""
 
     def __init__(
@@ -110,6 +147,7 @@ class BasisCompiles:
     ) -> None:
         self.calls: list[Mapping[str, Any]] = []
         self.tools: list[str] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
         self.searched = searched or {
             "status": "definite",
             "spec": basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
@@ -128,23 +166,15 @@ class BasisCompiles:
         if op == "search" and self.search_refusal is not None:
             return ToolCallResult(is_error=True, structured_content=dict(self.search_refusal))
         if op == "search":
-            return ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [dict(self.searched)]}}
-            )
+            return searched_answer(self.searched, self.definitions)
         assert op == "resolve_definition", op
-        (basis,) = [
-            e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "measure_basis"
-        ]
-        block = basis_block(_COMPILED[basis], narrow=False, active=basis)
-        scope = block["resolved"]["scope_choices"]
-        scope["id"] = scope["base"]["spec_id"] = arguments["spec_id"]
-        scope["base"]["identity"] = arguments["identity"]
-        scope["entries"] = arguments["scope_entries"]
-        for choice in scope["choices"]:
-            choice["id"] = f"{arguments['spec_id']}:{choice['axis']}"
+        (basis,) = [o for o in arguments["scope_options"] if option_axis(o) == "measure_basis"]
+        narrow = arguments["spec_id"] == HEALTH
+        compiled = HEALTH_GROSS if narrow else _COMPILED[basis]
+        block = basis_block(compiled, narrow=narrow, active=basis)
+        for choice in block["resolved"]["scope_choices"]["choices"]:
             choice["provenance"] = "explicit"
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return compiled_answer(block, self.definitions, options=arguments["scope_options"])
 
 
 # The spec_id Search answers the US donor total under counting bilateral flows
@@ -152,14 +182,14 @@ class BasisCompiles:
 TOTAL_BILATERAL = f"spec_{'5' * 32}"
 
 _PROVIDER_LABELS = {
-    "provider:bilateral": "bilateral aid only",
-    "provider:inclusive": "bilateral plus imputed multilateral aid",
+    "flow_scope:bilateral": "bilateral aid only",
+    "flow_scope:inclusive": "bilateral plus imputed multilateral aid",
 }
 # The labels of the scopes a published DAC1 total holds, offered beside
 # `_PROVIDER_LABELS` on a block holding one active.
 _PUBLISHED_PROVIDER_LABELS = {
-    "provider:contributions": "bilateral plus core contributions to multilaterals",
-    "provider:multilateral": "core contributions to multilaterals",
+    "flow_scope:contributions": "bilateral plus core contributions to multilaterals",
+    "flow_scope:multilateral": "core contributions to multilaterals",
 }
 
 
@@ -184,8 +214,8 @@ def provider_block(
     scope = block["resolved"]["scope_choices"]
     scope["choices"].append(
         {
-            "id": f"{scope['id']}:provider",
-            "axis": "provider",
+            "id": f"{scope['id']}:flow_scope",
+            "axis": "flow_scope",
             "rule": "provider_scope",
             "provenance": provenance,
             "active": active,
@@ -196,7 +226,7 @@ def provider_block(
                     "binding": {"kind": "provider", "scope": option_id.split(":")[1]},
                     "availability": (
                         {"status": "unavailable", "code": "provider_not_offered", "detail": {}}
-                        if option_id == "provider:bilateral" and bilateral == "unavailable"
+                        if option_id == "flow_scope:bilateral" and bilateral == "unavailable"
                         else {"status": "available", "detail": {}}
                     ),
                 }
@@ -208,7 +238,7 @@ def provider_block(
         scope["entries"] = [
             *scope["entries"],
             {
-                "axis": "provider",
+                "axis": "flow_scope",
                 "option_id": active,
                 "provenance": "explicit",
                 "origin": {"kind": "text", "text": "aid", "start": 0, "end": 3},
@@ -225,12 +255,15 @@ TOTAL_GROSS_BILATERAL = f"spec_{'6' * 32}"
 
 class ProviderCompiles:
     """A tool surface whose `resolve_definition` compiles the US donor total on the
-    provider scope its explicit entry posts, bilateral flows alone as
-    `TOTAL_BILATERAL`, or as `TOTAL_GROSS_BILATERAL` when the resubmit also
-    posts gross disbursements, recording each call's arguments in `calls`."""
+    provider option posted (route 5's `{base, options}`), bilateral flows alone as
+    `TOTAL_BILATERAL`, or as `TOTAL_GROSS_BILATERAL` when the edit also posts gross
+    disbursements, answering the route 4 part describing it with its stored
+    definition in `definitions` (`compiled_answer`), and recording each call's
+    arguments in `calls`."""
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -241,25 +274,18 @@ class ProviderCompiles:
         del on_progress
         assert op == "resolve_definition", op
         self.calls.append(arguments)
-        (provider,) = [
-            e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"
-        ]
-        assert provider == "provider:bilateral", provider
-        basis = [e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "measure_basis"]
+        options = arguments["scope_options"]
+        (provider,) = [o for o in options if option_axis(o) == "flow_scope"]
+        assert provider == "flow_scope:bilateral", provider
+        basis = [o for o in options if option_axis(o) == "measure_basis"]
         assert basis in ([], ["measure_basis:gross"]), basis
         spec_id = TOTAL_GROSS_BILATERAL if basis else TOTAL_BILATERAL
         block = provider_block(spec_id, narrow=False, active=provider)
-        scope = block["resolved"]["scope_choices"]
-        scope["id"] = scope["base"]["spec_id"] = arguments["spec_id"]
-        scope["base"]["identity"] = arguments["identity"]
-        scope["entries"] = arguments["scope_entries"]
-        posted = {e["axis"] for e in arguments["scope_entries"]}
-        for choice in scope["choices"]:
-            choice["id"] = f"{arguments['spec_id']}:{choice['axis']}"
+        posted = {option_axis(o) for o in options}
+        for choice in block["resolved"]["scope_choices"]["choices"]:
             if choice["axis"] in posted:
                 choice["provenance"] = "explicit"
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return compiled_answer(block, self.definitions, options=arguments["scope_options"])
 
 
 # Search's answers for the United States in 2023 as dev Search gave them: the CRS
@@ -288,14 +314,14 @@ def dac1_with_contributions() -> dict[str, Any]:
     available = {"status": "available", "detail": {}}
     scope["choices"].append(
         {
-            "id": f"{scope['id']}:provider",
-            "axis": "provider",
+            "id": f"{scope['id']}:flow_scope",
+            "axis": "flow_scope",
             "rule": "contribution_total",
             "provenance": "default",
-            "active": "provider:contributions",
+            "active": "flow_scope:contributions",
             "options": [
                 {
-                    "option_id": "provider:bilateral",
+                    "option_id": "flow_scope:bilateral",
                     "label": "bilateral flows only",
                     "binding": {
                         "kind": "slot",
@@ -306,7 +332,7 @@ def dac1_with_contributions() -> dict[str, Any]:
                     "availability": available,
                 },
                 {
-                    "option_id": "provider:inclusive",
+                    "option_id": "flow_scope:inclusive",
                     "label": "bilateral plus imputed multilateral",
                     "binding": {"kind": "provider", "scope": "inclusive"},
                     "availability": {
@@ -316,7 +342,7 @@ def dac1_with_contributions() -> dict[str, Any]:
                     },
                 },
                 {
-                    "option_id": "provider:contributions",
+                    "option_id": "flow_scope:contributions",
                     "label": "bilateral plus core contributions to multilaterals",
                     "binding": {"kind": "provider", "scope": "contributions"},
                     "availability": available,
@@ -334,10 +360,10 @@ def dac1_multilateral() -> dict[str, Any]:
     block = dac1_with_contributions()
     choice = block["resolved"]["scope_choices"]["choices"][-1]
     choice["rule"] = "multilateral_total"
-    choice["active"] = "provider:multilateral"
+    choice["active"] = "flow_scope:multilateral"
     choice["options"].append(
         {
-            "option_id": "provider:multilateral",
+            "option_id": "flow_scope:multilateral",
             "label": "core contributions to multilaterals",
             "binding": {
                 "kind": "slot",
@@ -381,10 +407,13 @@ class WholeCompiles:
     refused `requested_option_unavailable`. A whole over every donor or recipient
     answers `US_2023`'s whole of the part on the provider option posted (`_WHOLE_OF`).
     With `refusal`, every whole request is
-    refused so. A compile on a provider option, with no `whole`, answers the health
-    part on that option.
+    refused so. A compile on a provider option (route 5's `{base, options}`) answers
+    the route 4 part describing the health part on that option, with its stored
+    definition in `definitions` (`compiled_answer`).
+    A whole is answered under `WHOLE_ANSWER_META_KEY`, which `Route5Wholes` reads.
     Each call's arguments are recorded in `calls`. With `searched`, its `search`
-    answers that part of `US_2023`, and is recorded in `calls` as well."""
+    answers that part of `US_2023` (`searched_answer`), and is recorded in `calls` as
+    well."""
 
     def __init__(
         self,
@@ -393,6 +422,7 @@ class WholeCompiles:
         searched: str | None = None,
     ) -> None:
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
         self.refusal = refusal
         self.searched = searched
 
@@ -405,49 +435,45 @@ class WholeCompiles:
         del on_progress
         self.calls.append(arguments)
         if self.searched is not None and op == "search":
-            part = US_2023[self.searched]
-            return ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}}
-            )
+            return searched_answer(US_2023[self.searched], self.definitions)
         assert op == "resolve_definition", op
         if "whole" not in arguments:
             # A compile of the health part on a provider option, as alignment posts it.
-            (provider,) = [
-                e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"
-            ]
-            name = {"provider:bilateral": "health", "provider:inclusive": "health_inclusive"}
-            part = US_2023[name[provider]]
-            return ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}}
+            (provider,) = [o for o in arguments["scope_options"] if option_axis(o) == "flow_scope"]
+            name = {"flow_scope:bilateral": "health", "flow_scope:inclusive": "health_inclusive"}
+            return compiled_answer(
+                us_2023_block(name[provider]),
+                self.definitions,
+                options=arguments["scope_options"],
             )
         axis = arguments["whole"]["axis"]
         if self.refusal is not None:
             return ToolCallResult(is_error=True, structured_content=dict(self.refusal))
-        # The health part takes bilateral flows by default, and posts an entry only
-        # where another option settled it.
+        # The provider option the posted dataset counts on; the health part takes
+        # bilateral flows by default.
         provider = next(
-            (e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"),
-            "provider:bilateral",
+            (o for o in arguments["options"] if option_axis(o) == "flow_scope"),
+            "flow_scope:bilateral",
         )
-        if axis != "provider":
+        if axis != "flow_scope":
             # A donor or recipient whole: the part on the option posted, and its whole.
-            name = {"provider:bilateral": "health", "provider:inclusive": "health_inclusive"}
+            name = {"flow_scope:bilateral": "health", "flow_scope:inclusive": "health_inclusive"}
             whole = derived_answer(
                 us_2023_block(name[provider]),
                 us_2023_block(_WHOLE_OF[name[provider]]),
                 axis=axis,
             )
-        elif provider != "provider:bilateral":
+        elif provider != "flow_scope:bilateral":
             return ToolCallResult(is_error=True, structured_content=dict(PART_IS_WHOLE))
         else:
             whole = derived_answer(
                 us_2023_block("health"), us_2023_block("health_inclusive"), axis=axis
             )
-            # Search compiles the part from what is posted, on its default bilateral
-            # flows, the posted base's own compile.
+            # Search derives the whole from the posted dataset, on its default bilateral
+            # flows.
             whole["resolved"]["scope_choices"]["derived"]["part"]["spec_id"] = arguments["spec_id"]
         part = {"status": "definite", "spec": whole}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [part]}})
 
 
 # A whole request Search refuses because the part already is its whole, as data-mcp
@@ -465,7 +491,7 @@ def derived_answer(
     part: Mapping[str, Any],
     whole: Mapping[str, Any],
     *,
-    axis: str = "provider",
+    axis: str = "flow_scope",
     kind: str | None = None,
 ) -> dict[str, Any]:
     """A copy of `whole`, the spec block of the whole of the spec block `part` on
@@ -476,10 +502,10 @@ def derived_answer(
     option on the provider axis, and on a donor or recipient axis a sum over its
     members where `whole` leaves that side open, else a published total."""
     if kind is None:
-        opened = open_side_column(open_entity_axes_of(whole["resolved"]), axis)
+        opened = open_side_column(block_open_axes(whole["resolved"]), axis)
         kind = (
             "option"
-            if axis == "provider"
+            if axis == "flow_scope"
             else "sum_of_members"
             if opened is not None
             else "published_total"
@@ -487,11 +513,11 @@ def derived_answer(
 
     def side(block: Mapping[str, Any], option: str) -> dict[str, Any]:
         scope = (block["resolved"].get("scope_choices") or {}).get("choices") or ()
-        provider = next((c["active"] for c in scope if c["axis"] == "provider"), None)
+        provider = next((c["active"] for c in scope if c["axis"] == "flow_scope"), None)
         entities = block["definition"]["identity"].get("entities") or {}
         return {
             "spec_id": block["spec_id"],
-            "option_id": provider if axis == "provider" else f"{axis}:{option}",
+            "option_id": provider if axis == "flow_scope" else f"{axis}:{option}",
             **({"provider": provider} if provider is not None else {}),
             "populations": {role: list(refs) for role, refs in entities.items()},
         }

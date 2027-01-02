@@ -4,8 +4,7 @@ Each tool's handles come from `_meta`: `get_data`'s frame pair
 (`FRAME_REF_META_KEY`), each `run_steps` step's handle (`STEPS_META_KEY`) and a chart's
 `{component_id, revision}` (`COMPONENT_META_KEY`). A base reply with no such key prints the frame line (`common.mcp.frame_line`), which is
 read instead. The public `search` loses its envelope
-at the parent, so its `spec_` ids come from the digest text, and a chart's write token,
-which no `_meta` key carries to a client, from the first line of its answer.
+at the parent, so its `spec_` ids come from the digest text.
 """
 
 from __future__ import annotations
@@ -22,13 +21,9 @@ from evals.model_view.record import Call, IdCheck
 from evals.model_view.views import HOST_RULES, content_text, model_view
 
 _SPEC_ID = re.compile(SPEC_ID_PATTERN.removeprefix("^").removesuffix("$"))
-# A chart's answer names its write token on its first line, as `write_token=cmw_...`.
-_WRITE_TOKEN = re.compile(r"\bwrite_token=(?P<token>cmw_[A-Za-z0-9_-]{1,64})")
 
 # The handles a model must copy into a later call, checked against the text it reads.
-COPIED = frozenset(
-    {"spec_id", "spec_ids", "content_version", "frames", "component_id", "write_token"}
-)
+COPIED = frozenset({"spec_id", "spec_ids", "content_version", "frames", "component_id"})
 
 type Handles = dict[str, tuple[Any, str]]
 
@@ -114,7 +109,6 @@ def _run_steps(call: Call) -> Handles:
     components = [handle for _, handle in handles_ if "component_id" in handle]
     if components:
         found["component_id"] = (components[-1]["component_id"], "meta")
-    found.update(_write_token(call))
     return found
 
 
@@ -123,13 +117,7 @@ def _component(call: Call) -> Handles:
     component = (call.meta or {}).get(COMPONENT_META_KEY)
     if isinstance(component, Mapping) and isinstance(component.get("component_id"), str):
         found["component_id"] = (component["component_id"], "meta")
-    found.update(_write_token(call))
     return found
-
-
-def _write_token(call: Call) -> Handles:
-    match = _WRITE_TOKEN.search(content_text(call))
-    return {"write_token": (match["token"], "text")} if match else {}
 
 
 _READERS: dict[str, Callable[[Call], Handles]] = {

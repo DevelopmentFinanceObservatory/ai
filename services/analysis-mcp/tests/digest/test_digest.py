@@ -3600,6 +3600,23 @@ def test_an_answer_warning_follows_a_rankings_whole_list(vector: str) -> None:
     assert not any("The data holds the " in line for line in after)
 
 
+def test_the_gravest_answer_warnings_show_where_not_all_fit() -> None:
+    warnings = [
+        AnalysisWarning(code=f"code_{i}", severity="warn", message=f"Warning {i}.")
+        for i in range(LIST_CAP)
+    ]
+    grave = AnalysisWarning(code="unit_not_as_stated", severity="degraded", message="Odd unit.")
+    summary = VerbSummary.parse(VECTOR_CASES[0].bounded).model_copy(
+        update={"answer_warnings": (*warnings, grave)}
+    )
+
+    lines = render_summary_digest(summary).splitlines()
+
+    at = lines.index("Read before using these figures:")
+    said = [f"  - {warning.message}" for warning in (*warnings[:-1], grave)]
+    assert lines[at + 1 : at + 2 + LIST_CAP] == [*said, "  ... and 1 warning more."]
+
+
 @pytest.mark.parametrize(
     ("rank_by", "lists", "head"),
     [

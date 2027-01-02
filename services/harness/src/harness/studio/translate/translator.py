@@ -74,7 +74,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
-from harness.cards.charts.cuts import CardRecord
+from harness.cards.charts.cuts import NO_RECORD, CardRecord
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.units.card import (
@@ -141,7 +141,7 @@ from harness.studio.translate.retries import (
     retry_key,
 )
 from harness.tools.call import HANDED_OFF
-from harness.tools.charts import card_records, cut_cards, left_out_cards
+from harness.tools.charts import card_records, left_out_cards
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
@@ -149,6 +149,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
@@ -348,17 +349,14 @@ class Translator:
         self._recorder = recorder
         self._surface_recorder = surface_recorder
         # Whether a card offers a change of the places its roles bind, which
-        # Search's places door serves (`harness.cards.units.place_options`).
+        # the places read (route 7) serves (`harness.cards.units.place_options`).
         self._places = places
-        # The cards `make_charts` cut to their largest members, by id, as
-        # the latest answered tools' state names them (`cut_cards`).
-        self._cut: frozenset[str] = frozenset()
+        # The record of each card `make_charts` drew cut or in an order its call stated, by
+        # id, as the latest answered tools' state holds them (`card_records`).
+        self._records: Mapping[str, CardRecord] = {}
         # Who the values of each card `make_charts` drew leave out, by id
         # (`left_out_cards`).
         self._left_out: dict[str, str] = {}
-        # The records of the cards it drew cut or in an order its call stated, by id, as the
-        # same state holds them (`card_records`).
-        self._card_records: Mapping[str, CardRecord] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -466,9 +464,8 @@ class Translator:
                 ]
             case ToolsAnswered(answers=answers, state=state):
                 keep_turn_records(self._conversation, state)
-                self._cut = cut_cards(state)
+                self._records = card_records(state)
                 self._left_out = left_out_cards(state)
-                self._card_records = card_records(state)
                 return await self._agent_answers(self._answered(answers), records)
             case NodeDone(node="orchestrate", label="answered", output=dict() as carried):
                 # A `full` turn's conversation as its run closed on the reply
@@ -866,7 +863,11 @@ class Translator:
         at the execute node's output: the run recorded no ending for the step,
         as when the ledger could not record the run mid-step. The detail is
         the sentence for the code the output's `run` states, read as
-        `do_not_retry`, and the generic one when it states none."""
+        `do_not_retry`, and the generic one when it states none. With no line
+        running it words nothing, since a code-less sentence logs as a gap in
+        the sentence tables."""
+        if not self._running_plan_steps:
+            return []
         run = output.get("run")
         code = run.get("code") if isinstance(run, Mapping) else None
         return self._close_running_steps(
@@ -1085,6 +1086,8 @@ class Translator:
                         card_lineage=record.card_lineage,
                         unit_card=card,
                         plan=plan,
+                        part=record.part,
+                        plan_step=record.plan_step,
                     )
                 )
         if releases:
@@ -1121,6 +1124,10 @@ class Translator:
             )
         return {key: None if read in late else read.result() for key, read in reads.items()}
 
+    def _record_of(self, component: Mapping[str, Any]) -> CardRecord:
+        """What `make_charts` recorded of how it drew `component`, empty for nothing."""
+        return self._records.get(str(component.get("component_id")), NO_RECORD)
+
     def _changeable_card(
         self,
         component: dict[str, Any],
@@ -1139,7 +1146,7 @@ class Translator:
         (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
-        blocks = ConversationBlocks(c.turn.specs, c.turns)
+        blocks = ConversationBlocks(c.turn.specs, c.turns, definitions=c.held_definition)
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
@@ -1149,15 +1156,17 @@ class Translator:
             card,
             block,
             intent=intent,
-            cut=str(component.get("component_id")) in self._cut,
+            cut=self._record_of(component).title is not None,
             component=component,
         )
-        created.unit_change = card_unit_change(card, block)
+        currencies = c.held_currencies()
+        created.unit_change = card_unit_change(card, block, currencies=currencies)
         fact_summary = component.get("fact_summary")
         created.card_changes = card_changes(
             card, block, fact_summary=fact_summary, places=self._places
         )
-        return card if kept_card(card, block, fact_summary=fact_summary) else None
+        kept = kept_card(card, block, fact_summary=fact_summary, currencies=currencies)
+        return card if kept else None
 
     async def _component_frames(
         self,
@@ -1170,6 +1179,8 @@ class Translator:
         card_lineage: CardLineage | None = None,
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
+        part: str | None = None,
+        plan_step: PlanStepRef | None = None,
     ) -> list[Any]:
         """Frames for `component`, which passed the `component.created` wire
         contract (`created` is the frame `_record_frames` built from it).
@@ -1186,7 +1197,8 @@ class Translator:
         itself, also only `component.created`, and writes the card's entry
         with no block. The card's `write_token` is kept with it, in its
         write, and its `card_lineage` commits in that write, as does its
-        `unit_card` and `plan` with its entry. A card that does not land keeps its token
+        `unit_card` and `plan` with its entry, and its turn line names the datasets
+        it draws, by `part` or its lineage (`harness.turn.conversation.digest.card_reads`). A card that does not land keeps its token
         in the conversation for the closing write, and stores no lineage."""
         created.seq = self._conversation.next_seq()
         if not land:
@@ -1200,6 +1212,8 @@ class Translator:
             card_lineage=card_lineage,
             unit_card=unit_card,
             plan=plan,
+            part=part,
+            plan_step=plan_step,
         )
         if landed != "created":
             return [created]
@@ -1215,6 +1229,8 @@ class Translator:
         card_lineage: CardLineage | None = None,
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
+        part: str | None = None,
+        plan_step: PlanStepRef | None = None,
     ) -> Literal["created", "held"]:
         """`harness.turn.conversation.state.land_component` on the current
         conversation, inside the store's card write
@@ -1239,7 +1255,9 @@ class Translator:
                 unit_card=unit_card.as_json() if unit_card is not None else None,
                 lineage=card_lineage,
                 plan=plan,
-                record=self._card_records.get(str(component["component_id"])),
+                part=part,
+                plan_step=plan_step,
+                record=self._record_of(component),
             )
 
         return await self._recorder.store.change_canvas(
@@ -1388,8 +1406,8 @@ class Translator:
         frames: list[ActivityStep] = []
         if event.text == ORCHESTRATOR_PLAN_FAILED_STATUS:
             frames.extend(self._close_status())
-            code = event.failure.get("code") if isinstance(event.failure, Mapping) else None
-            detail = failure_detail({"code": code})
+            failure = event.failure if isinstance(event.failure, Mapping) else {}
+            detail = failure_detail({key: failure.get(key) for key in ("code", "fix")})
             frames.append(
                 self._failed_step(
                     _PLAN_MADE, self._step(None, _PLAN_FAILED, StepStatus.FAILED, detail=detail)

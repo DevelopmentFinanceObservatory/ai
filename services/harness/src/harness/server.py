@@ -10,11 +10,10 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-import asyncpg
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
-from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.caller import STUDIO_SURFACE
 from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
@@ -24,13 +23,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastmcp.utilities.lifespan import combine_lifespans
 from google import genai
+from presentation_mcp.server import asset_routes
 from presentation_mcp.server import mcp as presentation_mcp
-from presentation_mcp.server import theme_css
 from pydantic_ai.models.google import GoogleModel
-from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.applications import Starlette
-from starlette.routing import Route
 
 from harness import __version__
 from harness.agents.host.answers import content_on_spans
@@ -46,8 +43,10 @@ from harness.agents.models.surface import (
 from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
+from harness.cards.rolling.cards import RollingCards
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
-from harness.db.engine import DatabaseHandle, build_database
+from harness.db.engine import DatabaseHandle, build_database, database_url
+from harness.db.errors import own_refusal
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
 from harness.pipeline.early_mint import EarlyMints
@@ -64,7 +63,6 @@ from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
-from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
@@ -89,6 +87,8 @@ from harness.wiring import (
     build_place_options_reader,
     build_planner,
     build_stated_scope_reader,
+    build_withdrawals_reader,
+    check_api_readers,
     handing_back_planner_failures,
 )
 
@@ -98,12 +98,13 @@ SERVICE_NAME = "harness"
 
 
 def _stylesheet_app() -> Starlette:
-    """presentation-mcp's theme stylesheet route alone
-    (`presentation_mcp.server.theme_css`), mounted at
-    `PRESENTATION_MCP_MOUNT_PATH`, where `PRESENTATION_PUBLIC_URL` names it. A
-    view's iframe loads it from the host's browser, which cannot send a bearer,
-    so the route is open. Every other path under the mount answers 404."""
-    return Starlette(routes=[Route("/theme-{version}.css", theme_css, methods=["GET"])])
+    """presentation-mcp's view file routes alone
+    (`presentation_mcp.server.asset_routes`: the theme stylesheet, Prefab's
+    renderer files, and the fonts), mounted at `PRESENTATION_MCP_MOUNT_PATH`,
+    where `PRESENTATION_PUBLIC_URL` names it. A view's iframe loads them from
+    the host's browser, which cannot send a bearer, so the routes are open.
+    Every other path under the mount answers 404."""
+    return Starlette(routes=asset_routes())
 
 
 # Total wall-clock budget `_lifespan` gives the startup migrations
@@ -264,10 +265,9 @@ async def _apply_migrations_with_retries(
     async def attempt() -> None:
         try:
             await apply_pending(engine)
-        except asyncpg.PostgresError as exc:
-            sqlstate = getattr(exc, "sqlstate", None) or ""
-            if sqlstate.startswith("DFA"):
-                raise _MigrationRefusedError(sqlstate, str(exc)) from exc
+        except Exception as exc:
+            if (stated := own_refusal(exc)) is not None:
+                raise _MigrationRefusedError(*stated) from exc
             raise
         await _refuse_beside_adk_tables(engine)
 
@@ -286,7 +286,7 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
     Raises `RuntimeError` when it selects none, or a `database_url` for
     another database than Postgres, before building an engine for it."""
     url = settings.database_url
-    postgres = url is None or make_url(url).get_backend_name() == "postgresql"
+    postgres = url is None or database_url(url).get_backend_name() == "postgresql"
     database = build_database(settings=settings) if postgres else None
     if database is None:
         raise RuntimeError(
@@ -297,18 +297,16 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
 
 
 def log_place_options() -> None:
-    """Log that cards offer a change of places. Whether apis serves the options
-    door is learnt when the door is read (`harness.cards.units.place_options.ApisPlaceOptions`),
-    so startup reads nothing."""
-    logger.info(
-        "studio place options: on (apis' options door is checked when it answers "
-        "404 or outside its contract)"
-    )
+    """Log that cards offer a change of places. Whether apis mounts the `/v2` datasets
+    routes is learnt when route 7 is read
+    (`harness.cards.units.place_options.ApisPlaceOptions`), so startup reads nothing."""
+    logger.info("studio place options: on (route 7 is checked when it answers route_group_absent)")
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
+    await check_api_readers(app.state.settings)
     LIFECYCLE.open()
     # Runs at startup, so an instance that can't reach its database, or whose
     # tables are behind this release's migrations, fails its startup probe.
@@ -352,10 +350,6 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to close the title writer during shutdown")
     try:
-        await app.state.live_refresh.aclose()
-    except Exception:
-        logger.exception("failed to close the live refresh clients during shutdown")
-    try:
         await app.state.stated_scope.aclose()
     except Exception:
         logger.exception("failed to close the stated-scope reader during shutdown")
@@ -363,6 +357,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await app.state.place_options.aclose()
     except Exception:
         logger.exception("failed to close the place options reader during shutdown")
+    try:
+        await app.state.withdrawals.aclose()
+    except Exception:
+        logger.exception("failed to close the withdrawals reader during shutdown")
     # Disposes whatever `build_database` opened: the engine for the
     # plain-`DATABASE_URL` backend, and the engine plus the connector for the
     # Cloud SQL Connector path (`harness.db.engine.DatabaseHandle`). Guarded
@@ -398,7 +396,7 @@ def create_app(
     MCP clients reach them through the combined server
     (`harness.public_mcp.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
     over the same three objects. `PRESENTATION_MCP_MOUNT_PATH` serves
-    presentation-mcp's theme stylesheet alone (`_stylesheet_app`), which a
+    presentation-mcp's view files alone (`_stylesheet_app`), which a
     view's iframe loads from the host's browser.
 
     Each server's lifespan installs the stores its tools share, and
@@ -434,19 +432,7 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    #
-    # The refresh is built first, since the combined server replays a rolling frame
-    # through it when a chart draws other series than the frame's latest period was
-    # taken over, as the studio stack does below. The refresh builds both surfaces'
-    # rolling cards; the process lifecycle ends their work before its `aclose` closes
-    # the clients the work calls through.
-    live_refresh = build_live_refresh(settings=resolved_settings)
-    combined_mcp = build_combined_mcp(
-        settings=resolved_settings,
-        rolling_cards=live_refresh.rolling_cards(
-            surface=MCP_SURFACE, max_replays=resolved_settings.live_refresh_max_in_flight
-        ),
-    )
+    combined_mcp = build_combined_mcp(settings=resolved_settings)
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             gated,
@@ -487,8 +473,6 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    app.state.live_refresh = live_refresh
-
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
     # Resolver and executor call the child servers in process; the agents build
@@ -528,13 +512,13 @@ def create_app(
     # function is bound to it (conversation resolved per request via
     # contextvar).
     store = StudioStore(engine, lineage_engine=database.lineage_engine)
-    # The executor replays a rolling frame through the refresh's clients when
-    # a card draws other series than the frame's latest period was taken over.
     executor = McpExecutor(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        rolling_cards=live_refresh.rolling_cards(surface=STUDIO_SURFACE),
+        rolling_cards=RollingCards(
+            surface=STUDIO_SURFACE, native=resolved_settings.api_readers.native
+        ),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
@@ -571,6 +555,8 @@ def create_app(
     app.state.stated_scope = stated_scope
     place_options = build_place_options_reader(resolved_settings)
     app.state.place_options = place_options
+    withdrawals = build_withdrawals_reader(resolved_settings)
+    app.state.withdrawals = withdrawals
     logger.info("orchestrator thinking level: %s", resolved_settings.orchestrator_thinking_level)
     logger.info("edit card thinking level: %s", resolved_settings.edit_thinking_level)
 
@@ -677,21 +663,13 @@ def create_app(
         early_mints=early_mints,
         run_ledger=run_ledger,
         place_options=place_options,
+        is_withdrawn=withdrawals,
         history=history,
         model_name=model_name,
         write_title=write_title if title_models else None,
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
-
-    # `POST /api/studio/refresh` sits on a router of its own: it takes the
-    # live-refresh principal as its bearer and runs no model.
-    if resolved_settings.live_refresh_principal is None:
-        logger.warning(
-            "LIVE REFRESH IS CLOSED: LIVE_REFRESH_PRINCIPAL is unset, so "
-            "POST /api/studio/refresh refuses every caller with 401."
-        )
-    app.include_router(create_live_refresh_router(settings=resolved_settings))
 
     # The combined server's `/mcp/healthz` reports its children's. Starlette
     # matches mounts in registration order, so the combined mount at `/mcp`

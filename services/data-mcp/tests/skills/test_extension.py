@@ -7,7 +7,6 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-import httpx2
 import pytest
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.skills import client as skills_client
@@ -17,7 +16,6 @@ from data_mcp.skills.extension import (
     SkillsGetParams,
     SkillsListParams,
 )
-from data_mcp.upstream import holder as client_holder
 from fastmcp import Client, FastMCP
 from fastmcp.server.extensions import ExtensionRequestHandler
 from fastmcp.skills import SkillsClientExtension
@@ -27,21 +25,21 @@ from mcp_types import INTERNAL_ERROR, INVALID_PARAMS
 from pydantic import BaseModel, ConfigDict
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.skills_fixtures import (
-    MAX_AGE_S,
-    REFERENCES,
+from ..support.skill_bundle import (
+    ADVERTISED,
     SKILL_ID,
-    SKILL_MD,
-    _skill_md_of,
-    call_tool,
+    ServeSkills,
     digest_of,
-    list_entry,
-    refusal,
-    refusing,
-    serving_skill,
-    skill_body,
+    get_skill,
+    skill_files,
+    skill_md,
 )
-from ..support.upstream_client import SyncHandler, _client
+
+pytestmark = pytest.mark.usefixtures("native_readers")
+
+_SKILL_URI = f"skill://{SKILL_ID}/SKILL.md"
+# The packaged guides change only with a release, so a client may hold them for a day.
+_TTL_MS = 86_400_000
 
 
 class _AnyResult(BaseModel):
@@ -51,126 +49,94 @@ class _AnyResult(BaseModel):
 
 
 async def _request(
-    handler: SyncHandler,
-    method: str,
-    params: dict[str, Any],
-    *,
-    extension: SkillsExtension | None = None,
+    method: str, params: dict[str, Any], *, extension: SkillsExtension | None = None
 ) -> dict[str, Any]:
     server = FastMCP(name="skills")
     server.add_extension(extension or SkillsExtension())
-    async with _client(handler) as upstream:
-        client_holder.set_client(upstream)
-        async with Client(server, mode="2026-07-28") as client:
-            # A bare `mt.Request` validates `params` as `RequestParams` and drops
-            # every field but `_meta`, so they are sent as the extension's own model.
-            params_type = SkillsGetParams if method == "skills/get" else SkillsListParams
-            result = await client.session.send_request(
-                mt.Request(method=method, params=params_type.model_validate(params)), _AnyResult
-            )
+    async with Client(server, mode="2026-07-28") as client:
+        # A bare `mt.Request` validates `params` as `RequestParams` and drops
+        # every field but `_meta`, so they are sent as the extension's own model.
+        params_type = SkillsGetParams if method == "skills/get" else SkillsListParams
+        result = await client.session.send_request(
+            mt.Request(method=method, params=params_type.model_validate(params)), _AnyResult
+        )
     return {key: value for key, value in (result.model_extra or {}).items() if key != "_meta"}
 
 
-async def _refused(handler: SyncHandler, method: str, params: dict[str, Any]) -> MCPError:
+async def _refused(method: str, params: dict[str, Any]) -> MCPError:
     with pytest.raises(MCPError) as raised:
-        await _request(handler, method, params)
+        await _request(method, params)
     return raised.value
 
 
-def _entry(skill_id: str = SKILL_ID) -> dict[str, Any]:
-    files = {"SKILL.md": SKILL_MD, **REFERENCES}
-    return {
-        "uri": f"skill://{skill_id}/SKILL.md",
-        "frontmatter": {
-            "name": skill_id,
-            "description": "Core ODA concepts: grant equivalents.",
-            "version": "1.10",
-        },
-        "resources": [
-            {
-                "uri": f"skill://{skill_id}/{path}",
-                "digest": digest_of(text),
-                "size": len(text.encode()),
-            }
-            for path, text in files.items()
-        ],
-    }
-
-
-async def test_skills_list_names_only_the_advertised_skills() -> None:
-    catalogue = [
-        list_entry(skill_id="dfo", attached=False, advertised=True),
-        list_entry(skill_id="dfo-faq", attached=False),
-        list_entry(skill_id="oda-channels", excluded=True),
-        list_entry(skill_id="oda-concepts"),
+def _resources(skill_id: str, files: dict[str, str]) -> list[dict[str, Any]]:
+    return [
+        {"uri": f"skill://{skill_id}/{path}", "digest": digest_of(text), "size": len(text.encode())}
+        for path, text in files.items()
     ]
-    requests: list[httpx2.Request] = []
-    served_md = _skill_md_of(catalogue[0])
 
-    result = await _request(
-        serving_skill(catalogue=catalogue, requests=requests), "skills/list", {}
-    )
 
-    # The list door carries each skill's front matter text, so no skill door is read.
-    assert [request.url.path for request in requests] == ["/api/skills"]
+async def test_skills_list_names_only_the_advertised_skills(serve_skills: ServeSkills) -> None:
+    advertised = {"SKILL.md": skill_md("dfo", metadata=ADVERTISED), "references/a.md": "# A\n"}
+    serve_skills({"dfo": advertised, "oda-channels": {"SKILL.md": skill_md("oda-channels")}})
+
+    result = await _request("skills/list", {})
+
     assert result == {
         "resultType": "complete",
         "skills": [
             {
-                **_entry("dfo"),
+                "uri": "skill://dfo/SKILL.md",
                 "frontmatter": {
-                    **_entry("dfo")["frontmatter"],
+                    "name": "dfo",
+                    "description": "About dfo.",
                     "metadata": {"dfo-advertised": "true"},
                 },
-                # The door serves a SKILL.md stating the entry's front matter, and the
-                # list door's manifest record describes that file.
-                "resources": [
-                    {
-                        "uri": "skill://dfo/SKILL.md",
-                        "digest": digest_of(served_md),
-                        "size": len(served_md),
-                    },
-                    *_entry("dfo")["resources"][1:],
-                ],
+                "resources": _resources("dfo", advertised),
             }
         ],
-        "ttlMs": MAX_AGE_S * 1000,
+        "ttlMs": _TTL_MS,
         "cacheScope": "public",
     }
 
 
-async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri() -> None:
-    # The list door names no advertised skill, and skills/get still serves this one.
-    catalogue = [list_entry()]
+async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri(
+    serve_skills: ServeSkills,
+) -> None:
+    # The skill is not advertised, and skills/get still serves it.
+    serve_skills()
 
-    result = await _request(
-        serving_skill(catalogue=catalogue), "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"}
-    )
+    result = await _request("skills/get", {"uri": _SKILL_URI})
 
-    # The entry's front matter is SKILL.md's own, parsed as YAML, so the Skills API's
-    # `"1.10"` becomes the number `1.1`.
+    # The front matter is parsed as YAML, so `version: 1.10` reads as the number `1.1`.
     assert result == {
         "resultType": "complete",
-        "skill": {**_entry(), "frontmatter": {**_entry()["frontmatter"], "version": 1.1}},
-        "ttlMs": MAX_AGE_S * 1000,
+        "skill": {
+            "uri": _SKILL_URI,
+            "frontmatter": {
+                "name": SKILL_ID,
+                "description": "Core ODA concepts: grant equivalents.",
+                "version": 1.1,
+            },
+            "resources": _resources(SKILL_ID, dict(skill_files())),
+        },
+        "ttlMs": _TTL_MS,
         "cacheScope": "public",
     }
 
 
-# A SKILL.md whose front matter holds a number and a boolean, which the Skills API
-# serves as the strings they were written as.
-_TYPED_SKILL_MD = (
-    "---\nname: oda-concepts\ndescription: >-\n  Core ODA concepts: grant equivalents.\n"
-    "version: 1.10\nmetadata:\n  dfo-advertised: true\n---\n\n# ODA concepts\n"
-)
+async def test_every_surface_states_the_parsed_skill_md_front_matter(
+    serve_skills: ServeSkills,
+) -> None:
+    text = (
+        "---\nname: oda-concepts\ndescription: >-\n  Core ODA concepts: grant equivalents.\n"
+        'version: 1.10\nmetadata:\n  dfo-advertised: "true"\n  reviewed: true\n---\n\n# ODA\n'
+    )
+    serve_skills({SKILL_ID: skill_files(content_text=text)})
 
-
-async def test_every_surface_states_the_parsed_skill_md_front_matter() -> None:
-    handler = serving_skill(content_text=_TYPED_SKILL_MD, catalogue=[list_entry(advertised=True)])
-
-    listed = await _request(handler, "skills/list", {})
-    got = await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
-    tool = await call_tool(handler, "get_skill", {"skill_id": SKILL_ID})
+    listed = await _request("skills/list", {})
+    got = await _request("skills/get", {"uri": _SKILL_URI})
+    tool = await get_skill()
 
     [listed_entry] = listed["skills"]
     assert tool.structured_content is not None
@@ -182,7 +148,7 @@ async def test_every_surface_states_the_parsed_skill_md_front_matter() -> None:
             "name": SKILL_ID,
             "description": "Core ODA concepts: grant equivalents.",
             "version": 1.1,
-            "metadata": {"dfo-advertised": True},
+            "metadata": {"dfo-advertised": "true", "reviewed": True},
         }
     )
 
@@ -203,15 +169,14 @@ _UNREADABLE_SKILL_MDS = {
     "content_text", list(_UNREADABLE_SKILL_MDS.values()), ids=list(_UNREADABLE_SKILL_MDS)
 )
 async def test_skills_get_refuses_a_skill_md_fastmcp_cannot_read_as_an_internal_error(
-    content_text: str,
+    serve_skills: ServeSkills, content_text: str
 ) -> None:
+    serve_skills(altered={SKILL_ID: {"content_text": content_text}})
     server = FastMCP(name="skills")
     server.add_extension(SkillsExtension())
-    async with _client(serving_skill(content_text=content_text)) as upstream:
-        client_holder.set_client(upstream)
-        async with Client(server, mode="auto", extensions=[SkillsClientExtension()]) as client:
-            with pytest.raises(MCPError) as raised:
-                await client.get_skill(f"skill://{SKILL_ID}/SKILL.md")
+    async with Client(server, mode="auto", extensions=[SkillsClientExtension()]) as client:
+        with pytest.raises(MCPError) as raised:
+            await client.get_skill(_SKILL_URI)
 
     assert raised.value.code == INTERNAL_ERROR
     assert raised.value.message.startswith(f"{ToolErrorCode.UPSTREAM_ERROR}: ")
@@ -219,7 +184,7 @@ async def test_skills_get_refuses_a_skill_md_fastmcp_cannot_read_as_an_internal_
 
 @pytest.mark.usefixtures("_forget_unparsable_skills")
 async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
-    caplog: pytest.LogCaptureFixture,
+    serve_skills: ServeSkills, caplog: pytest.LogCaptureFixture
 ) -> None:
     unparsable = [
         "# No front matter\n",
@@ -231,11 +196,8 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills.client"):
         for text in unparsable:
-            await _refused(
-                serving_skill(content_text=text),
-                "skills/get",
-                {"uri": f"skill://{SKILL_ID}/SKILL.md"},
-            )
+            serve_skills(altered={SKILL_ID: {"content_text": text}})
+            await _refused("skills/get", {"uri": _SKILL_URI})
 
     records = [r for r in caplog.records if r.name == "data_mcp.skills.client"]
     # The two front-matter-less texts share one reason; the name mismatch and each
@@ -244,41 +206,32 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
     assert {r.args[:2] for r in records if isinstance(r.args, tuple)} == {(SKILL_ID, "skills/get")}
 
 
-def _with_frontmatter(entry: dict[str, Any], **fields: Any) -> dict[str, Any]:
-    return {**entry, "frontmatter": {**entry["frontmatter"], **fields}}
-
-
-def _with_digest(entry: dict[str, Any], digest: str) -> dict[str, Any]:
-    first, *others = entry["resources"][1:]
-    return {**entry, "resources": [entry["resources"][0], {**first, "digest": digest}, *others]}
-
-
+@pytest.mark.usefixtures("_forget_unparsable_skills")
 async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fastmcp_refuses(
-    caplog: pytest.LogCaptureFixture,
+    serve_skills: ServeSkills, caplog: pytest.LogCaptureFixture
 ) -> None:
-    catalogue = [
-        list_entry(skill_id="dfo", advertised=True),
-        # FastMCP's client refuses an entry whose name differs from its URI's id.
-        _with_frontmatter(list_entry(skill_id="renamed", advertised=True), name="other"),
-        # And one whose description is over SkillFrontmatter's 1024 characters.
-        _with_frontmatter(list_entry(skill_id="wordy", advertised=True), description="x" * 1025),
-        {**list_entry(skill_id="bare", advertised=True), "frontmatter_text": None},
-        {
-            **list_entry(skill_id="broken", advertised=True),
-            "frontmatter_text": "---\nname: [\n---\n",
+    def frontmatter(name: str, description: str = "x") -> dict[str, str]:
+        return {"frontmatter_text": f"---\nname: {name}\ndescription: {description}\n---\n"}
+
+    skill_ids = ["bare", "broken", "dfo", "oda-concepts", "renamed", "shouty", "wordy"]
+    digest = {"path": "SKILL.md", "size": 1, "digest": "sha256:" + "A" * 64, "media_type": "x"}
+    serve_skills(
+        {skill_id: {"SKILL.md": skill_md(skill_id, metadata=ADVERTISED)} for skill_id in skill_ids},
+        altered={
+            "bare": {"frontmatter_text": None},
+            "broken": {"frontmatter_text": "---\nname: [\n---\n"},
+            # FastMCP's client refuses an entry whose name differs from its URI's id.
+            "renamed": frontmatter("other"),
+            "shouty": {"resources": [skills_client.SkillFile.model_validate(digest)]},
+            # And one whose description is over SkillFrontmatter's 1024 characters.
+            "wordy": frontmatter("wordy", "x" * 1025),
         },
-        _with_digest(list_entry(skill_id="shouty", advertised=True), "sha256:" + "A" * 64),
-        list_entry(skill_id="oda-concepts", advertised=True),
-    ]
-    requests: list[httpx2.Request] = []
-    handler = serving_skill(catalogue=catalogue, requests=requests)
+    )
 
-    skills_client._warned_unreadable_entries.clear()
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills.client"):
-        first = await _request(handler, "skills/list", {})
-        second = await _request(handler, "skills/list", {})
+        first = await _request("skills/list", {})
+        second = await _request("skills/list", {})
 
-    assert [request.url.path for request in requests] == ["/api/skills"] * 2
     assert [entry["uri"] for entry in first["skills"]] == [
         "skill://dfo/SKILL.md",
         "skill://oda-concepts/SKILL.md",
@@ -291,13 +244,14 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
     assert len(records) == 5
 
 
-async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods() -> None:
-    handler = serving_skill(
-        content_text="\ufeff" + SKILL_MD, catalogue=[list_entry(advertised=True)]
-    )
+async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods(
+    serve_skills: ServeSkills,
+) -> None:
+    text = "\ufeff" + skill_md(SKILL_ID, metadata=ADVERTISED)
+    serve_skills({SKILL_ID: skill_files(content_text=text)})
 
-    listed = await _request(handler, "skills/list", {})
-    got = await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+    listed = await _request("skills/list", {})
+    got = await _request("skills/get", {"uri": _SKILL_URI})
 
     [listed_entry] = listed["skills"]
     assert listed_entry["frontmatter"] == got["skill"]["frontmatter"]
@@ -327,50 +281,35 @@ async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods() -> 
         "late",
     ],
 )
-def test_the_front_matter_cut_is_the_apis_cut(text: str, block: str | None) -> None:
+def test_the_front_matter_is_cut_at_its_own_closing_line(text: str, block: str | None) -> None:
     assert skills_client.frontmatter_block(text) == block
 
 
 async def test_skills_get_logs_the_requested_skill_id_when_its_entry_cannot_be_built(
-    read_lines: Callable[[], list[dict[str, Any]]],
+    serve_skills: ServeSkills, read_lines: Callable[[], list[dict[str, Any]]]
 ) -> None:
-    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+    serve_skills(altered={SKILL_ID: {"content_text": "# ODA concepts\n\nNo front matter.\n"}})
 
-    await _refused(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+    await _refused("skills/get", {"uri": _SKILL_URI})
 
     [line] = read_lines()
     assert (line["outcome"], line["skill_id"]) == (ToolErrorCode.UPSTREAM_ERROR, SKILL_ID)
 
 
-async def test_skills_list_refuses_as_an_internal_error_when_the_list_door_refuses() -> None:
-    error = await _refused(refusing(400, "request_invalid"), "skills/list", {})
-
-    assert error.code == INTERNAL_ERROR
-
-
 async def test_skills_list_parses_each_skill_md_once_per_version(
-    caplog: pytest.LogCaptureFixture,
+    serve_skills: ServeSkills, caplog: pytest.LogCaptureFixture
 ) -> None:
-    boolean_mark = "---\nname: dfo\ndescription: x\nmetadata:\n  dfo-advertised: true\n---\n"
-    catalogue = [{**list_entry(skill_id="dfo", advertised=True), "frontmatter_text": boolean_mark}]
-    handler = serving_skill(catalogue=catalogue)
+    # FastMCP logs one INFO line per parse of a `metadata` that holds a non-string value.
+    text = skill_md("dfo", metadata='{dfo-advertised: "true", level: 3}')
+    serve_skills({"dfo": {"SKILL.md": text}})
 
+    caplog.clear()
     skills_client._parse_skill_md.cache_clear()
     with caplog.at_level(logging.INFO, logger="fastmcp.skills._snapshot"):
-        await _request(handler, "skills/list", {})
-        await _request(handler, "skills/list", {})
+        await _request("skills/list", {})
+        await _request("skills/list", {})
 
     assert len([r for r in caplog.records if r.name == "fastmcp.skills._snapshot"]) == 1
-
-
-async def test_an_answer_without_a_max_age_gives_a_ttl_of_zero() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        del request
-        return httpx2.Response(200, json=skill_body())
-
-    result = await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
-
-    assert result["ttlMs"] == 0
 
 
 @pytest.mark.parametrize(
@@ -382,26 +321,35 @@ async def test_an_answer_without_a_max_age_gives_a_ttl_of_zero() -> None:
         f"skill://{SKILL_ID}/_manifest",
     ],
 )
-async def test_skills_get_refuses_a_uri_that_is_not_a_skill_md_uri(uri: str) -> None:
-    requests: list[httpx2.Request] = []
+async def test_skills_get_refuses_a_uri_that_is_not_a_skill_md_uri(
+    serve_skills: ServeSkills, uri: str
+) -> None:
+    serve_skills()
 
-    error = await _refused(serving_skill(requests=requests), "skills/get", {"uri": uri})
+    error = await _refused("skills/get", {"uri": uri})
 
-    assert requests == []
     assert error.code == INVALID_PARAMS
     assert error.message.startswith(f"request_invalid: {uri!r} ")
 
 
-async def test_skills_get_refuses_a_malformed_id_as_invalid_params() -> None:
-    error = await _refused(serving_skill(), "skills/get", {"uri": "skill://Not_An_Id/SKILL.md"})
+async def test_skills_get_refuses_a_malformed_id_as_invalid_params(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
+
+    error = await _refused("skills/get", {"uri": "skill://Not_An_Id/SKILL.md"})
 
     assert error.code == INVALID_PARAMS
     assert error.message.startswith("request_invalid: ")
     assert "'Not_An_Id' is not a skill id" in error.message
 
 
-async def test_skills_get_refuses_an_unknown_skill_as_invalid_params() -> None:
-    error = await _refused(serving_skill(), "skills/get", {"uri": "skill://no-such-skill/SKILL.md"})
+async def test_skills_get_refuses_an_unknown_skill_as_invalid_params(
+    serve_skills: ServeSkills,
+) -> None:
+    serve_skills()
+
+    error = await _refused("skills/get", {"uri": "skill://no-such-skill/SKILL.md"})
 
     assert (error.code, error.message) == (
         INVALID_PARAMS,
@@ -409,32 +357,8 @@ async def test_skills_get_refuses_an_unknown_skill_as_invalid_params() -> None:
     )
 
 
-def _unmounted(request: httpx2.Request) -> httpx2.Response:
-    del request
-    return refusal(404, "not_found")
-
-
-@pytest.mark.parametrize("method", ["skills/list", "skills/get"])
-@pytest.mark.parametrize(
-    ("handler", "message"),
-    [
-        (_unmounted, "capability_unavailable: This deployment serves no skills."),
-        (
-            refusing(503, "service_unavailable"),
-            "service_unavailable: The skill catalogue is still loading; retry shortly.",
-        ),
-    ],
-    ids=["unmounted", "building"],
-)
-async def test_an_unmounted_or_building_skills_api_is_an_internal_error(
-    method: str, handler: SyncHandler, message: str
-) -> None:
-    error = await _refused(handler, method, {"uri": f"skill://{SKILL_ID}/SKILL.md"})
-
-    assert (error.code, error.message) == (INTERNAL_ERROR, message)
-
-
-async def test_the_guard_wraps_each_method_the_extension_binds() -> None:
+async def test_the_guard_wraps_each_method_the_extension_binds(serve_skills: ServeSkills) -> None:
+    serve_skills()
     guarded: list[str] = []
 
     def guard(method: str, handler: ExtensionRequestHandler) -> ExtensionRequestHandler:
@@ -445,7 +369,7 @@ async def test_the_guard_wraps_each_method_the_extension_binds() -> None:
         return wrapped
 
     extension = SkillsExtension(guard=guard)
-    await _request(serving_skill(), "skills/list", {}, extension=extension)
+    await _request("skills/list", {}, extension=extension)
 
     assert [binding.method for binding in extension.methods()] == ["skills/list", "skills/get"]
     assert guarded == ["skills/list"]
@@ -461,17 +385,23 @@ def test_the_extension_declares_the_skills_identifier_with_no_settings() -> None
 @pytest.mark.parametrize(
     ("uri", "outcome", "skill_id"),
     [
-        (f"skill://{SKILL_ID}/SKILL.md", "ok", SKILL_ID),
+        (_SKILL_URI, "ok", SKILL_ID),
         ("skill://no-such-skill/SKILL.md", "skill_not_found", None),
         ("https://example.org/x", "request_invalid", None),
     ],
     ids=["served", "unknown_skill", "not_a_skill_uri"],
 )
 async def test_skills_get_logs_one_skill_read_line(
-    read_lines: Callable[[], list[dict[str, Any]]], uri: str, outcome: str, skill_id: str | None
+    serve_skills: ServeSkills,
+    read_lines: Callable[[], list[dict[str, Any]]],
+    uri: str,
+    outcome: str,
+    skill_id: str | None,
 ) -> None:
+    serve_skills()
+
     with contextlib.suppress(MCPError):
-        await _request(serving_skill(), "skills/get", {"uri": uri})
+        await _request("skills/get", {"uri": uri})
 
     [line] = read_lines()
     assert (line["via"], line["kind"], line["outcome"], line["skill_id"]) == (

@@ -7,15 +7,13 @@ stored record or answer that renders it later needs a rule of its own. It keeps 
 classes, the SQLSTATE and the schema, table, column and constraint names, `orig`, the
 chain and the stack.
 
-It runs at two ways out of the layer:
+It runs at the two ways out of the layer:
 
 - every engine `harness.db.engine` builds calls it from SQLAlchemy's `handle_error`
   event, before the error is raised;
 - `driver_connection` calls it on what leaves a block that uses asyncpg directly, which
-  that event does not see, as the startup migrations do. The jobs of `harness.db` that
-  take asyncpg's connection themselves are not covered.
-
-A refusal the harness's own SQL raises, whose SQLSTATE begins `DFA`, keeps its text.
+  that event does not see. A block that catches a driver's error itself passes it to
+  `own_refusal` or prints it by `common.service.failure.describe_failure`.
 
 An error raised while a connection is dialled keeps its text, which names a host, role,
 database or instance and holds no row. The Cloud SQL Connector's also holds the request it
@@ -25,32 +23,32 @@ sent, access token included, which `harness.db.engine` keeps out of its `repr`. 
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import asyncpg
+from common.service.failure import failure_names, stated_names
 from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 _PACKAGES = ("asyncpg", "sqlalchemy")
-# The names a database error gives, by the attribute asyncpg holds each in.
-_NAMES = {
-    "SQLSTATE": "sqlstate",
-    "schema": "schema_name",
-    "table": "table_name",
-    "column": "column_name",
-    "constraint": "constraint_name",
-}
 # The attributes of a database error that hold no text of a row or a statement.
 _KEPT = frozenset(
     {
-        *_NAMES.values(),
-        *("pgcode", "severity", "severity_en", "data_type_name"),
+        *("sqlstate", "pgcode", "severity", "severity_en"),
+        *("schema_name", "table_name", "column_name", "constraint_name", "data_type_name"),
         *("server_source_filename", "server_source_line", "server_source_function"),
         *("orig", "code", "connection_invalidated", "hide_parameters", "ismulti"),
     }
+)
+# What `DFA02` says, whose own message names conversations by their public ids, which open
+# a guest's conversation.
+_UNCLEARED_SESSIONS = (
+    "ledger session(s) in ADK's `sessions` are neither imported nor kept as of their last ADK "
+    "write. deploy/README.md's DFA02 entry gives the query that lists them and the step for each."
 )
 
 
@@ -71,6 +69,23 @@ def withhold_on_error(context: ExceptionContext) -> None:
     """The `handle_error` listener of the harness's engines. `sqlalchemy_exception` is
     `None` for an exception SQLAlchemy raises as it is, such as a timeout."""
     withhold_text(context.sqlalchemy_exception or context.original_exception)
+
+
+def own_refusal(exc: BaseException) -> tuple[str, str] | None:
+    """The SQLSTATE and message of a refusal the harness's own SQL raises, `None` for any
+    other error. PostgreSQL raises no SQLSTATE beginning `DFA`, and each `RAISE` that does
+    writes fixed text, counts and object names, `DFA02` apart (`withhold_text`)."""
+    if not (sqlstate := _own_sqlstate(exc)):
+        return None
+    withhold_text(exc)
+    return sqlstate, str(exc)
+
+
+def _own_sqlstate(exc: BaseException) -> str:
+    """The SQLSTATE of a refusal the harness's own SQL raised, else an empty string."""
+    sqlstate = getattr(exc, "sqlstate", None) or ""
+    own = isinstance(exc, asyncpg.PostgresError) and sqlstate.startswith("DFA")
+    return sqlstate if own else ""
 
 
 def withhold_text(exc: BaseException) -> None:
@@ -95,19 +110,12 @@ def withhold_text(exc: BaseException) -> None:
             waiting.append((one.__context__, False))
         if isinstance(one, BaseExceptionGroup):
             waiting += [(each, False) for each in one.exceptions]
-        if withheld and not _own_refusal(one):
+        if withheld:
             _withhold(one)
 
 
 def _from_the_database(exc: BaseException) -> bool:
     return any(kind.__module__.partition(".")[0] in _PACKAGES for kind in type(exc).__mro__)
-
-
-def _own_refusal(exc: BaseException) -> bool:
-    """Whether the harness's own SQL raised `exc`. PostgreSQL has no SQLSTATE beginning
-    `DFA`."""
-    sqlstate = getattr(exc, "sqlstate", None) or ""
-    return isinstance(exc, asyncpg.PostgresError) and sqlstate.startswith("DFA")
 
 
 def _withhold(exc: BaseException) -> None:
@@ -125,13 +133,16 @@ def _withhold(exc: BaseException) -> None:
 
 
 def _text(exc: BaseException) -> str:
+    if own := _own_sqlstate(exc):
+        if own != "DFA02":
+            return str(exc.args[0])
+        count = re.match(r"\d+ ", str(exc.args[0]))
+        return f"{count[0] if count else ''}{_UNCLEARED_SESSIONS}"
     names: dict[str, str] = {}
     one: BaseException | None = exc
     while one is not None:  # Down to the driver's error, which holds every name.
-        for label, attribute in _NAMES.items():
-            if isinstance(name := getattr(one, attribute, None), str):
-                names[label] = name
+        names |= failure_names(one)
         # `orig` is not yet the cause when `handle_error` runs.
         one = getattr(one, "orig", None) or one.__cause__
-    stated = ", ".join(f"{label} {name}" for label, name in names.items())
+    stated = stated_names(names)
     return f"{stated}{'; ' if stated else ''}message withheld, since it can quote a stored value"

@@ -27,21 +27,20 @@ from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.spec.rolling import PairingKeysUnstatedError, anchor_populations
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.chain import _open_window
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.compilation.rolling import (
-    ANCHOR_KEY_PARAMETER,
     AnchorGroup,
     PopulationsDifferError,
-    RollingBound,
     Root,
     anchor_groups,
     group_populations,
     is_rolling,
-    resolved_arguments,
+    relative_arguments,
     rolling_bounds,
 )
 from harness.pipeline.compilation.shapes import shapes_for
@@ -55,7 +54,6 @@ from harness.pipeline.surface.frame_columns import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, split_of
@@ -76,7 +74,6 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     open_window,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import FIXED, EndDrift, PeriodDrift, StartDrift
 from harness.plan.state.plan_slots import retrieves_period
@@ -115,17 +112,20 @@ from harness.plan.terms.workflow import (
     OpenAxis,
     OpenEntityAxis,
     ResolvedEntity,
+    ResolvedGroup,
     SelectedSource,
     ToolId,
     Workflow,
     WorkflowStep,
 )
 from pydantic import JsonValue
+from testkit import identity_v2
+
+from ...support.pipeline.converted_blocks import converted_source
 
 SPEC_DEBT = "spec_" + "a" * 32
 SPEC_GDP = "spec_" + "b" * 32
 FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "cv_" + "2" * 32}
-ANCHOR_KEY = "rak_" + "0" * 32
 FILTER = ToolId(server="analysis-mcp", name="filter")
 
 LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
@@ -144,7 +144,7 @@ Compile = Callable[..., CompileResult]
 
 @pytest.fixture
 async def live() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 
@@ -313,12 +313,46 @@ def test_a_rolling_growth_keeps_its_planned_years_and_adds_the_overlay(
         "rolling": {"window_start": FIVE_BACK, "window_end": LATEST, "population": KENYA_ALONE},
     }
     # The retrieval is of the open copy as approved: no scope is written.
-    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT, "without_party_totals": True}
+    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT}
     # The key names a resolution that exists only once the retrievals have run.
-    assert ANCHOR_KEY_PARAMETER not in step.args
+    assert "anchor_key" not in step.args
     assert is_rolling(step)
     assert step.input_schema_hash == live["growth"].input_schema_hash
     assert schema_drift(CAPABILITIES, live) == []
+
+
+def test_a_rolling_step_over_a_total_and_another_party_reads_the_newest_year_of_both(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    """The population a rolling growth follows holds a set's published total, a party of its
+    source like India beside it."""
+    growth_req, change = _growth_pair()
+    india = ResolvedEntity(role="destination", ref="country/IND", label="India")
+    total = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa (DAC)")
+    africa = ResolvedGroup(role="destination", label="Africa", ref="africa", total=total.ref)
+
+    result = build(
+        [
+            requirement(
+                entities=[Entity(name=name, role="recipient") for name in ("Africa", "India")],
+                period_end_open=True,
+            ),
+            growth_req,
+        ],
+        [_retrieve(), change],
+        terminal=["change"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": source(entities=(total, india), groups=(africa,))},
+    )
+
+    rolling = _step(result, "change").args["rolling"]
+    assert isinstance(rolling, dict)
+    assert rolling["population"] == [
+        {"spec_id": SPEC_DEBT, "bindings": {"destination": ["DACAfrica", "country/IND"]}}
+    ]
 
 
 def test_a_window_rolling_at_its_end_alone_writes_one_reference(
@@ -369,7 +403,7 @@ def test_a_rolling_rank_keeps_its_planned_years_and_adds_the_overlay(
             {"spec_id": SPEC_DEBT, "bindings": {"destination": ["country/GHA", "country/KEN"]}}
         ],
     }
-    assert ANCHOR_KEY_PARAMETER not in step.args
+    assert "anchor_key" not in step.args
 
 
 def _yearly_totals(*, rolling: bool) -> tuple[list[EvidenceRequirement], list[Operation]]:
@@ -770,8 +804,16 @@ def test_a_rolling_steps_population_and_roots_are_the_retrievals_it_reads(
     assert _step(result, "change").args["rolling"]["population"] == expected
     assert _step(result, "newest").args["rolling"] == {"population": expected}
     assert sorted(anchor_groups(workflow), key=lambda group: group.steps) == [
-        AnchorGroup(steps=("change",), roots=("debt",), population=tuple(expected)),
-        AnchorGroup(steps=("newest",), roots=("debt",), population=tuple(expected)),
+        AnchorGroup(
+            steps=("change",),
+            roots=("debt",),
+            population=tuple(expected),
+        ),
+        AnchorGroup(
+            steps=("newest",),
+            roots=("debt",),
+            population=tuple(expected),
+        ),
     ]
 
 
@@ -878,7 +920,7 @@ def test_a_place_level_filter_holds_the_population_to_that_level(
 ) -> None:
     # Health spending in every country: the source leaves its places open, so
     # the population is every series at the level the filter keeps.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     health = DatasetRequirement(
         id="health",
         decision_ids=["measure"],
@@ -1160,88 +1202,63 @@ def _family_frame() -> FrameColumns:
     )
 
 
-def _run_arguments(step: WorkflowStep, *, period: str) -> dict[str, JsonValue]:
-    """`step`'s arguments as a run sends them: bound to the frames, then resolved at `period`."""
-    bound = bound_arguments(
+def _run_arguments(step: WorkflowStep) -> dict[str, JsonValue]:
+    """`step`'s arguments as a run sends them, its years relative to the latest one, and
+    bound to the frame."""
+    return bound_arguments(
         step.tool,
-        {**step.args, "frame_ref": FRAME},
+        {**relative_arguments(step.args), "frame_ref": FRAME},
         frames={"frame_ref": _family_frame()},
-        roots={SPEC_DEBT: [_family_frame()]},
-    )
-    return resolved_arguments(bound, period=period, anchor_key=ANCHOR_KEY)
-
-
-def test_a_resolved_growth_is_one_analysis_mcp_accepts(
-    build: Compile, decision: DecisionFactory, requirement: RequirementFactory
-) -> None:
-    growth_req, change = _growth_pair()
-    result = build(
-        [requirement(period_end_open=True), growth_req],
-        [_retrieve(), change],
-        terminal=["change"],
-        decisions=[decision()],
     )
 
-    arguments = _run_arguments(_step(result, "change"), period="2025")
 
-    assert (arguments["window_start"], arguments["window_end"]) == ("2020", "2025")
-    key = arguments.pop(ANCHOR_KEY_PARAMETER)
-    assert key == ANCHOR_KEY
-    op_spec = with_anchor_key(GrowthOpSpec.model_validate(arguments), key)
-    assert op_spec.entity_by == ("financingRecipient",)
-    assert op_spec.rolling is not None
-    # The population names the retrieved frame's column, in the tool's own spelling.
-    assert [p.model_dump() for p in op_spec.rolling.population] == [
-        {"spec_id": SPEC_DEBT, "bindings": {"financingRecipient": ("country/KEN",)}}
-    ]
-    assert arguments["rolling"]["population"] == [
-        {"spec_id": SPEC_DEBT, "bindings": {"financingRecipient": ["country/KEN"]}}
-    ]
+def _year(offset: int) -> JsonValue:
+    """The year `offset` from the latest as `_run_arguments` states it."""
+    return {"anchor": "latest", "offset": offset}
 
 
-def test_a_resolved_rank_and_filter_are_ones_analysis_mcp_accepts(
+def test_the_arguments_a_run_sends_are_ones_analysis_mcp_accepts(
     build: Compile,
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
     ranked_req, ranked = _rank_pair()
     newest_req, newest = _newest_year_pair()
+    growth_req, change = _growth_pair()
     result = build(
-        [requirement(period_end_open=True), ranked_req, newest_req],
-        [_retrieve(), ranked, newest],
-        terminal=["ranked", "newest"],
+        [requirement(period_end_open=True), ranked_req, newest_req, growth_req],
+        [_retrieve(), ranked, newest, change],
+        terminal=["ranked", "newest", "change"],
         decisions=[decision(), _population_decision(decision)],
     )
 
-    rank_arguments = _run_arguments(_step(result, "ranked"), period="2025")
-    filter_arguments = _run_arguments(_step(result, "newest"), period="2025")
+    rank = _run_arguments(_step(result, "ranked"))
+    kept = _run_arguments(_step(result, "newest"))
+    growth = _run_arguments(_step(result, "change"))
 
-    assert rolling_bounds(rank_arguments) == (
-        RollingBound(bound="window_start", offset=-5, period="2020", op=None),
-        RollingBound(bound="window_end", offset=0, period="2025", op=None),
-    )
-    assert rolling_bounds(filter_arguments) == (
-        RollingBound(bound="predicates/0", offset=0, period="2025", op="eq"),
-    )
-    # As compiled, the literals are the planned years.
-    assert [b.period for b in rolling_bounds(_step(result, "ranked").args)] == ["2019", "2024"]
-    assert rolling_bounds(_step(result, "debt").args) == ()
-    rank_key = rank_arguments.pop(ANCHOR_KEY_PARAMETER)
-    filter_key = filter_arguments.pop(ANCHOR_KEY_PARAMETER)
-    rank_spec = with_anchor_key(RankOpSpec.model_validate(rank_arguments), rank_key)
-    filter_spec = with_anchor_key(FilterOpSpec.model_validate(filter_arguments), filter_key)
-    assert (rank_spec.window_start, rank_spec.window_end) == ("2020", "2025")
-    assert [p.model_dump(exclude_none=True) for p in filter_spec.predicates] == [
+    for sent in (rank, growth):
+        assert (sent["window_start"], sent["window_end"]) == (
+            _year(-5),
+            _year(0),
+        )
+    assert kept["predicates"] == [
         {
             "kind": "ordered_threshold",
             "column": "time_period",
             "op": "eq",
-            "value": "2025",
-            "rolling": LATEST,
+            "value": _year(0),
         }
     ]
-    assert rank_spec.rolling is not None and filter_spec.rolling is not None
-    assert rank_spec.rolling.population == filter_spec.rolling.population
+    for sent, op_spec in (
+        (rank, RankOpSpec),
+        (kept, FilterOpSpec),
+        (growth, GrowthOpSpec),
+    ):
+        assert not rolling_bounds(sent)
+        with_anchor_key(op_spec.model_validate(sent), None)
+    # As compiled, the literals are the planned years.
+    assert [b.period for b in rolling_bounds(_step(result, "ranked").args)] == ["2019", "2024"]
+    assert rolling_bounds(_step(result, "debt").args) == ()
 
 
 def test_a_rank_of_the_newest_year_alone_is_a_call_analysis_mcp_accepts(
@@ -1267,28 +1284,9 @@ def test_a_rank_of_the_newest_year_alone_is_a_call_analysis_mcp_accepts(
     step = _step(result, "ranked")
     assert (step.args["window_start"], step.args["window_end"]) == ("2024", "2024")
     assert "aggregation" not in step.args
-    arguments = _run_arguments(step, period="2025")
-    key = arguments.pop(ANCHOR_KEY_PARAMETER)
-    spec = with_anchor_key(RankOpSpec.model_validate(arguments), key)
-    assert (spec.window_start, spec.window_end, spec.aggregation) == ("2025", "2025", None)
-
-
-def test_a_compiled_rolling_step_alone_is_not_a_call_analysis_mcp_accepts(
-    build: Compile, decision: DecisionFactory, requirement: RequirementFactory
-) -> None:
-    # Without its key a rolling step is refused by the tool, so nothing the
-    # compiler writes can run before the newest period is resolved.
-    growth_req, change = _growth_pair()
-    result = build(
-        [requirement(period_end_open=True), growth_req],
-        [_retrieve(), change],
-        terminal=["change"],
-        decisions=[decision()],
-    )
-    op_spec = GrowthOpSpec.model_validate({**_step(result, "change").args, "frame_ref": FRAME})
-
-    with pytest.raises(ValueError, match="anchor_key"):
-        with_anchor_key(op_spec, None)
+    spec = RankOpSpec.model_validate(_run_arguments(step))
+    assert spec.window_start == spec.window_end
+    assert spec.aggregation is None
 
 
 # --- Spelling a population the way the retrieved frames do ------------------------------
@@ -1674,12 +1672,12 @@ def _debt_against_gdp(
         discovered={
             # Two StatVars, so a sum of them counts no value twice.
             "annual_debt_service": source(
-                identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}
+                identity=identity_v2.made(shape={"variable": "DebtServicePaid"})
             ),
             "annual_gdp": source(
                 spec_id=SPEC_GDP,
                 shape_member_digest=member_digest(["Gdp"]),
-                identity={"shape": {"kind": "stat_var", "id": "Gdp"}},
+                identity=identity_v2.made(shape={"variable": "Gdp"}),
             ),
         },
     )

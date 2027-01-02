@@ -21,8 +21,8 @@ server that serves a tool directly, through that child's own middleware, as `mou
 does, so the public parent's admission, call limit and `Next:` line do not run again
 for an op. It applies the public call helpers of
 `harness.public_mcp.server.middleware` as a public call does: `public_arguments` writes each forced
-argument over what the step sent, and `register_bare_specs` registers a `spec_` id
-passed alone. The op runs under the `run_steps` call's own deadline
+argument over what the step sent, and `import_bare_specs` moves a version 1 `spec_` id
+passed alone to the `/v2` dataset dfo-apis imports it to. The op runs under the `run_steps` call's own deadline
 (`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
 
 Studio calls the same children in process through its own executor
@@ -37,7 +37,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
 from common.apis.move_facts import MoveFacts
@@ -51,24 +51,22 @@ from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError as SchemaValidationError
 
 from harness.public_mcp.ops.refusals import ChildRefusal, narrowed
-from harness.public_mcp.server.middleware import public_arguments, register_bare_specs
+from harness.public_mcp.server.middleware import import_bare_specs, public_arguments
 
 logger = logging.getLogger(__name__)
 
-# The child tool that writes a component: a create, or a patch of the one it names.
+# The child tool that writes a component; every write `/mcp` sends is a create.
 _WRITE_TOOL = "write_component"
-# What a write an op sends does: makes a new component, or patches the one it names.
-type WriteKind = Literal["create", "patch"]
-type WriteSink = Callable[[WriteKind, str | None], None]
+type WriteSink = Callable[[], None]
 _WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=None)
 
 
-def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
-    """Tell the step running this op that it is sending a write of `kind`, a patch
-    naming `component_id`, as the write goes to the child (`ChildExecutor.call`), so a
-    step cut or refused after it knows its write may have landed (`recording_writes`)."""
+def note_write() -> None:
+    """Tell the step running this op that it is sending a write, as the write goes to
+    the child (`ChildExecutor.call`), so a step cut or refused after it knows its write
+    may have landed (`recording_writes`)."""
     if (sink := _WRITE_SINK.get()) is not None:
-        sink(kind, component_id)
+        sink()
 
 
 @contextmanager
@@ -102,8 +100,12 @@ class OpResult:
             when the op refused and the refusal is the public tool's own or converted
             (`public_refusal`), else `None`.
         child: A child's refusal not yet converted, else `None`.
-        upstream_code: The upstream service's own code a converted child refusal
-            names, which the boundary states in `_meta` alone.
+        child_code: The code the child refused with, kept once its refusal is converted,
+            else `None`. The public refusal can state another
+            (`harness.public_mcp.ops.refusals.Row.sends`).
+        upstream_code: The code behind a converted child refusal, which the boundary
+            states in `_meta` alone: the child's own where the public refusal states
+            another, else the upstream service's the child names.
         frame_ref: The `{spec_id, content_version}` pair of the frame the op produced,
             `None` for an op that produced none or refused.
         meta: The `_meta` a success carried, such as its frame's moves.
@@ -113,14 +115,15 @@ class OpResult:
         warnings: The caveats on the card a chart wrote
             (`harness.public_mcp.tools.chart.run.card_warnings`). An analysis verb's
             caveats reach a step line through `RESULT_CAVEATS_META_KEY` in `meta`.
-        component: The `{component_id, write_token}` handle of the component a chart
-            wrote or left as it was, `None` for any other op.
+        component: The `{component_id}` handle of the component a chart wrote,
+            `None` for any other op.
     """
 
     op: str
     content: Sequence[ContentBlock]
     refusal: Mapping[str, Any] | None = None
     child: ChildRefusal | None = None
+    child_code: str | None = None
     upstream_code: str | None = None
     frame_ref: Mapping[str, str] | None = None
     meta: Mapping[str, Any] | None = None
@@ -210,17 +213,15 @@ class ChildExecutor:
     async def _send(self, server: FastMCP, tool: str, arguments: Mapping[str, Any]) -> ToolResult:
         """Call `tool` on `server` with `arguments` as a public call sends them, raising
         what the call raises."""
-        sent = public_arguments(tool, arguments)
-        refused = await register_bare_specs(tool, sent)
-        if refused is None and tool == _WRITE_TOOL:
+        imported = await import_bare_specs(tool, public_arguments(tool, arguments))
+        if isinstance(imported, ToolResult):
+            return imported
+        sent = imported
+        if tool == _WRITE_TOOL:
             # Noted as the write goes to the child, after every check of the
             # executor's own, so a step cut before this point sent nothing.
-            component_id = sent.get("component_id")
-            note_write(
-                "create" if component_id is None else "patch",
-                component_id=None if component_id is None else str(component_id),
-            )
-        return refused or await server.call_tool(tool, sent)
+            note_write()
+        return await server.call_tool(tool, sent)
 
     async def _server_of(self, tool: str) -> FastMCP | None:
         if tool not in self._by_tool:
@@ -304,8 +305,8 @@ def _child_envelope(result: ToolResult) -> dict[str, Any]:
 
 def verb_handler(verb: str) -> OpHandler:
     """The handler of an analysis verb: one call to the child tool of its name. A
-    refusal is converted where the step is answered
-    (`harness.public_mcp.tools.steps.run.render_plan`)."""
+    refusal is converted when the step ends
+    (`harness.public_mcp.tools.steps.run.run_plan`)."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await executor.call(verb, arguments)

@@ -14,27 +14,14 @@ each series covers the period with one observation per year, and rows were
 returned.
 
 `measure` is not compared here: it is prose, and the structural stand-in for
-it is the `spec_id` and the identity document it hashes, which this module
-already holds stable through `SOURCE_DRIFT`. An identity
-describes a measure rather than enumerating one -- a schema-shaped identity
-names up to five schema properties and pins no dcid, which is how one
-definition legitimately covers hundreds of stat_vars -- so the definition's
-own binding under a stable identity is checked separately, by
-`STAT_VAR_FAMILY_MOVED`: the digest of the family `search` stated at
-approval (`resolved.shape.member_digest`) against the digest of the family
-the mint admitted at execution (the manifest trace's `family_member_digest`).
-Both digest every member the bindings admit, before the mint reduces the
-family to the members no other member dominates. A side that states no
-digest leaves membership unverified (`_digest_issues`).
-The stat_vars a retrieval's per-series statistics name are a different
-thing, coverage rather than binding: a series absent from them may
-simply hold no data for the entities and years asked, which is sparsity, not
-drift, so `STAT_VAR_MEMBERSHIP_DRIFT` never reads that set. Two residuals are
-unchecked: membership can drift between two `get_data` calls against one
-`spec_id` inside a single run, which an approval-versus-execution comparison
-does not see; and this reads the manifest's resolved binding, not the
-stat_var that reached analysis, so which series the mint picked when it
-bound several stays unverified.
+it is the dataset id, which this module holds stable through `SOURCE_DRIFT`. A
+`/v2` dataset id is minted from the canonical form of its definition, which states
+the StatVar or family it binds, so the version's dataset equal to the approved one
+proves the binding too, as does the sum or breakdown of the approved one that the plan
+asked for (`drift_issues`).
+The stat_vars a retrieval's per-series statistics name are coverage rather
+than binding: a series absent from them may simply hold no data for the
+entities and years asked, which is sparsity, not drift.
 
 `evidence_from_manifest` also reads `provenance_ref`/`provenance_label` off
 the manifest's own `citation.sources`, so a requirement's stated source is
@@ -88,6 +75,7 @@ def check_evidence(
     evidence: RetrievalEvidence,
     *,
     approved: SelectedSource | None = None,
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """Compare `evidence` with `requirement`, reporting every finding.
 
@@ -98,6 +86,9 @@ def check_evidence(
             retrieval at run time; its identity is what the manifest's has to
             match, and its resolutions are how a manifest's bare refs are
             matched to the requirement's entity names.
+        breakdown: The breakdown the approved step asked for
+            (`harness.pipeline.evidence.source_checks.asked_breakdown`), when
+            checking a retrieval at run time.
 
     Returns:
         Every issue found, errors and warnings alike, so one pass reports
@@ -139,7 +130,7 @@ def check_evidence(
             )
         )
     if approved is not None:
-        issues.extend(drift_issues(requirement, evidence, approved))
+        issues.extend(drift_issues(requirement, evidence, approved, breakdown=breakdown))
     if not at_discovery:
         issues.extend(series_issues(requirement, evidence, approved))
     issues.extend(entity_issues(requirement, evidence, approved))
@@ -148,7 +139,7 @@ def check_evidence(
     if at_discovery or evidence.has_data is not False:
         # A retrieval with no rows says nothing about its source's unit.
         issues.extend(unit_issues(requirement, evidence))
-    issues.extend(source_issues(requirement, evidence, approved))
+    issues.extend(source_issues(requirement, evidence, approved, breakdown=breakdown))
     return issues
 
 

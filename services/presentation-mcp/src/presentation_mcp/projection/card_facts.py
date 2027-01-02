@@ -319,7 +319,7 @@ def card_facts(envelope: Mapping[str, Any]) -> CardFacts:
                 key=source["id"],
                 name=source["name"],
                 licence=source["licence"],
-                retrieved=source["retrieved"],
+                retrieved=source.get("retrieved"),
                 url=source["url"],
             )
             for source in provenance.get("sources", ())

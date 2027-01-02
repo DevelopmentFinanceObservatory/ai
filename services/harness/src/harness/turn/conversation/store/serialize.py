@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, Literal
 
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.cards.units.offer import whole_unit_options
@@ -27,7 +28,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import Segment
 from harness.wire.cards import CompositionManifest
-from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed
+from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed, StudioFrame
 from harness.wire.requests import declared_features
 from harness.wire.units import UnitOffer
 
@@ -71,6 +72,11 @@ KEY_TITLE_TURN = "title_turn"
 KEY_TITLE_QUESTIONS = "title_questions"
 KEY_CARRIED_HISTORY = "carried_history"
 KEY_HISTORY_ASSIGNMENT = "history_assignment"
+# The conversation's aliases of its converted version 1 datasets, and its stamp of
+# conversion (`ConversationState.aliases`, `ConversationState.converted`).
+KEY_ALIASES = "aliases"
+KEY_CONVERTED = "v2_converted"
+KEY_WITHDRAWN = "withdrawn"
 # The history arms a stored assignment or turn usage may name.
 _HISTORY_ARMS: frozenset[str] = frozenset({"digest", "full"})
 KEY_TURN_USER_MESSAGE = "turn_user_message"
@@ -81,12 +87,15 @@ KEY_TURN_RECORDED = "turn_recorded"
 KEY_TURN_PLANS = "turn_plans"
 KEY_TURN_PROJECTION_ASKED = "turn_projection_asked"
 KEY_TURN_READINGS = "turn_readings"
+KEY_TURN_CHARTED = "turn_charted"
 KEY_TURN_SKILLS = "turn_skills"
 KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
 KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
+KEY_TURN_MONEY_SHOWN = "turn_money_shown"
 KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
 KEY_TURN_CARD_CHANGE = "turn_card_change"
 KEY_TURN_IDENTITIES = "turn_identities"
+KEY_TURN_CURRENCIES = "turn_currencies"
 KEY_TURN_CHOICE_BASELINE = "turn_choice_baseline"
 KEY_TURN_APPROVED = "turn_approved"
 KEY_TURN_USAGE = "turn_usage"
@@ -280,9 +289,10 @@ def _serialize_pending(pending: dict[str, PendingInterrupt]) -> dict[str, Any]:
             # and each unit question's offer beside the card and the frames
             # (`_units_apart`, `_unit_questions_apart`), and each member of
             # `ADDED_MEMBERS` too (`_added_apart`). An instance rolled back
-            # to a model without them
+            # to a model without them, or whose `UnitOffer` has other members,
             # cannot load a stored card or frame that holds them, and ignores
-            # an unknown key of the entry.
+            # an unknown key of the entry. So the offers sit under keys no
+            # release with another `UnitOffer` reads (`_offers_renamed`).
             **_card_apart(
                 p.card.model_dump(mode="json", exclude_none=True, exclude={"new_plan"})
                 if p.card
@@ -359,7 +369,7 @@ def _layers(stored: Mapping[str, Any], key: str) -> dict[str, Any]:
 
 
 def _card_apart(card: dict[str, Any] | None) -> dict[str, Any]:
-    """A pause's `card` under `"card"` with its units under `"card_units"`
+    """A pause's `card` under `"card"` with its units under `"card_unit_offers"`
     (`_units_apart`) and each layer of its added members under
     `"card_<layer>"` (`_added_apart`), each key written only when it holds
     something."""
@@ -432,7 +442,7 @@ def _turn_record_back(record: Any) -> Any:
 
 def _units_apart(key: str, frame: dict[str, Any] | None) -> dict[str, Any]:
     """`frame` under `key` with no decision's `unit`, and each unit taken out,
-    by its decision's id, under `<key>_units` when there is one; `_units_back`
+    by its decision's id, under `<key>_unit_offers` when there is one; `_units_back`
     puts them back."""
     if frame is None or not any("unit" in d for d in frame.get("decisions") or ()):
         return {key: frame}
@@ -442,21 +452,23 @@ def _units_apart(key: str, frame: dict[str, Any] | None) -> dict[str, Any]:
             **frame,
             "decisions": [{k: v for k, v in d.items() if k != "unit"} for d in decisions],
         },
-        f"{key}_units": {d["id"]: d["unit"] for d in decisions if "unit" in d},
+        f"{key}_unit_offers": {d["id"]: d["unit"] for d in decisions if "unit" in d},
     }
 
 
 def _frames_apart(frames: list[dict[str, Any]]) -> dict[str, Any]:
     """`frames` under `"frames"`, each with no decision's `unit`, no unit question's
     offer and no added member, each frame's units taken out, by its index, under
-    `"frames_units"`, its unit questions' offers under `"frames_unit_questions"`, and
+    `"frames_unit_offers"`, its unit questions' offers under `"frames_question_offers"`, and
     each layer of its added members under `"frames_<layer>"`, when there is one (`_units_apart`,
     `_unit_questions_apart`, `_added_apart`)."""
     taken = [_added_apart(frame) for frame in frames]
     asked = [_unit_questions_apart(frame) for frame, _ in taken]
     apart = [_units_apart("frame", frame) for frame, _ in asked]
     units = {
-        str(index): one["frame_units"] for index, one in enumerate(apart) if "frame_units" in one
+        str(index): one["frame_unit_offers"]
+        for index, one in enumerate(apart)
+        if "frame_unit_offers" in one
     }
     offers = {str(index): one for index, (_, one) in enumerate(asked) if one}
     added: _Added = {}
@@ -465,10 +477,56 @@ def _frames_apart(frames: list[dict[str, Any]]) -> dict[str, Any]:
             added.setdefault(layer, {})[str(index)] = lists
     return {
         "frames": [one["frame"] for one in apart],
-        **({"frames_units": units} if units else {}),
-        **({"frames_unit_questions": offers} if offers else {}),
+        **({"frames_unit_offers": units} if units else {}),
+        **({"frames_question_offers": offers} if offers else {}),
         **{f"frames_{layer}": by_index for layer, by_index in added.items()},
     }
+
+
+def _offers_renamed(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """A pending `entry` with each unit offer under the key this release writes it
+    under. A conversation stored before Studio read `/v2` holds the offers under
+    `unit`, `card_units`, `frames_units` and `frames_unit_questions`, each currency's
+    base years as its first and last (`_in_spans`). This release writes none of the
+    four, so the release that reads them, whose `UnitOffer` refuses `base_years`,
+    loads a unit question as the pick stored beside its offer, and a plan card
+    without its unit switch."""
+    renamed = dict(entry)
+    if "card_units" in renamed:
+        units = renamed.pop("card_units")
+        renamed["card_unit_offers"] = {key: _in_spans(offer) for key, offer in units.items()}
+    for before, now in (
+        ("frames_units", "frames_unit_offers"),
+        ("frames_unit_questions", "frames_question_offers"),
+    ):
+        if before in renamed:
+            renamed[now] = {
+                index: {key: _in_spans(offer) for key, offer in offers.items()}
+                for index, offers in renamed.pop(before).items()
+            }
+    if "questions" in renamed:
+        renamed["questions"] = [
+            {k: v for k, v in question.items() if k != "unit"}
+            | {"unit_offer": _in_spans(question["unit"])}
+            if question.get("unit")
+            else question
+            for question in renamed["questions"]
+        ]
+    return renamed
+
+
+def _in_spans(offer: Mapping[str, Any]) -> dict[str, Any]:
+    """`offer` with each currency's `base_year_min` and `base_year_max` as the one span
+    of its `base_years`."""
+    currencies = []
+    for stored in offer["currencies"]:
+        currency = dict(stored)
+        first = currency.pop("base_year_min", None)
+        last = currency.pop("base_year_max", None)
+        if first is not None and last is not None:
+            currency["base_years"] = [{"from": first, "to": last}]
+        currencies.append(currency)
+    return {**offer, "currencies": currencies}
 
 
 def _units_back(frame: dict[str, Any], units: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -501,7 +559,11 @@ def _stored_question(question: PendingQuestion) -> dict[str, Any]:
         "options": dict(question.options),
         "skippable": question.skippable,
         "input": question.input.value,
-        **({"unit": question.unit.model_dump(mode="json")} if question.unit is not None else {}),
+        **(
+            {"unit_offer": question.unit.model_dump(mode="json")}
+            if question.unit is not None
+            else {}
+        ),
         **(
             {"native_input": question.native_input.value}
             if question.native_input is not None
@@ -533,7 +595,7 @@ def _loaded_question(stored: Mapping[str, Any]) -> PendingQuestion:
         input=ElicitationInput.UNIT
         if own
         else ElicitationInput(stored.get("input", ElicitationInput.SINGLE_SELECT)),
-        unit=UnitOffer.model_validate(stored["unit"]) if stored.get("unit") else None,
+        unit=(UnitOffer.model_validate(stored["unit_offer"]) if stored.get("unit_offer") else None),
         native_input=(
             ElicitationInput(stored["native_input"])
             if stored.get("native_input") and not own
@@ -549,8 +611,8 @@ def _unit_questions_apart(frame: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     id, and `_unit_questions_back` puts them back. A loader whose models know no unit
     question, and one that serves the fallback, then serve and answer the question as
     the pending entry keeps it (`_stored_question`). The offers sit under a key of
-    their own, since a loader that gives every frame with a `frames_units` entry a
-    `decisions` list must still load an elicitation frame, which refuses one."""
+    their own, since each frame of `frames_unit_offers` takes a `decisions` list
+    (`_units_back`), which an elicitation frame refuses."""
     offers = {
         question["id"]: question["unit"]
         for question in frame.get("questions") or ()
@@ -604,14 +666,16 @@ def _loaded_card(entry: Mapping[str, Any]) -> PlanProposed | None:
         return PlanProposed.model_validate(
             {
                 **_added_back(
-                    _units_back(entry["card"], entry.get("card_units")), _layers(entry, "card")
+                    _units_back(entry["card"], entry.get("card_unit_offers")),
+                    _layers(entry, "card"),
                 ),
                 "new_plan": True if entry.get("card_new_plan") else None,
             }
         )
-    except ValidationError:
+    except ValidationError as exc:
         logger.warning(
-            "studio store: a pending plan card cannot be read and is dropped", exc_info=True
+            "studio store: a pending plan card cannot be read and is dropped: %s",
+            render_validation_errors_without_input(exc, PlanProposed),
         )
         return None
 
@@ -623,8 +687,8 @@ def _loaded_frame(entry: Mapping[str, Any], index: int, stored: Any) -> Any:
         return STUDIO_FRAME_ADAPTER.validate_python(
             _added_back(
                 _unit_questions_back(
-                    _units_back(stored, (entry.get("frames_units") or {}).get(str(index))),
-                    (entry.get("frames_unit_questions") or {}).get(str(index)),
+                    _units_back(stored, (entry.get("frames_unit_offers") or {}).get(str(index))),
+                    (entry.get("frames_question_offers") or {}).get(str(index)),
                 ),
                 {
                     layer: (by_index or {}).get(str(index))
@@ -632,14 +696,17 @@ def _loaded_frame(entry: Mapping[str, Any], index: int, stored: Any) -> Any:
                 },
             )
         )
-    except ValidationError:
+    except ValidationError as exc:
         logger.warning(
-            "studio store: pending frame %d cannot be read and is dropped", index, exc_info=True
+            "studio store: pending frame %d cannot be read and is dropped: %s",
+            index,
+            render_validation_errors_without_input(exc, StudioFrame),
         )
         return None
 
 
 def _deserialize_entry(entry: dict[str, Any]) -> PendingInterrupt:
+    entry = _offers_renamed(entry)
     pending = PendingInterrupt(
         adk_id=entry["adk_id"],
         kind=entry["kind"],
@@ -766,6 +833,12 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
         )
     elif state.turn_index != turn_before:
         state.turn.identities = {}
+    if KEY_TURN_CURRENCIES in delta:
+        state.turn.currencies = _currencies_back(
+            delta[KEY_TURN_CURRENCIES], turn_index=state.turn_index
+        )
+    elif state.turn_index != turn_before:
+        state.turn.currencies = {}
     if KEY_TURN_USAGE in delta:
         state.turn.usage = turn_usage(delta[KEY_TURN_USAGE], trace_id=state.trace_id)
     elif state.turn.usage.trace_id != (state.trace_id or None):
@@ -815,6 +888,28 @@ def _identities_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]
     if not isinstance(held, dict):
         return {}
     return {str(k): dict(v) for k, v in held.items() if isinstance(v, dict)}
+
+
+def _currencies_stamped(state: ConversationState) -> dict[str, Any] | None:
+    """The stored form of the open turn's `turn.currencies`: `{"turn_index",
+    "currencies"}`, stamped with the turn they belong to as its identities are
+    (`_identities_stamped`), or `None` for none."""
+    if not state.turn.currencies:
+        return None
+    return {"turn_index": state.turn_index, "currencies": state.turn.currencies}
+
+
+def _currencies_back(value: Any, *, turn_index: int) -> dict[str, list[Any]]:
+    """The route 7 currencies a stored `turn_currencies` holds for turn `turn_index`,
+    none for one stamped for another turn or an unstamped one (`_identities_back`). Each
+    list is whole as stored: `harness.plan.search.dataset_definition.held_currency_map`
+    decides whether it reads."""
+    if not isinstance(value, dict) or value.get("turn_index") != turn_index:
+        return {}
+    held = value.get("currencies")
+    if not isinstance(held, dict):
+        return {}
+    return {str(k): list(v) for k, v in held.items() if isinstance(v, list)}
 
 
 def _history_assignment(value: Any) -> dict[str, Any] | None:
@@ -983,6 +1078,13 @@ _DURABLE: tuple[_Durable, ...] = (
         KEY_CARRIED_HISTORY, "carried_history", load=lambda value: dict(value) if value else None
     ),
     _field(KEY_HISTORY_ASSIGNMENT, "history_assignment", load=_history_assignment),
+    _field(
+        KEY_ALIASES,
+        "aliases",
+        load=lambda value: {str(k): str(v) for k, v in (value or {}).items()},
+    ),
+    _field(KEY_CONVERTED, "converted", load=lambda value: value is True),
+    _field(KEY_WITHDRAWN, "withdrawn", load=lambda value: dict(value or {})),
     _draft_field(KEY_TURN_USER_MESSAGE, "user_message"),
     _draft_field(KEY_TURN_USER_WORDS, "user_words"),
     _draft_field(KEY_TURN_FINAL_TEXT, "final_text"),
@@ -991,6 +1093,7 @@ _DURABLE: tuple[_Durable, ...] = (
     _draft_field(KEY_TURN_PLANS, "plans", load=list),
     _draft_field(KEY_TURN_PROJECTION_ASKED, "projection_asked", load=lambda value: value is True),
     _draft_field(KEY_TURN_READINGS, "readings", load=list),
+    _draft_field(KEY_TURN_CHARTED, "charted", load=lambda value: list(value or ())),
     _draft_field(KEY_TURN_SKILLS, "skills", load=lambda value: dict(value or {})),
     _draft_field(
         KEY_TURN_PRICE_DECISIONS,
@@ -1000,6 +1103,7 @@ _DURABLE: tuple[_Durable, ...] = (
     _draft_field(
         KEY_TURN_UNIT_DEFAULTS, "unit_defaults", load=lambda value: merged_links(value or {})
     ),
+    _draft_field(KEY_TURN_MONEY_SHOWN, "money_shown", load=lambda value: list(value or ())),
     _draft_field(
         KEY_TURN_APPLIED_CHOICE,
         "applied_choice",
@@ -1008,6 +1112,7 @@ _DURABLE: tuple[_Durable, ...] = (
     # Loaded after the loop, against the turn index the delta leaves.
     _Durable(KEY_TURN_CARD_CHANGE, "turn.card_change", dump=_card_change_stamped, load=None),
     _Durable(KEY_TURN_IDENTITIES, "turn.identities", dump=_identities_stamped, load=None),
+    _Durable(KEY_TURN_CURRENCIES, "turn.currencies", dump=_currencies_stamped, load=None),
     _draft_field(KEY_TURN_CHOICE_BASELINE, "choice_baseline", load=lambda value: dict(value or {})),
     # Loaded after the loop, once `trace_id` holds its value from the delta.
     _Durable(

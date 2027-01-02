@@ -1,4 +1,4 @@
-"""The theme: the CSS and fonts every view payload carries, and the CDN renderer resource."""
+"""The theme: the CSS and fonts every view payload carries, and the renderer resource."""
 
 from __future__ import annotations
 
@@ -7,16 +7,14 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
-from importlib.metadata import version
 from importlib.resources import files
 from typing import Any
-from urllib.parse import urlsplit
 
+import prefab_ui
 import pytest
 from fastmcp.apps import AppConfig, ResourceCSP, app_config_to_meta_dict
 from prefab_ui.components import Text
-from prefab_ui.renderer import get_renderer_csp, get_renderer_html
-from presentation_mcp.views import theme
+from presentation_mcp.views import assets, theme
 from presentation_mcp.views.app_view import app_shell
 
 from ..support.stub_assembler import resolved_revision
@@ -56,7 +54,9 @@ def _css_classes(tree: Any) -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def bundle() -> str:
-    return get_renderer_html(mode="bundled")
+    """Every vendored renderer file, joined."""
+    app = files("presentation_mcp").joinpath("views", "vendor", "prefab-ui", "app")
+    return "\n".join(app.joinpath(name).read_text() for name in sorted(assets.PREFAB_FILES))
 
 
 @pytest.fixture(scope="module")
@@ -64,13 +64,14 @@ def css() -> str:
     return theme.THEME_CSS
 
 
-def test_the_renderer_resource_is_prefabs_cdn_page_pinned_to_the_installed_version() -> None:
+def test_the_renderer_resource_loads_the_vendored_renderer_from_the_base_url() -> None:
     page = theme.renderer_html(BASE_URL)
-    base = f"https://cdn.jsdelivr.net/npm/@prefecthq/prefab-ui@{version('prefab-ui')}/dist/app"
+    base = f"{BASE_URL}/prefab-{prefab_ui.__version__}"
 
-    assert re.sub(r"<script>.*?</script>\n", "", page, flags=re.DOTALL) == get_renderer_html(
-        mode="cdn"
+    assert re.sub(r"<script>.*?</script>\n", "", page, flags=re.DOTALL) == theme.renderer_page(
+        BASE_URL
     )
+    assert "jsdelivr" not in page
     assert f'href="{base}/renderer.css"' in page
     assert f'src="{base}/renderer.js"' in page
     # An inlined bundle would be megabytes and a module script of its own.
@@ -105,26 +106,54 @@ def test_the_theme_is_unlayered_so_it_beats_prefabs_tailwind_layers(css: str) ->
     assert "@layer" not in css
 
 
-def test_the_fonts_url_asks_google_fonts_for_outfit_and_dm_mono(css: str) -> None:
-    assert theme.FONTS_URL == (
-        "https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;700;800&family=DM+Mono:wght@400;500&display=swap"
-    )
-    assert "&amp;" not in theme.FONTS_URL
+def test_the_vendored_renderer_is_the_installed_prefab_version() -> None:
+    """A prefab-ui bump fails here until the npm files are vendored again
+    (`views/vendor/README.md`)."""
+    assert prefab_ui.__version__ == assets.PREFAB_VERSION
+
+
+def test_every_chunk_a_vendored_renderer_file_imports_is_vendored() -> None:
+    """The renderer loads its lazy chunks by relative URL, so a missing file is
+    a view that cannot draw what that chunk holds. `./name.css` strings in the
+    files are Tailwind's own source text, not requests."""
+    app = files("presentation_mcp").joinpath("views", "vendor", "prefab-ui", "app")
+    imported = {
+        name
+        for file in assets.PREFAB_FILES
+        for name in re.findall(r"\./([A-Za-z0-9_-]+\.js)\b", app.joinpath(file).read_text())
+    }
+
+    assert {"renderer.js", "renderer.css"} <= assets.PREFAB_FILES
+    assert any(name.startswith("charts-") for name in imported)
+    assert imported <= assets.PREFAB_FILES
+
+
+def test_the_theme_loads_outfit_and_dm_mono_from_the_vendored_fonts(css: str) -> None:
+    faces = re.findall(r"@font-face \{(.*?)\}", css, flags=re.DOTALL)
+    named = {
+        (family, weight, name)
+        for face in faces
+        for family, weight, name in re.findall(
+            r'font-family: "([^"]+)";.*font-weight: ([0-9 ]+);.*url\("fonts/([^"]+)"\)',
+            face,
+            flags=re.DOTALL,
+        )
+    }
+
+    assert len(named) == len(faces) == 6
+    assert {name for _, _, name in named} == assets.FONT_FILES
+    assert {(family, weight) for family, weight, _ in named} == {
+        ("Outfit", "100 900"),
+        ("DM Mono", "400"),
+        ("DM Mono", "500"),
+    }
     assert '--font-sans: "Outfit", system-ui, sans-serif;' in css
     assert '--font-mono: "DM Mono", ui-monospace, monospace;' in css
 
 
-def test_the_csp_admits_the_fonts_url_its_font_files_the_theme_origin_and_jsdelivr() -> None:
-    url_origin = "{0.scheme}://{0.netloc}".format(urlsplit(theme.FONTS_URL))
+def test_the_csp_admits_the_base_urls_origin_alone() -> None:
     meta = app_config_to_meta_dict(AppConfig(csp=ResourceCSP(**theme.renderer_csp(BASE_URL))))
-    assert meta["csp"] == {
-        "resourceDomains": [
-            url_origin,
-            "https://fonts.gstatic.com",
-            "https://example.test:8443",
-            "https://cdn.jsdelivr.net",
-        ]
-    }
+    assert meta["csp"] == {"resourceDomains": ["https://example.test:8443"]}
 
 
 @pytest.mark.parametrize(
@@ -139,14 +168,7 @@ def test_the_csp_admits_the_fonts_url_its_font_files_the_theme_origin_and_jsdeli
 def test_the_csp_theme_origin_is_the_scheme_host_and_explicit_port(
     base_url: str, origin: str
 ) -> None:
-    assert theme.renderer_csp(base_url)["resource_domains"][2] == origin
-
-
-def test_the_csp_admits_every_origin_prefabs_cdn_page_needs() -> None:
-    needed = get_renderer_csp(mode="cdn")["resource_domains"]
-
-    assert needed
-    assert set(needed) <= set(theme.renderer_csp(BASE_URL)["resource_domains"])
+    assert theme.renderer_csp(base_url)["resource_domains"] == [origin]
 
 
 def test_the_theme_url_is_the_base_url_and_the_content_hash() -> None:
@@ -157,10 +179,10 @@ def test_the_theme_url_is_the_base_url_and_the_content_hash() -> None:
     assert hashlib.sha256(theme.THEME_CSS.encode()).hexdigest()[:12] == theme.THEME_HASH
 
 
-def test_a_themed_app_names_the_fonts_and_the_theme_by_url_in_light_mode() -> None:
+def test_a_themed_app_names_the_theme_by_url_in_light_mode() -> None:
     payload = theme.themed_app(Text("x"), base_url=BASE_URL, state={"key": "value"}).to_json()
 
-    assert payload["stylesheets"] == [theme.FONTS_URL, theme.theme_url(BASE_URL)]
+    assert payload["stylesheets"] == [theme.theme_url(BASE_URL)]
     assert "css" not in payload
     assert theme.THEME_CSS not in json.dumps(payload)
     assert payload["mode"] == "light"
@@ -184,7 +206,7 @@ def test_the_icon_and_logo_are_inline_svg_masks(css: str) -> None:
     assert "http" not in css.replace("http://www.w3.org/2000/svg", "")
 
 
-def test_every_prefab_and_recharts_class_the_theme_targets_is_in_the_pinned_bundle(
+def test_every_prefab_and_recharts_class_the_theme_targets_is_in_the_vendored_renderer(
     bundle: str, css: str
 ) -> None:
     targeted = set(re.findall(r"\.((?:recharts|pf)-[a-z0-9-]+)", css))

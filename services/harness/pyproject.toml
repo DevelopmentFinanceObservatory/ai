@@ -26,6 +26,8 @@ dependencies = [
     "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
+    # harness.cited_frames_export and harness.identity_references_export write to buckets.
+    "google-cloud-storage>=2.18",
     # harness.pipeline.surface.tool_surface, harness.pipeline.execution.statistics, harness.tools.fetch
     # and harness.tools.budgets classify httpx2 transport errors, and harness.langfuse_export
     # calls Langfuse on it.
@@ -96,8 +98,8 @@ evals = { workspace = true }
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "5e791388385c128796eb6b9d5a6c92419c1246fb", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c82498a7f16782cd2972b97854971bc695c3861d", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c82498a7f16782cd2972b97854971bc695c3861d", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "431b4f375690a609a7f23766c21e535ec3af580e", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "431b4f375690a609a7f23766c21e535ec3af580e", subdirectory = "packages/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "431b4f375690a609a7f23766c21e535ec3af580e", subdirectory = "packages/frame-grammar" }
 presentation_mcp = { workspace = true }
 testkit = { workspace = true }

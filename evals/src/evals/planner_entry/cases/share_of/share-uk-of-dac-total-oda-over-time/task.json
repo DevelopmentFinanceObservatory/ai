@@ -37,7 +37,7 @@
       ]
     }
   ],
-  "brief": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_20bdd20a52e5f19f51a96c54bb40c2de, current prices) divided by DAC total ODA from OECD DAC1.",
+  "brief": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_884ee84c7018dbdc86b74e98ebb232ff, current prices) divided by DAC total ODA from OECD DAC1.",
   "asks": [
     {
       "across_years": false,
@@ -61,7 +61,7 @@
   "reference_payload": {
     "answer_mode": "computed",
     "decisions": [],
-    "question": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_20bdd20a52e5f19f51a96c54bb40c2de, current prices) divided by DAC total ODA from OECD DAC1.",
+    "question": "Compute the United Kingdom's share of DAC total ODA over time (1960 to 2025) using United Kingdom's OECD headline ODA (spec_884ee84c7018dbdc86b74e98ebb232ff, current prices) divided by DAC total ODA from OECD DAC1.",
     "answered": [
       {
         "outputs": [
@@ -73,7 +73,7 @@
     "evidence_requirements": [
       {
         "measure": "official development assistance",
-        "source_spec_id": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+        "source_spec_id": "spec_884ee84c7018dbdc86b74e98ebb232ff",
         "period": {
           "start": 1960,
           "end": 2025

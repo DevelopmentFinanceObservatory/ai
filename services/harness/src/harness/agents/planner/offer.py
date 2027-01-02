@@ -200,10 +200,10 @@ def _refused_part(
     serves = asks_served(program)
     translation = mapping(answer.get("translation")) or {}
     if answer.get("outcome") == Outcome.OK.value and "submission" not in answer:
-        problems = translation_problems(translation, ids, arguments)
+        problems = translation_problems(translation, ids, program.steps, arguments=arguments)
     else:
         gate = mapping(answer.get("submission")) or answer
-        problems = admission_problems(gate, arguments, ids, serves=serves)
+        problems = admission_problems(gate, arguments, ids, program.steps, serves=serves)
     listed, why = sorted(asks), user_why(answer)
 
     def failed(ask: int, found: Mapping[str, Any]) -> AskOutcome:

@@ -1,0 +1,456 @@
+{
+  "answer": {
+    "body": {
+      "as_of": "2026-12-26",
+      "guides": [
+        "oda-dac2a"
+      ],
+      "parts": [
+        {
+          "alternatives": [
+            {
+              "active": true,
+              "available": true,
+              "axis": "unit",
+              "label": "Current US dollars",
+              "params": {
+                "unit": {
+                  "currency": "USD",
+                  "noun": "US dollars",
+                  "prices": "current"
+                }
+              },
+              "relation": "scope",
+              "settled_by": "held"
+            },
+            {
+              "active": false,
+              "available": true,
+              "axis": "unit",
+              "edit": {
+                "base": "spec_bd8b089a40becabb1baa973d421ec006",
+                "set": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "prices": "constant"
+                  }
+                }
+              },
+              "label": "Constant 2024 US dollars",
+              "params": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "USD",
+                  "noun": "US dollars",
+                  "prices": "constant"
+                }
+              },
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": true,
+              "axis": "unit",
+              "edit": {
+                "base": "spec_bd8b089a40becabb1baa973d421ec006",
+                "set": {
+                  "unit": {
+                    "currency": "MWK",
+                    "prices": "current"
+                  },
+                  "window": {
+                    "from": 1980,
+                    "kind": "range",
+                    "to": 2024
+                  }
+                }
+              },
+              "label": "Current Malawian kwachas",
+              "params": {
+                "unit": {
+                  "currency": "MWK",
+                  "noun": "Malawian kwachas",
+                  "prices": "current"
+                }
+              },
+              "relation": "scope",
+              "years": [
+                [
+                  1980,
+                  2024
+                ]
+              ],
+              "years_without_rate": [
+                [
+                  1960,
+                  1979
+                ]
+              ]
+            },
+            {
+              "active": false,
+              "available": true,
+              "axis": "unit",
+              "edit": {
+                "base": "spec_bd8b089a40becabb1baa973d421ec006",
+                "set": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "MWK",
+                    "prices": "constant"
+                  }
+                }
+              },
+              "label": "Constant 2024 Malawian kwachas",
+              "params": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MWK",
+                  "noun": "Malawian kwachas",
+                  "prices": "constant"
+                }
+              },
+              "relation": "scope"
+            },
+            {
+              "active": true,
+              "available": true,
+              "axis": "measure_basis",
+              "id": "measure_basis:net",
+              "label": "net disbursements, current USD",
+              "relation": "scope",
+              "settled_by": "held"
+            },
+            {
+              "active": false,
+              "available": true,
+              "axis": "measure_basis",
+              "edit": {
+                "base": "spec_bd8b089a40becabb1baa973d421ec006",
+                "options": [
+                  "measure_basis:gross"
+                ]
+              },
+              "id": "measure_basis:gross",
+              "label": "gross disbursements, current USD",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": false,
+              "axis": "measure_basis",
+              "id": "measure_basis:grant_equivalent",
+              "label": "grant equivalents, current USD",
+              "params": {
+                "dataset": "provenance/OECDDAC2A"
+              },
+              "reason": "basis_not_published",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": false,
+              "axis": "measure_basis",
+              "id": "measure_basis:commitments",
+              "label": "commitments, current USD",
+              "params": {
+                "dataset": "provenance/OECDDAC2A"
+              },
+              "reason": "basis_not_published",
+              "relation": "scope"
+            },
+            {
+              "active": true,
+              "available": true,
+              "axis": "source",
+              "label": "OECD DAC2a",
+              "node": "provenance/OECDDAC2A",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": true,
+              "axis": "source",
+              "dataset": {
+                "href": "/v2/datasets/spec_fd3b6768ad14fafa6853470ae424c36f",
+                "id": "spec_fd3b6768ad14fafa6853470ae424c36f"
+              },
+              "label": "OECD Creditor Reporting System (CRS)",
+              "node": "provenance/OECDCreditorReportingSystem",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": false,
+              "axis": "source",
+              "label": "OECD DAC1",
+              "node": "provenance/OECDDAC1",
+              "reason": "role_not_published",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": false,
+              "axis": "source",
+              "label": "OECD DAC2b",
+              "node": "provenance/OECDDAC2B",
+              "reason": "no_counterpart",
+              "relation": "scope"
+            },
+            {
+              "active": false,
+              "available": false,
+              "axis": "source",
+              "caveats": [
+                "overlapping_reporters"
+              ],
+              "label": "IATI",
+              "node": "dataset/InternationalAidTransparencyInitiative",
+              "reason": "measure_not_published",
+              "relation": "scope"
+            }
+          ],
+          "alternatives_truncated": false,
+          "coverage": {
+            "from": 1960,
+            "gaps_known": true,
+            "kind": "exact",
+            "places": 1,
+            "rows": 2883,
+            "rows_exact": false,
+            "series": 95,
+            "to": 2024,
+            "years_with_data": {
+              "from": 1960,
+              "gap_years": [],
+              "to": 2025
+            }
+          },
+          "dataset": {
+            "href": "/v2/datasets/spec_bd8b089a40becabb1baa973d421ec006",
+            "id": "spec_bd8b089a40becabb1baa973d421ec006"
+          },
+          "departures": [
+            {
+              "about": "origin:",
+              "code": "official_donors_read",
+              "detail": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+              "edit": {
+                "base": "spec_bd8b089a40becabb1baa973d421ec006",
+                "clear": [
+                  "open_roles.provider"
+                ]
+              },
+              "served": "OECD DAC2a"
+            }
+          ],
+          "entity_axes": [
+            {
+              "members": 81,
+              "role": "provider"
+            }
+          ],
+          "guides": [
+            "oda-dac2a"
+          ],
+          "index": 0,
+          "licence": {
+            "label": "OECD Terms and Conditions",
+            "url": "https://www.oecd.org/en/about/terms-conditions.html"
+          },
+          "members": {
+            "count": 1,
+            "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+            "exact": true,
+            "served": 1
+          },
+          "names": [
+            {
+              "kind": "measure",
+              "label": "Net disbursements (bilateral flows)",
+              "node": "amount",
+              "origin": "asked"
+            },
+            {
+              "about": "where:",
+              "kind": "recipient",
+              "label": "Malawi",
+              "node": "country/MWI",
+              "origin": "asked"
+            },
+            {
+              "about": "origin:",
+              "kind": "provider",
+              "label": "80 providers and 1 unspecified provider",
+              "origin": "asked"
+            },
+            {
+              "about": "how:dac2aAidType",
+              "kind": "slot",
+              "label": "official development assistance",
+              "node": "DAC2aAidType206",
+              "origin": "asked"
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "label": "1960 to 2024",
+              "origin": "asked"
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "label": "Current US dollars",
+              "node": "CurrencyUSD",
+              "origin": "assumed"
+            },
+            {
+              "kind": "source",
+              "label": "OECD DAC2a",
+              "node": "provenance/ONEDAC2aBilateral",
+              "origin": "provider_reported"
+            }
+          ],
+          "question": "spec_bd8b089a40becabb1baa973d421ec006",
+          "sentence": "Net disbursements (bilateral flows) to Malawi from 80 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "status": "definite",
+          "tokens": [
+            {
+              "kind": "measure",
+              "node": "amount",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "Net disbursements (bilateral flows)"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": " to "
+            },
+            {
+              "about": "where:",
+              "kind": "recipient",
+              "node": "country/MWI",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "Malawi"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": " from "
+            },
+            {
+              "about": "origin:",
+              "kind": "provider",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "80 providers and 1 unspecified provider"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": " for "
+            },
+            {
+              "about": "how:dac2aAidType",
+              "kind": "slot",
+              "node": "DAC2aAidType206",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "official development assistance"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": ", "
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "1960 to 2024"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": "."
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " "
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "node": "CurrencyUSD",
+              "origin": "assumed",
+              "segment": "byline",
+              "text": "Current US dollars"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " \u00b7 "
+            },
+            {
+              "kind": "source",
+              "node": "provenance/ONEDAC2aBilateral",
+              "origin": "provider_reported",
+              "segment": "byline",
+              "text": "OECD DAC2a"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": "."
+            },
+            {
+              "kind": "text",
+              "segment": "departure",
+              "text": " This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+            }
+          ],
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "detail": "No provider was named, so the answer covers all 80 providers and 1 unspecified provider with data to Malawi.",
+              "params": {
+                "axis": "origin"
+              },
+              "severity": "warn"
+            },
+            {
+              "code": "whole_total_available",
+              "dataset": {
+                "href": "/v2/datasets/spec_bd8b089a40becabb1baa973d421ec006",
+                "id": "spec_bd8b089a40becabb1baa973d421ec006"
+              },
+              "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
+              "params": {
+                "total": "DACOfficialDonors",
+                "total_label": "official donors (DAC)",
+                "whole_of": "official"
+              },
+              "severity": "info"
+            },
+            {
+              "code": "sums_components",
+              "severity": "info"
+            }
+          ]
+        }
+      ],
+      "question": "spec_bd8b089a40becabb1baa973d421ec006",
+      "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+      "sentence": "Net disbursements (bilateral flows) to Malawi from 80 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "status": "definite"
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis POST /v2/search/resolve {\"body\":{\"base\":\"spec_bd8b089a40becabb1baa973d421ec006\"}}"
+}

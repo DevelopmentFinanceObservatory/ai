@@ -1,0 +1,45 @@
+{
+  "created_at": "2026-12-26T06:56:55Z",
+  "drawn_on": {
+    "since": "2026-12-26T06:56:55.253449+00:00",
+    "version": "cv_a7fa02796ebfab2bcd237c7326c8b025"
+  },
+  "id": "comp_01MARJ6QY8XRCA8ZQ6G0RK0EKW",
+  "kind": "key_number",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T06:56:55Z",
+      "revision": 1,
+      "version": "cv_a7fa02796ebfab2bcd237c7326c8b025"
+    }
+  ],
+  "select": {
+    "intent": {
+      "change": {
+        "basis": [
+          "2021",
+          "2022"
+        ],
+        "derivation": "difference"
+      },
+      "select": {
+        "financingProvider": "country/FRA"
+      },
+      "window": {
+        "end": "2022",
+        "start": "2021"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b",
+      "id": "spec_4787550e7cdf05c64099f7f687ecaa3b"
+    },
+    "version": "cv_a7fa02796ebfab2bcd237c7326c8b025"
+  },
+  "title": "Aid by donor"
+}

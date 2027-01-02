@@ -25,6 +25,7 @@ from fastmcp.tools.base import ToolResult
 from harness.public_mcp.server import next_line
 from harness.public_mcp.server.next_line import NEXT_LINE_FAILED, NextLine, Offer, Projecting
 from mcp import types as mt
+from testkit.stub_transport import StubTransport
 
 FRAME = {
     "spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
@@ -124,7 +125,7 @@ async def test_the_line_follows_jevs_order_and_logs_the_mcp_fields(
             200, json={"answers": {verb: {"noul": scores[verb]} for verb in questions}}
         )
 
-    _asking_jev(monkeypatch, httpx2.MockTransport(jev))
+    _asking_jev(monkeypatch, StubTransport(jev, apis=None))
     with caplog.at_level(logging.INFO, logger=jev_.logger.name):
         result = await _call(_parent(_child(), _renamed), goal="top donors")
 
@@ -189,7 +190,7 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
         await asyncio.Event().wait()
         raise AssertionError("the exchange is cancelled before it answers")
 
-    _asking_jev(monkeypatch, httpx2.MockTransport(never))
+    _asking_jev(monkeypatch, StubTransport(never, apis=None))
     parent = _parent(_child())
     with caplog.at_level(logging.INFO, logger=jev_.logger.name):
         async with Client(parent) as client:
@@ -243,7 +244,7 @@ async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
             200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
         )
 
-    _asking_jev(monkeypatch, httpx2.MockTransport(jev))
+    _asking_jev(monkeypatch, StubTransport(jev, apis=None))
     takers: list[bool] = []
     child = FastMCP("child")
 

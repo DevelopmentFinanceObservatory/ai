@@ -68,6 +68,41 @@ MAX_ENTITY_NAME_CHARS = 200
 MAX_ENTITY_ROLE_CHARS = 100
 MAX_ENTITIES = 50
 
+# What a division gives a figure for each of: the members of one role dimension, named by its
+# phrase, or of two, a flow's giver and receiver, as the pair of their phrases.
+RolePhrase = Annotated[str, Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)]
+KeyPhrases = RolePhrase | tuple[RolePhrase, RolePhrase]
+
+
+def key_phrases(axis: str | Sequence[str] | None) -> tuple[str, ...]:
+    """The phrases a division's `axis` or `denominator_axis` states, none where it is unset."""
+    if axis is None:
+        return ()
+    return (axis,) if isinstance(axis, str) else tuple(axis)
+
+
+def share_denominator_axis(
+    axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, scope: DenominatorScope | None
+) -> KeyPhrases | None:
+    """What a share keys its denominator by: its `denominator_axis`, else its `axis`, where it
+    divides `per_axis`, and `None` where every key divides by one total."""
+    return (denominator_axis or axis) if scope is DenominatorScope.PER_AXIS else None
+
+
+def check_denominator_axis(
+    axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, *, matched: bool = True
+) -> None:
+    """Raise `ValueError` for a division whose `denominator_axis` is stated and pairs with no
+    `axis`, or whose keys divide by one total (`matched` false)."""
+    paired = len(key_phrases(denominator_axis))
+    if paired and (paired != len(key_phrases(axis)) or not matched):
+        raise ValueError(
+            "denominator_axis names the denominator's role for the entities axis keys the "
+            "numerator by, so it is stated only with axis and names one role for each of its "
+            "own, and by a share only with denominator_scope 'per_axis'"
+        )
+
+
 # A calendar year, as a requirement states its period.
 Year = Annotated[int, Field(ge=1900, le=2100)]
 
@@ -695,7 +730,7 @@ class Severity(TitlelessEnum):
 
 
 class EvidenceIssueCode(TitlelessEnum):
-    """What `check_evidence` found."""
+    """What `check_evidence` found, or the compiler let through (`Workflow.warnings`)."""
 
     NO_DATA_AT_SOURCE = "no_data_at_source"
     DATA_UNVERIFIED = "data_unverified"
@@ -724,12 +759,12 @@ class EvidenceIssueCode(TitlelessEnum):
     SOURCE_UNVERIFIED = "source_unverified"
     # What a retrieval's own manifest reports, once a run has one to read.
     SOURCE_DRIFT = "source_drift"
+    # No check reports these two codes: a `/v2` dataset id names its definition, so
+    # `SOURCE_DRIFT` covers a moved binding. A run recorded while a v1 mint's trace
+    # stated the definition's binding (`STAT_VAR_MEMBERSHIP_DRIFT`) or the digest of
+    # its family (`STAT_VAR_FAMILY_MOVED`) holds them among its evidence findings, so
+    # the members stay for a saved session to load.
     STAT_VAR_MEMBERSHIP_DRIFT = "stat_var_membership_drift"
-    # The family's digest moved between approval and the mint
-    # (`harness.pipeline.evidence.source_checks._digest_issues`). A later Search answer states the
-    # family as it stands then, so a replan approves the moved digest again.
-    # A rebound binding (`STAT_VAR_MEMBERSHIP_DRIFT`) fails the same way for
-    # every search.
     STAT_VAR_FAMILY_MOVED = "stat_var_family_moved"
     # No check reports this code. A run recorded while `get_data` answered a
     # described identity under a second spec_id holds it among its evidence
@@ -740,6 +775,9 @@ class EvidenceIssueCode(TitlelessEnum):
     STATISTICS_UNAVAILABLE = "statistics_unavailable"
     COVERAGE_GAPS = "coverage_gaps"
     GRAIN_AMBIGUOUS = "grain_ambiguous"
+    # What the compiler finds of a sum whose sides it cannot show apart
+    # (`harness.plan.search.families.family_overlap`). dfo-apis decides when it builds the sum.
+    SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
 
 
 class SeriesEntity(StrictModel):
@@ -811,11 +849,16 @@ class ResolvedSourceMention(StrictModel):
 
 
 class SourceNameCandidate(StrictModel):
-    """An admitted source reference offered for ambiguous source wording."""
+    """An admitted source reference offered for ambiguous source wording.
+
+    `kind` is what the reference names (a provenance, a catalogue dataset or a
+    publishing source), where Search states it; a route 4 answer states none, and it is
+    left out of a dump while unset.
+    """
 
     ref: str
     label: str
-    kind: str
+    kind: str | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
 class AmbiguousSourceReading(StrictModel):

@@ -7,18 +7,20 @@ from __future__ import annotations
 import logging
 from collections.abc import (
     Collection,
+    Container,
     Iterable,
     Mapping,
+    Sequence,
 )
 from dataclasses import dataclass
 from typing import Any, cast
 
 from harness.agents.host.events import GraphEvent, StepProgress
+from harness.agents.planner.translate.asked_prices import share_prices
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import worded_fix
-from harness.cards.records.text import SearchReading
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -29,7 +31,6 @@ from harness.graph.answer import (
     store_run_plan,
 )
 from harness.graph.nodes.plan_done import StepSummary, authored_report, shown_stop
-from harness.pipeline.evidence.check import errors
 from harness.pipeline.execution.classify import (
     Disposition,
     candidates_of,
@@ -61,8 +62,8 @@ from harness.pipeline.execution.outcomes import (
     permanent_transport_stop,
     remedy,
     step_endings,
+    stop_step,
 )
-from harness.pipeline.execution.outcomes import RunOutcome as ExecutionOutcome
 from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.capabilities import CAPABILITIES
@@ -72,19 +73,22 @@ from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
-from harness.plan.search.scope_choices import served_facts
-from harness.plan.state.plan_slots import aligned_pins, windowed_origins
+from harness.plan.state.plan_slots import (
+    DECLINE_REASONS_SLOT,
+    PRICES_MOVED_SLOT,
+    windowed_origins,
+)
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
+from harness.plan.terms.records import Severity
 from harness.turn.node import Next, Node, NodeCtx
+from harness.turn.price_gate import moved_prices, plan_money
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
-    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
-    ORCHESTRATOR_SEARCHES_SLOT,
 )
 from harness.turn.slots.searches import readable_plan
+from harness.turn.slots.units import money_items
 
 logger = logging.getLogger(__name__)
 
@@ -94,59 +98,6 @@ REAPPROVE_NOTE = "This plan needs approving again before it runs. Nothing in it 
 # Execution-triggered replans per turn. Each one is a new plan card and a new
 # approval; past this the turn closes and names the step that could not run.
 MAX_REPLANS = 1
-
-
-def record_served_scopes(
-    state: SessionState, tool_surface: ToolSurface, outcome: ExecutionOutcome
-) -> None:
-    """Keep on the turn's search readings how each retrieval of a run was counted.
-
-    Each evidence record's `get_data` manifest
-    (`RecordingSurface.retrieval_manifest`, looked up via `getattr` like
-    `link_evidence`) gives its `served_facts`, which every reading of the
-    record's spec_id with scope choices keeps on its fetch
-    (`SearchReading.with_served`), as a `fetch` of it would. A record of a
-    windowed copy (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) serves the readings of the
-    spec_id it was copied from too, the ones the turn's search read. The
-    readings are written back only when one changed. A record of a compile
-    alignment moved inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no
-    reading holds, is kept by the compile's spec_id under
-    `ORCHESTRATOR_ALIGNED_SERVED_KEY`, for the plan record's basis of it.
-    """
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
-    if manifest_of is None:
-        return
-    origin_of = windowed_origins(state)
-    served: dict[str, dict[str, Any]] = {}
-    for record in outcome.evidence:
-        manifest = manifest_of(frame_ref=record.frame_ref.model_dump())
-        facts = served_facts(manifest) if manifest is not None else None
-        if facts is not None:
-            served[record.spec_id] = facts
-            if record.spec_id in origin_of:
-                served[origin_of[record.spec_id]] = facts
-    if not served:
-        return
-    compiles = {pin.spec_id for pin in aligned_pins(state)} & served.keys()
-    if compiles:
-        ORCHESTRATOR_ALIGNED_SERVED_SLOT.write(
-            state,
-            {
-                **ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state),
-                **{spec_id: served[spec_id] for spec_id in compiles},
-            },
-        )
-    readings = [
-        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
-    ]
-    updated = [
-        reading.with_served(served[reading.spec_id]) if reading.spec_id in served else reading
-        for reading in readings
-    ]
-    if updated != readings:
-        ORCHESTRATOR_SEARCHES_SLOT.write(
-            state, [reading.model_dump(mode="json") for reading in updated]
-        )
 
 
 def _replan_refusal(
@@ -186,9 +137,9 @@ def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> b
     """Whether no replan in this turn can get past `outcome` or any other stop of its run.
 
     The run's other stops are `outcome.also_stopped`. A stop is a dead end when a tool
-    refused it in a way `classify_refusal` calls `Disposition.STOP`, when its errors
-    are a moved family (`_family_moved`), or when the tool surface failed it for a fault no
-    later attempt gets past (`permanent_transport_stop`). A run with any other stop is no dead end.
+    refused it in a way `classify_refusal` calls `Disposition.STOP`, or when the tool
+    surface failed it for a fault no later attempt gets past
+    (`permanent_transport_stop`). A run with any other stop is no dead end.
 
     It answers another question than the run's remedy
     (`harness.pipeline.execution.outcomes.remedy`). A dead end is a run the planner cannot
@@ -208,33 +159,7 @@ def _stop_is_dead_end(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) ->
         return False
     if permanent_transport_stop(stop):
         return True
-    if stop.payload is not None:
-        return classify_refusal(stop.payload) is Disposition.STOP
-    return _family_moved(errors(list(stop.issues)))
-
-
-def _family_moved(failing: list[EvidenceIssue]) -> bool:
-    """Whether `failing`, a stop's errors, hold a `stat_var_family_moved` that explains them all.
-
-    Every other error has to be `stat_var_membership_drift` on a requirement
-    whose family moved: a family grown from one member to several also
-    fails the single-series check. The turn holds each definition it
-    resolved with the time Search answered it, so a replan in the same turn
-    approves the digest that moved again, and the next turn resolves afresh.
-    """
-    moved = {
-        issue.requirement_id
-        for issue in failing
-        if issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-    }
-    return bool(moved) and all(
-        issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-        or (
-            issue.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT
-            and issue.requirement_id in moved
-        )
-        for issue in failing
-    )
+    return stop.payload is not None and classify_refusal(stop.payload) is Disposition.STOP
 
 
 def _refusal_shape(
@@ -361,6 +286,17 @@ def _computed_asks(plan: PlannerPlan, answers: Collection[str]) -> list[int]:
     ]
 
 
+def _moved_prices(state: SessionState, plan: PlannerPlan, answers: Container[str]) -> list[str]:
+    """What the reader is told of prices that changed: what pricing said of an edited plan
+    (`PRICES_MOVED_SLOT`), else that the money `answers`, the answering steps of `plan` that ran,
+    show is in another unit than the money shown last (`moved_prices`); then the prices its
+    shares are calculated in (`share_prices`)."""
+    terminal = plan.translation.terminal if plan.translation is not None else ()
+    stopped = [step for step in terminal if step not in answers]
+    said = PRICES_MOVED_SLOT.read(state) or moved_prices(state, plan_money(state, plan, stopped))
+    return [*said, *share_prices(state, plan, stopped)]
+
+
 def _kept_asks(
     kept: Mapping[str, Any] | None,
     tool_surface: ToolSurface | None,
@@ -368,22 +304,29 @@ def _kept_asks(
     *,
     plan: PlannerPlan,
     revision: str,
+    reasons: Mapping[int, str],
+    state: SessionState,
+    moved: Sequence[str] = (),
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
-    executed (`plan_revision`), whose steps the step ids name, per answering
-    step its id, tool, frame ref, store ref, digest and list lines, the notes on how
-    those frames were computed (`answer_notes`: family totals and keys left
-    out), what a card of each frame states of it: the whole its shares divide
-    by (`share_wholes`), who its values leave out (`left_out_clauses`) and the
-    step it holds the change of (`change_inputs`), and for an ask `plan` answers
-    in part, the part not computed with its reason, as `_ask_status` reports it.
-    A plan call's asks are fixed (`plan_start`), so an ask's number names the
-    same ask in every plan the call runs."""
+    executed (`plan_revision`), whose steps the step ids name, the ask as that plan's card
+    shows it (`shown_asks`), per answering step its id, tool, frame ref, store ref, digest
+    and list lines, what a card of each frame states of it: the whole its shares divide by
+    (`share_wholes`), who its values leave out (`left_out_clauses`) and the step it holds the
+    change of (`change_inputs`), the sentences on prices the plan `moved`
+    (`PRICES_MOVED_SLOT`), the money they are in (`plan_money`) and the
+    notes on how those frames were computed (`answer_notes`: family totals and keys left
+    out), and for an ask `plan` answers in part, the part not computed with
+    its reason (`reasons`, `ask_rows`), as `_ask_status` reports it. A plan call's asks are fixed
+    (`plan_start`), so an ask's number names the same ask in every plan the
+    call runs."""
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
-    rows = steps_.ask_rows(plan)
+    rows = steps_.ask_rows(plan, reasons)
+    asks = plan_display.shown_asks(plan)
     kept = dict(kept or {})
+    terminal = plan.translation.terminal if plan.translation is not None else ()
     wholes, left_out = populations.share_wholes(plan), populations.left_out_clauses(plan)
     changes = plan_display.change_inputs(plan)
     for number in _computed_asks(plan, answers):
@@ -391,6 +334,7 @@ def _kept_asks(
         steps = cast("list[str]", row["answered_by"])
         kept[str(number)] = {
             "plan_revision": revision,
+            "ask": asks[number],
             "steps": [
                 {
                     "step_id": step,
@@ -407,7 +351,13 @@ def _kept_asks(
                 }
                 for step in steps
             ],
-            "totals": answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            "totals": [
+                *moved,
+                *answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            ],
+            "money": money_items(
+                plan_money(state, plan, [step for step in terminal if step not in steps])
+            ),
         }
         if row["declined"] is not None:
             kept[str(number)]["not_computed"] = {
@@ -415,6 +365,29 @@ def _kept_asks(
                 "reason": row["reason"],
             }
     return kept
+
+
+def _log_stop(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> None:
+    """Log each step `outcome`'s run stopped at and the codes that say why: the stop's kind, the
+    code of the tool's refusal, and those of the evidence findings that refused it. The words of
+    either can quote the user, so the lines leave them out."""
+    for stop in (outcome, *outcome.also_stopped):
+        codes: list[str]
+        if isinstance(stop, Refused):
+            payload = stop.payload
+            codes = [
+                stop.refusal.value,
+                *([payload.code] if payload is not None else []),
+                *(issue.code.value for issue in stop.issues if issue.severity is Severity.ERROR),
+            ]
+        else:
+            codes = [stop.kind, str(stop_step(stop)["code"])]
+        logger.warning(
+            "execute: run %s stopped at step %s with %s",
+            stop.run_id,
+            stop.step_id,
+            ", ".join(dict.fromkeys(codes)),
+        )
 
 
 def _failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
@@ -507,9 +480,7 @@ def execute_node(
         node reads what comes back and maps it onto the graph's two outgoing
         edges. Before the run, the plan is stored in `run_ledger` under its
         revision (`store_run_plan`), so a later turn that completes the run
-        lists its notes. After it, the turn's search readings keep how each
-        retrieval was served (`record_served_scopes`), for the answer's basis
-        line.
+        lists its notes.
 
         An `Accepted` run routes "ok" with its presentable terminal steps'
         frame refs (`answer_frames`) and summaries (`presentable_steps`) and,
@@ -557,10 +528,7 @@ def execute_node(
         is a dead end no replan reaches (`_is_dead_end`): a plain `Refused`
         whose own `payload` is a `ToolFailure`
         `harness.pipeline.execution.classify.classify_refusal` calls
-        `Disposition.STOP`, or an evidence stop failing on
-        `stat_var_family_moved` and nothing that move does not explain
-        (`_family_moved`), whose family a replan in this turn would approve
-        again as it was. The other is a run whose remedy
+        `Disposition.STOP`. The other is a run whose remedy
         (`harness.pipeline.execution.outcomes.remedy` of its `failed_step`,
         decided by its most severe stop) is anything but `REPLAN`: a service
         that did not answer, a fact the user decides on, or a fault of the
@@ -696,7 +664,6 @@ def execute_node(
         except Exception:
             logger.exception("execute: no step endings for run %s", outcome.run_id)
         ctx.state["plan"] = finished.model_dump_json()
-        record_served_scopes(ctx.state, tool_surface, outcome)
         run: RunRecord | None = None
         try:
             if outcome.run_id is not None:
@@ -747,9 +714,10 @@ def execute_node(
                         for step in presentable_steps(outcome, published=published)
                         if step.digest
                     ],
-                    "stat_var_totals": answer_notes(
-                        tool_surface, outcome, plan=finished, terminals=answers
-                    ),
+                    "stat_var_totals": [
+                        *_moved_prices(ctx.state, finished, answers),
+                        *answer_notes(tool_surface, outcome, plan=finished, terminals=answers),
+                    ],
                     **({"run": run_hand_back(run)} if run is not None else {}),
                 },
             )
@@ -761,6 +729,7 @@ def execute_node(
                 "the approve node let a plan reach execute that execute_approved_plan refused "
                 f"as {outcome.refusal.value}: {outcome.detail}"
             )
+        _log_stop(outcome)
         # A dead end: a tool's STOP refusal or a family that moved since
         # approval, for every stop of the run. No replan in this turn can fix
         # it, so none is spent, and the planner's re-proposal (which would
@@ -771,6 +740,7 @@ def execute_node(
         replannable = not _is_dead_end(outcome) and remedy(failed_step(outcome)) is Remedy.REPLAN
         answers = answer_frames(outcome)
         link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow, plan=finished)
+        moved = _moved_prices(ctx.state, finished, answers)
         if finished.asks:
             ORCHESTRATOR_KEPT_ASKS_SLOT.write(
                 ctx.state,
@@ -780,6 +750,9 @@ def execute_node(
                     outcome,
                     plan=finished,
                     revision=revision,
+                    reasons=DECLINE_REASONS_SLOT.read(ctx.state),
+                    state=ctx.state,
+                    moved=moved,
                 ),
             )
         replans = int(ctx.state.get("replans", 0))
@@ -819,7 +792,10 @@ def execute_node(
                 "step_summaries": [
                     StepSummary.of_record(step)._asdict() for step in presentable if step.digest
                 ],
-                "stat_var_totals": answer_notes(tool_surface, outcome, plan=finished),
+                "stat_var_totals": [
+                    *moved,
+                    *answer_notes(tool_surface, outcome, plan=finished),
+                ],
                 "failed_step": _failed_step(outcome),
                 "stops": _each_stop(outcome),
             },

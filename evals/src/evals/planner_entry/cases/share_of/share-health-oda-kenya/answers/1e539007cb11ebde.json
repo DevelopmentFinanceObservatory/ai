@@ -1,0 +1,76 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "key"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:49:04Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_928461865b091b35b0ffa68bf0e5cc46",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:49:05Z",
+        "data_built_at": "2026-12-26T06:49:05Z",
+        "expires_at": "2027-01-25T06:24:05Z",
+        "href": "/v2/datasets/spec_928461865b091b35b0ffa68bf0e5cc46/versions/cv_e8d8817f5470940611557796d8b0ea97",
+        "id": "cv_e8d8817f5470940611557796d8b0ea97",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_928461865b091b35b0ffa68bf0e5cc46/versions"
+      },
+      "sentence": "Net disbursements to Kenya for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_928461865b091b35b0ffa68bf0e5cc46 {\"body\":null}"
+}

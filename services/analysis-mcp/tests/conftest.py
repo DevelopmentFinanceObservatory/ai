@@ -24,6 +24,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
@@ -37,6 +38,7 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[ReplayedRunner]:
     (`runner_replay`), so no test reaches a network."""
     yield replayed_runner(monkeypatch)
     runner_holder.set(None)
+    derived_apis_holder.set(None)
 
 
 @pytest.fixture(autouse=True)

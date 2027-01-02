@@ -37,10 +37,12 @@ from harness.plan.shapes.roles import (
     windowed,
 )
 from harness.plan.shapes.rules import (
+    YEARS_APART_RULE,
     EndDrift,
     FrameShape,
     PeriodDrift,
     RoleDimension,
+    ShapeRefusal,
     ShapeVerb,
     TimeLabel,
     role_named,
@@ -67,10 +69,12 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     LeftOut,
     MemberIn,
     OpenPeriodFault,
     Period,
+    PeriodIn,
     PeriodThreshold,
     PlaceLevel,
     Predicate,
@@ -90,7 +94,9 @@ from harness.plan.terms.records import (
     TaggedModel,
     TitlelessEnum,
     Year,
+    check_denominator_axis,
     check_rolling_window,
+    key_phrases,
 )
 from harness.plan.terms.workflow import SelectedSource
 
@@ -201,6 +207,19 @@ class Unit(StrictModel):
         return self
 
 
+class SearchUnit(StrictModel):
+    """A unit in the words of a search, whose prices nobody chose."""
+
+    currency: str = Field(
+        pattern=r"^[A-Z]{3}$",
+    )
+    prices: Literal["current", "constant"]
+    # Unset where the words name constant prices of no year.
+    base_year: Year | None = Field(
+        default=None,
+    )
+
+
 class Coverage(StrictModel):
     """What an acceptable result does when its evidence cannot be confirmed."""
 
@@ -214,11 +233,14 @@ class Coverage(StrictModel):
 # (`DatasetRequirement.scope_options`): one per provider scope the harness reads
 # (`harness.plan.search.scope_choices.ProviderScope`), which is every scope Search publishes.
 ProviderOptionId = Literal[
-    "provider:bilateral", "provider:inclusive", "provider:contributions", "provider:multilateral"
+    "flow_scope:bilateral",
+    "flow_scope:inclusive",
+    "flow_scope:contributions",
+    "flow_scope:multilateral",
 ]
 
 
-# The whole axes that open a side of the flow (`whole_side`). "provider" names none,
+# The whole axes that open a side of the flow (`whole_side`). "flow_scope" names none,
 # though `role_party` reads it as the giving side.
 _WHOLE_SIDE_AXES = frozenset({"donor", "recipient"})
 
@@ -226,7 +248,7 @@ _WHOLE_SIDE_AXES = frozenset({"donor", "recipient"})
 def whole_side(axis: str) -> Party | None:
     """The side of the flow a whole over every `axis` opens (`WholeOf.axis`): the
     giving side for "donor", the receiving one for "recipient", `None` for
-    "provider", whose whole keeps the part's parties."""
+    "flow_scope", whose whole keeps the part's parties."""
     return role_party(axis) if axis in _WHOLE_SIDE_AXES else None
 
 
@@ -279,6 +301,12 @@ class DatasetRequirement(TaggedModel):
     period_end_open: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False,
     )
+    # Set when the pinned dataset is itself the latest year, which `period` states as it stands
+    # today: the dataset is read as it is, and its year moves with the data.
+    period_latest: Annotated[bool, HASHED_WHEN_SET] = Field(
+        default=False,
+        exclude_if=lambda latest: not latest,
+    )
     # Annual is the only frequency a plan states.
     frequency: Literal["annual"] = Field(
         default="annual",
@@ -287,6 +315,12 @@ class DatasetRequirement(TaggedModel):
     # or price basis.
     unit: Unit | None = Field(
         default=None,
+    )
+    # The unit to search the data in where nobody chose its prices: with no `unit`, the plan
+    # settles them, and the data found has to be in this currency only.
+    search_unit: Annotated[SearchUnit | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        exclude_if=lambda unit: unit is None,
     )
     # Source the question names, in its own words.
     source: str | None = Field(
@@ -362,6 +396,18 @@ class DatasetRequirement(TaggedModel):
         if self.source is None and (self.source_ref is not None or self.source_exclude):
             raise ValueError("source_ref and source_exclude require source wording")
         return self
+
+    @model_validator(mode="after")
+    def _latest_year_is_one_year(self) -> DatasetRequirement:
+        if self.period_latest and (self.period_end_open or self.period.start != self.period.end):
+            raise ValueError("period_latest takes a period of one year and no period_end_open")
+        return self
+
+    @property
+    def follows_newest(self) -> bool:
+        """Whether the years this requirement reads move with the newest data. dfo-apis leaves
+        held-back years out of such a read."""
+        return self.period_end_open or self.period_latest
 
     @model_validator(mode="after")
     def _entities_are_unique(self) -> DatasetRequirement:
@@ -770,17 +816,17 @@ class ShareOfRequirement(_ProviderAligned):
     )
     numerator: RequirementSide
     denominator: RequirementSide
-    # Role dimension to compute one share per entity on; unset gives one figure overall.
-    axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
+    # Role dimensions to compute one share per entity, or per pair of them, on; unset gives one
+    # figure overall.
+    axis: KeyPhrases | None = None
     # 'per_axis' divides each entity by its own total; 'pooled' by one total summed across the
     # population.
     denominator_scope: DenominatorScope | None = Field(
         default=None,
     )
+    # The denominator's name for each of those dimensions, in order, where it is not `axis`, as
+    # `country` for the `recipient` of aid over GDP.
+    denominator_axis: Annotated[KeyPhrases | None, HASHED_WHEN_SET] = None
     # The parties the denominator's whole totals across, as donor for the United States' share of
     # ODA to Kenya; empty for a share by measure, as health ODA within all ODA to Kenya. Unset
     # states nothing, which admission refuses where the ask it answers totals across no party
@@ -814,6 +860,11 @@ class ShareOfRequirement(_ProviderAligned):
                 "denominator_scope is stated exactly when axis is: an un-keyed share has one "
                 "denominator value and the question does not arise, a keyed share must state it"
             )
+        check_denominator_axis(
+            self.axis,
+            self.denominator_axis,
+            matched=self.denominator_scope is DenominatorScope.PER_AXIS,
+        )
         return self
 
 
@@ -832,19 +883,12 @@ class QuotientRequirement(_ProviderAligned):
     )
     numerator: RequirementSide
     denominator: RequirementSide
-    # Numerator role dimension to compute one quotient per entity on; alone, every entity divides by
-    # the denominator's one total.
-    axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
-    # The denominator's name for the same entities, so each divides by its own counterpart.
-    denominator_axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
+    # Numerator role dimensions to compute one quotient per entity, or per pair of them, on; alone,
+    # every entity divides by the denominator's one total.
+    axis: KeyPhrases | None = None
+    # The denominator's name for each of those dimensions, in order, so each entity divides by its
+    # own counterpart.
+    denominator_axis: KeyPhrases | None = None
     # The parties the denominator totals across, as `ShareOfRequirement.over` states them.
     over: Annotated[tuple[PartyRole, ...] | None, HASHED_WHEN_SET] = Field(
         default=None,
@@ -862,11 +906,7 @@ class QuotientRequirement(_ProviderAligned):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientRequirement:
-        if self.denominator_axis is not None and self.axis is None:
-            raise ValueError(
-                "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis"
-            )
+        check_denominator_axis(self.axis, self.denominator_axis)
         return self
 
 
@@ -1074,6 +1114,22 @@ class UnsupportedOperation(TitlelessEnum):
 MAX_DECLINES = len(UnsupportedOperation) * (MAX_PLAN_ASKS + 1)
 
 
+class YearsApartError(RequirementRefusedError):
+    """A share or quotient sets sides over different years against each other.
+
+    `requirement_ids` holds the one share or quotient, whose sides
+    `harness.plan.shapes.rules._rejects_years_apart` refuses. Typed so an ask declined after
+    it keeps the reason (`harness.plan.state.plan_slots.YEARS_APART_REASON`).
+    """
+
+
+def _ratio_refused(requirement_id: str, reason: str) -> RequirementRefusedError:
+    """The error for a share or quotient whose sides a shape rule refuses for `reason`."""
+    years_apart = isinstance(reason, ShapeRefusal) and reason.rule == YEARS_APART_RULE
+    error = YearsApartError if years_apart else RequirementRefusedError
+    return error(f"{requirement_id!r}: {reason}", requirement_ids=[requirement_id])
+
+
 class UnsupportedPlanError(ValueError):
     """A plan rule refused a calculation the system cannot carry out.
 
@@ -1149,6 +1205,40 @@ class RollingCopy(StrictModel):
     origin_id: Identifier
 
 
+class PartyTotalsCopy(StrictModel):
+    """A dataset requirement `party_totals_split` added, as a copy of one that steps read
+    both across its parties and for one entity's row.
+
+    Only `propose_plan` writes it (`Plan.party_copies`).
+    """
+
+    copy_id: Identifier
+    origin_id: Identifier
+
+
+class ShareCopy(StrictModel):
+    """A requirement `share_split` added, as a copy of one that a share is worked out from and
+    that is shown, or read, beside it.
+
+    Only pricing writes it (`Plan.share_copies`).
+    """
+
+    copy_id: Identifier
+    origin_id: Identifier
+
+
+class MoneyShare(StrictModel):
+    """A share of money, or a ratio of two amounts of money, as pricing settled it: worked out
+    `in_current` prices, or in others because not all of its amounts have current ones.
+
+    Only pricing writes it (`Plan.money_shares`), and for none that divides a change over time
+    (`divides_change`), which is in the prices of that change.
+    """
+
+    requirement_id: Identifier
+    in_current: bool
+
+
 class FirstYear(StrictModel):
     """The first year on record of the dataset a dataset requirement pins, as `propose_plan` read it.
 
@@ -1212,9 +1302,9 @@ def side_entities(
     """The entities a calculation's `side` names, its requirements looked up in `requirements_by_id`.
 
     A side names the entities of the dataset requirement it reads, directly
-    or through aggregates; narrowed to one `entity`, it names the entities
-    of that name alone, or that name with no role when it reads no dataset
-    requirement naming it. A side reading through any other kind names none.
+    or through aggregates and filters keeping years alone; narrowed to one
+    `entity`, it names the entities of that name alone, or that name with no
+    role when it reads no dataset requirement naming it. A side reading through any other kind names none.
     """
     dataset = side_dataset(requirements_by_id, side.input_id)
     entities = () if dataset is None else dataset.entities
@@ -1228,11 +1318,19 @@ def side_entities(
 def side_dataset(
     requirements_by_id: Mapping[str, EvidenceRequirement], input_id: str
 ) -> DatasetRequirement | None:
-    """The dataset requirement `input_id` reads, directly or through aggregates, or `None` through any other kind."""
+    """The dataset requirement `input_id` reads, directly or through aggregates and filters keeping
+    years alone, which leave its parties as they are; `None` through any other kind."""
     item = requirements_by_id[input_id]
-    while isinstance(item, AggregateRequirement):
+    while isinstance(item, AggregateRequirement) or (
+        isinstance(item, FilterRequirement) and keeps_years_alone(item)
+    ):
         item = requirements_by_id[item.input_id]
     return item if isinstance(item, DatasetRequirement) else None
+
+
+def keeps_years_alone(requirement: FilterRequirement) -> bool:
+    """Whether every predicate of `requirement` is on the year, so it keeps its input's parties."""
+    return all(isinstance(p, PeriodThreshold | PeriodIn) for p in requirement.predicates)
 
 
 def no_refs(_dataset: DatasetRequirement | None, _entity: Entity) -> frozenset[str]:
@@ -1245,8 +1343,7 @@ def pools_across(requirement: ShareOfRequirement | QuotientRequirement, word: st
     return (
         isinstance(requirement, ShareOfRequirement)
         and requirement.denominator_scope is DenominatorScope.POOLED
-        and requirement.axis is not None
-        and same_party(requirement.axis, word)
+        and any(same_party(axis, word) for axis in key_phrases(requirement.axis))
     )
 
 
@@ -1542,8 +1639,18 @@ def whole_on_source(
 
 
 def _refs_on(source: SelectedSource, side: Party | None) -> set[str]:
-    """The refs of the entities `source` binds on the side of the flow `side`."""
-    return {entity.ref for entity in source.entities if role_party(entity.role) == side}
+    """The refs of the parties `source` binds on the side of the flow `side`: its
+    entities, and the parties its `/v2` definition's roles bind there, which hold where
+    an answer to the definition names none, as an answer to an identity does not."""
+    roles = (source.identity or {}).get("roles") if source.identity is not None else None
+    defined = {
+        party
+        for role, parties in (roles.items() if isinstance(roles, Mapping) else ())
+        if role_party(role) == side and isinstance(parties, list)
+        for party in parties
+        if isinstance(party, str)
+    }
+    return {entity.ref for entity in source.entities if role_party(entity.role) == side} | defined
 
 
 def _side_on_source(
@@ -1894,7 +2001,9 @@ class HistorySplit(NamedTuple):
     each whole an aggregate sums the open side of (`Plan.whole_sums`), a copy
     of one included, `sums` those aggregates, and `kept_open` maps each such
     aggregate, a copy of one included, to the parties it keeps open, read off
-    its whole's part (`whole_sum`, `split_of`).
+    its whole's part (`whole_sum`, `split_of`). `party` maps each copy the plan made
+    for the readers across a requirement's parties, or for a share, to the requirement it
+    copies (`Plan.party_copies`, `Plan.share_copies`).
     """
 
     requirements: tuple[EvidenceRequirement, ...]
@@ -1905,10 +2014,13 @@ class HistorySplit(NamedTuple):
     summed: frozenset[str] = frozenset()
     sums: tuple[WholeSum, ...] = ()
     kept_open: Mapping[str, tuple[str, ...]] = {}
+    party: Mapping[str, str] = {}
 
     def origins(self) -> dict[str, str]:
-        """Each clone's id mapped to its origin's."""
-        return copy_origins(self.copies)
+        """Each clone's id mapped to its origin's, a copy for the readers across parties or
+        for a share (`party`) to its origin's origin."""
+        rolling = copy_origins(self.copies)
+        return rolling | {copy: rolling.get(origin, origin) for copy, origin in self.party.items()}
 
     def names(self) -> dict[str, str]:
         """Each id the model did not write mapped to the requirement outward text names
@@ -1948,6 +2060,7 @@ def whole_history_split(
     answering: Collection[str],
     first_years: Iterable[FirstYear],
     copies: Iterable[RollingCopy],
+    aliases: Mapping[str, str] = {},
 ) -> HistorySplit:
     """`requirements` split so a dataset read from its first year serves only its rolling-start readers.
 
@@ -1956,8 +2069,10 @@ def whole_history_split(
     `rolls_from_its_start` holds for that reads D through steps keeping its
     years (`passes_observation_years`). Its first year is the one
     `first_years` holds for D, or for the origin `copies` names when D is a
-    clone. Where that year is at or after D's stated start, the whole
-    history and the stated period hold the same rows and nothing splits.
+    clone, D read through `aliases` first: a requirement `aliases` maps to the one
+    it copies (`party_totals_split`) reads that one's year. Where that year is at
+    or after D's stated start, the whole history and the stated period hold the
+    same rows and nothing splits.
 
     Otherwise let H be the steps on R's paths from D, D included and R left
     out, and O those of H that a step outside H and R reads or that answer
@@ -1993,7 +2108,8 @@ def whole_history_split(
         }
         if not readers:
             continue
-        origin = origins.get(dataset.id, dataset.id)
+        alias = aliases.get(dataset.id, dataset.id)
+        origin = origins.get(alias, alias)
         read.append(origin)
         first_year = years.get(origin)
         if first_year is None:
@@ -2057,13 +2173,13 @@ def _history_copies(
     return cloned, (between - copied) | set(readers)
 
 
-def _copy_id(origin_id: str, taken: set[str]) -> str:
-    """The first free id of `{stem}_history`, `{stem}_history_2` and on, which it then takes."""
+def _copy_id(origin_id: str, taken: set[str], *, kind: str = "history") -> str:
+    """The first free id of `{stem}_{kind}`, `{stem}_{kind}_2` and on, which it then takes."""
     stem = origin_id[:52]
     copy_id = next(
         candidate
         for candidate in itertools.chain(
-            (f"{stem}_history",), (f"{stem}_history_{n}" for n in itertools.count(2))
+            (f"{stem}_{kind}",), (f"{stem}_{kind}_{n}" for n in itertools.count(2))
         )
         if candidate not in taken
     )
@@ -2121,6 +2237,275 @@ def reading(requirement: EvidenceRequirement, renamed: Mapping[str, str]) -> Evi
     else:
         update = {"input_id": renamed.get(requirement.input_id, requirement.input_id)}
     return requirement.model_copy(update=update)
+
+
+_TWO_SIDED = (ComparisonRequirement, SumOfRequirement, ShareOfRequirement, QuotientRequirement)
+
+
+def _reads(requirement: EvidenceRequirement) -> tuple[tuple[str, str, str | None], ...]:
+    """Each read `requirement` makes: the field holding it, the requirement it reads, and
+    the one entity it narrows that requirement to, if one."""
+    if isinstance(requirement, DatasetRequirement):
+        return ()
+    if isinstance(requirement, ComparisonRequirement):
+        sides = {"minuend": requirement.minuend, "subtrahend": requirement.subtrahend}
+    elif isinstance(requirement, SumOfRequirement):
+        sides = {"left": requirement.left, "right": requirement.right}
+    elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
+        sides = {"numerator": requirement.numerator, "denominator": requirement.denominator}
+    elif isinstance(requirement, JoinRequirement):
+        return (("left_id", requirement.left_id, None), ("right_id", requirement.right_id, None))
+    else:
+        return (("input_id", requirement.input_id, None),)
+    return tuple((name, side.input_id, side.entity) for name, side in sides.items())
+
+
+def across_party_reads(
+    requirements: Sequence[EvidenceRequirement],
+) -> frozenset[tuple[str, str]]:
+    """Each read among `requirements` that reads across its input's parties, as the
+    reading step's id and the field holding the read, directly or through other steps.
+
+    A rank orders its input's parties against each other, an aggregate sums them, and a
+    share or a quotient divides by the total of each side that names no one entity
+    (`RequirementSide.entity`). A step such a read reaches reads its own inputs across
+    their parties too, except through a side naming one entity, which reads that
+    party's own series and no other party's total.
+    """
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: set[tuple[str, str]] = set()
+    seen: set[str] = set()
+    stack = [
+        requirement.id
+        for requirement in requirements
+        if isinstance(
+            requirement,
+            RankRequirement | AggregateRequirement | ShareOfRequirement | QuotientRequirement,
+        )
+    ]
+    while stack:
+        step_id = stack.pop()
+        if step_id in seen or (step := by_id.get(step_id)) is None:
+            continue
+        seen.add(step_id)
+        for name, input_id, entity in _reads(step):
+            if entity is not None and isinstance(step, _TWO_SIDED):
+                continue
+            found.add((step_id, name))
+            stack.append(input_id)
+    return frozenset(found)
+
+
+def read_across_parties(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The ids among `requirements` a read across parties reads (`across_party_reads`)."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    return frozenset(
+        input_id
+        for step_id, name in across_party_reads(requirements)
+        for field, input_id, _ in _reads(by_id[step_id])
+        if field == name
+    )
+
+
+def named_party_reads(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The ids among `requirements` a side naming one entity reads directly."""
+    return frozenset(
+        input_id
+        for requirement in requirements
+        if isinstance(requirement, _TWO_SIDED)
+        for _, input_id, entity in _reads(requirement)
+        if entity is not None
+    )
+
+
+def _rerouted(
+    requirement: EvidenceRequirement, fields: Collection[str], *, origin: str, copy: str
+) -> EvidenceRequirement:
+    """`requirement` with each read in `fields` that reads `origin` reading `copy`."""
+    update: dict[str, object] = {}
+    for name, input_id, _ in _reads(requirement):
+        if name not in fields or input_id != origin:
+            continue
+        value = getattr(requirement, name)
+        update[name] = (
+            value.model_copy(update={"input_id": copy})
+            if isinstance(value, RequirementSide)
+            else copy
+        )
+    return requirement.model_copy(update=update) if update else requirement
+
+
+def party_totals_split(
+    requirements: Sequence[EvidenceRequirement], origins: Sequence[str]
+) -> tuple[list[EvidenceRequirement], tuple[PartyTotalsCopy, ...]]:
+    """`requirements` with each dataset requirement of `origins` copied for its readers across parties.
+
+    The copy of a dataset requirement D takes the first free id of `{stem}_parties`,
+    `{stem}_parties_2` and on (`stem` D's first 52 characters), is placed after D and
+    states what D states. Every read of D across its parties (`across_party_reads`)
+    reads the copy, and every other read of D, a side naming one entity among them,
+    keeps reading D. So the copy can be pinned to a dataset leaving group totals out
+    while D keeps the pin holding the row each such side names.
+
+    The split of its own output less the copies (`party_totals_unsplit`) under the
+    same `origins` is that output again.
+    """
+    split = list(requirements)
+    taken = {requirement.id for requirement in split}
+    made: list[PartyTotalsCopy] = []
+    for origin in origins:
+        by_id = {requirement.id: requirement for requirement in split}
+        moved: dict[str, set[str]] = {}
+        for step_id, name in across_party_reads(split):
+            if any(f == name and i == origin for f, i, _ in _reads(by_id[step_id])):
+                moved.setdefault(step_id, set()).add(name)
+        copy_id = _copy_id(origin, taken, kind="parties")
+        rebuilt: list[EvidenceRequirement] = []
+        for requirement in split:
+            fields = moved.get(requirement.id, set())
+            rebuilt.append(_rerouted(requirement, fields, origin=origin, copy=copy_id))
+            if requirement.id == origin:
+                rebuilt.append(requirement.model_copy(update={"id": copy_id}))
+        split = rebuilt
+        made.append(PartyTotalsCopy(copy_id=copy_id, origin_id=origin))
+    return split, tuple(made)
+
+
+def party_totals_unsplit(
+    requirements: Sequence[EvidenceRequirement], copies: Iterable[PartyTotalsCopy]
+) -> list[EvidenceRequirement]:
+    """`requirements` without the copies `copies` names, every read of one reading its origin."""
+    origins = {copy.copy_id: copy.origin_id for copy in copies}
+    return [
+        reading(requirement, origins)
+        for requirement in requirements
+        if requirement.id not in origins
+    ]
+
+
+def _under_shares(
+    requirements_by_id: Mapping[str, EvidenceRequirement],
+    shares: Collection[str],
+    answering: Collection[str],
+) -> tuple[set[str], set[str]]:
+    """The steps `shares` are worked out from, and those of them that something
+    else reads or that answer the plan (`answering`), with every step these are worked out
+    from."""
+    under = {
+        step_id
+        for share in shares
+        for input_id in inputs_of(requirements_by_id[share])
+        for step_id in upstream(input_id, requirements_by_id)
+    } - set(shares)
+    beside = {step_id for step_id in under if step_id in answering} | {
+        input_id
+        for reader_id, reader in requirements_by_id.items()
+        if reader_id not in under and reader_id not in shares
+        for input_id in inputs_of(reader)
+        if input_id in under
+    }
+    amounts: set[str] = set()
+    pending = list(beside)
+    while pending:
+        step_id = pending.pop()
+        if step_id not in amounts and step_id not in shares:
+            amounts.add(step_id)
+            pending.extend(inputs_of(requirements_by_id[step_id]))
+    return under, amounts & under
+
+
+def divides_change(requirements_by_id: Mapping[str, EvidenceRequirement], divided: str) -> bool:
+    """Whether a side of `divided`, a share or a ratio, is a change over time or is worked out
+    from one. A growth is the only such step another can read, since a comparison ends its
+    plan's chain (`TERMINAL_REQUIREMENTS`)."""
+    return any(
+        isinstance(requirements_by_id[step_id], GrowthRequirement)
+        for step_id in upstream(divided, requirements_by_id)
+    )
+
+
+def share_amounts(
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    shares: Collection[str],
+    answering: Collection[str],
+) -> frozenset[str]:
+    """The dataset requirements only `shares` are worked out from: no other result of
+    `answering` shows them or an amount calculated from them."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    under, amounts = _under_shares(by_id, shares, answering)
+    return frozenset(
+        step_id for step_id in under - amounts if isinstance(by_id[step_id], DatasetRequirement)
+    )
+
+
+def share_split(
+    requirements: Sequence[EvidenceRequirement],
+    datasets: Collection[str],
+    *,
+    shares: Collection[str],
+    answering: Collection[str],
+) -> tuple[list[EvidenceRequirement], tuple[ShareCopy, ...]]:
+    """`requirements` with each dataset requirement of `datasets` that one of `shares` and
+    something else both read copied for the share, with the steps between them that something else reads.
+
+    So a share can be read in current prices while the amounts beside it keep theirs. A copy
+    takes the first free id of `{stem}_share`, `{stem}_share_2` and on, is placed after its
+    origin and states what it states. The whole of a part (`WholeOf`) that a share divides by
+    is the whole of the part's copy. The split of its own output less the copies
+    (`share_unsplit`) under the same `datasets` is that output again.
+    """
+    by_id = {requirement.id: requirement for requirement in requirements}
+    under, amounts = _under_shares(by_id, shares, answering)
+    copied = {
+        step_id
+        for step_id in amounts
+        if not upstream(step_id, by_id).isdisjoint(set(datasets) & amounts)
+    }
+    if not copied:
+        return list(requirements), ()
+    taken = set(by_id)
+    cloned = [
+        (step_id, _copy_id(step_id, taken, kind="share")) for step_id in by_id if step_id in copied
+    ]
+    for_shares = (under - amounts) | set(shares)
+    copies = {copy for _, copy in cloned}
+    split = [
+        whole_reading(requirement, dict(cloned))
+        if requirement.id in for_shares or requirement.id in copies
+        else requirement
+        for requirement in _with_copies(requirements, cloned, rerouted=for_shares)
+    ]
+    return split, tuple(ShareCopy(copy_id=copy, origin_id=origin) for origin, copy in cloned)
+
+
+def whole_reading(
+    requirement: EvidenceRequirement, renamed: Mapping[str, str]
+) -> EvidenceRequirement:
+    """`requirement`, a whole of a part `renamed` names being the whole of the one it maps to."""
+    if (
+        not isinstance(requirement, DatasetRequirement)
+        or requirement.whole_of is None
+        or requirement.whole_of.part not in renamed
+    ):
+        return requirement
+    part = renamed[requirement.whole_of.part]
+    return requirement.model_copy(
+        update={"whole_of": requirement.whole_of.model_copy(update={"part": part})}
+    )
+
+
+def share_unsplit(
+    requirements: Sequence[EvidenceRequirement], copies: Iterable[ShareCopy]
+) -> list[EvidenceRequirement]:
+    """`requirements` without the copies `copies` names, every read of one reading its origin
+    and every whole of one the whole of its origin."""
+    origins = {copy.copy_id: copy.origin_id for copy in copies}
+    return [
+        whole_reading(reading(requirement, origins), origins)
+        for requirement in requirements
+        if requirement.id not in origins
+    ]
 
 
 def check_rolling_reads_open_periods(
@@ -2185,10 +2570,10 @@ def rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, RelativeP
 def check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
     """Reject rolling years that stand for different newest years where a run reads one, or for one the data lacks.
 
-    The run resolves one newest year for each group of rolling requirements
+    The run finds one newest year for each group of rolling requirements
     (`rolling_groups`, as `harness.pipeline.compilation.rolling.anchor_groups` groups their
-    steps) and writes every rolling year of the group as that year moved by
-    its offset (`harness.pipeline.compilation.rolling.resolved_arguments`). Every rule here
+    steps) and counts every rolling year of the group from that year by
+    its offset (`harness.pipeline.compilation.rolling.relative_arguments`). Every rule here
     reads the years a plan states, so all of a group's rolling years state
     one newest year (`RelativePeriod.latest_implied_by`): within one filter
     or window, and across the steps one result reads. That year is one the
@@ -2466,14 +2851,14 @@ def _check_side_entity_is_named(
     side_shape: FrameShape,
     requirements_by_id: dict[str, EvidenceRequirement],
     *,
-    keyed: str | None = None,
+    keyed: Sequence[str] = (),
     one_figure: bool = False,
     keyable: bool = False,
 ) -> None:
     """Reject `side` narrowed to an entity none of its shape's role dimensions' requirements name,
     or read whole over a dimension nobody named.
 
-    A side naming no entity is one series on every dimension but the one
+    A side naming no entity is one series on every dimension but those
     `keyed` names, so an open dimension left on it is refused
     (`harness.plan.shapes.roles.open_on_whole_side`), as the compiler refuses it.
     `one_figure` is whether the reader takes one figure from each side, and
@@ -2523,27 +2908,40 @@ def _pools_one_member(
     requirement names on that dimension less any the side narrows to. One
     member is the whole of its own total, 100% every period.
     """
-    assert requirement.axis is not None
-    role = role_named(shape.roles, requirement.axis)
+    reasons = [
+        _holds_one_member(requirement, axis, shape, requirements_by_id)
+        for axis in key_phrases(requirement.axis)
+    ]
+    held = [reason for reason in reasons if reason is not None]
+    if len(held) < len(reasons):
+        return None
+    return (
+        f"{requirement.id!r} reads one side as both numerator and denominator, and that side "
+        f"{' and '.join(held)}, so the share divides the member by itself; for a named member's "
+        "share, divide that member's series by every member's total per period"
+    )
+
+
+def _holds_one_member(
+    requirement: ShareOfRequirement,
+    axis: str,
+    shape: FrameShape,
+    requirements_by_id: dict[str, EvidenceRequirement],
+) -> str | None:
+    """How the numerator of `requirement` holds one member of the dimension `axis` names, or
+    `None` when it holds several."""
+    role = role_named(shape.roles, axis)
     if role is None or role.open:
         return None
     dataset = requirements_by_id[role.requirement_id]
     assert isinstance(dataset, DatasetRequirement)
     members = [entity.name for entity in dataset.entities if entity.role == role.role]
     if requirement.numerator.entity in members:
-        held = f"narrows to {requirement.numerator.entity!r} on {requirement.axis!r}"
-    elif not members and not role.single:
+        return f"narrows to {requirement.numerator.entity!r} on {axis!r}"
+    if not members and not role.single:
         # A filter kept several members of a side no entity names (`MemberIn`).
         return None
-    elif len(members) < 2:
-        held = f"names {members!r} alone on {requirement.axis!r}"
-    else:
-        return None
-    return (
-        f"{requirement.id!r} reads one side as both numerator and denominator, and that side "
-        f"{held}, so the share divides the member by itself; for a named member's share, "
-        "divide that member's series by every member's total per period"
-    )
+    return f"names {members!r} alone on {axis!r}" if len(members) < 2 else None
 
 
 def share_of_shape(
@@ -2565,7 +2963,7 @@ def share_of_shape(
         requirement.numerator,
         numerator_shape,
         requirements_by_id,
-        keyed=requirement.axis,
+        keyed=key_phrases(requirement.axis),
         one_figure=one_figure,
         keyable=one_figure,
     )
@@ -2575,7 +2973,9 @@ def share_of_shape(
         requirement.denominator,
         denominator_shape,
         requirements_by_id,
-        keyed=requirement.axis if keys_denominator else None,
+        keyed=key_phrases(requirement.denominator_axis or requirement.axis)
+        if keys_denominator
+        else (),
         one_figure=one_figure,
     )
     if requirement.pools_its_own_axis:
@@ -2600,14 +3000,13 @@ def share_of_shape(
         ShapeVerb.SHARE_OF,
         numerator_shape,
         axis=requirement.axis,
+        denominator_axis=requirement.denominator_axis,
         scope=requirement.denominator_scope,
         other=denominator_shape,
         entity=requirement.numerator.entity,
     )
     if reason is not None:
-        raise RequirementRefusedError(
-            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
-        )
+        raise _ratio_refused(requirement.id, reason)
     return shared(
         numerator_shape,
         denominator_shape,
@@ -2630,7 +3029,7 @@ def quotient_of_shape(
         requirement.numerator,
         numerator_shape,
         requirements_by_id,
-        keyed=requirement.axis,
+        keyed=key_phrases(requirement.axis),
         one_figure=one_figure,
         keyable=one_figure,
     )
@@ -2640,7 +3039,7 @@ def quotient_of_shape(
         requirement.denominator,
         denominator_shape,
         requirements_by_id,
-        keyed=requirement.denominator_axis,
+        keyed=key_phrases(requirement.denominator_axis),
         one_figure=one_figure,
     )
     # As for a share_of, the denominator's own *in* rule is checked with no
@@ -2659,9 +3058,7 @@ def quotient_of_shape(
         other=denominator_shape,
     )
     if reason is not None:
-        raise RequirementRefusedError(
-            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
-        )
+        raise _ratio_refused(requirement.id, reason)
     return quotiented(
         numerator_shape,
         denominator_shape,
@@ -3050,10 +3447,9 @@ def operand_roles(
         if requirement.by is not None:
             selected.extend(roles_named(shapes_by_id[requirement.input_id].roles, requirement.by))
     elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
-        if requirement.axis is not None:
-            selected.extend(
-                roles_named(shapes_by_id[requirement.numerator.input_id].roles, requirement.axis)
-            )
+        roles = shapes_by_id[requirement.numerator.input_id].roles
+        for axis in key_phrases(requirement.axis):
+            selected.extend(roles_named(roles, axis))
     elif isinstance(requirement, FilterRequirement):
         roles = shapes_by_id[requirement.input_id].roles
         for predicate in requirement.predicates:

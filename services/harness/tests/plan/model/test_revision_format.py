@@ -45,6 +45,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
+from harness.plan.terms.operations import ShareOfOperation, Side
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
@@ -53,7 +54,7 @@ from harness.plan.terms.records import (
     PlaceType,
     Severity,
 )
-from harness.plan.terms.workflow import LeftOutNode
+from harness.plan.terms.workflow import LeftOutNode, OpenAxis
 from pydantic import BaseModel
 
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -159,6 +160,8 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(ComparisonRequirement(id="comparison", minuend=part, subtrahend=whole))
     walk(ShareOfRequirement(id="share", numerator=part, denominator=whole))
     walk(QuotientRequirement(id="quotient", numerator=part, denominator=whole))
+    sides = {"numerator": Side(input="part"), "denominator": Side(input="whole")}
+    walk(ShareOfOperation(id="share", requirement_id="share", **sides))
     walk(SumOfRequirement(id="sum", left=part, right=whole))
     # Nor any sum leaving a member out: exercise one.
     walk(LeftOut(name="France", role="donor"))
@@ -167,6 +170,8 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
     # Nor any plan card's scope words: exercise them.
     walk(ScopeWords())
+    # Nor any source with an axis: exercise one its definition leaves open.
+    walk(OpenAxis(property="crsPurpose", summable=True))
     # Nor does any hold a compile warning: exercise an `EvidenceIssue`'s.
     walk(
         EvidenceIssue(

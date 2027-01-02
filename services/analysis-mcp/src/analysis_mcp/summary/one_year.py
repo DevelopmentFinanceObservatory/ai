@@ -55,9 +55,11 @@ class OneYearMembers(_Stated):
     an effect no larger than the last one's. `groups_compared` is how many groups the change
     has in the answer, those with no such member included, None where the answer does not
     say, and `end_is_latest` is false where it does not know. Two roles of one change count
-    the same rows, so their amounts do not add."""
+    the same rows, so their amounts do not add. `step` is the name of those totals in a
+    calculation of several steps, which has two of them over one frame."""
 
     frame: FrameRef
+    step: str = ""
     window_start: str
     window_end: str
     end_is_latest: bool = False

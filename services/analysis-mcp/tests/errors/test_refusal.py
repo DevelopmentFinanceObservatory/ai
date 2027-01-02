@@ -12,7 +12,6 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
 
@@ -54,6 +53,7 @@ def test_every_other_code_is_correct_and_retry() -> None:
         ToolErrorCode.FRAME_INTEGRITY_FAILED,
         ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED,
         ToolErrorCode.SERVICE_UNAVAILABLE,
+        ToolErrorCode.ALLOWANCE_EXHAUSTED,
         ToolErrorCode.UPSTREAM_ERROR,
     }
     for code in ToolErrorCode:
@@ -247,11 +247,18 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "retry_after_s": 5.0},
     ),
+    "calculation_too_long": ("filter", {"detail": "too long", "reason": "too_many_steps"}),
+    "allowance_exhausted": ("aggregate", {"allowance": "build", "wait_s": 76_523.0}),
     "analysis_pending": ("aggregate", {"retry_after_s": 2.0, "operations": ["op_1"]}),
     "rendering_not_recorded": (
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "options": ["currency"]},
     ),
+    "derived_dataset_unavailable": (
+        "resolve_anchor",
+        {"spec_id": _SPEC, "content_version": _CV},
+    ),
+    "frames_of_two_kinds": ("compare", {"spec_id": _SPEC, "bare": False}),
     "upstream_error": (
         "aggregate",
         {
@@ -268,23 +275,24 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
 _NAMING_KEYS = ("parameter", "argument")
 
 
-def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
-    """Every code is built by a factory or arrives from the analysis runner."""
+def test_every_factory_has_a_fix_sample() -> None:
     factories = {
         name for name, member in vars(ToolRefusal).items() if isinstance(member, classmethod)
     }
     assert set(_FIX_SAMPLES) == factories
-    built = {
-        getattr(ToolRefusal, name)(**kwargs).code for name, (_, kwargs) in _FIX_SAMPLES.items()
-    }
-    assert {code for code in ToolErrorCode if code not in built} <= RUNNER_CODES
 
 
-@pytest.mark.parametrize("factory", _FIX_SAMPLES)
+@pytest.mark.parametrize(
+    "factory", [factory for factory, (tool, _) in _FIX_SAMPLES.items() if tool != "resolve_anchor"]
+)
 async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: str) -> None:
     """A fix key that is an argument of any registered tool is one of this tool's,
     with a value its schema accepts, and a key that names an argument names one of
     this tool's."""
+    await _assert_fix_matches_tool(factory)
+
+
+async def _assert_fix_matches_tool(factory: str) -> None:
     schemas = {tool.name: tool.parameters for tool in await server.mcp.list_tools()}
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
     tool, kwargs = _FIX_SAMPLES[factory]
@@ -307,7 +315,10 @@ _UNSENT_FIX_KEYS = frozenset(
 # The refusals whose fix carries the engine's own account, kept for diagnosis, which
 # the message words for its reader instead: a rolling anchor's failed record names
 # the key a fresh `resolve_anchor` call replaces.
-_DIAGNOSTIC_KEYS = {"rolling_anchor_unresolved": frozenset({"detail", "anchor_key"})}
+_DIAGNOSTIC_KEYS = {
+    "calculation_too_long": frozenset({"reason"}),
+    "rolling_anchor_unresolved": frozenset({"detail", "anchor_key"}),
+}
 
 
 def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:

@@ -1,10 +1,8 @@
 """The orchestrator's `get_skill`, `explain_dfo` and `sources` tools, and dfo-faq,
 the published skill a question about DFO itself is answered from.
 
-The orchestrator's `explain_dfo` (`harness.tools.reference`) reads it with
-data-mcp's `get_skill`, the tool the planner reads skills through
-(`harness.pipeline.surface.skills`), so both answer from the one published text.
-`read_dfo_faq` reads it once per question about DFO and holds no copy.
+The orchestrator's `explain_dfo` reads the packaged FAQ when bundled guides
+are enabled and uses data-mcp's `get_skill` on older deployments.
 
 The counts of what DFO holds come from the live search catalogue, read
 by `data_mcp.upstream.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
@@ -22,6 +20,8 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any
 
 from common.mcp.refusal import RetryMode, refusal_code
+from data_mcp.settings import settings as data_settings
+from data_mcp.skills.tool import read_bundled_dfo_faq
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,
     counts_sentence,
@@ -67,13 +67,19 @@ class DfoFaqUnavailable:
 
 
 async def read_dfo_faq(surface: ToolSurface | None) -> str | DfoFaqUnavailable:
-    """dfo-faq's text as `get_skill` renders it, or why it could not be read.
+    """dfo-faq's body, or why it could not be read.
 
     A deployment with no surface, no Skills API or no dfo-faq answers
     `CANNOT_DESCRIBE_DFO`. Any other refusal, or a call that never
     completed, answers `DFO_FAQ_NOT_READ`, as the planner's skill tool
     answers a call that did not complete with a sentence and carry on.
     """
+    if data_settings().use_bundled_skills:
+        try:
+            return read_bundled_dfo_faq()
+        except (OSError, UnicodeError) as exc:
+            logger.warning("bundled dfo-faq could not be read: %s", exc)
+            return DfoFaqUnavailable(DFO_FAQ_NOT_READ)
     if surface is None:
         return DfoFaqUnavailable(CANNOT_DESCRIBE_DFO)
     try:

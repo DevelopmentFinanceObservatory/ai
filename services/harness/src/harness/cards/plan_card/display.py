@@ -13,8 +13,8 @@ it without importing each other.
 The plan card reads shorter text: `card_rows` gives each step a short label
 naming its work and the steps it reads, keeps the detail in its description, and
 marks the one step whose result answers (`answer_step`). `card_title` titles the
-card by that step's ask and `card_summary` says in one sentence what the answer
-counts, for whom, when and from which source. `card_choice_text`,
+card by that step's ask, as `shown_asks` words it, and `card_summary` says in one
+sentence what the answer counts, for whom, when and from which source. `card_choice_text`,
 `card_decision_text`, `CHOICE_NAMES`, `FIXED_VALUE_WORDS` and
 `place_level_words` give a decision's words. `choice_id`, `count_choice_id`,
 `decision_choice_id` and `decision_option_id` give the row and option ids every
@@ -46,20 +46,26 @@ import hashlib
 import typing
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
+from types import MappingProxyType
+
+from common.reading.lists import joined
 
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.plan_card.steps import (
-    REDUCTION_WORDS,
+    ask_rows,
     axis_word,
     card_order,
+    divided_by_named,
     following,
     for_clause,
     governing,
     kept_phrase,
     kept_words,
+    latest_years_label,
     listed_slots,
     listed_years,
     parties,
+    reduced_name,
     selected_source,
     sentence,
     shown_plan,
@@ -78,9 +84,12 @@ from harness.cards.plan_card.titles import (
     joined_once,
     who,
 )
+from harness.pipeline.compilation.unit_pairs import money_read, money_taken
+from harness.pipeline.evidence.spoken import money_agrees, years_agree
+from harness.pipeline.prices import shares_of_money, source_unit
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
-from harness.plan.model.plan import Plan, frame_shapes
+from harness.plan.model.plan import Plan, answering_results, frame_shapes, served_periods
 from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
@@ -97,8 +106,112 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.terms.records import EntityIn, MemberIn, Period, PeriodIn, PlaceLevel
+from harness.plan.terms.records import (
+    EntityIn,
+    EvidenceIssueCode,
+    MemberIn,
+    Period,
+    PeriodIn,
+    PlaceLevel,
+    key_phrases,
+)
 from harness.plan.terms.workflow import SelectedSource
+
+# The plan card's title when no ask of the user's titles it (`card_title`).
+_PLAN_TITLE = "Research plan"
+# The caution on a sum whose sides the compiler could not show apart.
+_MAY_OVERLAP = "The two may share some amounts, which this total would count twice."
+
+
+def shown_asks(plan: Plan) -> list[str]:
+    """Each ask of `plan` as the card shows it and the model reads it back: its own words, or,
+    for an answered one that says anything of money or years the plan does not serve
+    (`_served_as_asked`), the label of the step answering it. The plan settles its prices after
+    the ask was written, and an edit moves its years.
+    The label leaves out the number that tells the card's steps apart
+    (`_CardNames.unnumbered`). An ask not answered keeps its words, which can be why.
+
+    Requires a compiled plan, as `card_rows` does.
+    """
+    rows = ask_rows(plan)
+    asks = [(str(row["ask"]), typing.cast("list[str]", row["answered_by"])) for row in rows]
+    moved = [
+        bool(steps) and not _served_as_asked(plan, number, steps)
+        for number, (_, steps) in enumerate(asks)
+    ]
+    if not any(moved):
+        return [ask for ask, _ in asks]
+    shown_as = shown_plan(plan)
+    labels = _step_labels(plan, shown_as, _concepts(shown_as).unnumbered)
+    answer = labels.get(_answer_step(plan, shown_as) or "", _PLAN_TITLE)
+    return [
+        labels.get(steps[-1], answer) if by_step else ask
+        for (ask, steps), by_step in zip(asks, moved, strict=True)
+    ]
+
+
+def _served_as_asked(plan: Plan, number: int, steps: Sequence[str]) -> bool:
+    """Whether all the ask `number` says of money and years holds of each of `steps`, the steps answering
+    it: the money their figures are in, or are worked out from where they are in none
+    (`harness.pipeline.evidence.spoken.money_agrees`), and the years they cover
+    (`harness.pipeline.evidence.spoken.years_agree`). Its years count as edited where they are
+    not those first covered for it (`Plan.first_served`), and in any amended plan that does not
+    know them."""
+    ask = plan.asks[number]
+    assert plan.translation is not None, "an answered ask needs a plan carrying a translation"
+    units = {
+        requirement.id: unit
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+        and (source := selected_source(requirement.id, plan)) is not None
+        and (unit := source_unit(source)).currency is not None
+    }
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    read = [
+        money_read(operations, step, money=units) or money_taken(operations, step, money=units)
+        for step in steps
+    ]
+    if not all(money_agrees(ask, [units[each] for each in of]) for of in read):
+        return False
+    covered = served_periods(plan, [operations[step].requirement_id for step in steps])
+    first = plan.first_served
+    edited = (
+        plan.version > 1
+        if first is None
+        else any(years.ask == ask and years.periods != covered for years in first)
+    )
+    return years_agree(ask, [(period.start, period.end) for period in covered], edited=edited)
+
+
+def card_title(plan: Plan) -> str:
+    """The plan card's title: the ask the answering step answers (`answer_step`), as the card
+    shows it (`shown_asks`) with its first letter raised; the first ask when that step answers
+    none by name; `_PLAN_TITLE` for a plan given no asks, or whose ask holds no words."""
+    requirement_id = answer_requirement(plan, shown_plan(plan))
+    number = answering_results(plan).get(requirement_id) if requirement_id else None
+    if number is None and plan.asks:
+        number = 0
+    ask = shown_asks(plan)[number].strip() if number is not None else ""
+    if not ask:
+        return _PLAN_TITLE
+    return f"{ask[0].upper()}{ask[1:]}"
+
+
+def _step_labels(plan: Plan, shown: Plan, concepts: Mapping[str, str]) -> dict[str, str]:
+    """The card label of each step of `plan`, by its id, with the retrievals of `shown`
+    (`shown_plan`) named as in `concepts` (`_card_label`)."""
+    # The shape's roles can name a copy the split added, which `shown` leaves out,
+    # so what a result keeps apart is read off `plan`.
+    shapes = frame_shapes(plan)
+    return {
+        step.id: _card_label(
+            requirement,
+            shown,
+            concepts=concepts,
+            kept=kept_words(shapes[requirement.id], plan),
+        )
+        for step, requirement, _ in stepped(plan, shown)
+    }
 
 
 def card_rows(plan: Plan) -> list[dict[str, object]]:
@@ -120,17 +233,29 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
 
     A retrieval's description is Search's account of its source
     (`SelectedSource.sentence`), else the requirement in words; any other
-    step's is its `steps.sentence`. A step whose result answers ends its
+    step's is its `steps.sentence`, and a share of amounts in current prices says so
+    (`harness.pipeline.prices.shares_of_money`), as does a sum whose sides the compiler could
+    not show apart (`SUM_OVERLAP_UNDECIDED`). A step whose result answers ends its
     description with how many figures the result gives (`answer_scopes`).
 
     Requires a compiled plan, as `step_rows` does.
     """
     assert plan.translation is not None, "card_rows needs a plan carrying a translation"
     assert plan.workflow is not None, "card_rows needs a plan carrying a workflow"
-    shapes = frame_shapes(plan)
     shown = shown_plan(plan)
-    concepts = _concepts(shown).names
+    labels = _step_labels(plan, shown, _concepts(shown).names)
     answer = _answer_step(plan, shown)
+    in_current = {
+        share
+        for share, units in shares_of_money(plan).items()
+        if all(unit.prices == "current" for unit in units)
+    }
+    assert shown.workflow is not None, "the shown plan carries the plan's workflow"
+    may_overlap = {
+        warning.requirement_id
+        for warning in shown.workflow.warnings
+        if warning.code is EvidenceIssueCode.SUM_OVERLAP_UNDECIDED
+    }
     rows: list[dict[str, object]] = []
     for step, requirement, result in stepped(plan, shown):
         source = selected_source(requirement.id, shown)
@@ -138,17 +263,14 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
             description = full_stop(source.sentence)
         else:
             description = sentence(requirement, shown)
+        if requirement.id in in_current:
+            description += f" Calculated in {CURRENT_PRICES}."
+        if requirement.id in may_overlap:
+            description += f" {_MAY_OVERLAP}"
         rows.append(
             {
                 "id": step.id,
-                # The shape's roles can name a copy the split added, which
-                # `shown` leaves out, so what it keeps apart is read off `plan`.
-                "label": _card_label(
-                    requirement,
-                    shown,
-                    concepts=concepts,
-                    kept=kept_words(shapes[requirement.id], plan),
-                ),
+                "label": labels[step.id],
                 "description": with_result(description, result),
                 "args": dict(step.args),
                 "gives_answer": step.id == answer,
@@ -223,10 +345,12 @@ def _answer_step(plan: Plan, shown: Plan) -> str | None:
 
 class _CardNames(typing.NamedTuple):
     """What `_concepts` names each retrieval by, by requirement id (`names`), and
-    the axes of `_NAMING_AXES` whose option each name states (`options`)."""
+    the axes of `_NAMING_AXES` whose option each name states (`options`). `unnumbered` holds
+    each name before the number that tells namesakes apart."""
 
     names: dict[str, str]
     options: dict[str, frozenset[str]]
+    unnumbered: Mapping[str, str] = MappingProxyType({})
 
 
 def _concepts(
@@ -245,7 +369,8 @@ def _concepts(
     Kenya in 2023". Any still alike that hold different options on the
     provider axis, then on the measure-basis axis (`_NAMING_AXES`), add the
     option each holds, as the source labels it: "health to Kenya, bilateral
-    flows only". Any still alike add a number no other name holds, "(1)",
+    flows only". Any still alike whose sources measure different things add the measure, "official
+    development assistance to Kenya, gross disbursements". Any still alike add a number no other name holds, "(1)",
     "(2)", each set of namesakes in the order the plan states them
     (`steps.card_order`). A retrieval in `carried` keeps the name, and the axes it
     states, given there. Namesakes are found by these facets, carried or not,
@@ -281,6 +406,13 @@ def _concepts(
                 if (held := namings[dataset.id].options[index]) is not None:
                     unnumbered[dataset.id] = f"{name}, {held}"
                     stated[dataset.id] |= {axis}
+    for name in dict.fromkeys(_alike(unnumbered).values()):
+        namesakes = [dataset for dataset in datasets if unnumbered[dataset.id] == name]
+        if len({namings[dataset.id].measure for dataset in namesakes}) < 2:
+            continue
+        for dataset in namesakes:
+            if measure := namings[dataset.id].measure:
+                unnumbered[dataset.id] = f"{name}, {measure}"
     names = {rid: carried.names.get(rid) or name for rid, name in unnumbered.items()}
     options = {rid: carried.options.get(rid, axes) for rid, axes in stated.items()}
     fresh = [dataset for dataset in datasets if dataset.id not in carried.names]
@@ -299,7 +431,7 @@ def _concepts(
             while f"{name} ({number})" in taken:
                 number += 1
             names[dataset.id] = f"{name} ({number})"
-    return _CardNames(names, options)
+    return _CardNames(names, options, unnumbered)
 
 
 def _carried_names(namings: Mapping[str, _Naming], shown: Plan) -> _CardNames:
@@ -316,18 +448,20 @@ def _carried_names(namings: Mapping[str, _Naming], shown: Plan) -> _CardNames:
 
 # The scope axes whose options tell apart retrievals otherwise named alike
 # (`_concepts`), in the order their options are added to a name.
-_NAMING_AXES = ("provider", "measure_basis")
+_NAMING_AXES = ("flow_scope", "measure_basis")
 
 
 class _Naming(typing.NamedTuple):
     """What `_concepts` names a retrieval by: its concept, parties and period,
-    and the option it holds on each of `_NAMING_AXES`, `None` where no scope
-    decision it cites settles that axis."""
+    the option it holds on each of `_NAMING_AXES`, `None` where no scope
+    decision it cites settles that axis, and what its source measures, as Search
+    labels it (`SelectedSource.measure_label`)."""
 
     concept: str
     who: str
     period: Period
     options: tuple[str | None, ...]
+    measure: str | None
 
 
 def _namings(
@@ -342,6 +476,7 @@ def _namings(
             who(dataset, plan, sources=sources),
             dataset.period,
             _held_options(dataset, plan, sources=sources),
+            picked.measure_label if (picked := source(dataset.id, plan, sources)) else None,
         )
         for dataset in _datasets(plan).values()
     }
@@ -506,8 +641,8 @@ def _card_label(
         case DatasetRequirement():
             label = f"Fetch {_fetched(requirement, plan, concepts)}"
         case AggregateRequirement():
-            summed = f"{of(requirement.input_id)}{without_words(requirement)}"
-            label = f"{REDUCTION_WORDS[requirement.reduction]} {summed}{by}"
+            summed = reduced_name(requirement.reduction, of(requirement.input_id))
+            label = f"{summed}{without_words(requirement)}{by}"
         case GrowthRequirement():
             label = (
                 f"Growth in {of(requirement.input_id)}, {requirement.window_start}-"
@@ -527,7 +662,8 @@ def _card_label(
         case ShareOfRequirement() | QuotientRequirement():
             label = _concept_of(requirement, plan, concepts)
             if requirement.axis is not None:
-                label += f" per {requirement.axis}"
+                named = divided_by_named(requirement, plan)
+                label += f"{named} per {joined(key_phrases(requirement.axis))}"
         case JoinRequirement():
             label = f"Join {of(requirement.left_id)} with {of(requirement.right_id)}"
         case FilterRequirement():
@@ -548,7 +684,7 @@ def _fetched(requirement: DatasetRequirement, plan: Plan, concepts: Mapping[str,
 
 
 def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
-    """A filter's short card label: the entities it keeps, the level of place, or neither."""
+    """A filter's short card label: the entities it keeps, the level of place, or its latest years."""
     entity_names = sorted(
         {
             name
@@ -565,6 +701,8 @@ def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
         return f"Keep {listed_years(listed[0], 'and')}"
+    if (label := latest_years_label(requirement.predicates)) is not None:
+        return label
     return f"Filter {concept}"
 
 

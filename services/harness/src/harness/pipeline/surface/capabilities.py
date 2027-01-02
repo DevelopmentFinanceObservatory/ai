@@ -136,11 +136,19 @@ def _analysis(name: str) -> ToolId:
     return ToolId(server="analysis-mcp", name=name)
 
 
+CALCULATE = _analysis("calculate")
+
 _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 # The nine analysis verbs declare one output schema (`analysis_mcp.summary.result.VERB_OUTPUT_SCHEMA`),
 # so they share this one pin.
 _VERB_RESULT_HASH = "9df9ac6f1d48818d0fa8afe4d0b959edfb0d4a760caf4384e5932d156accc73c"
+
+# A verb's call waits while dfo-apis builds its result. The bound sits above
+# analysis-mcp's `Settings.analysis_runner_timeout_s` (130 s), the labels and the store
+# write that follow, so a build that runs long is answered as a refusal that asks for the
+# call again, which joins the build under way.
+_VERB_CALL_TIMEOUT_S = 150.0
 
 # The pin of `get_data` covers its `goal` parameter, which orders the `Next:` line its
 # digest ends with on `/mcp` (`harness.public_mcp.server.next_line`).
@@ -165,21 +173,32 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         input_schema_hash="7fb4385f87f51e1303e61cab922d1658d0f2c876a0cb1f178bd6b09bfe633d7d",
         call_timeout_s=30.0,
     ),
-    # The harness's own read: `harness.graph`'s `seed` node resolves each seed's
-    # identity again through Search, as does `harness.pipeline.translation.discovery.discover_source` for a seed's
-    # identity over a plan's years, and the `switch` node compiles a switched
-    # scope choice through it (`scope_entries`), as `harness.agents.planner.reads.source_reads.compile_whole`
-    # asks for a share's whole (`whole`). data-mcp stores the definition as it answers.
+    # The harness's own read: `harness.graph`'s `seed` node describes each seed's
+    # dataset through it, and discovery, the planner's reads and the plan card's
+    # switch edit a dataset through it (a window, a scope option) before describing
+    # the dataset the edit stores (`data_mcp.definitions.resolve_tool`).
     ToolCapability(
         tool=_data("resolve_definition"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="50517f3e3dd2ae19b2ea00cee80cc13de840d21b2dbbb3b27ab67c90404b2b0d",
-        # Above data-mcp's resubmit budget
-        # (`data_mcp.definitions.resolve_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
-        # above the apis service's 90 s deadline for a resubmit whose member walk reads a
+        input_schema_hash="f1763be11c4155dd2ce0e7158efa5f31b4b4bdf47727c2d403617ae94b67a9c3",
+        # Above data-mcp's budget for the edit and the describe together
+        # (`data_mcp.definitions.resolve_tool.RESOLVE_CALL_BUDGET_S`, 100 s), itself
+        # above the apis service's 90 s deadline for a describe whose member walk reads a
         # family's whole subject set.
         call_timeout_s=110.0,
+    ),
+    # The harness's own read: a chart cut reads the types of the members of the
+    # version it draws through it (`harness.cards.charts.rows.member_kinds`,
+    # `data_mcp.get_data.version_types_tool`).
+    ToolCapability(
+        tool=_data("read_version_types"),
+        phase=Phase.DISCOVERY,
+        implementation_version="1",
+        input_schema_hash="7d40f7d3896ab3e3abd6e779fda59c67d2d5977d06f44c1eab8748d22f857445",
+        # A read of a stored version and its two files, under data-mcp's
+        # `Settings.get_data_deadline_s` as `get_data` is.
+        call_timeout_s=180.0,
     ),
     ToolCapability(
         tool=_data("get_data"),
@@ -190,9 +209,10 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.FRAME_REF_FROM_MANIFEST, artifact=ArtifactKind.FRAME_REF),
         ),
         implementation_version="1",
-        # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
-        input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
-        # A mint is not safely retryable (`data_mcp.get_data.mint._post_mint`).
+        # Pins the `place_types` and `breakdown` parameters.
+        input_schema_hash="8fb56623ce527462f67820a478603bcc1930fa9b736ef3e3327c549d2fb3dc86",
+        # Not retried on a transport failure: data-mcp follows the version request's
+        # job within its own deadline (`data_mcp.get_data.version_path`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
         retry_on_transport_failure=False,
@@ -207,6 +227,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="aebe66533dd9e04e1a36f0d7d3455ffda725d9f48d9067753ea53e2fa0499564",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("growth"),
@@ -218,6 +239,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `change`, `rolling` and `anchor_key` parameters.
         input_schema_hash="900404917f7febde9a3949908dbf6773dbf5fa732248777c3d40f49e212560d4",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("compare"),
@@ -228,6 +250,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="360ede112c513b1ab578b017b83fd0fe2f2e9d5cd27780da2b9db506c6c3e1c5",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("rank"),
@@ -239,6 +262,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `per_period`, `limit`, `rolling` and `anchor_key` parameters.
         input_schema_hash="6b7ef298aa5ba1c3fb855620c3a5bd35af7fd22439f59dc9d5d81182bf88e31d",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("share_of"),
@@ -253,6 +277,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `numerator_by`/`denominator_by` parameters.
         input_schema_hash="6dbfb35f6f1951534d0d39cb289f4baa1c61f50116028915ccff8192b0952b5b",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("quotient_of"),
@@ -266,6 +291,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="4c837cc47e775f82f30a3f71262ac76cd991675c5b58f96b52f517eabc3d7e99",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("join"),
@@ -276,6 +302,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="09e49f0f3c4b30f77b2aa36c0d8a54a8d0b5d18dda4bcce5fa1eae850082364e",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("filter"),
@@ -288,6 +315,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # threshold's `rolling`, and the `rolling` and `anchor_key` parameters.
         input_schema_hash="3e477188cf1c02bc14d4d366369976707b4bbc9c7ee7ae3f038eacf9087ccde4",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
         empty_is_an_answer=True,
     ),
     ToolCapability(
@@ -299,9 +327,10 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="6c8dfced5d51511e2e9c7c8a583a8ae36c085ab82c5b1687505f0e5121c003dd",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
-    # Finds the latest period a workflow's rolling steps follow. It implements no
-    # operation and returns no frame. It takes every root frame at once, in `roots`,
+    # Finds the latest period of stored frames of the earlier kind, for the replay of a
+    # stored card (`harness.cards.rolling`). No workflow step calls it. It takes every root frame at once, in `roots`,
     # and answers with an `anchor_key`, a period and the series that period left out.
     ToolCapability(
         tool=_analysis("resolve_anchor"),
@@ -309,6 +338,16 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="b224fd1e21eb002766ab8824e3137838d407b14417dc4183bdb3ed2508bb2339",
         output_schema_hash="ffdf1f6391fc47ddc06800966ce926284776edee051f9744de1fdbc42578ab18",
+    ),
+    # Computes a step with the steps under it whose years follow the newest data
+    # (`harness.pipeline.execution.run.Run._calculation`). No workflow step names it.
+    ToolCapability(
+        tool=CALCULATE,
+        phase=Phase.WORKFLOW,
+        implementation_version="1",
+        input_schema_hash="6cfd10fe43fdf4637f2e00f927d96f9215ae436ce43df4e1f16e5549305d08fb",
+        output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
 )
 
@@ -335,7 +374,7 @@ EXCLUDED_TOOLS: tuple[ExcludedTool, ...] = (
         ),
     ),
     ExcludedTool(
-        tool=_data("export_data"),
+        tool=_data("download_data"),
         reason=(
             "Turns a frame into a file and a public link for an outside model's user; "
             "no workflow step reads it."

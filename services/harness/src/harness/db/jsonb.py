@@ -36,5 +36,5 @@ def json_or_none(value: Any, *, logger: logging.Logger, failure: Callable[[], st
     try:
         return to_json_param(value)
     except (TypeError, ValueError):
-        logger.exception(failure())
+        logger.exception("%s", failure())
         return None

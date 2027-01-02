@@ -1,6 +1,6 @@
 {
   "aggregate": {
-    "revision": "d4ac81b0d13c9bc1bd13bbe41b5557e2ba2b2e2b846ba30840a79a06d5335e1c",
+    "revision": "f40ecb06ca8fb9e0649a7a18e80069fbc8546ccbbb6c7c797a8f98ee54030634",
     "requirement_revisions": {
       "life_expectancy": "4ff871a11edf6fac9963e2c6ad07b5c1d1ef309164062147685de6d857c9b81f"
     },
@@ -174,7 +174,34 @@
               "end": 2023
             },
             "identity": {
-              "stat_var": "LifeExpectancy_Person"
+              "family": "@Person|lifeExpectancy|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "lifeExpectancy",
+                "population_type": "Person",
+                "slots": {
+                  "age": {
+                    "absent": true
+                  },
+                  "gender": {
+                    "absent": true
+                  },
+                  "residentStatus": {
+                    "absent": true
+                  }
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 1960,
+                "kind": "range",
+                "to": 2023
+              }
             },
             "definition": null,
             "open_axes": [],
@@ -422,7 +449,7 @@
     }
   },
   "declined": {
-    "revision": "450c4ba725dc4361dde50b57cba04d5bfb13f732e128f0476bc3069bd53ea076",
+    "revision": "800699d6bd5ca27bf165e1e524a7d00ff71de889cf6fe88c96ffd183db79b06c",
     "requirement_revisions": {
       "life_expectancy": "4ff871a11edf6fac9963e2c6ad07b5c1d1ef309164062147685de6d857c9b81f"
     },
@@ -606,7 +633,34 @@
               "end": 2023
             },
             "identity": {
-              "stat_var": "LifeExpectancy_Person"
+              "family": "@Person|lifeExpectancy|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "lifeExpectancy",
+                "population_type": "Person",
+                "slots": {
+                  "age": {
+                    "absent": true
+                  },
+                  "gender": {
+                    "absent": true
+                  },
+                  "residentStatus": {
+                    "absent": true
+                  }
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 1960,
+                "kind": "range",
+                "to": 2023
+              }
             },
             "definition": null,
             "open_axes": [],
@@ -840,7 +894,7 @@
     }
   },
   "grouped": {
-    "revision": "721b558d54680f9abedb9d3780d4ab6b7827c97747e7f1fdc42ff71f5ee3cce5",
+    "revision": "699ae668411c5ddb196f14ce5afdaec8ac10543389540624c8129fafda074b93",
     "requirement_revisions": {
       "life_expectancy": "4ff871a11edf6fac9963e2c6ad07b5c1d1ef309164062147685de6d857c9b81f"
     },
@@ -1014,7 +1068,34 @@
               "end": 2023
             },
             "identity": {
-              "stat_var": "LifeExpectancy_Person"
+              "family": "@Person|lifeExpectancy|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "lifeExpectancy",
+                "population_type": "Person",
+                "slots": {
+                  "age": {
+                    "absent": true
+                  },
+                  "gender": {
+                    "absent": true
+                  },
+                  "residentStatus": {
+                    "absent": true
+                  }
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 1960,
+                "kind": "range",
+                "to": 2023
+              }
             },
             "definition": null,
             "open_axes": [],
@@ -1049,7 +1130,7 @@
     }
   },
   "asked": {
-    "revision": "69c4a36b457259de16110204b33f109626ff3ddb68953acf1c9d9a43148d65b0",
+    "revision": "b27b592ec53036cb5f1013829b5317bced7a2b5711357e229800b56e498fd3c2",
     "requirement_revisions": {
       "life_expectancy": "4ff871a11edf6fac9963e2c6ad07b5c1d1ef309164062147685de6d857c9b81f"
     },
@@ -1250,7 +1331,34 @@
               "end": 2023
             },
             "identity": {
-              "stat_var": "LifeExpectancy_Person"
+              "family": "@Person|lifeExpectancy|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "lifeExpectancy",
+                "population_type": "Person",
+                "slots": {
+                  "age": {
+                    "absent": true
+                  },
+                  "gender": {
+                    "absent": true
+                  },
+                  "residentStatus": {
+                    "absent": true
+                  }
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 1960,
+                "kind": "range",
+                "to": 2023
+              }
             },
             "definition": null,
             "open_axes": [],

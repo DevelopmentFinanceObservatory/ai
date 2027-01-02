@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from common.apis.dcid import bare_dcid
 from common.reading.price_basis import price_basis_reading
@@ -52,9 +52,9 @@ _NAMED_CURRENCY_DCIDS = {"USDollar": "USD"}
 # than as the currency beside it. A unit's text reads the same way when it
 # says "PPP", "purchasing power parity" or "international dollars", whatever
 # symbol it carries, before any symbol maps to a currency.
-_PPP = "PPP"
+PPP = "PPP"
 _PPP_DCIDS = frozenset({"InternationalDollar"})
-_PPP_TEXT = re.compile(
+PPP_TEXT = re.compile(
     r"\bPPP\b|purchasing[\s-]+power[\s-]+parity|international\s+(?:dollars?|\$)", re.IGNORECASE
 )
 
@@ -92,8 +92,8 @@ def read_unit(evidence: RetrievalEvidence, described: str) -> UnitReading:
         else _detect_price_basis(described)
     )
     currency = structured.currency or (
-        _PPP
-        if _PPP_TEXT.search(described)
+        PPP
+        if PPP_TEXT.search(described)
         else _detect_currency(evidence.unit_ref, evidence.unit_label)
     )
     return UnitReading(currency, prices, base_year)
@@ -117,8 +117,8 @@ def read_unit_dcid(ref: str | None) -> UnitReading:
     if ref is None:
         return UnitReading()
     dcid = bare_dcid(ref)
-    if dcid in _PPP_DCIDS or _PPP in _LETTER_RUNS.findall(dcid):
-        return UnitReading(currency=_PPP)
+    if dcid in _PPP_DCIDS or PPP in _LETTER_RUNS.findall(dcid):
+        return UnitReading(currency=PPP)
     if match := _CURRENCY_DCID.fullmatch(dcid):
         return UnitReading(currency=match["currency"])
     if match := _CONSTANT_PRICE_DCID.fullmatch(dcid):
@@ -136,7 +136,7 @@ def read_unit_currency(ref: str | None, label: str | None) -> str | None:
     power parity, then the first known ISO-4217 code in the id or `label`.
     """
     return read_unit_dcid(ref).currency or (
-        _PPP if label and _PPP_TEXT.search(label) else _detect_currency(ref, label)
+        PPP if label and PPP_TEXT.search(label) else _detect_currency(ref, label)
     )
 
 
@@ -179,23 +179,27 @@ def unit_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
     """The findings on whether the unit `evidence` states is the one `requirement` asks for,
-    checking its currency, then its price basis. Empty when the requirement states no unit."""
+    checking its currency, then the price basis of a `unit`. Empty when the requirement states
+    neither a `unit` nor a `search_unit`."""
     unit = requirement.unit
-    if unit is None:
+    stated_or_searched = unit or requirement.search_unit
+    if stated_or_searched is None:
         return []
+    asked = stated_or_searched.currency
+    required: str | dict[str, Any] = unit.model_dump() if unit is not None else asked
     described = describe_unit(evidence)
     currency, basis, base_year = read_unit(evidence, described)
     issues: list[EvidenceIssue] = []
-    if currency == unit.currency:
+    if currency == asked:
         stated = f" in {basis} prices" if basis is not None else ""
         issues.append(
             EvidenceIssue(
                 code=EvidenceIssueCode.UNIT_MATCHES,
                 severity=Severity.INFO,
                 requirement_id=requirement.id,
-                detail=f"the source's unit {described!r} names {unit.currency}{stated}",
+                detail=f"the source's unit {described!r} names {asked}{stated}",
                 found=described,
-                required=unit.model_dump(),
+                required=required,
             )
         )
     elif currency is not None:
@@ -206,10 +210,10 @@ def unit_issues(
                 requirement_id=requirement.id,
                 detail=(
                     f"the source's unit {described!r} names {currency}, "
-                    f"the requirement asks for {unit.currency}"
+                    f"the requirement asks for {asked}"
                 ),
                 found=currency,
-                required=unit.currency,
+                required=asked,
             )
         )
     else:
@@ -226,12 +230,14 @@ def unit_issues(
                 found=described
                 or truncate("; ".join(evidence.disagreeing_units), UNREADABLE_UNIT_CHARS)
                 or None,
-                required=unit.model_dump(),
+                required=required,
             )
         )
         if evidence.unit_disagreement or evidence.unreadable_unit:
             # UNIT_UNVERIFIED names the cause; a price-basis finding would contradict it.
             return issues
+    if unit is None:
+        return issues
     issues.extend(
         _price_basis_issues(
             requirement,

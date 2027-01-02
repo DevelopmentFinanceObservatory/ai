@@ -66,24 +66,16 @@ planner's entry on an internal failure. A translation that fails with the
 same issues it failed with before in the session is referred again marked
 `repeated`, and the adapter stops the planner's run on it.
 
-`describe` is not a tool of its own: translation calls it from code
-(`harness.pipeline.translation.discovery.definitions.fetch_definitions`), immediately before compiling, to
-fetch a genuinely `definite` source's own definition and carry it into the
-approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
-`harness.cards.plan_card.steps._sentence_dataset`). Memoized per
-requirement, keyed the way `selectable` itself is scoped
-(`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
-revision reads what an earlier call already fetched rather than
-re-describing the same source. A missing or failed fetch never fails the
-compile: the readback renders what it renders without a definition.
-
 A requirement stating a breakdown reads its source's named codes up the code
 hierarchy, through the graph's node door
 (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), immediately before compiling. The
-paths set the level the breakdown reads (`harness.pipeline.compilation.shapes.breakdown_level`):
+paths set the level the breakdown reads (`harness.plan.search.breakdowns.breakdown_level`):
 health (120) and population (130) share social infrastructure (100) at level
 0, so a breakdown of the two reads level 1, and health alone reads level 2,
-its subsectors. A node door that does not answer ends the proposal as
+its subsectors. A code with none below it has no breakdown, and compile
+refuses one as `sector_undivided`, a repair: the planner reads it whole. It refuses a code
+with others below it, whose source shows that all its amounts sit under one code, as `sector_unsplit`,
+with the same repair. A node door that does not answer ends the proposal as
 `surface_unavailable`, a transient referral, and the next translate reads
 again. A code the graph holds no path for leaves the breakdown without a
 level, and compile refuses it as `source_unusable`.
@@ -230,7 +222,9 @@ when the issues mean the plan rather than the proposal has to change.
 **The years approved are the years the run reads.** A workflow with a rolling
 step has each group's newest year read before it reaches the plan, through the
 run's own path (`harness.pipeline.execution.entry.read_anchors`): the retrievals the group rests on,
-whole-history copies included, and `resolve_anchor` over the same populations.
+whole-history copies included, and the steps from them to the group's first
+rolling steps, whose answers state the year. dfo-apis keeps what they compute, so
+the run is answered from it.
 The read takes no longer than the planner entry has left
 (`harness.plan.state.plan_slots.discovery_time_left`).
 A group whose newest year is the one its rolling years state, or later, keeps
@@ -380,7 +374,9 @@ holds fewer than two members or `search` did not count them, and when an open
 axis no word covers holds more than one member or is uncounted, since each
 member of the population would repeat once per member of it. At run time the
 retrieved series have to hold at least two distinct entities under each
-approved axis's column. A source recorded without its open entity axes is
+approved axis's column. A sum or a breakdown of the approved dataset names no
+entity on an axis it adds up, so there the count of members its result states
+(`SummedDataset.added_up`) has to be two or more. A source recorded without its open entity axes is
 discovered again for a requirement that states `across`
 (`DiscoveryLog.selectable`).
 
@@ -449,10 +445,12 @@ source, the same way a comparison's side does. A `PlaceLevel` becomes a
 (`observationAbout_type` for a place, `destination_type` for a flow's destination, and so on;
 `_place_level_column`), and the retrieval that filter
 reads, directly or through other filters, asks `get_data` for that column with
-`place_types: true` (`_read_by_level_filter`). Every flow retrieval asks for
-`without_party_totals: true`, so apis serves a frame holding each open side's parties
-without the donors and recipients that total other parties, under a version of its own,
-whichever verb reads it. Every kind gets `mismatches`'s
+`place_types: true` (`_read_by_level_filter`). A flow retrieval asks for no
+party-totals option: a `/v2` definition with an open party role leaves out the donors and
+recipients that total other parties (`party_totals: left_out`, dfo-apis' default), and
+the version build cuts them. Admission moves a pin whose definition keeps them to route
+5's copy that leaves them out wherever a step ranks, aggregates, or divides by a total of
+the retrieval (`_window_pins`). Every kind gets `mismatches`'s
 proof and its own operation-level checks (`entity_unresolved`,
 `entity_ambiguous`, `entity_not_on_frame` for a name the frame it is read from
 carries no column for, `keys_disjoint` for two keyed sides holding no entity in
@@ -471,7 +469,9 @@ part. Its permitted repairs are a `whole_of` of the
 numerator's requirement, where the denominator's sources hold another population,
 and a `quotient_of`, where the plan narrowed the denominator to a figure that does
 not hold the numerator, such as each donor's aid over one donor's total. A `quotient_of`
-takes any pair of units. It pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
+takes any pair of units, as money over a population needs. A plan's money is read in one
+unit before the compile (`harness.turn.price_gate.price_plan_reads`), but the
+amounts of a share, or of a ratio of two amounts of money, are read in current prices, unless a side is a change over time: these are read in the prices of that change. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
 source declares a unit ref, and analysis-mcp states the result in the unit the two
 compose. A quotient's numerator is keyed by `axis` and its denominator by
 `denominator_axis`, each resolved on that side's own frame, and `denominator_by`
@@ -479,8 +479,9 @@ maps the numerator's key column to the denominator's. A numerator that still hol
 several members with no `axis` is `quotient_axis_required`, and a key its frame
 carries no column for is `quotient_key_unknown`; both are repairs the planner makes.
 
-**`compare` and `sum_of` pair two sides in one unit.** analysis-mcp sets two
-frames against each other only when their `unit` cells are equal. A
+**`compare` and `sum_of` pair two sides in one unit.** Two units are one when they
+denote one currency, price basis and base year, whatever form each states: `USDollar`
+at current prices and a request for current US dollars are one unit. A
 requirement may ask for current prices or for constant prices of one base year,
 and a side whose requirement pins its source is always served in that source's
 own unit. When the pinned source serves constant prices, and either states no
@@ -492,7 +493,7 @@ it names the pinned side's requirement, the translator refers it as
 decline the pairing. Any other pair with a side in constant prices is
 `frame_price_bases_differ`, repaired by stating one unit on both sides, in
 current prices or in constant prices of one base year;
-`frame_unit_forms_differ` and `frame_units_differ` cover the rest. A side bound to
+`frame_units_differ` covers the rest. A side bound to
 a unit by request is not pinned. Its converted frame states whose prices deflated
 it (`deflation_basis`), which the request does not, so two sides in one currency
 and base year deflated by different prices are refused when they run, by
@@ -553,15 +554,17 @@ that binds another step's frame waits for the wave that step is in. Steps in
 one wave run concurrently, and every one of them runs to completion.
 
 **A run goes on with every step that does not rest on a stopped one.** A step
-rests on the steps it binds a frame of, and a rolling step on every retrieval
-of its group and on the group's newest period. A stop in one ask's steps
+rests on the calls that give the frames its own call reads. Its call computes some
+earlier steps itself, so it can finish when the separate call of such a step stopped.
+Each call counts its own newest year. A stop in one ask's steps
 therefore leaves the others their answers. A stop about the whole run ends it
 once its wave is over: an expired approval, data outside the approval, a changed
 tool surface, or a stop that names no step. The outcome a stopped run raises is
 the first stop met, and its `also_stopped` names the rest, so each ask gets its
 own reason and a replan can act on every stale source. `completed` names every
 step that finished, in the plan's own step order, and `answers` each terminal
-frame that stands, a derived one only once it is published with its replay
+frame that stands, none when the run stopped before its reads were checked against the
+approval, and a derived `ops_` one only once it is published with its replay
 recipe (`harness.pipeline.execution.completion.published_answers`). The run is
 recorded `failed` whatever it answers, so its key admits a new run.
 
@@ -584,10 +587,12 @@ flow dataset; the frame `get_data` registers names it by declared property
 dimension's axis, and before each step downstream of a retrieval runs, the
 executor rewrites every column the step's arguments name and the role keys it
 must declare (`harness.pipeline.surface.frame_columns`). A filter must declare every role
-column of its input; every other verb the columns its arguments name. A role
+column of its input; every other verb the columns its arguments name. A `/v2` result may
+leave out the columns that describe a role, such as a place's type, which dfo-apis does not
+store on a calculated version (`harness.pipeline.execution.artifacts.holds_the_keys`). A role
 the frame carries no column for is `column_unbound`, before the call.
 
-**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
+**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A `/v2` part lists every axis its variables differ on, marks those its definition binds, and says of each whether a build adds the variables over it; the family is summed only where every listed axis is summable (`harness.plan.search.families.default_reading`). Each refusal logs the step's kind and the check that made it (`harness.pipeline.compilation.shapes.log_shape_refused`). A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
 
 | Verb                                                               | Compiler refuses a several-StatVar input       | Runner over a retrieval it may sum | Most StatVars declared |
 | ------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------- | ---------------------- |
@@ -603,39 +608,41 @@ A count outside the bound is `shape_mismatch`. A `get_data` asked to sum its fam
 **A rolling step's years are written from the data the run retrieved.** A
 `growth`, `rank` or `filter` step that states a period against the newest data
 carries the tool's `rolling` argument beside the years the plan read from
-Search (`harness.pipeline.compilation.rolling.is_rolling`). The rolling steps that some step reads
-together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on
-one newest period, taken over the retrievals its steps rest on. A retrieval no
-step of the group reads has no part in it. Every step of a group runs after
-every retrieval of the group. Once those are in, the run calls analysis-mcp's
-`resolve_anchor` once for the group, with the populations its steps carry,
-spelled the way the retrieved frames spell their columns, and the frames of its
-retrievals. The answer is the newest year at least half of the series of each
-population hold, and the key of its stored resolution. Each step of the group
-is then sent that year moved by its offsets, with the key. The outcome carries
-each group's answer in `anchors`: the key, the year, and the series that hold
-no value at it. The call takes the path a step's call takes, under the id of
-the group's first step to run, and `resolve_anchor` is part of the surface
-check, compared with its row of the capability table. A plan with no rolling
-step never calls it. The group's rolling years, less their offsets, state the
-newest year the plan was checked against, and the run reads them moved later
-only. An earlier newest year stops the run, and the user asks again to plan
-from the year the data holds. Translation reads the same newest years
-before approval (`read_anchors`, the run's own retrievals and `resolve_anchor`
-with no ledger and no derived step) and states the plan from them, so this stop
+Search (`harness.pipeline.compilation.rolling.is_rolling`). A call states its years relative to
+the latest one (`harness.pipeline.compilation.rolling.relative_arguments`). dfo-apis counts that
+year over the data the call reads, the newest one at least half of its series hold, and the
+answer names it (`common.mcp.meta_keys.LATEST_YEAR_META_KEY`).
+
+A rolling step, or a step that pairs rolling rows, such as a share or a join, goes to
+`calculate` with every step under it that rests on a rolling step
+(`harness.pipeline.compilation.rolling.calculations`). They are one derived dataset, which counts
+one latest year, and its stored definition names no year. The run keeps that result as the
+step's. A step computed inside another's call is called by itself only when it is an answer
+of its own or another call reads its frame. That call counts its own latest year, which can
+differ, and the answer's notes then say so (`harness.graph.answer.answer_notes`). The outcome
+carries the year of each call in `anchors`. A calculation past the limits of one derived
+dataset is refused `calculation_too_long`.
+
+The rolling steps that some step reads together form a group
+(`harness.pipeline.compilation.rolling.anchor_groups`), and the plan states one newest period
+for it. The group's rolling years, less
+their offsets, state the newest year the plan was checked against, and the run
+reads them moved later only. A call that counts from an earlier year stops the run, and the user
+asks again to plan from the year the data holds. Translation reads the same newest
+years before approval (`read_anchors`, the run's own calls, with no
+ledger) and states the plan from the earliest of them, so this stop
 fires when the data changed between approval and the run, when translation had
 no time to read them or met a method choice or a source to discover again, and
 for a plan translated before translation read them.
 
-| Stop                                                                                    | Reported as                                                                                  |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `resolve_anchor` finds no year half of the series hold (`rolling_anchor_unresolved`)    | `step_refused` with the tool's code, a message for the user and a `fix.remedy`               |
-| `resolve_anchor` finds periods that are no calendar years (`rolling_grain_unsupported`) | the same                                                                                     |
-| The newest year is before the one the group's rolling years, less their offsets, state  | `rolling_anchor_behind_plan`, before the group's first step, with a payload of the same code |
-| A rolled start is before the first year its retrieval's evidence records                | `rolling_window_outside_dataset`, before the step's call, with a payload of the same code    |
-| Any other `rolling_anchor_unresolved`, from `resolve_anchor` or a rolling verb          | `step_refused` with an `internal_error` payload; the refusal is logged and kept in `fix`     |
+| Stop                                                                                   | Reported as                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A call's newest year is before the one the group's rolling years, less offsets, state  | `rolling_anchor_behind_plan`, with a payload of the same code                                     |
+| A rolled start is before the first year its retrieval's evidence records               | `rolling_window_outside_dataset`, with a payload of the same code                                 |
+| The two sides of a paired step have no row in common                                   | `empty_answer`, with a payload of code `rolling_pair_unmatched` naming each side's newest year    |
+| A rolling step answers rows and names no latest year                                   | `step_result_unusable`                                                                            |
 
-Each of these carries a payload that classifies as a stop, so the turn closes
+Each payload classifies as a stop, so the turn closes
 on it and spends no replan.
 
 **Results are read as the values they were declared to be.** A step's frame
@@ -649,24 +656,23 @@ whatever a tool answers with.** Each retrieval named in the workflow's
 looked up by whatever `spec_id` the tool's own answer happens to carry. The
 manifest `get_data` returned is read into `RetrievalEvidence` and
 `check_evidence` runs it against that bound source: a manifest under another
-spec_id or another identity is `source_drift`, the required entities have to
+dataset id is `source_drift`, the required entities have to
 be present, the period covered, each series one observation per year, rows
 returned, and its statistics present -- missing per-series statistics, `None`
 or a table with no rows alike, always refuse, since a check that cannot run is
-not a passed one. Per-series figures live in the manifest's own statistics
-artifact: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
-default) resolves the manifest's `series_count` and statistics-artifact
-reference into the Arrow table `evidence_from_manifest` reads column by
-column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table`; at
-25,000 series that table holds about 8 MiB where one pydantic model a series
-held about 180 MiB. A caller whose tool surface allows no real
+not a passed one. Per-series figures are computed from the version's registered
+frame: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
+default) reads the frame back from the materialisation store and computes the Arrow
+table `evidence_from_retrieved` reads column by column
+(`data_mcp.frames.frame_statistics.frame_series_statistics_table`). A caller whose tool surface allows no real
 upstream call, such as the scripted studio eval
 (`testkit.harness.scripted_plan.scripted_fetch_series_stats`), injects its own. A
 series short of its period, or missing years, keeps its entities and its
 largest absolute value on the finding; the entities the approved source names none
 for, such as the donors of an open population, are named through
 `LabelRefs` (`harness.pipeline.execution.statistics.default_label_refs`, the graph's node batch
-route), at most `LABELLED_REFS` refs a check, the largest series' first. A
+route, and before it the label a calculation's own rows give a code, which says when the row
+holds only the amounts recorded on the code itself), at most `LABELLED_REFS` refs a check, the largest series' first. A
 lookup that fails or outruns `LABEL_ALLOWANCE_S` leaves them unnamed. A
 statistics fetch that times out or fails in transit (`StatisticsUnreachableError`)
 stops the run as `transport_failed`, and an artifact the run cannot trust or
@@ -712,11 +718,13 @@ which the analysis runner answers when a root read at its newest version met an 
 mid-load) the step is called once more at once, within `MAX_ATTEMPTS_PER_STEP`. Otherwise, or when
 that call refuses too, it is `step_refused` with the refusal's message.
 
-**A retrieval step runs under one absolute budget.** A step whose tool
-capability pins `call_timeout_s` (`get_data`, among the workflow's tools) runs
+**A step runs under one absolute budget.** Every workflow tool's capability pins
+`call_timeout_s` (180 seconds for `get_data`, 150 for a verb, which waits while
+dfo-apis builds its result), and a step runs
 every attempt and every retry delay under one deadline, `step_budget_s`: three
 calls at the full timeout, the longest delay before each retry, and a
-30-second evidence allowance on top, 630 seconds for `get_data`. Each call's
+30-second evidence allowance on top for a retrieval, 630 seconds for `get_data`. A
+verb's step reports "Still computing" with the seconds taken every five seconds. Each call's
 timeout is clipped to what remains. The evidence check's own statistics fetch
 runs under a deadline of its own -- what's left of the step budget once the
 check starts, capped at that 30-second allowance -- so a fetch that outruns

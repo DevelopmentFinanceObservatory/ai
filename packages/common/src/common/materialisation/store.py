@@ -25,7 +25,7 @@ object under the same pair, written by `put_mint_record` and read by
 `get_mint_record`. It is held apart from the frame: it can be written for a frame the
 store already holds, and it outlives an in-memory frame's eviction.
 
-An anchor record (`common.materialisation.records.anchor_record`) is a third kind of
+An anchor record (`common.materialisation.records.legacy.anchor_record`) is a third kind of
 object, one resolution of a recipe's latest period, keyed by its own `anchor_key`
 (`put_anchor_record`, `get_anchor_record`).
 
@@ -41,12 +41,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import StoredFrameTrace
 
 if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
+
+    from common.materialisation.records.legacy.anchor_record import AnchorRecord
 
 
 class FrameIntegrityError(Exception):

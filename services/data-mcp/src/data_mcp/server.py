@@ -27,6 +27,7 @@ from common.service.auth import BearerTokenVerifier
 from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
+from mcp.types import ToolAnnotations
 
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.gcs import GCSDefinitionStore
@@ -35,10 +36,9 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
-from data_mcp.export.artifact_resource import serve_artifact
-from data_mcp.export.tool import export_data
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.export.tool import download_data
+from data_mcp.get_data.tool import STORES, TYPE_COLUMNS, get_data
+from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings, settings
@@ -92,14 +92,15 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     `install_store_if_unset` -- see that function's own docstring for the ownership
     rule. `settings.frame_store_verify_content_version` is threaded through
     unconditionally on that call, so the installed store is configured identically
-    regardless of which service's lifespan wins the install race. With the bucket set it
-    also installs the dfo-apis client that resolves a frame reference the store holds no
-    mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
+    regardless of which service's lifespan wins the install race. With or without the
+    bucket it installs the dfo-apis client that resolves a frame reference the store holds
+    no mint record for and reads the definitions of `/v2` datasets
+    (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
-    and closes it first as it shuts down, so every kept task, the mint POSTs and
-    statistics fetches among them, ends before a store or client closes.
+    and closes it first as it shuts down, so every kept task ends before a store or
+    client closes.
     """
     LIFECYCLE.open()
     config = settings()
@@ -114,13 +115,16 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
             bucket_name=config.frame_store_bucket,
             verify_content_version_on_read=config.frame_store_verify_content_version,
         )
-    holds_lookup = config.frame_store_bucket is not None
-    if holds_lookup:
-        install_record_lookup(base_url=config.dfo_apis_url)
+    principal, live = config.dfo_caller_principal, config.live_refresh_principal
+    install_record_lookup(
+        base_url=config.dfo_apis_url,
+        names_frames=config.frame_store_bucket is not None,
+        caller_principal=None if principal is None else principal.get_secret_value(),
+        live_refresh_principal=None if live is None else live.get_secret_value(),
+    )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
-        if holds_lookup:
-            closers.push_async_callback(aclose_record_lookup)
+        closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_frame_store)
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
@@ -137,9 +141,18 @@ mcp.add_middleware(ResultBoundMiddleware())
 healthz = add_healthz(mcp)
 
 
-def _add_declared(fn: Callable[..., object], *, title: str) -> None:
-    """Register `fn` as a tool whose listed schema is `declared_tool`'s."""
-    tool = Tool.from_function(fn, version="1", title=title, annotations=READ_ONLY_CATALOGUE)
+def _add_declared(
+    fn: Callable[..., object],
+    *,
+    title: str,
+    description: str | None = None,
+    annotations: ToolAnnotations = READ_ONLY_CATALOGUE,
+) -> None:
+    """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
+    docstring unless `description` is given."""
+    tool = Tool.from_function(
+        fn, version="1", title=title, description=description, annotations=annotations
+    )
     mcp.add_tool(declared_tool(tool))
 
 
@@ -148,25 +161,31 @@ def _add_declared(fn: Callable[..., object], *, title: str) -> None:
 # `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
-# schema on every call is a risk left untaken here. `resolve_definition` is the
-# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
-_add_declared(search_tool.search, title="Search DFO data")
+# schema on every call is a risk left untaken here. `resolve_definition` and
+# `read_version_types` are the harness's: the combined server outside clients reach
+# leaves them out (`harness.public_mcp.combined`).
+_add_declared(
+    search_tool.search, title="Search DFO data", description=search_tool.search_description()
+)
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
-_add_declared(get_skill, title="Load a skill")
+_add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")
-_add_declared(export_data, title="Export data as a file")
+_add_declared(download_data, title="Download data")
 mcp.tool(resolve_definition, version="1")
+mcp.tool(read_version_types, version="1")
 
 # The public form of each tool the combined server lists differently from this
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call. The combined server lists each field
 # description cut to its first sentence; where the cut would drop the clause that
-# carries an argument's rule, `fields` gives a short public text that keeps it.
+# carries an argument's rule, `fields` gives a short public text that keeps it. The
+# combined server lists `get_skill` as `get_methodology`, with texts of its own
+# (`harness.public_mcp.combined`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         fields={
-            "parts": "One entry per variable asked about, at most 6.",
+            "parts": search_tool.SEARCH_PARTS_RULE,
             "parts.entities.members": (
                 "true when text names a set of places and the ask is for each member: "
                 "'African countries' is {text: 'Africa', members: true}."
@@ -193,29 +212,21 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         },
     ),
     "get_data": PublicShape(
-        paragraphs=(TYPE_COLUMNS,),
+        paragraphs=(TYPE_COLUMNS, STORES),
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={
-            "scope": "Changes to who and when.",
-            "scope.entities": (
-                'Replaces every role\'s entities: {"provider": ["France"], "recipient": ["Togo"]}.'
-            ),
-            "scope.facets": (
-                "Replaces all facets, keyed by axis: provenance (source), measurementMethod "
-                'or unit, e.g. {"unit":{"ref":"CurrencyUSD"}}.'
+            "scope": (
+                "Changes who and when before reading. Each member given (entities, window, "
+                "facets) replaces that whole member, so restate every role to keep."
             ),
             "stat_vars": (
-                'For a spec covering several measures, "separate" returns each and "sum" '
-                "their total."
-            ),
-            "without_party_totals": (
-                "On a flow frame, leave group totals such as the G7 out of each side the "
-                "spec names no party on."
+                '"separate" returns each measure of a spec covering several; "sum" returns '
+                "their total per year and per provider, recipient or place."
             ),
             "breakdown": (
-                'Sum the family up to one level of a code system, e.g. {"code_system": '
-                '"crsPurpose", "level": 0} for sector groups.'
+                "Adds the measures up to one level of a code system, for a spec covering "
+                "several of its codes, or one code and a level below it."
             ),
             "breakdown.level": (
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "
@@ -223,29 +234,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
             ),
         },
     ),
-    "get_skill": PublicShape(
-        fields={
-            "skill_id": '"dfo", or a skill id a search result names.',
-            "digest": "The digest a page's closing line names.",
-        },
-    ),
 }
-
-# A templated resource, not a tool -- it surfaces only via
-# `resources/templates/list` discovery, not `resources/list`, so the harness's
-# MCP client cannot reach it (see `export/artifact_resource.py`'s module docstring). A
-# raw MCP client that already has the URI, from a `get_data` result's resource
-# link, can still read it.
-mcp.resource(
-    ARTIFACT_URI_TEMPLATE,
-    name="artifact",
-    mime_type="application/json",
-    description=(
-        "Read this to obtain the download URL for one artifact. The URL does not "
-        "expire: a GET on it answers 302 to a download link that lasts a few minutes, "
-        "so follow redirects and fetch the bytes when you need them."
-    ),
-)(serve_artifact)
 
 # Every skill file as a `skill://` resource (`skills/resources.py`). The
 # Skills over MCP extension that reads through the same client is registered

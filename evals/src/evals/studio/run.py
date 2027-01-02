@@ -275,7 +275,7 @@ def _unit_answer(offer: dict[str, Any], change: dict[str, Any]) -> dict[str, Any
         unit.pop("base_year", None)
     elif unit.get("base_year") is None:
         currency = next(c for c in offer["currencies"] if c["code"] == unit["currency"])
-        unit["base_year"] = currency["base_year_max"]
+        unit["base_year"] = currency["base_years"][-1]["to"]
     return {"kind": "unit", **unit}
 
 

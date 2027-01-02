@@ -13,6 +13,7 @@ from harness.agents.planner.draft.lower_ops import Site
 from harness.agents.planner.draft.model import (
     READING_FIELDS,
     STEP_DEFAULTS,
+    Declined,
     Draft,
     Op,
     Picked,
@@ -22,6 +23,7 @@ from harness.agents.planner.draft.model import (
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.prices import PRICES_SLOT_PREFIX
 from harness.plan.model.plan import Plan, authored
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.slot import Slot
 
 # The stored program.
@@ -57,14 +59,31 @@ def program_key(plan: Plan) -> str:
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
     """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
     as lowering reads it (`without_removed`), so an edit of it and its lowering see
-    the same steps."""
+    the same steps, and with the declines of `plan`: admission adds and takes out breakdown
+    declines on a plan a card switch revises
+    (`harness.agents.planner.submit.pins.with_breakdown_declines`)."""
+    draft = without_removed(draft)
+    held = {decline.ask_ref for decline in plan.declined}
+    declined = {decline.ask for decline in draft.declined}
+    draft = draft.model_copy(
+        update={
+            "declined": (
+                *(decline for decline in draft.declined if decline.ask in held),
+                *(
+                    Declined(ask=decline.ask_ref, why=decline.code.value)
+                    for decline in plan.declined
+                    if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT
+                    and decline.ask_ref is not None
+                    and decline.ask_ref not in declined
+                ),
+            )
+        }
+    )
     PROGRAM_SLOT.write(
         state,
         {
             "plan": program_key(plan),
-            "draft": without_removed(draft).model_dump(
-                mode="json", by_alias=True, exclude_defaults=True
-            ),
+            "draft": draft.model_dump(mode="json", by_alias=True, exclude_defaults=True),
         },
     )
 
@@ -86,8 +105,11 @@ def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
         return None
     try:
         return Draft.model_validate(held["draft"])
-    except (KeyError, TypeError, ValueError):
-        logger.exception("the program stored for plan %s cannot be read", plan.version)
+    except (KeyError, TypeError, ValueError) as exc:
+        # The type alone: the error's words quote the stored program.
+        logger.error(
+            "the program stored for plan %s cannot be read: %s", plan.version, type(exc).__name__
+        )
         return None
 
 
@@ -144,10 +166,9 @@ def repinned_program(
         pin = requirement.get("source_spec_id")
         if step is None or step.op is not Op.READ or not pin:
             logger.error(
-                "plan %s revised in code: requirement %s names no read of its program, "
+                "plan %s revised in code: a requirement names no read of its program, "
                 "which is dropped",
                 revised.version,
-                requirement.get("id"),
             )
             drop_program(state)
             return
@@ -228,6 +249,7 @@ OPTIONAL_ORDER = (
     "across",
     "from_",
     "to",
+    "last",
     "by",
     "over",
     "n",

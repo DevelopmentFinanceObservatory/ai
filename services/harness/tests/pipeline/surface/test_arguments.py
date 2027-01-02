@@ -141,10 +141,9 @@ async def test_an_on_pairing_two_columns_with_one_is_refused_as_the_tool_refuses
     assert refused.structured_content["fix"]["detail"].startswith(error)
 
 
-async def test_a_frame_named_by_another_id_alone_is_refused_as_the_tool_refuses_it() -> None:
-    """A frame argument naming an id other than a `spec_` id without its
-    `content_version` is refused before any op-spec is built, in the tool's words."""
-    written = {"frame_ref": {"spec_id": "ops_" + "c" * 32}, "predicates": []}
+async def test_a_frame_named_by_an_unknown_kind_is_refused_as_the_tool_refuses_it() -> None:
+    """A bare id outside the dataset and operation namespaces is always incomplete."""
+    written = {"frame_ref": {"spec_id": "other_" + "c" * 32}, "predicates": []}
 
     errors = op_spec_errors(tool="filter", arguments=written)
     refused = await verbs.filter_verb(**written)

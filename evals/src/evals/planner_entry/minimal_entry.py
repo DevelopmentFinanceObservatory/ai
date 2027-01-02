@@ -84,7 +84,6 @@ from harness.agents.planner.prompt.declaration import declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.pydantic_run import PlannerResponse
 from harness.agents.planner.run import MinimalRun
-from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.nodes.planning import plan_start
@@ -93,7 +92,6 @@ from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
-    AlignedPin,
     current_earlier_blocks,
     current_recorded_identity,
 )
@@ -114,6 +112,7 @@ from evals.planner_entry.entry import (
     EntryEnded,
     RecordedResolver,
     TaskStateError,
+    apis_installed,
     inputs_digest,
     no_anchor_read,
     orchestrator_state,
@@ -410,23 +409,17 @@ async def served_run(
     *,
     settings: EntrySettings,
     translate: Callable[[PlannerCall], Awaitable[dict[str, object]]] | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> ServedRun:
-    """`minimal_entry`, with the session state the entry left. The state holds the
-    pins Search compiled on options the user's words state that `aligned` names
-    (`harness.plan.state.plan_slots.AlignedPin` as JSON, `house_policy.resolve_pin`) from before
-    `plan_start`, as production holds a compiled pin."""
+    """`minimal_entry`, with the session state the entry left."""
     inputs = inputs_digest(task, recording)
     probe = Probe()
     client = probe.client(
         settings.client if settings.client is not None else live_client(), edits=settings.edits
     )
-    resolver = RecordedResolver(recording["searches"])
+    resolver = RecordedResolver(recording["searches"], question=task.question)
     state = await orchestrator_state(task, resolver)
     if resolver.left():
         raise RecordingMismatchError(f"{task.id}: {resolver.left()} recorded searches went unasked")
-    for pin in aligned:
-        save_aligned_pin(state, AlignedPin.model_validate(pin), warnings=())
     action = pending_action(state)
     state.pop(ORCHESTRATOR_PENDING_KEY, None)
     if action is None or action.kind != "plan":
@@ -471,7 +464,7 @@ async def served_run(
     timed_out = False
     limit = asyncio.timeout(settings.timeout_s)
     try:
-        async with limit:
+        async with limit, apis_installed(surface.tools):
             answer: dict[str, Any] | None = None
             while True:
                 # Each request of the entry runs under a budget of its own, as each

@@ -127,8 +127,13 @@ class ResolvedGroup(StrictModel):
     `side_classes` names the classes of party, totals aside, the source publishes
     on the side such a set is read on, so a reading can say what the population
     leaves out; empty for any other set and on a search answer without it.
-    `members` are the parties a bound total holds where Search lists them
-    (DAC countries' total lists the DAC members); empty where it lists none.
+    `members` are the parties of the set, as the source states them: each party the
+    role binds for a set read as its members, and for a bound total the parties it
+    holds where Search lists them (DAC countries' total lists the DAC members), empty
+    where it lists none.
+    `outside` and `inside` are on stored plans alone: the places a bound total does not
+    hold and holds, of those the plan's other sources name. Nothing fills or reads them,
+    and they stay declared so that such a plan loads and keeps its revision.
     For a set read as its members, `left_out` labels the residuals the set's
     published total counts that the members leave out ("Africa, unallocated
     by country (DAC)"). It is empty where Search names none, as for a set whose
@@ -165,6 +170,12 @@ class ResolvedGroup(StrictModel):
     )
     members: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda members: not members
+    )
+    outside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
+    )
+    inside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
     )
     left_out: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda labels: not labels
@@ -205,12 +216,19 @@ class OpenAxis(StrictModel):
     """One constraint property a source's family of StatVars varies along.
 
     `property` is the slot's constraint property dcid, as `search` resolved
-    it. `summable` is whether apis may sum the family's members over it:
-    the slot declares it summable, and every member resolved a value on it.
+    it. `summable` is whether apis may sum the family's members over it: a
+    build of the dataset adds them into one complete series. `bound` marks an axis the
+    dataset's definition binds, to several codes or to one with others inside it. It
+    counts in whether the family sums, and is no choice left to the reader.
     """
 
     property: str = Field(min_length=1)
     summable: bool
+    # Left out of every dump and hash while false, so a source saved without it keeps
+    # its serialised form.
+    bound: Annotated[bool, HASHED_WHEN_SET] = Field(
+        default=False, exclude_if=lambda bound: not bound
+    )
 
 
 class ReadingSetBy(TitlelessEnum):
@@ -240,16 +258,15 @@ class OpenEntityAxis(StrictModel):
 
 
 class MeasureAlternative(StrictModel):
-    """One other measure `search` offers for a source, from `resolved.alternative_measures`.
+    """One other measure `search` offers for a source, a `measure` alternative of its
+    `/v2` part (`harness.plan.search.answer.measure_alternatives`).
 
-    `spec_id` is the alternative's own definition, minted from the source's
-    identity with its measure axes swapped. `label` names the measure without
-    its price basis ("net disbursements") on axis `what`, or names the prices
-    ("constant prices") on axis `unit`. `axis` is a plain string, since
-    the vocabulary belongs to apis and an unknown axis must not fail
-    validation. `identity` preserves the sibling definition for approval
-    amendments and later turns, so choosing it resolves the recorded
-    dataset without a fresh search.
+    `spec_id` is the alternative's dataset. `label` names the measure without its
+    price basis ("net disbursements"), and `axis` the axis it differs on (`what`), a
+    plain string, since the vocabulary belongs to apis and an unknown axis must not
+    fail validation. `identity` is the definition a plan recorded beside the
+    alternative; a `/v2` part states none, and route 6 holds the dataset's
+    definition by its id.
     """
 
     spec_id: SpecId
@@ -260,23 +277,35 @@ class MeasureAlternative(StrictModel):
     )
 
 
+class UnitInForce(StrictModel):
+    """The unit a `/v2` part serves, as the active option of its unit axis states it on
+    `params.unit`: an ISO 4217 `currency`, the `prices`, and at constant prices the
+    `base_year` (`harness.plan.search.answer.unit_in_force`)."""
+
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    prices: Literal["current", "constant"]
+    base_year: int | None = None
+
+    @model_validator(mode="after")
+    def _base_year_goes_with_constant_prices(self) -> UnitInForce:
+        if (self.prices == "constant") != (self.base_year is not None):
+            raise ValueError("constant prices state a base_year, and current prices none")
+        return self
+
+
 class ElectedMeasure(StrictModel):
     """The measure `search` elected for a source, and the others it could answer with.
 
-    `label` is `resolved.measure_label`, the measure partition the source's
-    served rows exhibit, named the way each `what` alternative is. Empty
-    `alternatives` means `search` labelled no other partition.
+    `label` is the label of the `/v2` part's `measure` name, named the way each
+    `what` alternative is. Empty `alternatives` means `search` offers no other
+    measure.
     """
 
     label: str = Field(min_length=1)
     alternatives: tuple[MeasureAlternative, ...] = ()
 
     def other_counts(self) -> tuple[MeasureAlternative, ...]:
-        """Each alternative that counts the flow another way (axis `what`).
-
-        A price alternative (axis `unit`) is the same count in other prices,
-        so it is not one.
-        """
+        """Each alternative that counts the flow another way (axis `what`)."""
         return tuple(alternative for alternative in self.alternatives if alternative.axis == "what")
 
 
@@ -306,11 +335,14 @@ class SelectedSource(StrictModel):
 
     `concept_label` is `resolved.concept_label`, what the series count in a
     reader's words with no basis, codes, provider scope or dataset ("health"
-    for CRS 120 and 130, "official development assistance" for DAC1), and
+    for CRS 120, "official development assistance" for DAC1;
+    `harness.plan.search.answer.concept_label` for a `/v2` part), and
     `published_tables` is `resolved.published_tables`, the tables the figures
     are published in, a composite's joined ("OECD Creditor Reporting System
-    (CRS) and ONE Imputed Multilateral Sectors"). Each is `None` when the
-    envelope states none, as from a Search that predates them or on a source
+    (CRS) and ONE Imputed Multilateral Sectors"), or the sources a `/v2` part
+    serves where they are several (`harness.plan.search.answer.joined_sources`),
+    which leaves `provenance_ref` and `provenance_label` unset. Each is `None` when
+    neither states one, as from a Search that predates them or on a source
     recorded before them; the plan card then names the source by the labels
     Search composed (`harness.cards.plan_card.titles.concept_name`).
 
@@ -318,6 +350,10 @@ class SelectedSource(StrictModel):
     the definition's family holds, with the others it offers in its place
     (`ElectedMeasure`); `None` when the envelope states no
     `resolved.measure_label`, as for a source with no measure family.
+
+    `unit_in_force` is the unit the source's `/v2` part states it is served in
+    (`UnitInForce`); `None` where the part leaves it unstated, as a part listing no
+    unit option does, and on a source an entry the part offers states.
 
     `unit_per_series` is `True` when `resolved.facets.unit` selects a unit
     per series (`selection: per_series`), so each series states its own unit
@@ -358,24 +394,24 @@ class SelectedSource(StrictModel):
     from 2018), so it reads as one figure as a summed composite does; `None`
     otherwise.
 
-    `open_axes` are the slots the family's members vary along, from
-    `resolved.slots`: the ones with a constraint property that is not
-    inapplicable, bound to no value, to a set, or to a value whose code
-    system admitted its descendants. `stat_var_reading` is how the
+    `open_axes` are the constraint properties the family's members vary along, as the
+    part's own `open_axes` lists them: those its definition leaves open, and those it
+    binds to several codes or to one with others inside it (`OpenAxis.bound`).
+    `stat_var_reading` is how the
     retrieval reads a family (`harness.plan.search.families.is_family`), `None` for a
     source binding one StatVar, and
     `stat_var_reading_set_by` who set it; the compiler states both
     (`harness.plan.search.families.stat_var_reading`).
 
-    `slot_codes` holds, for each constraint property the binding bounds,
-    every code it admits: a value with the descendants the code index widened
-    it to (the slot's `expansion` in `resolved.slots`; Search states one
-    only when the walk added a code), or each value of a set with the codes
-    its expansion added. A member StatVar carries one of those codes on that
-    property. A set with no expansion maps to `None`: nothing states whether
-    its values widen, so the codes it admits are unknown. An unbound
-    property is absent. The whole field is `None` when the block states no
-    slots or a binding this reader does not know
+    `slot_codes` holds, for each slot the dataset's `/v2` definition binds, every
+    code it admits (`harness.plan.search.families.definition_slot_codes`): a node with
+    the codes the part's `expanded_to_children` assumption on that slot widened it to,
+    a node no such assumption widens alone, an `{"exact": node}` binding that code
+    alone, and each node of a set with the codes they widened to. A member StatVar
+    carries one of those codes on that property. A set no assumption widens maps to
+    `None`: nothing states whether its nodes have descendants, so the codes it admits
+    are unknown. An unbound slot is absent. The whole field is `None` when no
+    definition was read or it pins one StatVar
     (`harness.plan.search.families.family_overlap` then cannot decide what two families
     share).
 
@@ -409,12 +445,12 @@ class SelectedSource(StrictModel):
     source leaves out (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
 
     `bound_refs` holds one `BoundEntity` for each entity row of the search
-    part that Search bound refs for, in row order (the part's
-    `entity_refs`, `harness.plan.search.envelope.bound_refs`), so "G7" names the set
+    part that Search bound refs for, in row order
+    (`harness.plan.search.answer.bound_rows`), so "G7" names the set
     Search labels "Group of Seven" by its ref `GroupOfSeven`, and two rows
     written "Congo" each name the Congo they pin
-    (`harness.pipeline.evidence.entities.named_members`). Empty for a part stating no
-    `entity_refs`. A source Search answered for an identity, which
+    (`harness.pipeline.evidence.entities.named_members`). Empty for a part that bound
+    no row. A source Search answered for an identity, which
     restates no entity, holds the rows of the search that found the
     dataset: a pin resolved again over its period
     (`harness.pipeline.translation.discovery.discover_source._recorded_source`) or over its licensed
@@ -429,12 +465,11 @@ class SelectedSource(StrictModel):
     length less one is the code's level.
     `harness.pipeline.translation.discovery.definitions.fetch_code_paths` reads them from the
     graph's `specializationOf` parents for a requirement stating a breakdown, and
-    `harness.pipeline.compilation.shapes.breakdown_level` sets the level the breakdown reads from
+    `harness.plan.search.breakdowns.breakdown_level` sets the level the breakdown reads from
     them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
     the codes the same read found nothing below (the node states no `children` link): a leaf
-    keeps its own level when named alone. A named code missing from it has
-    children, or was read before the field was recorded, and reads the
-    level below it, which for a leaf apis answers under the code's own label.
+    named alone has no breakdown. A named code missing from it has children, or was read
+    before the field was recorded, and reads the level below it.
 
     `exact_codes` are the publisher series codes the source is exactly:
     the entries of `resolved.stat_vars.source_codes` that Search marks
@@ -443,15 +478,9 @@ class SelectedSource(StrictModel):
     when the block marks none, as on a source recorded without the field. A
     code the family lists without that mark confirms nothing.
 
-    `definition` is the source's own definition, read from data-mcp's
-    `describe` rather than `search`; for a StatVar it is the graph's
-    constraint encoding ("mp=count,pt=Person"), not prose.
-    `harness.pipeline.translation.discovery.definitions.fetch_definitions`
-    populates it, at compile time, for a genuinely `definite`-origin source
-    only. `None` before that fetch runs, and left `None` after a fetch that
-    timed out, was refused, or never named this source's own stat var: a
-    missing or unusable description does not fail the compile it would have
-    enriched.
+    `definition` is the description of the one StatVar a version 1 identity
+    pinned, as data-mcp's `describe` read it; a source recorded over a `/v2`
+    definition, which pins no StatVar, holds `None`.
     """
 
     spec_id: SpecId
@@ -523,6 +552,11 @@ class SelectedSource(StrictModel):
     )
     unit_ref: str | None = None
     unit_label: str | None = None
+    # Left out of every dump while unset, so a source saved without it keeps
+    # its serialised form.
+    unit_in_force: Annotated[UnitInForce | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda unit: unit is None
+    )
     unit_per_series: Annotated[bool | None, HASHED_WHEN_SET] = None
     provenance_ref: str | None = None
     provenance_label: str | None = None
@@ -572,7 +606,8 @@ class WorkflowStep(StrictModel):
     spells them, and compares a successful call's declared `role_keys`
     against `expected_role_keys` in that spelling, or, for a filter, against
     the role keys its input declared, since a filter keeps every role column
-    of its input. A difference refuses `SHAPE_MISMATCH`, and a role the frame
+    of its input. A `/v2` result may leave out the columns that describe a role, such as a
+    place's type. Any other difference refuses `SHAPE_MISMATCH`, and a role the frame
     carries no column for refuses `COLUMN_UNBOUND` before the call. Approving
     a plan approves the roles each step reads and produces; the column names
     those roles take, and the StatVars each frame holds, come from the

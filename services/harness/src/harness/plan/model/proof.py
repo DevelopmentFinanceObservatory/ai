@@ -175,6 +175,8 @@ def mismatches(
             found.append("axis")
         if requirement.denominator_scope != operation.denominator_scope:
             found.append("denominator_scope")
+        if requirement.denominator_axis != operation.denominator_axis:
+            found.append("denominator_axis")
     elif isinstance(requirement, QuotientRequirement):
         assert isinstance(operation, QuotientOfOperation)
         _bad_side("numerator", requirement.numerator, operation.numerator)

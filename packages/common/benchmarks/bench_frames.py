@@ -16,8 +16,8 @@ Single stages:
 The whole call starts from an empty process with its inputs held only in the fake
 bucket, as a deployed instance holds them in GCS:
 
-- get_data: data-mcp's `verify_parse_and_register` over the fetched artifact bytes
-  (digest check, footer row count, decode, store write).
+- get_data: data-mcp's `register_canonical` over the canonical version bytes
+  (footer row count, decode, rows hash, store write).
 
 Each step reports `peak_rss_mb` (the process high-water mark, `ru_maxrss`, which includes
 the input build) and `delta_mb` (the highest sampled RSS during the step minus the RSS
@@ -65,17 +65,18 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.materialisation.stores.holder import set_store
 from common.materialisation.trace import MaterialisationTrace
 from common.service.row_budget import RowBudget, row_budget, set_row_budget
 from common.service.settings import BaseServiceSettings
 from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import verify_parse_and_register
-from data_mcp.get_data.manifest import strip_manifest
+from data_mcp.frames.register import register_canonical
 from data_mcp.settings import Settings as DataSettings
 from dfo_analysis_engine.vocabulary.place_type import kind_column
-from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
+from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256, mint_content_version
 
 DEFAULT_ROWS = (50_000, 60_000, 250_000)
 N_STAT_VARS = 174
@@ -271,6 +272,7 @@ class _Inputs:
     metadata: dict[str, dict[str, str]]
     refs: tuple[FrameRef, ...] = ()
     artifact: bytes = b""
+    rows_sha256: str = ""
 
 
 def _stored_inputs(frames: dict[str, Frame]) -> _Inputs:
@@ -349,57 +351,48 @@ def _setup_frame_sha256(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run
     return run
 
 
+def _version_inputs(n: int) -> _Inputs:
+    frame = _crs_frame(n)
+    return _Inputs({}, {}, artifact=frame_to_parquet_bytes(frame), rows_sha256=frame_sha256(frame))
+
+
 def _setup_get_data(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
     ref = _ref("get_data")
-    digest = f"sha256:{hashlib.sha256(inputs.artifact).hexdigest()}"
-    rendering = {"bundle": False, "format": "parquet"}
-    manifest = strip_manifest(
-        {
-            "schema_version": 1,
-            "content_version": ref.content_version,
-            "coverage": {"rows": 1, "dimensions": []},
-            "citation": {"text": "bench", "sources": []},
-            "trace": {"graph_revision": "rev_bench", "facets": []},
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": digest,
-                    "rendering": rendering,
-                    "bytes": len(inputs.artifact),
-                    "media_type": "application/vnd.apache.parquet",
-                    "created_at": "2026-09-30T00:00:00+00:00",
-                    "tier": "working",
-                }
-            ],
-            "definition": {"schema_version": 1, "spec_id": ref.spec_id, "identity": {}},
-        }
-    )
     settings = DataSettings(max_frame_rows=UNBOUNDED_ROWS)
+    set_store(store)
+
+    async def load(_budget: float, _reason: object) -> bytes:
+        return bytes(memoryview(inputs.artifact))
+
+    def verify(rows_sha256: str) -> None:
+        if rows_sha256 != inputs.rows_sha256:
+            raise RuntimeError("The benchmark read a different version")
+
+    def trace(rows_sha256: str) -> MaterialisationTrace:
+        return MaterialisationTrace(
+            upstream_trace={},
+            spec_id=ref.spec_id,
+            content_version=ref.content_version,
+            v2_version=True,
+            rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
+        )
 
     def run() -> dict[str, int]:
-        # A copy, as the fetch allocates the artifact's bytes afresh.
-        fetched = bytes(memoryview(inputs.artifact))
-        # Read as a requested rendering, which validates every cell. The canonical path
-        # trusts the cells but needs a content version minted from the frame's hash.
         outcome = asyncio.run(
-            verify_parse_and_register(
-                fetched=fetched,
-                artifact_digest=digest,
-                canonical=False,
-                ref=ref,
-                manifest=manifest,
-                options=rendering,
-                stamp=None,
+            register_canonical(
+                ref,
+                load_bytes=load,
+                verify=verify,
+                trace=trace,
                 settings=settings,
                 writer="bench",
-                store=store,
+                deadline=None,
                 kinds_asked=True,
-                write_deadline=None,
             )
         )
         if outcome.status != "registered":
             raise RuntimeError(f"get_data did not register: {outcome}")
-        return {"artifact_bytes": len(fetched)}
+        return {"artifact_bytes": len(inputs.artifact)}
 
     return run
 
@@ -409,7 +402,7 @@ SETUPS: dict[str, tuple[Callable[[int], _Inputs], _Setup]] = {
     "store_put": (_crs_inputs, _setup_store_put),
     "store_get": (_crs_inputs, _setup_store_get),
     "frame_sha256": (_crs_inputs, _setup_frame_sha256),
-    "get_data": (_artifact_inputs, _setup_get_data),
+    "get_data": (_version_inputs, _setup_get_data),
 }
 
 

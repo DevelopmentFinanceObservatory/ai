@@ -1,4 +1,5 @@
-"""Surface calls within the entry budget: `CutCalls`, `call_within_entry` and their errors."""
+"""Surface calls within the entry budget: `CutCalls`, `call_within_entry`, `search_within_entry`
+and their errors."""
 
 from __future__ import annotations
 
@@ -8,6 +9,8 @@ from contextvars import ContextVar
 from typing import Any
 
 import rfc8785
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.mcp.search_gap import GAPS, Gap
 from common.service.flight import wait_within
 
 from harness.pipeline.surface.tool_surface import (
@@ -16,6 +19,8 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.plan.state.plan_slots import discovery_time_left
+
+SEARCH = "search"
 
 
 class DefinitionNotResolvedError(RuntimeError):
@@ -162,6 +167,43 @@ async def call_within_entry(
     finally:
         if task.done():
             cut_calls.release(key, task)
+
+
+async def search_within_entry(
+    surface: ToolSurface, arguments: Mapping[str, object]
+) -> ToolCallResult:
+    """Search with `arguments` (`call_within_entry`), once more where Search ran out of time
+    for a part and the planner entry has time left.
+
+    The second search takes the time the entry has left then, as any call does. The first
+    answer stands where the second is refused or gives none.
+
+    Raises:
+        ToolSurfaceUnavailableError: If the first search did not complete.
+    """
+    answer = await call_within_entry(surface, op=SEARCH, arguments=arguments)
+    if not _ran_out_of_time(answer):
+        return answer
+    try:
+        again = await call_within_entry(surface, op=SEARCH, arguments=arguments)
+    except ToolSurfaceUnavailableError:
+        return answer
+    return answer if again.is_error else again
+
+
+def _ran_out_of_time(answer: ToolCallResult) -> bool:
+    """Whether Search's `answer` refuses a part because its own read ran out of time."""
+    held = None if answer.is_error else (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+    parts = held.get("parts") if isinstance(held, Mapping) else None
+    refusals = [
+        part.get("refusal")
+        for part in (parts if isinstance(parts, list) else [])
+        if isinstance(part, Mapping)
+    ]
+    return any(
+        isinstance(refusal, Mapping) and GAPS.get(str(refusal.get("code"))) is Gap.TIMED_OUT
+        for refusal in refusals
+    )
 
 
 class NoTimeLeftError(ToolSurfaceUnavailableError):

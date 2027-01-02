@@ -24,7 +24,9 @@ periods as one sentence (`missing_periods_sentence`), and coverage only below fu
 
 Studio's verb calls ask for lists as counts (`DigestLists`, read from the request's
 `_meta` by `analysis_mcp.runner.pipeline`): each list prints its heading and totals
-without its lines, except a limited ranking within both of the request's bounds.
+without its lines, except a limited ranking within both of the request's bounds. The digest
+of a `/v2` calculation (`analysis_mcp.derive.answer`) keeps the lines that state its figures
+and declares where they sit, and the caller cuts them to its own bound.
 A digest still past `DIGEST_MAX_CHARS` renders as its header.
 """
 
@@ -37,7 +39,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from common.apis.move_facts import MoveFacts
-from common.mcp.echoed_text import escape_control_chars, truncate_value
+from common.mcp.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
 from common.reading.breakdown_labels import NO_LABELS
 from common.reading.figures import (
     Printed,
@@ -85,7 +87,8 @@ class DigestLists(BaseModel):
     """How a caller asks a digest to print its lists, sent on a verb call's request
     `_meta` under `common.mcp.meta_keys.DIGEST_LISTS_META_KEY`. `lines="counts"` prints
     each list's heading and totals without its lines, except a limited ranking of at
-    most `whole_ranking_rows` rows whose lines fit `whole_ranking_chars`."""
+    most `whole_ranking_rows` rows whose lines fit `whole_ranking_chars`, and the figures of a
+    `/v2` calculation (`analysis_mcp.derive.answer.DerivedAnswer`)."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -155,21 +158,21 @@ def stating_move_facts(facts: MoveFacts | None) -> Generator[None]:
 # The heading of the section listing the caveats a verb's result states
 # (`result_warnings_block`).
 RESULT_WARNINGS_HEADING = "warnings:"
-_RESULT_WARNING_BULLET = "  - "
+RESULT_WARNING_BULLET = "  - "
 
 # The caveats the digest rendering now lists (`stating_caveats`), `None` outside one.
 _stated_caveats: ContextVar[list[str] | None] = ContextVar("stated_caveats", default=None)
 
 
-def result_warnings_block(warnings: Sequence[str]) -> str:
+def result_warnings_block(warnings: Sequence[str], *, limit: int = MAX_LABEL_CHARS) -> str:
     """The section of a digest listing `warnings`, the caveats a verb's result states,
-    such as a facet `compare` chose on its own, each on one line, capped
-    (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
-    lines = [truncate_value(warning) for warning in warnings]
+    such as a facet `compare` chose on its own, each on one line, capped at `limit`
+    characters (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
+    lines = [truncate_value(warning, limit=limit) for warning in warnings]
     if (stated := _stated_caveats.get()) is not None:
         stated[:] = lines
     return "\n".join(
-        [RESULT_WARNINGS_HEADING, *(f"{_RESULT_WARNING_BULLET}{line}" for line in lines)]
+        [RESULT_WARNINGS_HEADING, *(f"{RESULT_WARNING_BULLET}{line}" for line in lines)]
     )
 
 
@@ -1060,3 +1063,14 @@ def printed(values: Sequence[float], *, unit: UnitReading) -> dict[float, str]:
     unique = list(dict.fromkeys(values))
     shown = printed_operands(unique, unit=unit).operands
     return {value: figure.text for value, figure in zip(unique, shown, strict=True)}
+
+
+def ordinal_text(value: float) -> str:
+    """`12th`, `1st`, `22nd`: a rank position as an ordinal."""
+    number = int(value)
+    suffix = (
+        "th"
+        if 10 <= number % 100 <= 20
+        else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")  # codespell:ignore
+    )
+    return f"{number}{suffix}"

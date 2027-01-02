@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from harness.plan.model.requirements import (
     MAX_PLAN_REQUIREMENTS,
@@ -34,9 +34,12 @@ from harness.plan.terms.records import (
 # The most requirements a plan holds: the model writes at most
 # `MAX_PLAN_REQUIREMENTS` (`Plan._record_fits_the_size_limit`), `propose_plan`
 # adds a sum for at most half of them, since each sums a whole the model wrote
-# with its part and a share reading it (`WholeSum`, `_whole_read_fault`), and
-# `whole_history_split` copies each of these at most once.
-MAX_HELD_REQUIREMENTS = 3 * MAX_PLAN_REQUIREMENTS
+# with its part and a share reading it (`WholeSum`, `_whole_read_fault`),
+# `whole_history_split` copies each of these at most once, `party_totals_split` adds at most
+# `MAX_PLAN_REQUIREMENTS` copies (`Plan.party_copies`), and `share_split` copies each of them
+# all at most once, so a share always has room for its copies.
+MAX_SHARE_COPIES = 4 * MAX_PLAN_REQUIREMENTS
+MAX_HELD_REQUIREMENTS = 2 * MAX_SHARE_COPIES
 MAX_ASK_CHARS = 300
 
 # Length limits on the plan's free text, and count limits on its collections.
@@ -188,6 +191,19 @@ def authored_text(
     return copy_id.sub(named, text)
 
 
+def authored_words[T](value: T, origins: Mapping[str, str]) -> T:
+    """`value`, JSON data, with each string in it naming a copy by its origin
+    (`authored_text`)."""
+    named: Any = value
+    if isinstance(value, str):
+        named = authored_text(value, origins)
+    elif isinstance(value, Mapping):
+        named = {key: authored_words(each, origins) for key, each in value.items()}
+    elif isinstance(value, list | tuple):
+        named = type(value)(authored_words(each, origins) for each in value)
+    return cast("T", named)
+
+
 def _identifier_in_prose(alternatives: str) -> str:
     """A pattern matching one of `alternatives` as a whole identifier in prose, in a
     group of its own, as `authored_text` reads ids."""
@@ -274,6 +290,10 @@ def serialised_chars(value: Any) -> int:
 # handful. Past this, the newest are kept (`harness.pipeline.stated_scope.turn_licence`).
 MAX_NAMED_YEARS = 64
 
+# The most asks a plan keeps the first years of (`Plan.first_served`): ten times the asks one
+# version may list.
+MAX_FIRST_SERVED = 60
+
 # The most provider options one turn's words are read to name. Search names at most
 # one per provider scope, four today; the limit sits several times above that.
 MAX_SCOPE_MENTIONS = 16
@@ -343,7 +363,7 @@ def naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
             party=error.party,
             dataset_id=origin_of(split, error.dataset_id),
         )
-    return RequirementRefusedError(message, requirement_ids=list(named))
+    return type(error)(message, requirement_ids=list(named))
 
 
 def patched[T](

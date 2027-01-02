@@ -13,6 +13,7 @@ import asyncpg
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.apis.models import PlaceListing
 from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
@@ -20,8 +21,9 @@ from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
 from harness.agents.models.surface import ModelNameRefusedError, SurfaceRefusedError
-from harness.cards.rolling.cards import WindowUnread
+from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
+from harness.public_mcp import combined as combined_module
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -33,11 +35,13 @@ from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.studio.translate.recording import RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
 from presentation_mcp import tools
+from presentation_mcp.views import assets
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan
 from testkit.env import clean_env
+from testkit.stub_transport import checked_body
 
 _clean_env = clean_env(
     (
@@ -181,11 +185,10 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
     calls through the refresh's apis client. The shutdown ends that work, on Studio's
     cards and on `/mcp`'s, before the refresh releases the client."""
     built: dict[str, Any] = {}
-    build_combined_mcp = server_module.build_combined_mcp
 
-    def capturing(**kwargs: Any) -> Any:
-        built["mcp"] = kwargs.get("rolling_cards")
-        return build_combined_mcp(**kwargs)
+    def capturing(*, surface: str) -> RollingCards:
+        built["mcp"] = RollingCards(surface=surface)
+        return built["mcp"]
 
     order: list[str] = []
     close_client = LiveApisClient.aclose
@@ -194,8 +197,7 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
         order.append("apis client closed")
         await close_client(client)
 
-    monkeypatch.setattr(server_module, "build_combined_mcp", capturing)
-    monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
+    monkeypatch.setattr(combined_module, "RollingCards", capturing)
     app = create_app(settings=Settings(database_url=pg_database_url))
     built["studio"] = app.state.studio.recorder._executor._rolling_cards
     started = asyncio.Event()
@@ -208,6 +210,8 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
             order.append("read ended")
 
     async with run_lifespan(app):
+        # The startup probes use a separate short-lived client.
+        monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
         reading = asyncio.create_task(
             built[surface].kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
         )
@@ -216,6 +220,11 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
     assert order[:2] == ["read ended", "apis client closed"]
     with pytest.raises(WindowUnread):
         await reading
+
+
+# Route 7's edit binding the recipient to the United States.
+_PLACED = "spec_" + "a" * 32
+_USA = {"base": _PLACED, "set": {"roles": {"recipient": ["country/USA"]}}}
 
 
 async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
@@ -228,12 +237,24 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
         def __init__(self) -> None:
             self.reads = 0
 
-        async def read_entity_options(
-            self, *, identity: Any, role: str
-        ) -> tuple[tuple[tuple[str, str], ...], bool]:
-            del identity, role
+        async def read_place_options(
+            self, *, dataset_id: str, role: str, limit: int
+        ) -> PlaceListing:
+            del role, limit
             self.reads += 1
-            return ((("country/USA", "United States"),), False)
+            page = {
+                "items": [
+                    {
+                        "kind": "entity",
+                        "id": "country/USA",
+                        "label": "United States",
+                        "edits": [{"label": "United States", "change": "set", "edit": _USA}],
+                    }
+                ]
+            }
+            path = f"/v2/datasets/{dataset_id}/options"
+            checked = checked_body("GET", path, 200, {**page, "partial": False})
+            return PlaceListing(items=checked["items"], more=False, partial=checked["partial"])
 
         async def aclose(self) -> None:
             pass
@@ -243,15 +264,13 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
     built = app.state.place_options
     places = ApisPlaceOptions(base_url="http://apis.test", client=cast(LiveApisClient, apis))
     app.state.place_options = places
-    identity = {"spec_id": "spec_a"}
-
     async with run_lifespan(app):
-        kept = await places(identity=identity, role="recipient")
+        kept = await places(dataset_id=_PLACED, role="recipient")
     await built.aclose()
 
-    assert kept == ((("country/USA", "United States"),), False)
+    assert kept == ((("country/USA", "United States", _USA),), False)
     with pytest.raises(PlacesUnavailableError):
-        await places(identity=identity, role="recipient")
+        await places(dataset_id=_PLACED, role="recipient")
     assert apis.reads == 1
 
 
@@ -493,9 +512,9 @@ async def test_the_combined_server_serves_an_outside_client(pg_database_url: str
 async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_mounts_are_gone(
     pg_database_url: str,
 ) -> None:
-    """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, from
-    the host's browser, and cannot send the bearer, so the path stays open to
-    an outside client. Nothing else answers under the presentation mount, and
+    """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, and
+    Prefab's renderer and the fonts beside it, from the host's browser, and cannot
+    send the bearer, so the paths stay open to an outside client. Nothing else answers under the presentation mount, and
     data-mcp and analysis-mcp have no mount: Studio calls the children in
     process and outside clients use `/mcp/`."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
@@ -515,6 +534,10 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
         ) as local,
     ):
         theme = await outside.get(f"{PRESENTATION_MCP_MOUNT_PATH}/theme-{THEME_HASH}.css")
+        renderer = await outside.get(
+            f"{PRESENTATION_MCP_MOUNT_PATH}/prefab-{assets.PREFAB_VERSION}/renderer.js"
+        )
+        font = await outside.get(f"{PRESENTATION_MCP_MOUNT_PATH}/fonts/{min(assets.FONT_FILES)}")
         gone = [
             await client.request(method, f"{mount}{route}", json=body, headers=headers)
             for client in (outside, local)
@@ -528,6 +551,9 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
     assert theme.status_code == 200
     assert theme.text == THEME_CSS
     assert theme.headers["content-type"] == "text/css; charset=utf-8"
+    assert renderer.status_code == font.status_code == 200
+    assert renderer.headers["content-type"] == "text/javascript; charset=utf-8"
+    assert font.headers["content-type"] == "font/woff2"
     assert [response.status_code for response in gone] == [404] * len(gone)
 
 
@@ -859,7 +885,6 @@ async def test_a_migration_refusal_is_fatal_at_once(monkeypatch: pytest.MonkeyPa
 
     assert attempts == [1]
     assert refusal.value.sqlstate == "DFA04"
-    assert refusal.value.__cause__ is not None
 
 
 async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_applied(
@@ -877,7 +902,7 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
         await conn.execute(
             text(
-                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'c1', '{}', "
+                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'a-public-id', '{}', "
                 "now(), now())"
             )
         )
@@ -889,6 +914,8 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
 
     assert refusal.value.sqlstate == "DFA02"
+    assert "DFA02 entry" in str(refusal.value)
+    assert "a-public-id" not in str(refusal.value)
     async with pg_empty_engine.connect() as conn:
         applied = (
             await conn.execute(text("SELECT count(*) FROM harness_schema_migrations"))
@@ -897,19 +924,19 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
     assert (applied, conversations) == (0, None)
 
 
-async def test_any_other_migration_database_error_retries_until_the_budget_ends(
+async def test_any_other_migration_failure_retries_and_ends_as_itself(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attempts: list[int] = []
 
     async def failing_apply_pending(engine: object, **_: object) -> list[str]:
         attempts.append(len(attempts) + 1)
-        raise _postgres_error("55P03")
+        raise RuntimeError("the connector found no credentials")
 
     monkeypatch.setattr(server_module, "apply_pending", failing_apply_pending)
     now, sleep = _fake_clock_and_sleep()
 
-    with pytest.raises(asyncpg.PostgresError):
+    with pytest.raises(RuntimeError, match="the connector found no credentials"):
         await server_module._apply_migrations_with_retries(
             cast(AsyncEngine, object()), budget_s=10.0, sleep=sleep, now=now
         )

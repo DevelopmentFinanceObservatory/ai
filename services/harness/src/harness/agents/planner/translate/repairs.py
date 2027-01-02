@@ -178,6 +178,8 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.KEYS_DISJOINT
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
             | CompileIssueCode.MEMBERS_NOT_READ
+            | CompileIssueCode.SECTOR_UNDIVIDED
+            | CompileIssueCode.SECTOR_UNSPLIT
             | CompileIssueCode.COUNTRY_NOT_LISTED
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
@@ -185,19 +187,18 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.ROLLING_ANCHOR_BEHIND
             | CompileIssueCode.ENTITY_REQUIRED
             | CompileIssueCode.UNKNOWN_ENTITY
+            | CompileIssueCode.MEMBER_UNKNOWN
             | CompileIssueCode.ENTITY_AMBIGUOUS
             | CompileIssueCode.ENTITY_UNRESOLVED
             | CompileIssueCode.ENTITY_NOT_ON_FRAME
             | CompileIssueCode.DEGENERATE_SIDES
             | CompileIssueCode.SUM_SIDES_OVERLAP
-            | CompileIssueCode.SUM_OVERLAP_UNDECIDED
             | CompileIssueCode.FAMILY_UNSUMMABLE
             | CompileIssueCode.SUM_UNITS_DIFFER
             | CompileIssueCode.SHARE_UNITS_DIFFER
             | CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE
             | CompileIssueCode.WHOLE_SUM_UNMATCHED
             | CompileIssueCode.FRAME_UNITS_DIFFER
-            | CompileIssueCode.FRAME_UNIT_FORMS_DIFFER
             | CompileIssueCode.FRAME_PRICE_BASES_DIFFER
             | CompileIssueCode.PERIODS_DISJOINT
             | CompileIssueCode.BAD_ARGS
@@ -228,6 +229,11 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             assert_never(code)
 
 
+# The repair of a breakdown by sector of a source that has no sectors to list.
+_TOTAL_WHOLE = (
+    "leave `breakdown` out of the dataset requirement and total it whole, and decline an ask "
+    "for its sectors"
+)
 # What the planner may change for each `IssueResolution.REPAIR` code. The
 # issue's own reason says what was found.
 _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
@@ -270,6 +276,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "the name stands for every member of a party, as World does for countries, name no "
         "entity on that side and state the party in `across`"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: _TOTAL_WHOLE,
+    CompileIssueCode.SECTOR_UNSPLIT: _TOTAL_WHOLE,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "state the party receiving the flow, such as 'recipient', in the dataset "
         "requirement's `across`, or pin a source that holds it; where the ask is about the "
@@ -299,6 +307,9 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.UNKNOWN_ENTITY: (
         "name only entities the requirement it reads states, or add the entity to that requirement"
     ),
+    CompileIssueCode.MEMBER_UNKNOWN: (
+        "name a member of that side in full, or, if the name is a sector, total by sector instead"
+    ),
     CompileIssueCode.ENTITY_AMBIGUOUS: "give the entity's role, so the name matches one column",
     CompileIssueCode.ENTITY_UNRESOLVED: (
         "name an entity the source resolves, or state the requirement's `across` axis"
@@ -308,14 +319,11 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "the entity from the requirement that retrieves it"
     ),
     CompileIssueCode.DEGENERATE_SIDES: (
-        "make the two sides differ, by entity or by the requirement each reads"
+        "make the two sides differ, by entity or by the requirement each reads, or decline the "
+        "share where the question's part and whole are the same parties"
     ),
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "add two sources that hold different flows; to total entities of one series, aggregate it"
-    ),
-    CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
-        "add two sources whose families bind one property to different codes, such as two "
-        "sectors; to total entities of one series, aggregate it"
     ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "set the requirement's `stat_vars` to 'separate', or ask for a measure that names one "
@@ -326,16 +334,15 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "state the same unit on both sides' requirements, or on neither"
     ),
     CompileIssueCode.SHARE_UNITS_DIFFER: (
-        "for one measure per unit of another, replace the share with a `quotient_of`, which "
-        "divides the two and states the result in a composed unit; for a part of its whole, "
-        "state the same unit on both sides' requirements"
+        "state the same unit on both sides' requirements; for one measure per unit of another "
+        "that shares none, as aid per person, replace the share with a `quotient_of`"
     ),
     CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
         "where the share is a part of its whole, make the denominator a dataset requirement "
         "stating `whole_of` with the numerator's requirement as its `part` and the side it "
         "leaves open as its `axis`, which is counted from the part's own dataset; where it "
-        "is one measure set against another that does not hold it, replace the share with a "
-        "`quotient_of`; otherwise give the denominator entities that hold every party the "
+        "is one figure set against another that does not hold it, as one donor's aid over "
+        "another's, replace the share with a `quotient_of`; otherwise give the denominator entities that hold every party the "
         "numerator names"
     ),
     CompileIssueCode.WHOLE_SUM_UNMATCHED: (
@@ -349,10 +356,6 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "state one unit on both sides' requirements, either one currency at current prices or "
         "one currency at constant prices of one base year, so each source is retrieved in it, "
         "and keep a pinned source's own unit on its side"
-    ),
-    CompileIssueCode.FRAME_UNIT_FORMS_DIFFER: (
-        "on each requirement the reason names, state the unit it gives and leave its "
-        "`source_spec_id` unset"
     ),
     CompileIssueCode.PERIODS_DISJOINT: (
         "give the two sides' requirements periods that share at least one year"
@@ -389,7 +392,8 @@ def _referral_action(
     whose stated source the source found does not name is marked
     `source_mismatch`, so the referral offers the sources discovery found.
     An unmeetable issue that also earns a decline (`_DECLINES_EARNED`) says
-    so in its reason, which the planner reads to decline the ask.
+    so in its reason, which the planner reads to decline the ask, and names the
+    requirement of the operation that paired the two sides (`unreconciled`).
     """
     about = requirement_of.get(issue.operation_id or "") or issue.requirement_id
     if resolution is IssueResolution.UNMEETABLE and issue.requirement_id is not None:
@@ -404,6 +408,8 @@ def _referral_action(
         }
         if issue.finding is EvidenceIssueCode.SOURCE_MISMATCH:
             arguments["source_mismatch"] = True
+        if earned is not None and (paired := requirement_of.get(issue.operation_id or "")):
+            arguments["unreconciled"] = paired
     elif resolution is IssueResolution.UNSUPPORTED and about is not None:
         arguments = {
             "kind": ReferralKind.NO_OPERATION_COVERS.value,
@@ -438,6 +444,13 @@ def _compile_failure_action(
     id of the translation to the requirement it carries out.
     """
     resolution, issue = _deciding_issue(issues)
+    # The codes alone: the issue's reason can quote the question.
+    logger.warning(
+        "translation: compile refused code=%s finding=%s resolution=%s",
+        issue.code.value,
+        issue.finding.value if issue.finding is not None else None,
+        resolution.value,
+    )
     if resolution is IssueResolution.DISCOVER_AGAIN:
         return Action(call="discover_source", arguments={"requirement_id": issue.requirement_id})
     return _referral_action(issue, resolution, requirement_of)
@@ -544,20 +557,21 @@ def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -
 
 
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
-    """The problem for a retrieval that cannot be read in its part's one
-    unit (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
+    """The problem for a retrieval that cannot be read in the unit its plan needs
+    it in (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
     plan back with `unit_not_served` as `stop_code`. A resolve the planner
     entry had no time left to issue is `surface_unavailable` referred as
     `discovery_unavailable` marked `not_issued`, as discovery refers one
     (`harness.pipeline.translation.discovery.discover_source._unavailable`); one Search or data-mcp could not
     answer is `surface_unavailable`. Neither is a compile failure, so the
     repeat guard (`harness.pipeline.translation.mechanical._seen_before`) never counts them.
-    Any other is `requirement_unmeetable` on the requirement, since the part
-    is read in that unit or not at all."""
+    Any other is `requirement_unmeetable` on the requirement."""
     code = HarnessCode.UNIT_NOT_SERVED.value
     arguments: dict[str, JsonValue] = {"reason": refused.reason, "stop_code": code}
     if refused.partners:
         arguments["partners"] = list(refused.partners)
+    if refused.told is not None:
+        arguments["unit_refused"] = refused.told.model_dump(mode="json")
     problem_code = ProblemCode.SURFACE_UNAVAILABLE
     if refused.not_issued:
         arguments["kind"] = ReferralKind.DISCOVERY_UNAVAILABLE.value
@@ -595,7 +609,7 @@ def restated_to_the_data(
 
     A group whose newest year is the one its rolling years state, or later,
     keeps its years, since every plan rule holds of them moved later and the
-    run reads them so (`harness.pipeline.execution.run.Run._check_anchor_held`). So does a group
+    run reads them so (`harness.pipeline.execution.run.Run._behind_plan`). So does a group
     `read` holds a stop for. A group behind moves to its newest year
     (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`). A plan
     rule that refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND`

@@ -49,7 +49,6 @@ import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
@@ -57,15 +56,15 @@ from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
+    END_CALLER_HEADER,
     TURN_HEADER,
     conversation_caller,
 )
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.writes import MAX_IDENTITY_BYTES
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient
@@ -73,13 +72,14 @@ from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.offer import GO_ON
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
-from harness.cards.charts.rows import KindsUnread
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindsUnread
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -87,6 +87,7 @@ from harness.cards.frames.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
+from harness.cards.frames.ranking import PlanRanking
 from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.cards.records.text import SearchReading
@@ -112,13 +113,14 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     note_spec_use,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.stated_drop import SERVED_READING
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement, Entity, GrowthRequirement
+from harness.plan.search.answer import spec_block_view
+from harness.plan.state.plan_slots import dataset_window
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
@@ -188,7 +190,15 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit import identity_v2
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    described_part,
+    recorded_import,
+    serving_apis,
+)
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from testkit.harness.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
 from testkit.harness.scripted_tools import (
@@ -205,6 +215,9 @@ from testkit.harness.studio_routes import (
     ScriptLlm,
 )
 from testkit.harness.turn_driver import CONVERSATION
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
+from testkit.v2_contract import version_facts as wire_version_facts
 
 from ...support.agents.planner_host import served_planner
 from ...support.cards.turn_records import (
@@ -217,9 +230,20 @@ from ...support.db.legacy_plans import (
     whole_over_the_sector,
 )
 from ...support.graph.graph_turns import agent_read
-from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
+from ...support.graph.seed_resolution import KENYA
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
+from ...support.studio.apply_unit import (
+    SPEC,
+    WINDOW_COPIES,
+    Answers,
+    WindowCopies,
+    as_asked,
+    usd_currency,
+)
+from ...support.studio.apply_unit import Search as UnitSearch
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 from ...support.studio.stand_in_child import serve_children
 from ...support.studio.store_clock import StoreClock
@@ -245,39 +269,32 @@ from ...support.studio.studio_app import (
     edit_body,
     frame_events,
     frame_of,
-    france_kenya_converted,
     interrupt_body,
     leave,
     mutation_body,
     plain_text_part,
     post_stop,
-    scoped_envelope,
     shared_engine,
     stream_frames,
     studio_turn_body,
     turn_endpoint,
     view_with,
 )
-from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET
+from ..clients.test_executor import _timing_for_writes
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` manifest. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (a definition manifest and
-    the `frame_ref` beside it, which `extract_frame_ref` reads) matters."""
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {}},
-        "content_version": "cv_" + "1" * 32,
-        "coverage": {"rows": 10, "dimensions": []},
-        "citation": {"text": "Test source", "sources": []},
-        "trace": {},
-        "artifacts": [],
-        "frame_ref": {"spec_id": spec_id, "content_version": "cv_" + "1" * 32},
-    }
+    """A minimal valid `get_data` version result. The hand-built workflows below
+    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
+    beside it, which `extract_frame_ref` reads) matters."""
+    facts = version_facts(
+        dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
+    )
+    return version_result(facts)
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
@@ -297,7 +314,7 @@ async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
@@ -580,12 +597,19 @@ async def test_two_charts_of_one_title_and_type_each_name_their_own_placeholder(
     """Two charts asked under one title and type, apart only in their
     select, are two cards, and each names the entry it was asked as."""
     second = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test0002"))
+    fetched, view, first = card_results()
+    recipients = {
+        "name": "observationAbout",
+        "values": ["country/NGA", "country/KEN"],
+        "plural": True,
+    }
+    view = {**view, "view": {"dimensions": [*view["view"]["dimensions"], recipients]}}
     executor = ScriptedExecutor(
-        [*card_results(), {"outcome": "ok", "frame_refs": [], "component": second}]
+        [fetched, view, first, {"outcome": "ok", "frame_refs": [], "component": second}]
     )
     charts = [
         chart(FRAME_A, type_="stat_card", title="Aid to Kenya", select=select)
-        for select in ({"stat_var": "dcid:LifeExpectancy_Person"}, {"stat_var": "dcid:Aid"})
+        for select in ({"observationAbout": "country/NGA"}, {"observationAbout": "country/KEN"})
     ]
     script = (search_call("aid to Kenya"), fetch_call(SPEC_A), make_charts_call(*charts))
     app = build_app(
@@ -4499,18 +4523,33 @@ async def test_an_unknown_conversation_is_a_404_on_interrupt() -> None:
     assert body["pointer"] == "/conversation_id"
 
 
-async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -> None:
+@pytest.mark.parametrize(
+    ("opening", "pointer"),
+    [
+        ({}, "/conversation_id"),
+        (
+            {"authored": {"message": "What about 2023?", "earlier": ["Aid to Kenya"]}},
+            "/component_ref/component_id",
+        ),
+    ],
+    ids=["lost-conversation", "new-session-with-a-recap"],
+)
+async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref(
+    opening: dict[str, Any], pointer: str
+) -> None:
     """A `/turn` naming a `component_ref` on a conversation the store never
     held refers to state the server never had -- refused rather than
-    silently starting a new, empty conversation under it."""
+    silently starting a new, empty conversation under it. A new session that opens with a
+    recap of a lost conversation is told of its card: the page would otherwise begin another
+    session with the same card, and be refused again."""
     async with app_client(build_app()) as client:
-        body = studio_turn_body()
+        body = studio_turn_body() | opening
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
     payload = response.json()
     assert payload["error"] == "not_found"
-    assert payload["pointer"] == "/conversation_id"
+    assert payload["pointer"] == pointer
 
 
 async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> None:
@@ -4961,9 +5000,9 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
 
     load = store_b.load
 
-    async def load_then_write(principal: str, conversation_id: str) -> Any:
+    async def load_then_write(principal: str, conversation_id: str, **kwargs: Any) -> Any:
         nonlocal writing
-        loaded = await load(principal, conversation_id)
+        loaded = await load(principal, conversation_id, **kwargs)
         if writing is None:
             if lapsed == "finishes_the_turn":
                 await turns.finish(
@@ -5890,9 +5929,27 @@ class ScriptedEditModel:
         return self.result
 
 
+_OVERLAP = {
+    "code": "places_or_donors_overlap",
+    "severity": "warn",
+    "detail": "World includes Kenya, so the same amounts are counted twice.",
+    "params": {"shared": {"id": "country/KEN", "label": "Kenya"}},
+}
+_NOT_KEPT = {"code": "not_kept", "severity": "warn", "detail": "Not kept."}
+
+
 _TWO_OF_TEN = Cut(drawn=2, ranking=Ranking.LARGEST, holding=10, period="2023")
 
 
+@pytest.mark.parametrize(
+    ("drawn_warnings", "stored_warnings", "stated"),
+    [
+        (None, None, None),
+        ([_OVERLAP], [_NOT_KEPT, _OVERLAP], [_NOT_KEPT, _OVERLAP]),
+        ([_OVERLAP], None, []),
+    ],
+    ids=["none", "changed", "dropped"],
+)
 @pytest.mark.parametrize(
     ("record", "title"),
     [
@@ -5906,20 +5963,30 @@ _TWO_OF_TEN = Cut(drawn=2, ranking=Ranking.LARGEST, holding=10, period="2023")
     ids=["whole", "a-donor-left-out", "cut"],
 )
 async def test_component_ref_edit_patch_streams_component_revised(
-    monkeypatch: pytest.MonkeyPatch, record: CardRecord, title: str
+    monkeypatch: pytest.MonkeyPatch,
+    record: CardRecord,
+    title: str,
+    drawn_warnings: list[dict[str, Any]] | None,
+    stored_warnings: list[dict[str, Any]] | None,
+    stated: list[dict[str, Any]] | None,
 ) -> None:
+    """A card's `warnings` reach both frames and the state read's stored card,
+    as an empty list on a revision that drops the ones the card held. A new title keeps
+    who the card's values leave out and its cut."""
     monkeypatch.setattr(
         "harness.studio.translate.translator.card_records",
         lambda state: {"cmp_01test0001": record},
     )
+    first = {**COMPONENT, **({"warnings": drawn_warnings} if drawn_warnings else {})}
     revised_component = {
         **COMPONENT,
         "revision": 2,
         "fact_summary": {**COMPONENT["fact_summary"], "revision": 2},
+        **({"warnings": stored_warnings} if stored_warnings else {}),
     }
     executor = ScriptedExecutor(
         [
-            *card_results(write_token=WRITE_TOKEN),
+            *card_results(first, write_token=WRITE_TOKEN),
             described_view(),
             VIEW,
             {"outcome": "ok", "frame_refs": [], "component": revised_component},
@@ -5940,12 +6007,21 @@ async def test_component_ref_edit_patch_streams_component_revised(
         edit_model=edit_model,
     )
     async with app_client(app) as client:
-        await _conversation_with_component(client)
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body())
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         drawn = [card["component_id"] for card in conversation.canvas_cards()]
         frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        read = await client.get(
+            "/api/studio/state",
+            params={"conversation_id": CONVERSATION, "since": 1},
+            headers=AUTH,
+        )
 
     assert frame_events(frames)[-1] == "done"
+    assert frame_of(created, "component.created").get("warnings") == drawn_warnings
+    assert frame_of(frames, "component.revised").get("warnings") == stated
+    ((card,),) = [turn["cards"] for turn in read.json()["closed_since"]]
+    assert card.get("warnings") == stated
     # A revised card no longer draws the intent make_charts wrote it from.
     assert (drawn, conversation.canvas_cards()) == (["cmp_01test0001"], [])
     revised = frame_of(frames, "component.revised")
@@ -6058,6 +6134,82 @@ async def test_a_card_rebuilt_after_it_left_the_canvas_is_not_put_back_on_it() -
     assert "replaces" not in created
     assert "composition.updated" not in frame_events(frames)
     assert frame_of(frames, "done")["composition"]["blocks"] == []
+
+
+def _described_frame(name: str) -> dict[str, Any]:
+    """The saved `description` of the wire fixture `name`."""
+    fixtures = Path(__file__).parents[2] / "wire_fixtures" / "studio"
+    return json.loads((fixtures / name).read_text())["description"]
+
+
+@pytest.mark.parametrize(
+    "revised",
+    [{"description": _described_frame("event-28-component-revised-description.json")}, {}],
+    ids=["described", "not-described"],
+)
+async def test_a_cards_description_rides_its_frames_alone(revised: dict[str, Any]) -> None:
+    """Each frame states the description of its own revision, the revise's frame none where
+    that revision has none. The conversation keeps no copy, the state read states none, and
+    no model is sent a word of it."""
+    drawn = _described_frame("event-27-component-description.json")
+    facts = COMPONENT["fact_summary"]
+    executor = ScriptedExecutor(
+        [
+            *card_results({**COMPONENT, "description": drawn}, write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
+            {
+                "outcome": "ok",
+                "frame_refs": [],
+                "component": {
+                    **COMPONENT,
+                    "revision": 2,
+                    "fact_summary": {**facts, "revision": 2},
+                    **revised,
+                },
+            },
+        ],
+        strict=True,
+    )
+    edit_model = ScriptedEditModel(
+        {"text": "Renamed the card.", "patch": {"title": "Aid"}, "recreate": None}
+    )
+    app = build_app(
+        *card_parts(),
+        plain_text_part("The card shows aid to Kenya."),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=edit_model,
+    )
+    async with app_client(app) as client:
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("what does it show?"))
+        read = await client.get(
+            "/api/studio/state",
+            params={"conversation_id": CONVERSATION, "since": 1},
+            headers=AUTH,
+        )
+
+    assert frame_of(created, "component.created")["description"] == drawn
+    stated = frame_of(frames, "component.revised")
+    assert {key: stated[key] for key in ("description",) if key in stated} == revised
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    assert "description" not in conversation.components[COMPONENT["component_id"]]
+    cards = [card for turn in read.json()["closed_since"] for card in turn["cards"]]
+    assert cards
+    # The requests hold what `make_charts` returned of the card, and the canvas after it.
+    sent = "".join(
+        part.model_dump_json(exclude_none=True)
+        for request in app.state.model.requests
+        for part in (request.generate_config, *request.content_list)
+    )
+    assert "reply_figures" in sent
+    assert COMPONENT["component_id"] in sent
+    for held in (json.dumps(cards), sent, json.dumps(edit_model.calls, default=str)):
+        assert "built_from" not in held
+        assert all(step["text"] not in held for step in drawn["steps"])
 
 
 async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
@@ -6216,6 +6368,19 @@ class _TokenIssuingPlatform:
         return self._written(component_id, token=None)
 
 
+@pytest.fixture
+async def certified_card_timing(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    """The pinned retrieval and saved calculation used by the cross-instance card tests."""
+    saved = {
+        ("ops_" + "9" * 32, "ocv_" + "9" * 32): FrameRef(
+            spec_id="spec_" + "9" * 32, content_version="cv_" + "9" * 32
+        )
+    }
+    async with _timing_for_writes(monkeypatch, saved=saved):
+        yield
+
+
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6247,7 +6412,11 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     monkeypatch.setattr(RecordingExecutor, "drain", _drain_and_keep)
     monkeypatch.setattr(RecordingExecutor, "release", _keep_and_release)
     provenance = ProvenanceStore()
-    provenance.put(conversation=f"{PRINCIPAL}/{CONVERSATION}", manifest={}, **REF_A)
+    provenance.put(
+        conversation=f"{PRINCIPAL}/{CONVERSATION}",
+        manifest=_lineage_manifest("src:a", REF_A),
+        **REF_A,
+    )
     edit_model = ScriptedEditModel(
         {
             "text": "Renamed the card.",
@@ -6345,6 +6514,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
         ),
     ],
 )
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_first_draw(
     monkeypatch: pytest.MonkeyPatch, edit: dict[str, Any], event: str
 ) -> None:
@@ -6362,11 +6532,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         for n, source in ((2, "src:a"), (3, "src:b"))
     ]
     for ref, source in retrievals:
-        manifest = {
-            "citation": {"text": source, "sources": [{"ref": source, "label": source}]},
-            "trace": {"resolved_stat_vars": [{"ref": f"dcid:{source}"}]},
-        }
-        drawn.put(conversation=conversation, manifest=manifest, **ref)
+        drawn.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     # The plan's chart names the plan's terminal frame, and the platform
     # draws it from REF_A.
     for frame in (REF_A, {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}):
@@ -6457,7 +6623,7 @@ class _FetchingMcpExecutor:
         if tool == "get_data":
             self._provenance.put(
                 conversation=f"{PRINCIPAL}/{CONVERSATION}",
-                manifest=_lineage_manifest("src:a"),
+                manifest=_lineage_manifest("src:a", REF_A),
                 **REF_A,
             )
             return {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"}
@@ -6466,11 +6632,12 @@ class _FetchingMcpExecutor:
         return await self._inner(tool=tool, args=args, on_progress=on_progress)
 
 
-def _lineage_manifest(source: str) -> dict[str, Any]:
-    return {
-        "citation": {"text": source, "sources": [{"ref": source, "label": source}]},
-        "trace": {"resolved_stat_vars": [{"ref": f"dcid:{source}"}]},
-    }
+def _lineage_manifest(source: str, ref: Mapping[str, str]) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, cited to `source`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
+    )
+    return version_result(facts)
 
 
 # The plan frame `ScriptedSurface`'s plan hands back.
@@ -6486,7 +6653,7 @@ def _plan_lineage(provenance: ProvenanceStore) -> None:
         for n, source in ((2, "src:b"), (3, "src:c"))
     ]
     for ref, source in retrievals:
-        provenance.put(conversation=conversation, manifest=_lineage_manifest(source), **ref)
+        provenance.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     assert provenance.alias(
         conversation=conversation,
         **_PLAN_REF,
@@ -6583,6 +6750,7 @@ def _drawn_cards(frames: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("restore", ["read", "fails"])
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     monkeypatch: pytest.MonkeyPatch, restore: str
 ) -> None:
@@ -7540,12 +7708,14 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
 
 
 # Rules `decide` refuses by that read no sentence of an edit's own: a fault the platform
-# answers, a read the turn had no time for, and rows unread (written as drafted).
+# answers, a read the turn had no time for, a ranking unread, and rows unread (written as
+# drafted).
 _RULES_WITHOUT_A_SENTENCE = {
     "placement_fault",
     "placement_transient",
     "turn_time_spent",
     "rows_unread",
+    "ranking_unread",
     "reads_exhausted",
 }
 
@@ -7600,29 +7770,59 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
 
 
 @pytest.mark.parametrize(
-    ("ordered", "falls", "ranking", "members"),
+    ("plan", "ordered", "stored_order", "falls", "ranking", "members"),
     [
-        pytest.param(None, 0, "largest", _DONORS[4:], id="largest"),
-        pytest.param("ascending", 0, "smallest", _DONORS[:8], id="smallest"),
-        pytest.param("descending", 2, "highest", _DONORS[4:], id="highest"),
+        pytest.param(None, None, None, 0, "largest", _DONORS[4:], id="largest"),
+        pytest.param(None, "ascending", None, 0, "smallest", _DONORS[:8], id="smallest"),
+        pytest.param(None, "descending", None, 2, "highest", _DONORS[4:], id="rises-asked"),
+        pytest.param(
+            "ascending", None, "descending", 2, "lowest", _DONORS[:8], id="plan-ranks-falls-first"
+        ),
+        pytest.param(
+            "ascending", "descending", None, 2, "highest", _DONORS[4:], id="asked-over-the-plan"
+        ),
+        pytest.param(
+            None,
+            None,
+            "descending",
+            2,
+            "largest, positive or negative,",
+            [*_DONORS[:2], *_DONORS[6:]],
+            id="stored-order-chooses-nothing",
+        ),
     ],
 )
 async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places(
-    held_rows: Any, ordered: str | None, falls: int, ranking: str, members: list[str]
+    held_rows: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    plan: Any,
+    ordered: str | None,
+    stored_order: str | None,
+    falls: int,
+    ranking: str,
+    members: list[str],
 ) -> None:
     """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
-    the order the patch names, else to the largest, as a create is. The title and the
-    reply state the cut, the reply after the model's own sentence, and the revised card
-    offers no other years or places."""
+    the order the patch names, else that of the frame's plan, as a create is. The title and the reply state the cut, the
+    reply after the model's own sentence, and the revised card offers no other years or
+    places."""
+
+    async def followed(_: Any) -> PlanRanking | None:
+        return plan and PlanRanking(column="provider", direction=plan, ranked_column="provider")
+
+    monkeypatch.setattr(frame_rows, "plan_ranking", followed)
     patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
     if ordered is not None:
         patch["order"] = {"by": "value", "direction": ordered}
+    stored = dict(_STORED_LINE_OF_THREE)
+    if stored_order is not None:
+        stored["order"] = {"by": "value", "direction": stored_order}
     values = _donor_values()
     for donor in _DONORS[:falls]:
         values[donor] = dict.fromkeys(values[donor], -50.0)
 
     frames, executor = await _edited(
-        _STORED_LINE_OF_THREE,
+        stored,
         {"text": "Done.", "patch": patch, "recreate": None},
         view=_donor_view(),
         writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
@@ -7637,6 +7837,113 @@ async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places
         f"Done. The chart shows the 8 {ranking} of 12 with a value in 2023."
     )
     assert frame_of(frames, "component.revised").get("card_changes") is None
+
+
+class _EditsInTurn:
+    """An Edit Card model that answers each edit with the next of `patches`."""
+
+    def __init__(self, *patches: dict[str, Any]) -> None:
+        self._patches = list(patches)
+
+    async def __call__(self, **_: Any) -> dict[str, Any]:
+        return {"text": "Done.", "patch": self._patches.pop(0), "recreate": None}
+
+
+async def _edited_in_turn(
+    held_rows: Any,
+    patches: Sequence[dict[str, Any]],
+    *,
+    falls: int,
+    stored: dict[str, Any] = _STORED_LINE_OF_THREE,
+) -> list[dict[str, Any]]:
+    """Each revision of the `stored` card that `patches` make, edits of one conversation
+    over 12 donors, the first `falls` of them negative: the platform merges each write
+    into the stored intent, making no revision of a write that changes nothing, and
+    answers the next edit's read with it."""
+    revisions: list[dict[str, Any]] = [stored]
+
+    async def platform(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+        if tool == "describe_component":
+            return described_view(len(revisions), stored_intent=revisions[-1])
+        if tool == "describe_frame":
+            return _donor_view()
+        assert tool == "write_component", tool
+        if (merged := decide.merge_patch(revisions[-1], args["intent"])) != revisions[-1]:
+            revisions.append(merged)
+        revision = len(revisions)
+        summary = {**COMPONENT["fact_summary"], "revision": revision}
+        component = {**COMPONENT, "revision": revision, "fact_summary": summary}
+        return {"outcome": "ok", "frame_refs": [], "component": component}
+
+    values = _donor_values()
+    for donor in _DONORS[:falls]:
+        values[donor] = dict.fromkeys(values[donor], -50.0)
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=ScriptedExecutor(card_results(write_token=WRITE_TOKEN), strict=True),
+        edit_model=_EditsInTurn(*patches),
+    )
+    async with app_client(app) as client:
+        await _conversation_with_component(client)
+        await held_rows(values, kinds=True)
+        app.state.studio.recorder._executor = platform
+        for _ in patches:
+            await stream_frames(client, "/api/studio/turn", edit_body("edit it"))
+    return revisions[1:]
+
+
+_EVERY_DONOR = {"select": {"stat_var": "dcid:Aid"}}
+_FALLING = {"by": "value", "direction": "descending"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "first"),
+    [
+        pytest.param({}, {}, id="on-the-listed-members"),
+        pytest.param({}, _EVERY_DONOR, id="on-a-cut"),
+        pytest.param({"order": _FALLING}, {}, id="on-a-card-dfo-ordered-so"),
+    ],
+)
+async def test_a_descending_order_the_user_chose_decides_the_members_of_a_later_cut(
+    held_rows: Any, stored: dict[str, Any], first: dict[str, Any]
+) -> None:
+    """The user orders the card from the highest down, picks three donors, then asks for
+    every donor. The cut lists the highest, as the user ordered, and leaves the deep
+    falls out, though the card was already drawn in that order and the first edit changed
+    nothing."""
+    picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
+    ordered = {**first, "order": _FALLING}
+
+    *_, last = await _edited_in_turn(
+        held_rows,
+        [ordered, picked, _EVERY_DONOR],
+        falls=2,
+        stored={**_STORED_LINE_OF_THREE, **stored},
+    )
+
+    assert sorted(last["select"]["financingProvider"]) == _DONORS[4:]
+    assert last["title"] == "Aid by donor (8 highest of 12 in 2023)"
+
+
+async def test_a_cut_card_given_hand_picked_members_loses_the_words_of_its_cut(
+    held_rows: Any,
+) -> None:
+    """The title states a cut while the card draws one: the words go when the user picks
+    the members, and a later cut states its own once, though the user renamed the card
+    around the words of the first."""
+    picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
+    renamed = {"title": "Donors (8 largest of 12 in 2023)"}
+    rising = {**_EVERY_DONOR, "order": {"by": "value", "direction": "ascending"}}
+
+    cards = await _edited_in_turn(held_rows, [_EVERY_DONOR, renamed, rising, picked], falls=0)
+
+    assert [card["title"] for card in cards] == [
+        "Aid by donor (8 largest of 12 in 2023)",
+        "Donors (8 largest of 12 in 2023)",
+        "Donors (8 smallest of 12 in 2023)",
+        "Donors",
+    ]
 
 
 async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_changed(
@@ -8028,9 +8335,9 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         # A kinds read runs under the turn's time left before the writes alone.
         monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     if failure == "no-time-left":
-        # The lineage and rows are read with time to spare; the kinds reads after them
-        # have none.
-        left = iter([600.0, 600.0])
+        # The lineage, the plan's ranking and the rows are read with time to spare; the
+        # kinds reads after them have none.
+        left = iter([600.0, 600.0, 600.0])
         monkeypatch.setattr(decide, "turn_time_left", lambda: next(left, 1.0))
     patch = {"select": {"stat_var": "dcid:Aid"}}
 
@@ -8129,23 +8436,20 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
 
 
 class _KindsHeldBack(ScriptedExecutor):
-    """A scripted executor whose kinds reads (`get_data` with `place_types`) wait for
-    `release` while `held`, then are refused, outside the script."""
+    """A scripted executor whose kinds reads (`VERSION_TYPES_TOOL`) wait for
+    `release`, then are refused, outside the script."""
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         super().__init__(results, strict=True)
         self.release = asyncio.Event()
         self.kinds_reads = 0
-        # Whether a kinds read waits in its call, or is refused at once.
-        self.held = True
 
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        if tool == "get_data" and args.get("place_types"):
+        if tool == VERSION_TYPES_TOOL:
             self.kinds_reads += 1
-            if self.held:
-                await self.release.wait()
+            await self.release.wait()
             return {
                 "outcome": "refusal",
                 "refusal": {
@@ -8158,15 +8462,13 @@ class _KindsHeldBack(ScriptedExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-@pytest.mark.parametrize("held", ["in-get-data", "before-get-data"])
 async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
-    held_rows: Any, monkeypatch: pytest.MonkeyPatch, held: str
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An edit cut to the largest donors reads their kinds through the conversation's
     recording executor. The read runs past the edit's time and the edit is refused; the
-    read goes on and is refused after the edit's turn has ended, whether it was held in
-    its `get_data` call or in the mint record read before it, so its call begins after
-    the turn ended. Its record belongs to that ended turn, so the next turn's Activity
+    read goes on, held in its call, and is refused after the edit's turn has
+    ended. Its record belongs to that ended turn, so the next turn's Activity
     shows no step of it.
 
     The order is forced: the held read is released only once the edit's segment has
@@ -8185,21 +8487,8 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
             held_reads.extend(decide._ABANDONED_READS)
             executor.release.set()
 
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        if held == "before-get-data":
-            await executor.release.wait()
-        record = MintRecord.model_construct(
-            frame=FrameRef.model_construct(**REF_A),
-            dataset=FrameRef.model_construct(**REF_A),
-            options=dict(DEFAULT_MINT_OPTIONS),
-            scope={},
-        )
-        return SimpleNamespace(record=record, verdict=None)
-
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     monkeypatch.setattr(RecordingExecutor, "release", released)
-    executor.held = held == "in-get-data"
     executor.results = [
         *card_results(write_token=WRITE_TOKEN),
         described_view(stored_intent=_STORED_UNBOUND),
@@ -8615,7 +8904,7 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
     [
         pytest.param(None, REF_A, True, REF_A, REF_A, id="no-lineage"),
         pytest.param(
-            _lineage(REF_A, [(REF_A, {"frame_ref": REF_A})]),
+            _lineage(REF_A, [(REF_A, _lineage_manifest("src:a", REF_A))]),
             REF_A,
             True,
             REF_A,
@@ -8628,11 +8917,10 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
                 [
                     (
                         _STORE,
-                        {
-                            "frame_ref": _STORE,
-                            "definition": {"spec_id": SPEC_A},
-                            "content_version": REF_A["content_version"],
-                        },
+                        version_result(
+                            version_facts(dataset=SPEC_A, version=REF_A["content_version"]),
+                            frame_ref=_STORE,
+                        ),
                     )
                 ],
             ),
@@ -8676,11 +8964,10 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
                 [
                     (
                         _STORE,
-                        {
-                            "frame_ref": _STORE,
-                            "definition": {"spec_id": SPEC_A},
-                            "content_version": REF_A["content_version"],
-                        },
+                        version_result(
+                            version_facts(dataset=SPEC_A, version=REF_A["content_version"]),
+                            frame_ref=_STORE,
+                        ),
                     )
                 ],
                 requested=REF_A,
@@ -8730,7 +9017,7 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     lineage = CardLineage(
         component_id="cmp_01test0001",
         frame=(_REPLAY["spec_id"], _REPLAY["content_version"]),
-        lineage=(ProvenanceInput(SPEC_A, "cv_" + "1" * 32, {}),),
+        lineage=(ProvenanceInput(SPEC_A, "cv_" + "1" * 32, _lineage_manifest("src:a", REF_A)),),
         requested=(_ROLLING["spec_id"], _ROLLING["content_version"]),
     )
     window_refused = {
@@ -8747,11 +9034,11 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
-    async def no_ranking(ref: Any) -> None:
-        return None
+    async def no_rank(frame: FrameRef) -> None:
+        assert frame == FrameRef.model_validate(_ROLLING)
 
+    monkeypatch.setattr("harness.cards.charts.rows.plan_ranking", no_rank)
     monkeypatch.setattr(decide, "placement_facts", rows)
-    monkeypatch.setattr(decide, "frame_ranking", no_ranking)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
     frames, executor = await _edited(
@@ -8990,13 +9277,19 @@ async def test_an_answer_that_does_not_fit_the_questions_is_refused(case: str) -
     )
 
 
+def _converted_search() -> UnitSearch:
+    """dfo-apis holding France's aid to Kenya in current US dollars, which route 7
+    converts into US dollars at a base year from 2000 to 2023."""
+    return UnitSearch(currencies=lambda dataset: (usd_currency(dataset, (2000, 2023)),))
+
+
 @pytest.mark.parametrize(
     ("unit", "refused"),
     [
         ({"currency": "EUR", "prices": "current"}, "currency 'EUR' is not offered"),
         (
             {"currency": "USD", "prices": "constant", "base_year": 1990},
-            "base year 1990 is outside 2000 to 2023 for USD",
+            "base year 1990 is not offered for USD, and the nearest that works is 2000",
         ),
         ({"currency": "USD", "prices": "constant", "base_year": 2023}, None),
     ],
@@ -9008,15 +9301,11 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
     """A unit question carries its offer and takes no options or free text. A
     unit outside the offer is refused; one inside resumes the turn and the
     turn's record keeps it in words."""
-    envelope = france_kenya_converted()
-    spec_id = envelope["parts"][0]["spec"]["spec_id"]
     app = build_app(
         search_call("aid from France to Kenya"),
-        call_part(
-            "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
-        ),
+        call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
         plain_text_part("Done."),
-        resolver=CannedSearch(envelope),
+        resolver=Answers(search=_converted_search()),
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -9055,15 +9344,11 @@ async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> No
     as a single choice among the start currency's whole units, the start
     first, with no free text. A pick resumes as the unit it names, as a unit
     answer does, and a written answer is refused."""
-    envelope = france_kenya_converted()
-    spec_id = envelope["parts"][0]["spec"]["spec_id"]
     app = build_app(
         search_call("aid from France to Kenya"),
-        call_part(
-            "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
-        ),
+        call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
         plain_text_part("Done."),
-        resolver=CannedSearch(envelope),
+        resolver=Answers(search=_converted_search()),
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -11195,13 +11480,53 @@ def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) ->
     }
 
 
-_OPTION_REFUSED = {
-    "code": "requested_option_unavailable",
-    "title": "Requested Option Unavailable",
-    "detail": "Scope entry 1 cannot apply to this part: option_unknown.",
-    "pointer": "/input/entries/0/scope_entries/1",
-    "retryable": False,
-}
+# The dataset US health aid to Africa's reading reads, which a chip edits.
+_PIN = _hashed_scope()["compiled"]["spec_id"]
+
+
+def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
+    """Route 4's answer holding `part` alone."""
+    return {"status": part["status"], "release": "b" * 64, "parts": [dict(part)]}
+
+
+def _scope_edit(body: Mapping[str, Any]) -> bool:
+    """Whether the route 5 `body` is the edit a `get_data` scope stands for, a `set` of
+    roles, facets or a window with what it clears."""
+    edit_set = body.get("set") or {}
+    return (
+        bool(edit_set)
+        and set(edit_set) <= {"roles", "facets", "window"}
+        and set(body) <= {"base", "set", "clear"}
+    )
+
+
+class _CopyingApis:
+    """dfo-apis' `/v2` routes for a turn whose fetches set a scope, which Studio reads
+    from route 5's copy of the dataset under it (`read_as_stored`): `WindowCopies` stores
+    and describes each copy, an edit setting only roles, facets or a window, and
+    `search`, where given, answers every other call."""
+
+    def __init__(self, search: SearchStub | None = None) -> None:
+        self.search = search
+        self.copies = WindowCopies()
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content) if request.content else {}
+        path = request.url.path
+        copy = (
+            (request.method == "POST" and _scope_edit(body))
+            or str(body.get("base")) in WINDOW_COPIES
+            or path.removeprefix("/v2/datasets/") in WINDOW_COPIES
+        )
+        if copy or self.search is None:
+            return await self.copies(request)
+        return await self.search(request)
+
+
+def _fetched(executor: ScriptedExecutor) -> list[dict[str, Any]]:
+    """The arguments of each `get_data` call `executor` answered, a read of a copy under
+    a scope stated as the fetch asked it, the dataset it copies under that scope."""
+    return [as_asked(call["args"]) for call in executor.calls if call["tool"] == "get_data"]
 
 
 def _chip_app(
@@ -11216,26 +11541,32 @@ def _chip_app(
     `breakdown`) and answers, then runs `script`; Search answers a chip moving
     its sector to CRS 120 and 130. The search finds health aid each of
     `searches` times it is called. With `refuse`, Search refuses the chip.
-    Returns the app, the scope and the Search stub."""
+    Returns the app, the scope and the Search stub, which the turns reach as the
+    process's dfo-apis client while `serving_apis` serves it."""
     scope = _hashed_scope()
-    search = (
-        SearchStub(refuse={scope["id"]: _OPTION_REFUSED})
+    base, switched = switch_datasets(scope)
+    # Unmade by any edit, the switched dataset leaves route 5 refusing the chip's edit
+    # with `requested_option_unavailable`.
+    search = SearchStub(
+        [base, StubDataset(part=switched.part, definition=switched.definition)]
         if refuse
-        else SearchStub(answer={scope["id"]: _switched_answer(scope)[1]})
+        else [base, switched]
     )
     app = build_app(
         search_call("health aid"),
         *(fetch_call(scope["compiled"]["spec_id"], **fetched) for fetched in fetches),
         plain_text_part("Health aid to Africa was this much."),
         *script,
-        resolver=CannedSearch(*[scoped_envelope(scope)] * searches),
+        resolver=CannedSearch(*[_answer_of(base.part)] * searches),
         executor=executor,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     return app, scope, search
 
 
-_TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
+_TWO_YEARS = {"kind": "range", "from": 2015, "to": 2020}
+# `_TWO_YEARS` as the read of a copy over it states its window (`as_asked`).
+_TWO_YEARS_READ = {"kind": "range", "start_year": 2015, "end_year": 2020}
 
 
 @pytest.mark.parametrize(
@@ -11244,9 +11575,11 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
         pytest.param(
             [
                 {
-                    "scope": {
-                        "entities": {"destination": ["Ghana", "Kenya"]},
-                        "window": _TWO_YEARS,
+                    "edit": {
+                        "set": {
+                            "roles": {"recipient": ["country/GHA", "country/KEN"]},
+                            "window": _TWO_YEARS,
+                        }
                     },
                     "stat_vars": "sum",
                 }
@@ -11255,13 +11588,16 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
         ),
         pytest.param(
             [
-                {"scope": {"entities": {"destination": ["Ghana"]}}},
-                {"scope": {"entities": {"destination": ["Kenya"]}}},
+                {"edit": {"set": {"roles": {"recipient": ["country/GHA"]}}}},
+                {"edit": {"set": {"roles": {"recipient": ["country/KEN"]}}}},
             ],
             id="ghana-then-kenya",
         ),
         pytest.param(
-            [{"scope": {"window": _TWO_YEARS}}, {"scope": {"window": {"kind": "latest"}}}],
+            [
+                {"edit": {"set": {"window": _TWO_YEARS}}},
+                {"edit": {"set": {"window": {"kind": "latest"}}}},
+            ],
             id="years-then-latest",
         ),
     ],
@@ -11270,14 +11606,16 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
     fetches: list[dict[str, Any]],
 ) -> None:
     """The chip fetches the switched reading once for each way the answer
-    fetched it, with that fetch's places, years and reading, so it changes the
-    sector alone."""
+    fetched it, under that fetch's edit and with its reading, so it changes the
+    sector alone. Route 5 copies the switched dataset under each edit the answer's
+    fetches copied the answered one under."""
     executor = ScriptedExecutor()
-    app, scope, _ = _chip_app(
+    app, scope, search = _chip_app(
         plain_text_part("Now with population."), executor=executor, fetches=fetches
     )
-    sector = f"{scope['id']}:sector"
-    async with app_client(app) as client:
+    apis = _CopyingApis(search)
+    sector = f"{_PIN}:sector"
+    async with serving_apis(apis), app_client(app) as client:
         await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
         )
@@ -11287,13 +11625,16 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
             chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
         )
 
-    calls = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
+    calls = _fetched(executor)
     answer, chip = calls[: len(fetches)], calls[len(fetches) :]
-    assert [c["spec_id"] for c in answer] == [scope["compiled"]["spec_id"]] * len(fetches)
-    assert [c["spec_id"] for c in chip] == [_switched_answer(scope)[0]] * len(fetches)
+    answered, switched = scope["compiled"]["spec_id"], _switched_answer(scope)[0]
+    assert [c["spec_id"] for c in answer] == [answered] * len(fetches)
+    assert [c["spec_id"] for c in chip] == [switched] * len(fetches)
     for asked, made, refetched in zip(fetches, answer, chip, strict=True):
-        assert {key: made[key] for key in asked} == asked
-        assert {key: refetched[key] for key in asked} == asked
+        assert made.get("stat_vars") == refetched.get("stat_vars") == asked.get("stat_vars")
+    assert [(body["base"], body["set"]) for body in apis.copies.posted] == [
+        (dataset, fetched["edit"]["set"]) for dataset in (answered, switched) for fetched in fetches
+    ]
 
 
 async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() -> None:
@@ -11302,14 +11643,14 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
     serve is unavailable. Each is a 422 before any stream, and a chip on a
     conversation the store never had is unknown."""
     app, scope, search = _chip_app()
-    sector, basis = f"{scope['id']}:sector", f"{scope['id']}:measure_basis"
+    sector, basis = f"{_PIN}:sector", f"{_PIN}:measure_basis"
     cases = [
-        ((f"{scope['id']}:provider", "provider:inclusive"), "scope_choice_stale"),
+        ((f"{_PIN}:flow_scope", "flow_scope:inclusive"), "scope_choice_stale"),
         ((sector, "sector:120"), "scope_choice_stale"),
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),
     ]
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("health aid to Africa"))
         answers = [
             await client.post(
@@ -11346,7 +11687,7 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), plain_text_part("Glad to help.")
     )
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11365,12 +11706,12 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     assert chip == {
         "kind": "apply_choice",
         "label": "health (CRS 120) and population and reproductive health (CRS 130)",
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{_PIN}:sector",
         "option_id": "sector:120+130",
         "turn": 1,
         "spec_id": scope["compiled"]["spec_id"],
     }
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert len(app.state.model.requests) == 5  # search, fetch, answer; the chip; thanks
     text = frame_of(applied, "message.complete")["text"]
     assert text.startswith("Now with population.\n\nCounted as: ")
@@ -11385,25 +11726,57 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     ]
 
 
+def _count_datasets() -> list[StubDataset]:
+    """Aid from France to Kenya's gross and net counts as dfo-apis holds them on `/v2`:
+    each part names the count it reads and offers the other as a `measure` alternative
+    on the `what` axis, a dataset of its own."""
+    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
+    counts = {gross: "gross disbursements", FRANCE_KENYA_NET: "net disbursements"}
+    held = []
+    for dataset, label in counts.items():
+        (other, other_label), *_ = [(o, lab) for o, lab in counts.items() if o != dataset]
+        part = described_part(dataset, "aid from France to Kenya")
+        part["names"] = [{"kind": "measure", "label": label, "node": "Aid", "origin": "served"}]
+        part["alternatives"] = [
+            {
+                "relation": "measure",
+                "axis": "what",
+                "label": other_label,
+                "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
+            }
+        ]
+        definition = identity_v2.made(
+            shape={
+                "measure": "amount",
+                "population_type": "FinancialFlow",
+                "slots": {"nettingBasis": label.split()[0].title()},
+            },
+            roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+            facets={"provenance": "provenance/A"},
+        )
+        held.append(StubDataset(part=part, definition=definition))
+    return held
+
+
 def _count_chip_app(
     *script: types.Part, executor: ScriptedExecutor | None = None
 ) -> tuple[FastAPI, ScriptedExecutor, SearchStub]:
     """An app whose first turn searches aid from France to Kenya, which Search
     counts as gross disbursements and offers as net disbursements too, fetches
     it over two years and answers, then runs `script`, its calls answered by
-    `executor`. Search answers the net count's definition. Returns the app,
+    `executor`. Search describes each count on `/v2` (`_count_datasets`). Returns the app,
     the executor and the Search stub."""
     executor = executor or ScriptedExecutor()
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
+    search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
-        fetch_call(gross, scope={"window": _TWO_YEARS}),
+        fetch_call(gross, edit={"set": {"window": _TWO_YEARS}}),
         plain_text_part("France gave Kenya this much."),
         *script,
-        resolver=CannedSearch(FRANCE_KENYA),
+        resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
         executor=executor,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     return app, executor, search
 
@@ -11411,8 +11784,8 @@ def _count_chip_app(
 async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -> None:
     """The answer counted gross disbursements and Search offered net ones, so
     its first chip switches the count. Clicking it fetches the net count's
-    spec_id over the answer's years, resolving its definition on record with
-    no scope entries, and records the chip applied. The turn's reading is the
+    spec_id over the answer's years, describing that dataset on route 4 with no
+    edit, and records the chip applied. The turn's reading is the
     net count, read as the gross count's other count. The same chip again is
     stale, since the part reads the net count. The net answer offers the
     gross count back, and clicking that reads the first spec_id again, with
@@ -11423,7 +11796,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         plain_text_part("Net, it was less."), plain_text_part("Gross again.")
     )
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11444,17 +11817,12 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         "turn": 1,
         "spec_id": gross,
     }
-    entries = [entry for posted in search.posted for entry in posted["input"]["entries"]]
-    assert [spec_id_for(canonicalize(entry["identity"])) for entry in entries] == [
-        FRANCE_KENYA_NET,
-        gross,
-    ]
-    assert not any("scope_entries" in entry for entry in entries)
-    fetched = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
-    assert [(args["spec_id"], args["scope"]) for args in fetched] == [
-        (gross, {"window": _TWO_YEARS}),
-        (FRANCE_KENYA_NET, {"window": _TWO_YEARS}),
-        (gross, {"window": _TWO_YEARS}),
+    assert search.described() == [FRANCE_KENYA_NET]
+    assert search.edited() == []
+    assert [(args["spec_id"], args["scope"]) for args in _fetched(executor)] == [
+        (gross, {"window": _TWO_YEARS_READ}),
+        (FRANCE_KENYA_NET, {"window": _TWO_YEARS_READ}),
+        (gross, {"window": _TWO_YEARS_READ}),
     ]
     assert frame_of(applied, "message.complete")["text"].startswith("Net, it was less.")
     (reading,) = (SearchReading.model_validate(r) for r in turns[1]["readings"])
@@ -11491,10 +11859,11 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         (c["choice_id"], c["option_id"]) for c in frame_of(returned, "suggestions")["items"]
     ] == [(f"{gross}:count", FRANCE_KENYA_NET)]
     # A plan pinning gross from the ledger, with the block Search answers for it.
+    gross_part = _count_datasets()[0].part
     pins = _pin_sources(
         [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
-        blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
+        blocks={gross: spec_block_view(gross_part)},
         earlier=(),
         warnings={},
     )
@@ -11517,7 +11886,7 @@ class _RefusingOne(ScriptedExecutor):
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        if tool == "get_data" and args.get("spec_id") == self.spec_id:
+        if tool == "get_data" and as_asked(args).get("spec_id") == self.spec_id:
             self.calls.append({"tool": tool, "args": args})
             return {
                 "outcome": "refusal",
@@ -11530,13 +11899,43 @@ class _RefusingOne(ScriptedExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
+async def test_a_count_chip_back_to_a_count_with_no_definition_read_describes_it_again() -> None:
+    """Route 6 does not serve the gross count's definition, so the first turn's record keeps
+    no block of it: the chip back from the net count describes the gross dataset on route 4
+    and fetches it."""
+    app, executor, search = _count_chip_app(
+        plain_text_part("Net, it was less."), plain_text_part("Gross again.")
+    )
+    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
+    copying = _CopyingApis(search)
+
+    async def apis(request: httpx2.Request) -> httpx2.Response:
+        if (request.method, request.url.path) == ("GET", f"/v2/datasets/{gross}"):
+            return problem_response("service_unavailable")
+        return await copying(request)
+
+    async with serving_apis(apis), app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
+        chip = frame_of(first, "suggestions")["items"][0]
+        applied = await stream_frames(client, "/api/studio/turn", chip_body(chip))
+        (back,) = frame_of(applied, "suggestions")["items"]
+        await stream_frames(client, "/api/studio/turn", chip_body(back))
+        turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
+
+    assert search.described() == [FRANCE_KENYA_NET, gross]
+    assert [args["spec_id"] for args in _fetched(executor)] == [gross, FRANCE_KENYA_NET, gross]
+    assert turns[2]["applied_choice"]["spec_id"] == gross
+
+
 async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() -> None:
     """Clicking the net count's chip fetches it and data-mcp refuses the
     fetch: the chip is recorded as not applied and its step fails."""
-    app, executor, _ = _count_chip_app(
+    app, executor, search = _count_chip_app(
         plain_text_part("That could not be counted."), executor=_RefusingOne(FRANCE_KENYA_NET)
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11545,7 +11944,7 @@ async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() 
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     assert chip["option_id"] == FRANCE_KENYA_NET
-    fetched = [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"]
+    fetched = [args["spec_id"] for args in _fetched(executor)]
     assert fetched[:2] == [FRANCE_KENYA["parts"][0]["spec"]["spec_id"], FRANCE_KENYA_NET]
     assert "spec_id" not in turns[1]["applied_choice"]
     steps = [
@@ -11561,17 +11960,17 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
     beside it, and data-mcp refuses the net fetch. The part still reads
     gross, so the answer offers the net count's chip on the gross spec_id."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
+    search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
-        fetch_call(gross, scope={"window": _TWO_YEARS}),
-        fetch_call(FRANCE_KENYA_NET, scope={"window": _TWO_YEARS}),
+        fetch_call(gross, edit={"set": {"window": _TWO_YEARS}}),
+        fetch_call(FRANCE_KENYA_NET, edit={"set": {"window": _TWO_YEARS}}),
         plain_text_part("France gave Kenya this much, gross."),
-        resolver=CannedSearch(FRANCE_KENYA),
+        resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
         executor=_RefusingOne(FRANCE_KENYA_NET),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11603,7 +12002,7 @@ async def test_a_count_chip_that_cannot_apply_is_refused_with_its_constraint(
     the choice is not on, or the count the part already reads, is stale. Each
     is a 422 before any stream, and Search is asked nothing."""
     app, _, search = _count_chip_app()
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11621,7 +12020,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
     """The turn keeps the chip it was asked to apply, and with no reading
     Search compiled for it, the chip is recorded as not applied."""
     app, _, search = _chip_app(plain_text_part("That could not be counted."), refuse=True)
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11632,7 +12031,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert "spec_id" not in turns[1]["applied_choice"]
     assert "scope_choice.not_applied" in events
     assert "scope_choice.applied" not in events
@@ -11645,7 +12044,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
     chip is recorded as not applied and its step fails."""
     executor = _RefusingOne(_switched_answer(_hashed_scope())[0])
     app, _, search = _chip_app(plain_text_part("That could not be counted."), executor=executor)
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11656,7 +12055,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"][
         -1
     ] == executor.spec_id
@@ -11683,7 +12082,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
         plain_text_part("Now with population."),
         searches=2,
     )
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         africa = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11707,7 +12106,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert refused.json()["pointer"] == "/apply_choice"
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert frame_events(applied)[-1] == "done"
     assert turns[2]["applied_choice"]["spec_id"] == _switched_answer(scope)[0]
 
@@ -11762,7 +12161,7 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
     the region, an option the new reading still offers, so the reading alone
     marks the chip stale."""
     app, scope, search = _chip_app(*_plan())
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11776,9 +12175,8 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
         # the paused turn, as `store_search` writes it.
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         moved = copy.deepcopy(conversation.turns[0]["readings"][-1])
-        pin, envelope = _switched_answer(scope)
-        moved["spec_id"] = pin
-        moved["scope"] = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
+        moved["spec_id"] = _switched_answer(scope)[0]
+        moved["choice_base"] = _PIN
         conversation.turn.readings = [*conversation.turn.readings, moved]
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
         refused = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
@@ -12433,20 +12831,20 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
     ]
 
 
-# CRS 2025 partly reported, drawn by a card, as its freshness lists it.
-_PARTIAL_HELD = {
-    "status": "partial",
-    "start": "2025",
-    "end": "2025",
-    "served": True,
-    "source_name": "OECD CRS",
-    "share": 0.001,
-    "basis": "value",
-    "against": "2024",
+# CRS 2025 partly reported, drawn by a card, as its freshness lists it. A `/v2` run
+# names no source and no reported share, so neither the card nor its line names them.
+_PARTIAL_HELD = {"status": "partial", "start": "2025", "end": "2025", "served": True}
+_PARTIAL_HELD_LINE = "2025 is partly reported. The newest complete year is 2024."
+# The run a turn's card entry records for it, reached by the card.
+_PARTIAL_RUN = {
+    **_PARTIAL_HELD,
+    "source_name": None,
+    "share": None,
+    "basis": None,
+    "against": None,
+    "source": "dfo/crs",
+    "reached": True,
 }
-_PARTIAL_HELD_LINE = (
-    "2025 is partly reported: 0.1% of 2024's value so far. The newest complete year is 2024."
-)
 
 
 # The lineage of a card drawn from a CRS frame of 2018 to 2025 that served
@@ -12458,22 +12856,27 @@ _PARTIAL_LINEAGE = CardLineage(
         ProvenanceInput(
             SPEC_A,
             "v1",
-            {
-                "coverage": {
-                    "window": {"start_year": 2018, "end_year": 2025},
-                    "held_back": [
-                        {
-                            "kind": "partial",
-                            "served": True,
-                            "source": "dfo/crs",
-                            "source_name": "OECD CRS",
-                            "start_year": 2025,
-                            "end_year": 2025,
-                            "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
-                        }
-                    ],
-                }
-            },
+            version_result(
+                version_facts(
+                    dataset=SPEC_A,
+                    version="cv_" + "e" * 32,
+                    citation=[{"source": "OECD CRS"}],
+                    coverage={
+                        "rows": 10,
+                        "from": 2018,
+                        "to": 2025,
+                        "held_back_runs": [
+                            {
+                                "start_year": 2025,
+                                "end_year": 2025,
+                                "partial": True,
+                                "served": True,
+                                "source": "dfo/crs",
+                            }
+                        ],
+                    },
+                )
+            ),
         ),
     ),
 )
@@ -12558,7 +12961,7 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
     assert (turn["assistant"], turn["held_line"]) == (reply["text"], _PARTIAL_HELD_LINE)
     (card,) = turn["cards"]
     assert set(card) - {"component_id", "type", "title", "action", "window"} == {"runs", "specs"}
-    assert card["runs"] == [{**_PARTIAL_HELD, "source": "dfo/crs", "reached": True}]
+    assert card["runs"] == [_PARTIAL_RUN]
     assert card["specs"] == [SPEC_A]
 
 
@@ -12608,7 +13011,7 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
     turn = store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert turn.get("held_line") == (_PARTIAL_HELD_LINE if said else None)
     (card,) = turn["cards"]
-    assert card["runs"] == [{**_PARTIAL_HELD, "source": "dfo/crs", "reached": True}]
+    assert card["runs"] == [_PARTIAL_RUN]
 
 
 async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() -> None:
@@ -13730,48 +14133,48 @@ def test_digest_asks_stay_whole_and_older_answers_go_before_the_oldest_turn() ->
 # --- seeded turns: Search results handed to Studio -----------------------------
 
 
-@pytest.fixture
-def definition_store() -> Any:
-    """The definition store the process holds, fresh per test: data-mcp's, when it runs in the
-    harness's process (`DataMcpDefinitions()`)."""
-    store = InMemoryDefinitionStore()
-    set_definition_store(store)
-    yield store
-    set_definition_store(None)
+_SEED_ID = spec_id_for(canonicalize({"seed": "education aid"}))
 
+# Education aid from every donor, as dfo-apis describes it and route 6 stores it.
+_SEED = StubDataset(
+    part=described_part(_SEED_ID, "Education aid from every donor"),
+    definition=identity_v2.made(
+        shape={"measure": "ODA_Education"}, open_roles=["provider"], window={"kind": "all"}
+    ),
+)
 
-_SEED_IDENTITY = {
-    "identity_version": "spec1",
-    "seed": "education aid",
-    "requested_window": {"kind": "all"},
-}
-_SEED_SPEC = spec_id_for(canonicalize(_SEED_IDENTITY))
-
-
-def _seed_spec(**resolved: Any) -> dict[str, Any]:
-    """A Spec block whose identity hashes to its spec_id."""
-    return {
-        "spec_id": _SEED_SPEC,
-        "definition": {"schema_version": 1, "spec_id": _SEED_SPEC, "identity": _SEED_IDENTITY},
-        "resolved": {"rendered_sentence": "Education aid from every donor", **resolved},
-    }
+_RANK = {"verb": "rank", "phrase": "top 5 donors", "over": "origin"}
 
 
 def _seeded_turn_body(
-    message: str, *, operations: list[dict[str, Any]] | None = None, **resolved: Any
+    message: str, *, operations: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    if operations is None:
-        operations = [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}]
-    seed = {"spec": _seed_spec(**resolved), "operations": operations}
+    seed = {**_SEED.seed, "steps": [_RANK] if operations is None else operations}
     return {**studio_turn_body(message), "seed_spec": [seed]}
 
 
-async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_minting(
-    definition_store: InMemoryDefinitionStore,
-) -> None:
+# A version 1 spec block dfo-apis' recorded answer imports, and one it refuses (422
+# `no_family`), as an older Search page handed a part over.
+_V1_FIXTURES = Path(__file__).parents[2] / "fixtures"
+_V1_IMPORTED: dict[str, Any] = json.loads(
+    (_V1_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)
+_V1_REFUSED: dict[str, Any] = json.loads(
+    (_V1_FIXTURES / "turn/family_spec_blocks.json").read_text()
+)["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
+
+
+def _v1_block_seed(block: dict[str, Any] = _V1_IMPORTED) -> dict[str, Any]:
+    """`block` handed over as an older Search page hands a part over: its version 1
+    spec block, and the operations."""
+    return {"spec": block, "operations": [_RANK]}
+
+
+async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or_minting() -> None:
     search = CannedSearch()
     executor = ScriptedExecutor(strict=True)
-    app = build_app(resolver=search, executor=executor, served=[_seed_spec()])
+    surface = DataMcpDefinitions(served=[_SEED])
+    app = build_app(resolver=search, executor=executor, definition_surface=surface)
     async with app_client(app) as client:
         frames = await stream_frames(
             client, "/api/studio/turn", _seeded_turn_body("top 5 donors for education aid")
@@ -13779,7 +14182,7 @@ async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_mi
 
     assert search.calls == []
     assert executor.calls == []
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is not None
+    assert surface.search.posted == [("/v2/search/resolve", {"base": _SEED_ID})]
     steps = [frame for frame in frames if frame["event"] == "activity.step" and frame.get("tool")]
     assert (steps[0]["tool"], steps[0]["status"], steps[0]["label"]) == (
         "receive_seeds",
@@ -13794,7 +14197,7 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     answers the question, and a failed step says the reference seeded nothing."""
     body = {
         **studio_turn_body("life expectancy in Kenya"),
-        "seed_spec": {"spec_id": _SEED_SPEC, "content_version": "cv_" + "0" * 32},
+        "seed_spec": {"spec_id": _SEED_ID, "content_version": "cv_" + "0" * 32},
     }
     async with app_client(build_app()) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
@@ -13811,37 +14214,58 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     )
 
 
-async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_question(
-    definition_store: InMemoryDefinitionStore,
-) -> None:
-    body = _seeded_turn_body("top 5 donors for education aid")
-    body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
-    async with app_client(build_app()) as client:
+async def test_an_older_page_s_spec_block_seed_is_imported_and_keeps_its_series() -> None:
+    """A version 1 seed is described as the `/v2` dataset route 5 imports its identity
+    to, as a stored conversation's dataset is converted, so the turn starts from the
+    series the user saw, with no search."""
+    search = CannedSearch()
+    imported = recorded_import(_V1_IMPORTED["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    body = {
+        **studio_turn_body("top 5 donors for education aid"),
+        "seed_spec": [_v1_block_seed()],
+    }
+    surface = DataMcpDefinitions()
+    async with (
+        serving_apis(surface.search),
+        app_client(build_app(resolver=search, definition_surface=surface)) as client,
+    ):
+        frames = await stream_frames(client, "/api/studio/turn", body)
+
+    assert surface.search.imported == [_V1_IMPORTED["spec_id"]]
+    assert surface.search.described() == [imported.id]
+    steps = [frame for frame in frames if frame["event"] == "activity.step"]
+    assert [step["status"] for step in steps if step.get("tool") == "receive_seeds"] == ["complete"]
+    assert search.calls == []
+    assert frame_events(frames)[-1] == "done"
+
+
+async def test_a_spec_block_seed_whose_import_is_refused_fails_its_step_and_the_turn_answers() -> (
+    None
+):
+    body = {
+        **studio_turn_body("top 5 donors for education aid"),
+        "seed_spec": [_v1_block_seed(_V1_REFUSED)],
+    }
+    surface = DataMcpDefinitions()
+    async with (
+        serving_apis(surface.search),
+        app_client(build_app(definition_surface=surface)) as client,
+    ):
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     steps = [frame for frame in frames if frame["event"] == "activity.step"]
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is None
+    assert surface.search.imported == [_V1_REFUSED["spec_id"]]
+    assert surface.search.described() == []
     assert frame_events(frames)[-1] == "done"
 
 
-# The Spec block the dev Search API served for "top 5 donors of education aid
-# to Kenya": a CRS flow with Kenya bound under `destination`.
-_KENYA_SPEC = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "studio" / "seed_education_aid_kenya.json"
-    ).read_text()
-)["spec"]
-
-
 def _member_paths(value: Any, path: str = "") -> set[str]:
-    """The path of every leaf member under `value`, a list's items as `[]`.
-
-    An identity counts as one member: data-mcp stores it whole.
-    """
-    if isinstance(value, dict) and not path.endswith("identity"):
+    """The path of every leaf member under `value`, a list's items as `[]`."""
+    if isinstance(value, dict):
         return {
             leaf
             for key, member in value.items()
@@ -13867,47 +14291,42 @@ class _OpenedTurns:
 
 
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
-    definition_store: InMemoryDefinitionStore, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The inputs a seeded turn opens with hold each seed's spec_id,
-    definition, StatVar dcids and operations, and for a seed the harness
-    cannot take, the refusal its step fails with at its own index."""
-    del definition_store
-    oversized = _seed_spec()
-    oversized["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
+    """The inputs a seeded turn opens with hold each seed's dataset id and steps,
+    an older page's seed's block id, identity and operations, and for a seed the
+    harness cannot take, the refusal its step fails with at its own index."""
     body = {
         **studio_turn_body("top 5 donors of education aid to Kenya"),
         "seed_spec": [
-            {
-                "spec": _KENYA_SPEC,
-                "operations": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}],
-            },
-            {"spec": oversized, "operations": []},
+            {**KENYA.seed, "steps": [_RANK]},
+            _v1_block_seed(),
+            {"spec": {"spec_id": _SEED_ID, "definition": {"identity": {}}}},
         ],
     }
-    app = build_app(
-        served=[_KENYA_SPEC],
-    )
+    surface = DataMcpDefinitions(served=[KENYA])
+    app = build_app(definition_surface=surface)
     opened = _OpenedTurns(monkeypatch)
-    async with app_client(app) as client:
+    async with serving_apis(surface.search), app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     ((inputs, _),) = opened.turns
-    kept, refused = inputs["seeds"]
-    assert _member_paths(kept) == {
+    kept, older, refused = inputs["seeds"]
+    assert _member_paths(kept) == {"dataset.id", "steps[].verb", "steps[].phrase", "steps[].over"}
+    assert kept["dataset"]["id"] == KENYA.id
+    assert _member_paths(older) == {
+        *(
+            f"spec.definition.identity.{leaf}"
+            for leaf in _member_paths(_V1_IMPORTED["definition"]["identity"])
+        ),
         "spec.spec_id",
-        "spec.definition.schema_version",
-        "spec.definition.spec_id",
-        "spec.definition.identity",
         "operations[].verb",
         "operations[].phrase",
         "operations[].over",
-        "operations[].target_year",
     }
-    assert kept["spec"]["definition"] == _KENYA_SPEC["definition"]
     assert set(refused) == {"refused"}
     assert refused["refused"]["code"] == "seed_invalid"
-    assert refused["refused"]["detail"].startswith("seed 1 cannot be used")
+    assert refused["refused"]["detail"].startswith("seed 2 cannot be used")
     (failed,) = [
         frame
         for frame in frames
@@ -13917,49 +14336,25 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
     assert frame_events(frames)[-1] == "done"
 
 
-def _malformed_seed(
-    *, identity: Mapping[str, Any] | None = None, spec_id: str | None = None
-) -> dict[str, Any]:
-    """A seed that parses as `harness.wire.seed.Seed`, whose `identity` (by default
-    `_SEED_IDENTITY` for another reading) holds a member of a type the seed's
-    readers cannot take. Its identity hashes to its spec_id unless `spec_id`
-    is given."""
-    identity = dict(identity or {**_SEED_IDENTITY, "seed": "malformed"})
-    spec_id = spec_id or spec_id_for(canonicalize(identity))
-    return {
-        "spec": {
-            "spec_id": spec_id,
-            "definition": {"schema_version": 1, "spec_id": spec_id, "identity": identity},
-            "resolved": {"rendered_sentence": "A malformed seed"},
-        },
-        "operations": [],
-    }
-
-
 @pytest.mark.parametrize(
     "malformed",
     [
-        _malformed_seed(identity={**_SEED_IDENTITY, "requested_window": "x"}),
-        _malformed_seed(identity={**_SEED_IDENTITY, "count": 2**70}, spec_id="spec_" + "0" * 32),
-        _malformed_seed(identity={**_SEED_IDENTITY, "entities": ["country/KEN"]}),
-        _malformed_seed(identity={**_SEED_IDENTITY, "shape": "statvar_schema"}),
+        {"dataset": {"id": "spec_" + "G" * 32}, "steps": []},
+        {"dataset": {"id": _SEED_ID}, "steps": [{"verb": "summarise", "phrase": "sum"}]},
+        {"dataset": {"id": "spec_" + "0" * 32}, "steps": []},
     ],
-    ids=[
-        "requested-window-a-string",
-        "identity-integer-past-2-53",
-        "identity-entities-a-list",
-        "identity-shape-a-string",
-    ],
+    ids=["not-a-dataset-id", "an-unknown-verb", "a-dataset-dfo-apis-does-not-hold"],
 )
 async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_other_is_kept(
-    definition_store: InMemoryDefinitionStore, malformed: dict[str, Any]
+    malformed: dict[str, Any],
 ) -> None:
     """A seed the harness cannot read is refused as it is taken; one whose
-    identity Search refuses is dropped."""
+    id dfo-apis holds no dataset under is dropped."""
     search = CannedSearch()
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"].insert(0, malformed)
-    async with app_client(build_app(resolver=search, served=[_seed_spec()])) as client:
+    surface = DataMcpDefinitions(served=[_SEED])
+    async with app_client(build_app(resolver=search, definition_surface=surface)) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     assert "error" not in frame_events(frames)
@@ -13967,9 +14362,7 @@ async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_o
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    malformed_spec_id = malformed["spec"]["spec_id"]
-    assert await definition_store.get(malformed_spec_id, schema_version=1) is None
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is not None
+    assert _SEED_ID in surface.search.described()
     assert search.calls == []
     assert frame_events(frames)[-1] == "done"
 
@@ -13978,15 +14371,73 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
     search = CannedSearch()
     executor = ScriptedExecutor()
     body = _seeded_turn_body("top 5 donors for education aid")
-    body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_TURN_REQUEST_BYTES}
+    body["seed_spec"][0]["trace"] = {"padding": "x" * MAX_TURN_REQUEST_BYTES}
     async with app_client(build_app(resolver=search, executor=executor)) as client:
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
 
     assert response.status_code == 413
     assert response.json()["error"] == "resource_exhausted"
-    assert "6,356,992-byte cap" in response.json()["detail"]
+    assert f"{MAX_TURN_REQUEST_BYTES:,}-byte cap" in response.json()["detail"]
     assert executor.calls == []
     assert search.calls == []
+
+
+def _padded_v1_seed(size: int) -> dict[str, Any]:
+    """A version 1 seed whose spec block measures about `size` bytes of compact JSON,
+    padded through the block's trace, which the model leaves free."""
+    block = {**_V1_IMPORTED, "trace": {"padding": ""}}
+    base = len(json.dumps(block, separators=(",", ":")).encode())
+    block["trace"] = {"padding": "x" * (size - base)}
+    return _v1_block_seed(block)
+
+
+async def test_a_version_1_seed_of_a_real_block_s_size_is_not_refused_for_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 420 KB block, the size the dev Search API gives a CRS flow, passes the body
+    bound and the per-seed cap: the stream runs, and the seeds slot holds the block's
+    id and identity without the padding."""
+    body = {**studio_turn_body("top 5 donors"), "seed_spec": [_padded_v1_seed(420_000)]}
+    assert len(json.dumps(body).encode()) > 400_000
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code == 200
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert "refused" not in seed
+    assert seed["spec"]["spec_id"] == _V1_IMPORTED["spec_id"]
+    assert "padding" not in json.dumps(seed)
+
+
+def _oversized_seed(form: str) -> dict[str, Any]:
+    """A seed one member past its cap, in a body well under `MAX_TURN_REQUEST_BYTES`."""
+    if form == "dataset-href":
+        return {**_SEED.seed, "dataset": {**_SEED.seed["dataset"], "href": "/" * 2_049}}
+    if form == "v1-identity":
+        block = json.loads(json.dumps(_V1_IMPORTED))
+        block["definition"]["identity"]["padding"] = "x" * MAX_IDENTITY_BYTES
+        return _v1_block_seed(block)
+    return _padded_v1_seed(MAX_SEED_SPEC_BYTES + 1_000)
+
+
+@pytest.mark.parametrize("form", ["v1-spec-block", "v1-identity", "dataset-href"])
+async def test_a_seed_past_its_size_cap_is_refused_on_its_own(
+    form: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The body is inside the request bound, so the route reads it; the seed is
+    refused as `seed_invalid` and the turn runs on."""
+    body = {**studio_turn_body("top 5 donors"), "seed_spec": [_oversized_seed(form)]}
+    assert len(json.dumps(body).encode()) < MAX_TURN_REQUEST_BYTES
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code == 200
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert seed["refused"]["code"] == "seed_invalid"
 
 
 # Each bounded route's cap, a request to it, valid in shape, and the status the route
@@ -14434,18 +14885,23 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
     statistics fetch and label lookups make it. Beside them, the caller and
     turn the harness's MCP clients are keyed on and name in their headers."""
     sent: list[httpx2.Request] = []
+    version = REF_A["content_version"]
+    path = f"/v2/datasets/{SPEC_A}/versions/{version}"
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path) == ("GET", path)
         sent.append(request)
-        return httpx2.Response(200, json={"ok": True})
+        return httpx2.Response(200, json=wire_version_facts(SPEC_A, version))
 
     settings = DataMcpSettings(
         dfo_apis_url="http://apis.test", dfo_caller_principal=_CALLER_PRINCIPAL
     )
-    async with UpstreamClient(settings=settings, transport=httpx2.MockTransport(handler)) as apis:
-        await apis.request("GET", "/api/datasets/spec_1/cv_1", route="/api/datasets/{id}/{cv}")
-    (request,) = [r for r in sent if r.url.path == "/api/datasets/spec_1/cv_1"]
-    names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER)
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(handler, apis="http://apis.test")
+    ) as apis:
+        await apis.request("GET", path, route="/v2/datasets/{id}/versions/{cv}")
+    (request,) = sent
+    names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER, END_CALLER_HEADER)
     return {name: request.headers.get(name) for name in names} | {
         "mcp_clients": str(current_caller_turn())
     }
@@ -14457,7 +14913,9 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
     """On a turn and on the resume an approval sends, a dfo-apis call made in
     process, outside any MCP request, carries the conversation's caller and the
     turn's trace id beside the caller principal, and the harness's MCP clients
-    are keyed on the same caller and turn."""
+    are keyed on the same caller and turn. Each call also names the caller the
+    request's `x-dfo-caller` identified, a signed-in account on the turn and a
+    visitor on the approval, whose allowance dfo-apis counts it under."""
     seen: dict[str, dict[str, str | None]] = {}
 
     class CallingExecutor(ScriptedExecutor):
@@ -14493,28 +14951,46 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
 
     caller = conversation_caller(f"{PRINCIPAL}/{CONVERSATION}")
 
-    def expected(turn: str) -> dict[str, str | None]:
+    account = "user:" + "0123456789abcdef" * 2
+    visitor = "ip:" + "f" * 32
+
+    def expected(turn: str, end_caller: str) -> dict[str, str | None]:
         return {
             CALLER_PRINCIPAL_HEADER: _CALLER_PRINCIPAL,
             CALLER_HEADER: caller,
             TURN_HEADER: turn,
+            END_CALLER_HEADER: end_caller,
             "mcp_clients": str(CallerTurn(caller, turn)),
         }
 
+    settings = Settings(studio_api_token="test-token")
     # Each turn streams in a task of its own, so its context stays out of the
     # resume's, as two requests' contexts do in production.
-    turn_app = build_app(fetch_call(SPEC_A), plain_text_part("Kenya."), executor=CallingExecutor())
+    turn_app = build_app(
+        fetch_call(SPEC_A),
+        plain_text_part("Kenya."),
+        executor=CallingExecutor(),
+        settings=settings,
+    )
     async with app_client(turn_app) as client:
+        client.headers[CALLER_HEADER] = account
         fetched = await asyncio.create_task(
             stream_frames(client, "/api/studio/turn", studio_turn_body())
         )
-    plan_app = build_app(*_plan(), planner=TurnPlanner(real_schemas), tool_surface=CallingSurface())
+    plan_app = build_app(
+        *_plan(),
+        planner=TurnPlanner(real_schemas),
+        tool_surface=CallingSurface(),
+        settings=settings,
+    )
     async with app_client(plan_app) as client:
+        client.headers[CALLER_HEADER] = account
         first = await asyncio.create_task(
             stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         )
         plan = frame_of(first, "plan.proposed")
         (planned_turn,) = planned_in
+        client.headers[CALLER_HEADER] = visitor
         await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
@@ -14523,7 +14999,10 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
     fetched_turn = frame_of(fetched, "done")["trace_id"]
     assert planned_turn is not None
     assert fetched_turn != planned_turn
-    assert seen == {"turn": expected(fetched_turn), "resume": expected(planned_turn)}
+    assert seen == {
+        "turn": expected(fetched_turn, account),
+        "resume": expected(planned_turn, visitor),
+    }
 
 
 async def test_a_turn_that_abandons_a_pause_streams_before_a_slow_flush_ends(
@@ -15297,19 +15776,26 @@ def test_a_spec_use_heard_after_the_turn_is_recorded_is_dropped() -> None:
 
 # --- the user's licence to read projected years across turns -------------------
 
-_PROJECTED_RUN = {"kind": "projected", "source": "dc/wb_ids", "start_year": 2026, "end_year": 2030}
+# A run of projected years, as a route 4 part's coverage lists it (`held_back_runs`).
+_PROJECTED_RUN = {"source": "dc/wb_ids", "start_year": 2026, "end_year": 2030}
 
 
 def _projected_envelope() -> dict[str, Any]:
     """A search answer reading SPEC_A, whose coverage states IDS's projections."""
-    envelope = definite_envelope(spec_id=SPEC_A)
-    envelope["parts"][0]["spec"]["resolved"]["coverage"]["held_back"] = [_PROJECTED_RUN]
-    return envelope
+    answer = definite_envelope(spec_id=SPEC_A)
+    answer["parts"][0]["coverage"]["held_back_runs"] = [_PROJECTED_RUN]
+    return answer
 
 
 def _window(start: int, end: int, *include: str) -> dict[str, Any]:
     window: dict[str, Any] = {"kind": "range", "start_year": start, "end_year": end}
     return {**window, "include": list(include)} if include else window
+
+
+def _window_edit(window: Mapping[str, Any]) -> dict[str, Any]:
+    """The `fetch` edit setting `window`, a range as `_window` states one, as a `/v2`
+    definition's window."""
+    return {"set": {"window": dataset_window(window)}}
 
 
 @pytest.mark.parametrize(
@@ -15378,7 +15864,7 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
         for _, _, window, _ in turns
         for part in (
             search_call("debt service"),
-            fetch_call(SPEC_A, scope={"window": window}),
+            fetch_call(SPEC_A, edit=_window_edit(window)),
             plain_text_part("Here it is."),
         )
     ]
@@ -15389,14 +15875,12 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
         executor=executor,
         stated_scope=reader,
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         for words, *_ in turns:
             frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
             assert frame_events(frames)[-1] == "done"
 
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [served for *_, served in turns]
     assert reads == [[words] for words, *_ in turns]
 
@@ -15420,20 +15904,18 @@ async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close()
     app = build_app(
         plain_text_part("Which years should I show?"),
         search_call("debt service"),
-        fetch_call(SPEC_A, scope={"window": _window(2015, 2030, "projected")}),
+        fetch_call(SPEC_A, edit=_window_edit(_window(2015, 2030, "projected"))),
         plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,
         stated_scope=reader,
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         for words in readings:
             frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
             assert frame_events(frames)[-1] == "done"
 
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [_window(2015, 2030, "projected")]
     assert reads == [[words] for words in readings]
 
@@ -15452,20 +15934,18 @@ async def test_a_stated_scope_read_that_raises_licenses_nothing_and_the_turn_ans
     executor = ScriptedExecutor()
     app = build_app(
         search_call("debt service"),
-        fetch_call(SPEC_A, scope={"window": _window(2020, 2030, "projected")}),
+        fetch_call(SPEC_A, edit=_window_edit(_window(2020, 2030, "projected"))),
         plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,
         stated_scope=reader,
     )
     words = "Kenya debt service 2020 to 2030 including projections"
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
 
     assert frame_events(frames)[-1] == "done"
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [_window(2020, 2030)]
     assert reads == [[words], [words]]
 

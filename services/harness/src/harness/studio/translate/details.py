@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
+from common.mcp.warning_audience import warning_code
 from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
@@ -20,13 +21,14 @@ from harness.cards.records.search import unmet
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
-from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.contracts import SENTENCE_KEY, HarnessCode, harness_refusal
 from harness.pipeline.execution.artifacts import declared_ranked_before_limit
 from harness.pipeline.execution.statistics import RESULT_RECEIVED
 from harness.plan.model.decisions import Decision
 from harness.plan.model.phrasing import entities_phrase
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.studio.translate.fatal import failure_detail
 from harness.turn.conversation.pending import PendingChoice, PendingOption
 from harness.wire.frames import (
@@ -134,13 +136,12 @@ def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
 
 
 def result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
-    """A successful call to `tool`'s `result`: its one-line summary, the
-    period note of a retrieval that carries one, and the rows an analysis
-    result holds. A card's line names its kind and title already
+    """A successful call to `tool`'s `result`: its one-line summary and the rows an
+    analysis result holds. A card's line names its kind and title already
     (`record_label`), so it carries none."""
     if tool == "write_component":
         return None
-    return facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
+    return facts(result.get("summary"), _rows_held(tool, result))
 
 
 def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -302,6 +303,10 @@ def choice_members(
     }
 
 
+# Studio's word for the axis, which its saved cards hold.
+_AXIS_KINDS = {PROVIDER_AXIS: "provider"}
+
+
 def decision_kind(
     decision: Decision | None, plan: PlannerPlan, unit_offers: Mapping[str, UnitOffer]
 ) -> str | None:
@@ -316,7 +321,10 @@ def decision_kind(
     kinds = (
         (decision.slot in unit_offers, "unit"),
         (plan_display.count_choice_id(plan, decision) is not None, "count"),
-        (decision.scope is not None, decision.scope.axis if decision.scope else None),
+        (
+            decision.scope is not None,
+            _AXIS_KINDS.get(decision.scope.axis, decision.scope.axis) if decision.scope else None,
+        ),
         (fixes is not None and (fixes.unit is not None or fixes.prices is not None), "unit"),
         (
             fixes is not None
@@ -630,7 +638,7 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
         variable = str(part.get("variable") or "a measure")
         status = part.get("status")
         if status == "definite":
-            found.append(str(part.get("resolved") or variable))
+            found.append(str(part.get(SENTENCE_KEY) or variable))
         elif status == "candidates":
             found.append(f"{variable} (more than one reading)")
         elif status in ("no_data", "unsupported"):
@@ -650,8 +658,9 @@ def _unmet(part: Mapping[str, Any], variable: str) -> str:
     """Why the search part `part` has no series (`harness.cards.records.search.unmet`)."""
     return unmet(
         variable,
-        status=str(part.get("status")),
+        status=part.get("status"),
         reason=part.get("reason"),
+        warnings=[warning_code(warning) for warning in part.get("warnings") or []],
         departures=[departure.get("code") for departure in part.get("departures") or []],
     )
 
@@ -659,7 +668,7 @@ def _unmet(part: Mapping[str, Any], variable: str) -> str:
 def search_limits(answer: dict[str, Any]) -> str | None:
     """What a search result says limits the answer, in the words it already
     holds: each found measure's years, the parts with more than one reading,
-    and the parts with no data. Codes, ids and the resolver's warnings,
+    and why each part with no series has none. Codes, ids and the resolver's warnings,
     which can name dcids, stay out."""
     limits: list[str] = []
     for part in answer.get("parts") or []:
@@ -669,7 +678,7 @@ def search_limits(answer: dict[str, Any]) -> str | None:
             window = part.get("window") or {}
             start, end = window.get("start"), window.get("end")
             if isinstance(start, int) and isinstance(end, int):
-                limits.append(f"{part.get('resolved') or variable}, {year_span(start, end)}")
+                limits.append(f"{part.get(SENTENCE_KEY) or variable}, {year_span(start, end)}")
         elif status == "candidates":
             count = len(part.get("candidates") or [])
             limits.append(f"{variable}: {count} possible readings")
@@ -803,8 +812,8 @@ def cut_at_word(text: str, cap: int) -> str:
 def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
     states in `holds.cut` (`harness.cards.charts.reply_figures.card_holds`): how many
-    members it draws of how many with a value at its period and which it kept, the
-    largest where `kept` names no other, then how many
+    members it draws of how many with a value at its period and which they are, the
+    largest where `ranking` names no other, then how many
     were left out as totals, unallocated amounts or other levels and how many
     for having no value there, each named only when it is more than none."""
     left_out = [
@@ -815,14 +824,17 @@ def cut_sentence(cut: Mapping[str, Any]) -> str:
         )
         if count
     ]
-    kept = cut.get("kept", "largest")
+    ranking = cut.get("ranking", "largest")
     among = f"of {cut['with_a_value']:,} with a value in {cut['period']}"
     drawn = (
-        f"The chart shows {cut['drawn']:,} {among}, {kept},"
-        if kept == ANOTHER_MEASURE
-        else f"The chart shows the {cut['drawn']:,} {kept} {among}"
+        f"The chart shows {cut['drawn']:,} {among}, {ranking}"
+        if ranking == ANOTHER_MEASURE
+        else f"The chart shows the {cut['drawn']:,} {ranking} {among}"
     )
-    return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn.rstrip(',')}."
+    if not left_out:
+        return f"{drawn}."
+    comma = "," if ranking == ANOTHER_MEASURE else ""
+    return f"{drawn}{comma} and omits {' and '.join(left_out)}."
 
 
 def charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepStatus, str | None]:

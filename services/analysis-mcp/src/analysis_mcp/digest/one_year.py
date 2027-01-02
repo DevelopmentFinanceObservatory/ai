@@ -86,11 +86,17 @@ def _all_counted(entry: OneYearMembers) -> bool:
 
 def _passing(entries: Iterable[OneYearMembers]) -> list[list[_Passing]]:
     """The roles of each change of `entries` with a group that passes."""
-    changes: dict[tuple[str, str, str, str], list[_Passing]] = {}
+    changes: dict[tuple[str, ...], list[_Passing]] = {}
     for entry in entries:
         if groups := [group for group in entry.groups if _passes(group)]:
             frame = entry.frame
-            change = (frame.spec_id, frame.content_version, entry.window_start, entry.window_end)
+            change = (
+                frame.spec_id,
+                frame.content_version,
+                entry.step,
+                entry.window_start,
+                entry.window_end,
+            )
             changes.setdefault(change, []).append(_Passing(entry, groups))
     return list(changes.values())
 

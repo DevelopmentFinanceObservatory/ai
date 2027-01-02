@@ -112,4 +112,5 @@ def closing_refusal(referral: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _referral_detail(referral: Mapping[str, Any]) -> dict[str, Any]:
     """What a refusal ending on `referral` carries for its sentence and its reader."""
-    return {key: referral.get(key) for key in ("kind", "requirement_id", "reason", "constraint")}
+    detail = {key: referral.get(key) for key in ("kind", "requirement_id", "reason", "constraint")}
+    return detail | ({"gap": referral["gap"]} if referral.get("gap") else {})

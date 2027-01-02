@@ -5,16 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import axis_column, keyed_axes
+from harness.pipeline.compilation.readings import axis_column
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_by_column, named_members
 from harness.pipeline.surface.arguments import unusable_schema_reason
 from harness.pipeline.surface.capabilities import SchemaDrift, capabilities_for, schema_drift
 from harness.pipeline.surface.tool_surface import schema_hash_error
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.plan import stated_under
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.shapes.rules import PLACE_PHRASE, role_named
+from harness.plan.shapes.rules import PLACE_PHRASE, role_named, roles_keyed
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -84,7 +85,7 @@ class WidthChecks(BuildBase):
             if operation.among is RankAmong.NAMED:
                 self._report_source_width(
                     operation.id,
-                    ((operation.input, None),),
+                    ((operation.input, ()),),
                     verb="ranks them alongside the entities it names",
                 )
                 continue
@@ -96,7 +97,7 @@ class WidthChecks(BuildBase):
                 continue
             self._report_source_width(
                 operation.id,
-                ((operation.input, None),),
+                ((operation.input, ()),),
                 verb=f"{_RANK_FOLDS[operation.reduction]} each entity it ranks",
                 named_only=True,
                 skip=axis,
@@ -105,7 +106,7 @@ class WidthChecks(BuildBase):
     def _report_source_width(
         self,
         operation_id: str,
-        sides: Sequence[tuple[str, str | None]],
+        sides: Sequence[tuple[str, tuple[str, ...]]],
         *,
         verb: str,
         named_only: bool = False,
@@ -147,7 +148,7 @@ class WidthChecks(BuildBase):
 
     def _first_unnarrowed_surplus_role(
         self,
-        sides: Sequence[tuple[str, str | None]],
+        sides: Sequence[tuple[str, tuple[str, ...]]],
         *,
         named_only: bool = False,
         skip: ResolvedRole | None = None,
@@ -172,9 +173,9 @@ class WidthChecks(BuildBase):
             resolved = self.shapes.get(input_id)
             if resolved is None:
                 continue
-            key = role_named(resolved.columns, keyed) if keyed is not None else None
+            keys = roles_keyed(resolved.columns, keyed)
             for role in resolved.columns:
-                if not role.surplus or role.narrowed or role is key or role is skip:
+                if not role.surplus or role.narrowed or any(role is key for key in (*keys, skip)):
                     continue
                 if not named_only or self._names_a_party_on(role):
                     return role
@@ -316,14 +317,14 @@ def _surplus_labels(
     return list(labels.values())
 
 
-def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
-    """Each input `operation` folds into one figure, with the role phrase it keys that input by.
+def _pooled_sides(operation: Operation) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Each input `operation` folds into one figure, with the role phrases it keys that input by.
 
     An aggregate grouped by no entity pools its one input, one totalling by a side
     (`by`) every other side of it, and a two-sided operation
     whichever of its sides takes no `entity`. A side of a dividing verb keyed
-    by an axis (`keyed_axes`) keeps one row per member of that column and
-    pools the rest, so its phrase rides along; `None` pools every column.
+    by axes (`keyed_axes`) keeps one row per member of those columns and
+    pools the rest, so its phrases ride along; none pools every column.
 
     A growth writes the requirement's role columns as `entity_by`, an
     aggregate grouping by entity writes them as `group_by`, and a filter and
@@ -334,13 +335,13 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     """
     if isinstance(operation, AggregateOperation):
         if GroupBy.ENTITY not in operation.group_by:
-            return ((operation.input, None),)
-        return ((operation.input, operation.by),) if operation.by is not None else ()
+            return ((operation.input, ()),)
+        return ((operation.input, (operation.by,)),) if operation.by is not None else ()
     if isinstance(operation, CompareOperation | SumOfOperation):
-        sides = ((operation.left, None), (operation.right, None))
+        sides = ((operation.left, ()), (operation.right, ()))
     elif isinstance(operation, ShareOfOperation | QuotientOfOperation):
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        sides = ((operation.numerator, numerator_axis), (operation.denominator, denominator_axis))
+        numerator_axes, denominator_axes = keyed_axes(operation)
+        sides = ((operation.numerator, numerator_axes), (operation.denominator, denominator_axes))
     else:
         return ()
     return tuple((side.input, keyed) for side, keyed in sides if side.entity is None)

@@ -14,7 +14,7 @@ from fastapi import Header
 from fastapi.responses import JSONResponse, Response
 
 from harness.settings import Settings
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.claim import ClaimLost, _stop_open_turn
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import renew_lease_now, tool_error_response
@@ -93,7 +93,9 @@ async def _stop_under_lock(
             return Response(status_code=204)
     except TurnMoved as exc:
         return _cancel_skipped(exc.latest)
-    state = await studio.store.load(principal, conversation_id)
+    # Closing the turn touches no dataset, so a conversation stored before Studio read
+    # `/v2` datasets is stopped as stored and converted by its next load.
+    state = await studio.store.load(principal, conversation_id, convert=False)
     if state is None:
         return Response(status_code=204)
     if turn_index is not None and state.turn_index != turn_index:
@@ -216,7 +218,9 @@ def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         another request decides again from the top, within the same
         `CANCEL_LOCK_WAIT_S`.
         """
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         lock = studio.store.lock_for(principal, body.conversation_id)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CANCEL_LOCK_WAIT_S

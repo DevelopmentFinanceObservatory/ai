@@ -7,13 +7,14 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
 from common.mcp.echoed_text import quoted_value
+from common.mcp.search_gap import Gap
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harness.cards.records.search import SETTLED_STATUSES, unmet
+from harness.cards.records.search import SETTLED_STATUSES, unmet, unmet_gap
 from harness.cards.records.text import SearchReading
+from harness.cards.units.price_decisions import part_key
 from harness.pipeline.contracts import HarnessCode, measure_choice
-from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS, cut_user_text
@@ -45,11 +46,12 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_ASKED_MENUS_SLOT,
     ORCHESTRATOR_PENDING_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.units import open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, open_parts
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -82,12 +84,12 @@ class AskedOutput(BaseModel):
     across_years: bool = Field(
         default=False,
         description=(
-            "true when the user asked for this output as one figure, or one ranking, taken "
-            'across several years: a total, an average, a peak or a low over them ("the '
-            'total between 2015 and 2022", "in total, over all years", "the year aid '
-            'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a change, growth or drop between two years, even beside each year's "
-            "figure, for a figure for each year and for one year, and for a total or a "
+            "true when the user asked for this output as one figure, or one ranking, that "
+            'adds up or averages several years ("the total between 2015 and 2022", "in '
+            'total, over all years"). It permits the plan to combine the years and requires '
+            "nothing. Leave it false for the year a figure was highest or lowest, which its "
+            "yearly figures show, for a change, growth or drop between two years, even beside "
+            "each year's figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),
@@ -304,14 +306,17 @@ def _search_reason(reading: SearchReading | None) -> str | None:
         return None
     if reading.category == "unresolved":
         return f"search found no match for {reading.text}"
-    departures = [departure.code for departure in reading.departures]
+    status, reason = reading.status, reading.refusal_code
+    warnings = [warning.code for warning in reading.warnings]
     found = unmet(
         str(reading.text),
-        status=reading.status,
-        reason=reading.refusal_code,
-        departures=departures,
+        status=status,
+        reason=reason,
+        warnings=warnings,
+        departures=[departure.code for departure in reading.departures],
     )
-    return f"search found {found}"
+    gap = unmet_gap(status=status, reason=reason, warnings=warnings)
+    return f"search found {found}" if gap in (Gap.NO_DATA, Gap.NOT_SUPPORTED) else found
 
 
 def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
@@ -332,16 +337,14 @@ def asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
 
 def _named_spec_ids(call: OrchestratorCall) -> set[str]:
     """Every spec_id this turn's search results named: each part's own and each
-    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count and other
-    prices a part's result offers (`measure_choice`)."""
+    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count a part's result
+    offers (`measure_choice`)."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     named = set(specs)
     for block in specs.values():
-        choice = measure_choice(block or {})
         named.update(
             alternative["spec_id"]
-            for key in ("alternatives", "other_prices")
-            for alternative in choice.get(key) or ()
+            for alternative in measure_choice(block or {}).get("alternatives") or ()
         )
     return named
 
@@ -362,7 +365,7 @@ def _questions_refusal(
     part that is none of `parts`, the spec_ids of the readings whose prices
     are open (`harness.turn.slots.units.open_parts`), asks one part's unit, or
     the units of two parts measuring the same thing over other windows
-    (equal `measures`, `harness.pipeline.prices.measure_key`), in two
+    (equal `measures`, `harness.cards.units.price_decisions.part_key`), in two
     questions, asks a unit no currency serves in both prices for the parts
     it covers (`units`, `harness.turn.slots.asks.unit_asks`), offers a spec_id
     no search result this turn named (`_named_spec_ids`), or offers one
@@ -511,14 +514,18 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         call's result.
         """
         parts = open_parts(call.state)
-        forms = prices_forms(call.state)
-        questions = [prices_question(question, parts, forms) for question in questions]
+        questions = [prices_question(question, parts) for question in questions]
         blocks = ORCHESTRATOR_SPECS_SLOT.read(call.state)
+        definitions = definitions_on_record(call.state)
         refused = _questions_refusal(
             questions,
             _named_spec_ids(call),
             parts,
-            {part: measure_key(blocks[part]) for part in parts if part in blocks},
+            {
+                part: part_key(part, block=blocks[part], definition_of=definitions)
+                for part in parts
+                if part in blocks
+            },
             unit_asks(questions, call.state),
         )
         if refused:
@@ -526,6 +533,14 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         spent = spend(call, "ask_user")
         if spent:
             return spent
-        return pend(call, PendingAsk(questions=list(questions)))
+        pended = pend(call, PendingAsk(questions=list(questions)))
+        if HANDED_OFF in pended:
+            readings = map(
+                SearchReading.model_validate, ORCHESTRATOR_SEARCHES_SLOT.read(call.state)
+            )
+            ORCHESTRATOR_ASKED_MENUS_SLOT.write(
+                call.state, [c.spec_id for r in readings if r.users_choice for c in r.candidates]
+            )
+        return pended
 
     return ask_user

@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.model.requirements import DatasetRequirement, SearchUnit, Unit
 from harness.plan.terms.parties import across_party, party_role
 
 
-def _unit_phrase(unit: Unit) -> str:
+def _unit_phrase(unit: Unit | SearchUnit) -> str:
     """The unit as `search` takes it: currency and price basis, with the base year when constant."""
-    if unit.prices == "constant":
+    if unit.base_year is not None:
         return f"constant {unit.base_year} {unit.currency}"
-    return f"current {unit.currency}"
+    return f"{unit.prices} {unit.currency}"
 
 
 def search_part(
@@ -66,6 +66,8 @@ def search_part(
     )
     if requirement.unit is not None:
         part["unit"] = _unit_phrase(requirement.unit)
+    elif requirement.search_unit is not None:
+        part["unit"] = _unit_phrase(requirement.search_unit)
     if open_roles := requirement_open_roles(requirement):
         part["open_roles"] = open_roles
     if requirement.source is not None:

@@ -13,22 +13,17 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import (
-    Callable,
     Collection,
     Iterable,
     Mapping,
     Sequence,
 )
-from functools import partial
 from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.echoed_text import quoted_value
 from common.mcp.warning_audience import ONE_YEAR_MEMBERS
-from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.one_year import MAX_STATED, OneYearChange, one_year_lines
-from common.reading.period_note import period_note
 from common.reading.periods import period_year
 from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -39,11 +34,11 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 
 from harness.agents.host.events import StepSettled
-from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
+from harness.cards.frames.provenance import BOTH_SIDES_VERBS
 from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.steps import step_label
+from harness.pipeline.compilation.rolling import called_for
 from harness.pipeline.evidence.series import series_rank
-from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -52,14 +47,14 @@ from harness.pipeline.execution.outcomes import (
     RunOutcome,
     StepEnding,
     StepRecord,
+    ends_the_run,
 )
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.model.plan import authored, frame_shapes, stored_plan
+from harness.plan.model.plan import authored, frame_shapes, plan_origins, stored_plan
 from harness.plan.model.requirements import (
     ComparisonRequirement,
     DatasetRequirement,
@@ -69,7 +64,6 @@ from harness.plan.model.requirements import (
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
-    copy_origins,
 )
 from harness.plan.search.groups import (
     MembersAnswer,
@@ -80,8 +74,15 @@ from harness.plan.search.groups import (
 )
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular
-from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
-from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
+from harness.plan.terms.records import (
+    EvidenceIssueCode,
+    Period,
+    Reduction,
+    SeriesEntity,
+    Severity,
+    key_phrases,
+)
+from harness.plan.terms.workflow import ResolvedGroup, SelectedSource, WorkflowStep
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
 
 logger = logging.getLogger(__name__)
@@ -174,14 +175,12 @@ def _carried_parts(
     retrieval_step_ids: frozenset[str],
     records: Mapping[str, StepRecord],
     memo: dict[str, frozenset[str]],
-) -> tuple[dict[str, int | None], frozenset[str]]:
-    """The retrieval steps, and the steps writing a StatVar of their own,
-    whose StatVars `step_id`'s frame carries.
+) -> dict[str, int | None]:
+    """The retrieval steps whose StatVars `step_id`'s frame carries.
 
     The walk `_carried_retrievals` takes, stopping at each `compare`,
     `sum_of`, `quotient_of` or `share_of` (`_writes_own_stat_var`). The frame
-    carries that step's one StatVar, which stands for every StatVar under its
-    sides, in place of the retrievals beneath it.
+    carries that step's one StatVar in place of the retrievals beneath it.
 
     Each retrieval comes with how many StatVars an analysis call on the way
     to it added up into one (`_summed_input`), or `None` where some path
@@ -189,14 +188,11 @@ def _carried_parts(
     as retrieved.
     """
     if step_id in retrieval_step_ids:
-        return {step_id: None}, frozenset()
+        return {step_id: None}
     step = steps_by_id.get(step_id)
-    if step is None:
-        return {}, frozenset()
-    if _writes_own_stat_var(step):
-        return {}, frozenset({step_id})
+    if step is None or _writes_own_stat_var(step):
+        return {}
     retrievals: dict[str, int | None] = {}
-    writers: set[str] = set()
     for name in _carried_frame_parameters(step):
         if (binding := step.bindings.get(name)) is None:
             continue
@@ -212,18 +208,17 @@ def _carried_parts(
                 )
             }
         else:
-            found, written = _carried_parts(
+            found = _carried_parts(
                 binding.from_step,
                 steps_by_id=steps_by_id,
                 retrieval_step_ids=retrieval_step_ids,
                 records=records,
                 memo=memo,
             )
-            writers |= written
         for retrieval, count in found.items():
             held = retrievals.get(retrieval, count)
             retrievals[retrieval] = None if held is None or count is None else max(held, count)
-    return retrievals, frozenset(writers)
+    return retrievals
 
 
 def _summed_input(
@@ -287,20 +282,25 @@ def _ran(outcome: RunOutcome) -> tuple[StepRecord, ...]:
 def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[StepRecord, ...]:
     """Every finished step of `outcome`'s run whose frame and digest may reach
     the agent, in the plan's own step order. A retrieved (`spec_`) frame is
-    always presentable. A derived (`ops_`) frame is presentable only once
-    published with its replay recipe (`harness.pipeline.execution.completion`), since an
-    unpublished figure is never quoted or charted: an accepted run's are
+    always presentable. A computed frame, which any other tool's step makes, is
+    presentable only once it is published (`harness.pipeline.execution.completion`),
+    since an unpublished figure is never quoted or charted: an accepted run's are
     when `published` says its run completed, and a stopped run's are when they
-    are among its `answers`, whatever `published` says. The answer frames
+    are among its `answers`, whatever `published` says. A run that a stop about
+    the run itself ended (`ends_the_run`) shows its `answers` alone, since it can
+    end before its retrievals were checked against the approval. The answer frames
     (`answer_frames`) and the step summaries `execute` hands back both read
     this one selection."""
     if isinstance(outcome, Accepted) and published:
         return outcome.steps
     shown = frozenset() if isinstance(outcome, Accepted) else outcome.answers.keys()
+    unchecked = not isinstance(outcome, Accepted) and any(
+        ends_the_run(stop) for stop in (outcome, *outcome.also_stopped)
+    )
     return tuple(
         record
         for record in _ran(outcome)
-        if record.step_id in shown or not record.frame_ref.spec_id.startswith("ops_")
+        if record.step_id in shown or (record.tool.name == "get_data" and not unchecked)
     )
 
 
@@ -371,15 +371,16 @@ def link_evidence_to_terminal_frames(
     The frame's lineage names exactly the sources its card rests on. The
     link also carries the distinct StatVars the terminal step declared its
     frame carries (`StepRecord.stat_var_count`), which the card counts its
-    indicators from, and the retrievals and sums whose StatVars the frame
-    carries (`_carried_parts`), each sum with the retrievals under it, so a
-    summed family's ref counts as the StatVars it sums and a sum's ref as the
-    distinct StatVars under its sides, and a quotient's ref the same way.
+    indicators from, and the retrievals whose StatVars the frame carries
+    (`_carried_parts`), each with how many StatVars an analysis call on the way
+    added up, so such a retrieval's ref counts as those StatVars.
     It carries the warnings the terminal step's answer raised
     (`StepRecord.warnings`), which hold for the whole frame, so its card
     states them even when the frame's derived manifest does not read back, and for a
     frame of totals the one-year members of the change taken of them (`_frame_warnings`),
-    named as `plan` names each change.
+    named as `plan` names each change. The source each retrieval's search answer named
+    (`SelectedSource.provenance_ref` and `provenance_label`) goes with it, which the card
+    names its source by (`harness.cards.frames.provenance.merged_manifest`).
 
     All-or-nothing: a frame with no retrieval under it (a workflow defect), or one whose retrieval
     has no `EvidenceRecord`, is not linked and a warning names it.
@@ -418,7 +419,7 @@ def link_evidence_to_terminal_frames(
                 unrecorded or "no retrieval feeds it",
             )
             continue
-        carried, writers = _carried_parts(
+        carried = _carried_parts(
             step_id,
             steps_by_id=steps_by_id,
             retrieval_step_ids=retrieval_step_ids,
@@ -436,19 +437,6 @@ def link_evidence_to_terminal_frames(
                 for source in sources
                 if source in carried
             ],
-            summed_frame_refs=[
-                [
-                    evidence_by_step[source].frame_ref.model_dump()
-                    for source in sources
-                    if source in under
-                ]
-                for under in (
-                    _carried_retrievals(
-                        writer, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids
-                    )
-                    for writer in sorted(writers, key=step_order.__getitem__)
-                )
-            ],
             summed_reads=[
                 {**evidence_by_step[source].frame_ref.model_dump(), "count": count}
                 for source in sources
@@ -459,6 +447,13 @@ def link_evidence_to_terminal_frames(
                 if step_id in records
                 else []
             ),
+            source_names=[
+                {**evidence_by_step[source].frame_ref.model_dump(), "ref": ref, "label": label}
+                for source in sources
+                if (named := workflow.source_of(source)) is not None
+                and (ref := named.provenance_ref)
+                and (label := named.provenance_label)
+            ],
         )
 
 
@@ -522,85 +517,6 @@ async def stored_run_plan(ledger: RunLedger, *, run_id: str, revision: str) -> P
     return stored_plan(raw if isinstance(raw, str) else None, state_key=f"run plan {revision}")
 
 
-# The flow axis a recipient's role column sits on (`get_data`'s coverage
-# dimensions).
-_RECIPIENT_AXIS = "destination"
-
-
-def _stat_var_totals(
-    tool_surface: ToolSurface | None,
-    outcome: RunOutcome,
-    *,
-    plan: PlannerPlan,
-    terminals: Collection[str] | None = None,
-) -> list[str]:
-    """One sentence per summed family an answer frame carries, over every
-    answer frame (`answer_frames`) or only those of `terminals`.
-
-    Walks the retrievals whose StatVars each answer frame carries
-    (`_carried_retrievals`, the walk the card counts its indicators by), so
-    both sides of a `compare` get their sentence. A retrieval is summed when
-    its recorded `get_data` result (`RecordingSurface.retrieval_manifest`,
-    looked up via `getattr` like `link_evidence`) names the StatVars
-    apis added into the family total
-    (`summed_stat_var_count`). The sentence names the family, states that
-    count and who set the reading (`_reading_set_by`), and says when the
-    figures add up, or are computed from, recipients the question did not
-    name (`_totals_across_recipients`). Identical sentences are stated once.
-    """
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
-    workflow = plan.workflow
-    if manifest_of is None or workflow is None:
-        return []
-    retrieval_step_ids = frozenset(binding.step_id for binding in workflow.evidence_bindings)
-    steps_by_id = {step.id: step for step in workflow.steps}
-    step_order = {step.id: index for index, step in enumerate(workflow.steps)}
-    requirement_ids = {b.step_id: b.requirement_id for b in workflow.evidence_bindings}
-    requirements = {requirement.id: requirement for requirement in plan.evidence_requirements}
-    decisions = {decision.slot: decision for decision in plan.decisions}
-    evidence_by_step = {record.step_id: record for record in outcome.evidence}
-    role_keys_by_step = {record.step_id: record.role_keys for record in _ran(outcome)}
-    memo: dict[str, frozenset[str]] = {}
-    sentences: list[str] = []
-    for terminal_id in answer_frames(outcome):
-        if terminals is not None and terminal_id not in terminals:
-            continue
-        carried = _carried_retrievals(
-            terminal_id, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids
-        )
-        for retrieval_id in sorted(carried, key=step_order.__getitem__):
-            record = evidence_by_step.get(retrieval_id)
-            manifest = manifest_of(frame_ref=record.frame_ref.model_dump()) if record else None
-            count = summed_stat_var_count(manifest) if manifest is not None else None
-            if manifest is None or count is None:
-                continue
-            source = workflow.source_of(retrieval_id)
-            sentence = _total_sentence(
-                _family_name(manifest, source),
-                count,
-                set_by=_reading_set_by(
-                    source, requirements.get(requirement_ids[retrieval_id]), decisions
-                ),
-                across_recipients=_totals_across_recipients(
-                    manifest,
-                    source,
-                    answer_role_keys=role_keys_by_step.get(terminal_id),
-                    reads=partial(
-                        _members_answer,
-                        retrieval_id=retrieval_id,
-                        terminal_id=terminal_id,
-                        steps_by_id=steps_by_id,
-                        retrieval_step_ids=retrieval_step_ids,
-                        role_keys_by_step=role_keys_by_step,
-                        memo=memo,
-                    ),
-                ),
-            )
-            if sentence not in sentences:
-                sentences.append(sentence)
-    return sentences
-
-
 def answer_notes(
     tool_surface: ToolSurface | None,
     outcome: RunOutcome,
@@ -611,27 +527,21 @@ def answer_notes(
     """The notes on how an answer's figures were computed, over every
     answer frame (`answer_frames`) or only those of `terminals`: first one per
     change that rests on members with a figure in one of its two years alone
-    (`_headline_lines`), then one per summed family (`_stat_var_totals`), one
-    per named set a retrieval reads
-    (`_group_reading_sentences`), one per entity a retrieval left out
-    (`_left_out_entity_sentences`), one per window of the user's that a
-    series misses part of and one per window a series misses years inside
-    (`_short_series_sentences`), one per step that left keys out
-    (`_dropped_key_sentences`), one per one-year retrieval when a newer
-    year holds data, the year served is not the elected year, or a fuller
-    earlier year is named (`_period_notes`), then one per partial or
-    projected run of years a retrieval holds or left out (`_held_lines`)."""
+    (`_headline_lines`), then one per named set a retrieval reads
+    (`_group_reading_sentences`), one per entity a
+    retrieval left out (`_left_out_entity_sentences`), one per window of the
+    user's that a series misses part of and one per window a series misses
+    years inside (`_short_series_sentences`), one per step that left keys out
+    (`_dropped_key_sentences`), and one per side of a calculation that is an answer of its
+    own over other years (`_side_year_sentences`). `tool_surface` is the run's surface, which no
+    note reads."""
     return [
         *_headline_lines(outcome, plan=plan, terminals=terminals),
-        *_stat_var_totals(tool_surface, outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
-        *_short_series_sentences(
-            outcome, plan=plan, terminals=terminals, tool_surface=tool_surface
-        ),
+        *_short_series_sentences(outcome, plan=plan, terminals=terminals),
         *_dropped_key_sentences(outcome, plan=plan, terminals=terminals),
-        *_period_notes(tool_surface, outcome, plan=plan, terminals=terminals),
-        *_held_lines(tool_surface, outcome, plan=plan, terminals=terminals),
+        *_side_year_sentences(outcome, plan=plan, terminals=terminals),
     ]
 
 
@@ -684,7 +594,7 @@ def _change_names(outcome: RunOutcome, plan: PlannerPlan | None) -> dict[str, st
     requirement_of = {
         operation.id: operation.requirement_id for operation in plan.translation.operations
     }
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     names = plan_words(plan).names
     totals: dict[str, str] = {}
     for step, change in stated:
@@ -717,12 +627,12 @@ def _frame_warnings(
 ) -> list[dict[str, str]]:
     """The warnings a card over `record`'s frame states: those its own answer raised, the
     one on one-year members worded under the plan's `names`. A frame of totals whose own
-    answer states none takes it from the steps that take the change of those totals, since
-    its card draws the two years side by side."""
+    answer states none takes it from the presentable steps that take the change of those
+    totals (`presentable_steps`), since its card draws the two years side by side."""
     changes = _changes_of(record) or list(
         {
             (change.window_start, change.window_end): change
-            for reader in reversed(_ran(outcome))
+            for reader in reversed(presentable_steps(outcome))
             for change in _changes_of(reader)
             if change.frame == record.frame_ref
         }.values()
@@ -740,85 +650,6 @@ def _frame_warnings(
     )
     others = [warning for warning in record.warnings if warning.code != ONE_YEAR_MEMBERS]
     return [warning.model_dump(mode="json") for warning in (*stated, *others)]
-
-
-def _period_notes(
-    tool_surface: ToolSurface | None,
-    outcome: RunOutcome,
-    *,
-    plan: PlannerPlan,
-    terminals: Collection[str] | None = None,
-) -> list[str]:
-    """The period note (`common.reading.period_note.period_note`) of each retrieval
-    under an answer frame (`_answer_manifests`), each stated once."""
-    sentences: list[str] = []
-    for manifest in _answer_manifests(tool_surface, outcome, plan=plan, terminals=terminals):
-        note = period_note(manifest.get("coverage") or {})
-        if note and note not in sentences:
-            sentences.append(note)
-    return sentences
-
-
-def _held_lines(
-    tool_surface: ToolSurface | None,
-    outcome: RunOutcome,
-    *,
-    plan: PlannerPlan,
-    terminals: Collection[str] | None = None,
-) -> list[str]:
-    """One data line per partial or projected run of years the retrievals
-    under an answer frame (`_answer_manifests`) hold or left out, each run
-    once across them (`common.reading.held_note.held_lines`), so a run one retrieval
-    drew and another left out is said as drawn. The reply's closing line
-    states the run as a sentence (`harness.cards.records.text.held_back_line`), so
-    the model reads a line it cannot lift whole. With no recorded
-    manifest to read, nothing is said. The closing sentence "The data holds no
-    projections." is said only on a turn whose own words asked, so the model
-    is not handed it.
-    """
-    return held_lines(_answer_manifests(tool_surface, outcome, plan=plan, terminals=terminals))
-
-
-def _answer_manifests(
-    tool_surface: ToolSurface | None,
-    outcome: RunOutcome,
-    *,
-    plan: PlannerPlan,
-    terminals: Collection[str] | None = None,
-) -> list[Mapping[str, Any]]:
-    """The recorded `get_data` manifest of each retrieval under an answer
-    frame, over every answer frame (`answer_frames`) or only those of
-    `terminals`.
-
-    An answer frame an analysis step wrote has no manifest of its own, so
-    the manifest is read from the recorded `get_data` result
-    (`RecordingSurface.retrieval_manifest`) of every retrieval that feeds
-    it (`_upstream_retrievals`). Retrievals are taken in the plan's step
-    order, and a retrieval feeding several answer frames is read once per
-    frame; callers state each sentence once.
-    """
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
-    workflow = plan.workflow
-    if manifest_of is None or workflow is None:
-        return []
-    retrieval_step_ids = frozenset(binding.step_id for binding in workflow.evidence_bindings)
-    steps_by_id = {step.id: step for step in workflow.steps}
-    step_order = {step.id: index for index, step in enumerate(workflow.steps)}
-    evidence_by_step = {record.step_id: record for record in outcome.evidence}
-    memo: dict[str, frozenset[str]] = {}
-    manifests: list[Mapping[str, Any]] = []
-    for terminal_id in answer_frames(outcome):
-        if terminals is not None and terminal_id not in terminals:
-            continue
-        under = _upstream_retrievals(
-            terminal_id, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids, memo=memo
-        )
-        for retrieval_id in sorted(under, key=step_order.__getitem__):
-            record = evidence_by_step.get(retrieval_id)
-            manifest = manifest_of(frame_ref=record.frame_ref.model_dump()) if record else None
-            if manifest is not None:
-                manifests.append(manifest)
-    return manifests
 
 
 def _group_reading_sentences(
@@ -938,8 +769,7 @@ def _members_answer(
 ) -> MembersAnswer:
     """How the answer frame of `terminal_id` reads the members `column` of
     retrieval `retrieval_id` holds: a named group's members
-    (`_group_reading_sentences`) or every recipient a source reports
-    (`_totals_across_recipients`).
+    (`_group_reading_sentences`).
 
     `EACH` when the answer frame keeps `column`. `SUMMED` when every step
     between the two whose input frame carries `column` and whose own frame
@@ -1092,7 +922,7 @@ type _SeriesKey = tuple[str, str | None, tuple[tuple[str, str], ...]]
 
 
 class _ShortSeries(NamedTuple):
-    """One series a note states: whose it is ("Kenya's"), `None` where one
+    """One series a note states: whose it is ("Kenya"), `None` where one
     of its entities has no label; the measure its requirement reads; how it
     falls short ("ends in 2021"); the verb phrase, plural and singular, a
     count of series short the same way takes; and where it sorts among the
@@ -1110,7 +940,6 @@ def _short_series_sentences(
     *,
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
-    tool_surface: ToolSurface | None = None,
 ) -> list[str]:
     """One note per window of the user's that series of retrievals under an
     answer frame (`answer_frames`), or only those of `terminals`, miss part
@@ -1132,14 +961,6 @@ def _short_series_sentences(
     requirement read, or two requirements over one source, is stated once
     (`_short_series_note` words the notes).
 
-    A series ending the year before a partly reported year its retrieval
-    holds, in a window ending at that year, is measured against the window
-    ending the year before. Its end is not stated, since the line on that
-    year (`_held_lines`) already says it is partly reported, and a late start
-    still is. The partial
-    years are read from the retrieval's recorded `get_data` manifest
-    (`incomplete_after`, `_partial_years`) through `tool_surface`.
-
     A series that lacks one year of its window alone is not stated where a `headline:`
     line of these answer frames names or counts its member as having no figure for that year
     in the same retrieval (`_stated_years`), so a reader is told of it once.
@@ -1149,27 +970,27 @@ def _short_series_sentences(
         for requirement in authored(plan).evidence_requirements
         if isinstance(requirement, DatasetRequirement)
     }
-    origins = copy_origins(plan.rolling_copies)
-    steps_by_id = {step.id: step for step in plan.workflow.steps} if plan.workflow else {}
+    origins = plan_origins(plan)
     sources: dict[str, str] = {}
     for binding in plan.workflow.evidence_bindings if plan.workflow else ():
         sources.setdefault(binding.requirement_id, binding.spec_id)
+    # A summed retrieval's record names the sum's own dataset, and a population the one approved.
+    approved = {
+        binding.step_id: binding.spec_id
+        for binding in (plan.workflow.evidence_bindings if plan.workflow else ())
+    }
     anchors: dict[str, dict[str, _Anchoring]] = {}
     reaches: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
     holes: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
     stated = _stated_years(outcome, plan=plan, terminals=terminals)
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
     for terminal_id, record in _terminal_evidence(outcome, plan=plan, terminals=terminals):
         origin = origins.get(record.requirement_id, record.requirement_id)
         requirement = written.get(origin)
         if requirement is None:
             continue
-        partial_years = _partial_years(
-            manifest_of(frame_ref=record.frame_ref.model_dump()) if manifest_of else None
-        )
         if terminal_id not in anchors:
             anchors[terminal_id] = _answer_anchors(
-                outcome, terminal_id=terminal_id, steps_by_id=steps_by_id
+                outcome, terminal_id=terminal_id, workflow=plan.workflow
             )
         anchoring = anchors[terminal_id].get(record.step_id)
         window = _users_window(
@@ -1178,7 +999,9 @@ def _short_series_sentences(
         for gap in record.gaps:
             if not gap.entities:
                 continue
-            if anchoring is not None and not anchoring.counts(gap.entities, spec_id=record.spec_id):
+            if anchoring is not None and not anchoring.counts(
+                gap.entities, spec_id=approved.get(record.step_id, record.spec_id)
+            ):
                 continue
             key = (
                 sources.get(origin, origin),
@@ -1188,16 +1011,9 @@ def _short_series_sentences(
             owner = _owner_of(gap.entities)
             if gap.code is EvidenceIssueCode.WINDOW_SHORT and isinstance(gap.found, dict):
                 reach = Period.model_validate(gap.found)
-                measured = window
-                if (
-                    reach.end == window.end - 1
-                    and window.start < window.end
-                    and window.end in partial_years(gap.stat_var)
-                ):
-                    measured = Period(start=window.start, end=window.end - 1)
-                if _is_stated(reach, measured, gap.entities, stated.get(record.step_id, ())):
+                if _is_stated(reach, window, gap.entities, stated.get(record.step_id, ())):
                     continue
-                short = _short_reach(reach, measured)
+                short = _short_reach(reach, window)
                 if short is not None:
                     reaches.setdefault(window, {}).setdefault(
                         key, _ShortSeries(owner, requirement.measure, *short, series_rank(gap))
@@ -1303,26 +1119,6 @@ def _years_said(change: OneYearChange) -> list[_StatedYear]:
     return said
 
 
-def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:
-    """The partly reported years a recorded `get_data` `manifest` serves, by
-    StatVar: the year each `partial` entry of its `incomplete_after` marks
-    from (`common.reading.periods.period_year`), over its `stat_vars`, or over every StatVar
-    where it lists none. `dcid:` prefixes are ignored on both sides."""
-    entries = [
-        (frozenset(_bare(one) for one in entry.get("stat_vars") or ()), year)
-        for entry in (manifest or {}).get("incomplete_after") or ()
-        if isinstance(entry, Mapping)
-        and entry.get("status") == "partial"
-        and (year := period_year(entry.get("partial_period"))) is not None
-    ]
-
-    def years(stat_var: str | None) -> set[int]:
-        bare = _bare(stat_var) if stat_var is not None else None
-        return {year for stat_vars, year in entries if not stat_vars or bare in stat_vars}
-
-    return years
-
-
 def _bare(stat_var: str) -> str:
     return stat_var.removeprefix("dcid:")
 
@@ -1354,16 +1150,17 @@ class _Anchoring(NamedTuple):
 
 
 def _answer_anchors(
-    outcome: RunOutcome, *, terminal_id: str, steps_by_id: dict[str, WorkflowStep]
+    outcome: RunOutcome, *, terminal_id: str, workflow: PlanWorkflow | None
 ) -> dict[str, _Anchoring]:
-    """How the rolling steps the answer frame `terminal_id` rests on
-    (`_upstream_steps`, `AnchorResult.steps`) read each retrieval they root
+    """How the calls the answer frame `terminal_id` rests on (`called_for`,
+    `AnchorResult.steps`) read each retrieval they root
     (`AnchorResult.roots`), by its step id: at the earliest of their years
-    where groups of them root it, over every population of those groups.
+    where several of them root it, over every population of those calls.
 
     A retrieval no rolling step of the frame's roots is absent, whatever a
-    sibling answer's rolling steps read of it."""
-    under = _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+    sibling answer's rolling steps read of it, a side of the frame's
+    calculation drawn as its own answer included."""
+    under = frozenset[str]() if workflow is None else called_for(workflow, terminal_id)
     anchorings: dict[str, _Anchoring] = {}
     for anchor in outcome.anchors:
         head = anchor.period[:4]
@@ -1391,8 +1188,11 @@ def _users_window(
     the model wrote it, ending, where that end is open (`period_end_open`),
     at the newest year the run read. That is the `anchor` year of the
     answer's rolling steps the retrieval roots, where it roots any, and
-    otherwise the newest year the retrieval holds (`EvidenceRecord.window`)."""
+    otherwise the newest year the retrieval holds (`EvidenceRecord.window`).
+    A dataset of the latest year (`period_latest`) is asked for the one year it holds."""
     period = requirement.period
+    if requirement.period_latest and record.window is not None:
+        return Period(start=record.window.end, end=record.window.end)
     if not requirement.period_end_open:
         return period
     if anchor is not None:
@@ -1425,13 +1225,20 @@ def _short_reach(reach: Period, window: Period) -> tuple[str, tuple[str, str]] |
 
 
 def _owner_of(entities: Sequence[SeriesEntity]) -> str | None:
-    """Whose series `entities` hold, as a sentence names them ("Germany's"),
+    """Whose series `entities` hold, as a sentence names them ("Uganda and Germany"),
     or `None` where one of them has no label."""
     labels = [entity.label for entity in entities]
     if None in labels:
         return None
-    name = " and ".join(label for label in labels if label is not None)
-    return f"{name}'" if name.endswith("s") else f"{name}'s"
+    return " and ".join(label for label in labels if label is not None)
+
+
+def _of_owner(owner: str, noun: str) -> str:
+    """`noun` as `owner`'s: "Kenya's series", or "the series for education, no further
+    detail given," where the owner's label holds a comma, which takes no possessive."""
+    if "," in owner:
+        return f"the {noun} for {owner},"
+    return f"{owner}' {noun}" if owner.endswith("s") else f"{owner}'s {noun}"
 
 
 def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
@@ -1455,9 +1262,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     names = [
         None
         if one.owner is None
-        else f"{one.owner} series for {one.measure}"
-        if several
-        else f"{one.owner} series"
+        else _of_owner(one.owner, "series") + (f" for {one.measure}" if several else "")
         for _, one in ranked
     ]
     shared = Counter(names)
@@ -1476,13 +1281,14 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     owners = {one.owner for one in rest.values()}
     sources = {source for source, _, _ in rest}
     if len(owners) == 1 and len(sources) == 1 and None not in owners and len(rest) > 1:
-        counted = f"of {owners.pop()} indicators"
+        counted = f"of {_of_owner(str(owners.pop()), 'indicators')}"
     else:
         counted = "other series" if named else "series"
     parts = list(named)
     for (many, once), count in Counter(one.counted for one in rest.values()).most_common():
         parts.append(f"1 {counted} {once}" if count == 1 else f"{count} {counted} {many}")
-    return f"{joined(parts)}."
+    note = f"{joined(parts)}."
+    return f"The {note.removeprefix('the ')}" if note.startswith("the ") else note
 
 
 def _dropped_key_sentences(
@@ -1528,6 +1334,40 @@ def _dropped_key_sentences(
                 if sentence not in sentences:
                     sentences.append(sentence)
     return sentences
+
+
+def _side_year_sentences(
+    outcome: RunOutcome,
+    *,
+    plan: PlannerPlan,
+    terminals: Collection[str] | None = None,
+) -> list[str]:
+    """The sentence for each answer frame that is also a side of another answer's calculation
+    and counted from another latest year than it (`AnchorResult.steps`), over every answer
+    frame (`answer_frames`) or only the calculations and sides of `terminals`."""
+    if plan.workflow is None:
+        return []
+    steps_by_id = {step.id: step for step in plan.workflow.steps}
+    years = {step: anchor.period for anchor in outcome.anchors for step in anchor.steps}
+    counted = [step_id for step_id in answer_frames(outcome) if step_id in years]
+    requirements = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    operations = plan.translation.operations if plan.translation is not None else ()
+    named = {operation.id: operation.requirement_id for operation in operations}
+    sentences: list[str] = []
+    for whole in counted:
+        under = _upstream_steps(whole, steps_by_id=steps_by_id) - {whole}
+        for side in counted:
+            if side not in under or years[side] == years[whole]:
+                continue
+            if terminals is not None and not {side, whole}.intersection(terminals):
+                continue
+            measure = _measure_under(named.get(side) or "", requirements) or "one side"
+            sentences.append(
+                f"On its own, {measure} counts its latest year as {years[side]}, and the "
+                f"calculation that uses it counts {years[whole]}, so its own figures are not "
+                "the ones in the calculation."
+            )
+    return list(dict.fromkeys(sentences))
 
 
 def _upstream_steps(step_id: str, *, steps_by_id: dict[str, WorkflowStep]) -> frozenset[str]:
@@ -1600,7 +1440,7 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     if not record.dropped_key_count:
         return []
     if isinstance(requirement, QuotientRequirement | ShareOfRequirement):
-        axis = requirement.axis
+        axis = joined(key_phrases(requirement.axis))
         divisor = _measure_under(requirement.denominator.input_id, requirements)
     else:
         axis = divisor = None
@@ -1710,112 +1550,6 @@ def _unmatched_key_sentence(
     else:
         had = f"had no figure on {other} for any year {covers}"
     return f"{subject} {had} and {verb} left out."
-
-
-def _family_name(manifest: Mapping[str, Any], source: SelectedSource | None) -> str:
-    """The name narration gives a summed family: the name apis gave the
-    family (`summed_stat_var_label`), else the name of its source."""
-    label = manifest.get("summed_stat_var_label")
-    if isinstance(label, str) and label:
-        return label
-    if source is not None and source.provenance_label:
-        return source.provenance_label
-    return parse_manifest(manifest).citation.text
-
-
-def _totals_across_recipients(
-    manifest: Mapping[str, Any],
-    source: SelectedSource | None,
-    *,
-    answer_role_keys: tuple[str, ...] | None,
-    reads: Callable[[str], MembersAnswer],
-) -> MembersAnswer | None:
-    """How the answer combines recipients of a summed retrieval the question did not name.
-
-    `reads` (`_members_answer` for the retrieval and the answer frame) says
-    how the answer reads a role column of the retrieval's frame. The answer
-    combines recipients when the frame carries a role column on the
-    recipient axis (its declared `role_keys`, each placed on its axis by the
-    manifest's coverage dimensions) that the answer does not keep, and the
-    source resolves no recipient, so the frame held every recipient the
-    source reports. `None` when it keeps them, and when either frame's role
-    keys are unknown.
-    """
-    _rows, role_keys, _stat_var_count = declared_shape(manifest)
-    if role_keys is None or answer_role_keys is None:
-        return None
-    if source is not None and any(entity.role == _RECIPIENT_AXIS for entity in source.entities):
-        return None
-    for dimension in parse_manifest(manifest).coverage.dimensions:
-        if dimension.axis != _RECIPIENT_AXIS or dimension.label not in role_keys:
-            continue
-        answer = reads(dimension.label)
-        if answer is not MembersAnswer.EACH:
-            return answer
-    return None
-
-
-def _reading_set_by(
-    source: SelectedSource | None,
-    requirement: EvidenceRequirement | None,
-    decisions: Mapping[str, Decision],
-) -> ResolvedBy | ReadingSetBy | None:
-    """Who set a summed retrieval's reading, when narration names them.
-
-    `ReadingSetBy.RULE` when the compiler applied the source's default
-    (`harness.plan.search.families.default_reading`); `ResolvedBy.USER` when the
-    requirement cites a decision the user settled that fixes the reading.
-    `None` when the planner read it off the question, which needs no
-    mention.
-    """
-    if source is not None and source.stat_var_reading_set_by is ReadingSetBy.RULE:
-        return ReadingSetBy.RULE
-    slots = requirement.decision_ids if requirement is not None else ()
-    cited = (decisions[slot] for slot in slots if slot in decisions)
-    if any(
-        decision.resolved_by is ResolvedBy.USER
-        and decision.fixes is not None
-        and decision.fixes.stat_vars is not None
-        for decision in cited
-    ):
-        return ResolvedBy.USER
-    return None
-
-
-def _total_sentence(
-    name: str,
-    count: int,
-    *,
-    set_by: ResolvedBy | ReadingSetBy | None,
-    across_recipients: MembersAnswer | None,
-) -> str:
-    """The sentence stated for one summed family.
-
-    `count` is the StatVars apis summed, named indicators as the card's
-    attribution names them. It describes the family, so it stays true of
-    figures a later filter or verb drew from the sum. `across_recipients`
-    is how the answer combines recipients the question did not name
-    (`_totals_across_recipients`), `None` when it does not.
-    """
-    sentence = (
-        f"the figures for {quoted_value(name, cap=False)} are the sum of {count:,} indicators."
-    )
-    if set_by is ReadingSetBy.RULE:
-        sentence = f"By default, {sentence}"
-    elif set_by is ResolvedBy.USER:
-        sentence = f"As you asked, {sentence}"
-    else:
-        sentence = sentence[0].upper() + sentence[1:]
-    if across_recipients is MembersAnswer.SUMMED:
-        sentence += (
-            " They include regional and unallocated flows as well as flows to individual countries."
-        )
-    elif across_recipients is MembersAnswer.COMBINED:
-        sentence += (
-            " They are computed from regional and unallocated flows as well as flows to "
-            "individual countries."
-        )
-    return sentence
 
 
 def settled_steps(

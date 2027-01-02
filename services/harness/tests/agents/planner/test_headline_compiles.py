@@ -7,15 +7,15 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import block_source
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 from harness.plan.terms.workflow import Workflow
@@ -32,7 +32,8 @@ from ...support.agents.planner_agent import (
     _pins,
     _SearchRefused,
     _share,
-    _show_blocks,
+    compiles_among,
+    show_parts,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
@@ -51,12 +52,14 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
     assert refused.calls == []
     shown = PIN_SOURCES_SLOT.read(ctx.state)
     discovered = {
-        rid: source_from_spec_block(cast(Any, shown[spec_id].spec_block(spec_id)))
+        rid: block_source(
+            cast(Any, shown[spec_id].spec_block(spec_id)), definition=shown[spec_id].definition
+        )
         for rid, spec_id in pins.items()
         if spec_id is not None
     }
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,
@@ -95,10 +98,11 @@ async def test_the_share_of_us_oda_going_to_multilaterals_compiles_on_each_rows_
     each on its own pin, and a share of one over the other."""
     blocks = {"first": _US_MULTILATERAL, "second": _US_TOTAL}
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
 
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     result = await call_planner_tool(
-        planner_tools(surface=cast(ToolSurface, _SearchRefused()))["propose_plan"],
+        planner_tools(surface=compiles_among())["propose_plan"],
         question="What share of US ODA goes to multilaterals?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
