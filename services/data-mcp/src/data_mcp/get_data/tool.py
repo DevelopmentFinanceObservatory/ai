@@ -1,8 +1,6 @@
-"""The `get_data` tool: retrieves the data behind a question, or a spec_id a prior `search`
-minted.
+"""The `get_data` tool: retrieves the data behind a spec_id a prior `search` minted.
 
-`search` resolves an ask into a spec_id but never fetches the underlying data. A `question`
-does both in one call where it has one reading (`data_mcp.get_data.question`).
+`search` resolves an ask into a spec_id but never fetches the underlying data.
 `get_data` reads the latest version of the dataset through dfo-apis' `/v2` routes and returns
 a frame reference plus a digest. A call for the dataset as stored reads it as it stands
 (`data_mcp.get_data.version_path`). A call that sets a `scope`, a sum or a `breakdown` first
@@ -25,13 +23,11 @@ from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import Field
 
-from data_mcp.get_data import question as asked_question
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import (
     BACKGROUND_ADMISSION,
     BACKGROUND_LOAD,
     BACKGROUND_MINT_SPAN_ATTRIBUTE,
-    Admission,
     requested_admission,
 )
 from data_mcp.get_data.asked import changes_dataset, read_asked
@@ -63,26 +59,12 @@ STORES = (
 
 async def get_data(
     spec_id: Annotated[
-        str | None,
+        str,
         Field(
-            default=None,
             pattern=SPEC_ID_PATTERN,
             description="The spec_id from a prior `search` digest, or from this tool's own frame reference.",
         ),
-    ] = None,
-    question: Annotated[
-        str | None,
-        Field(
-            default=None,
-            min_length=1,
-            max_length=asked_question.MAX_QUESTION_CHARS,
-            description=(
-                "A data question for one measure, in the user's words, in place of a spec_id: "
-                '"ODA from Germany to Kenya since 2015". Name the measure, the places and the '
-                "years. A question with several readings returns them to choose from, and no data."
-            ),
-        ),
-    ] = None,
+    ],
     scope: Annotated[
         GetDataScope | None,
         Field(
@@ -153,15 +135,9 @@ async def get_data(
     *,
     ctx: Context,
 ) -> ToolResult:
-    """Retrieve the data behind a question, or behind a spec_id a prior `search` call minted.
+    """Retrieve the data behind a spec_id a prior `search` call minted.
 
-    Send exactly one of the two. A `question` about one measure is searched and read in
-    this one call, and the result ends with how DFO read it, which you check against what
-    the user asked. When the question has several readings, several measures or no data,
-    the result is what `search` returns and no data is read: choose a reading, then call
-    this tool with its spec_id. Use `search` for a comparison of several measures.
-
-    With a spec_id from `search`, it reads that dataset. Either way it returns
+    Call this after `search` has given you a spec_id: it reads the dataset and returns
     a frame reference -- `{spec_id, content_version}` -- that identifies this exact
     retrieval for downstream tools to use. A `scope`, a "sum" or a `breakdown` reads
     another dataset made from this one, so the returned spec_id then differs from the
@@ -192,7 +168,6 @@ async def get_data(
     Args:
         spec_id: The spec_id from a prior `search` digest, or from this
             tool's own frame reference on a previous call.
-        question: The user's data question, in place of a spec_id.
         scope: Who and when to change, replacing whole members (`entities`,
             `window`, `facets`) as described above. Omit it to read the dataset as
             stored.
@@ -229,47 +204,6 @@ async def get_data(
                 'code to break it down by; use "separate" with breakdown',
             )
         )
-    if (spec_id is None) == (question is None):
-        return to_tool_result(
-            ToolRefusal.request_invalid(
-                tool="get_data",
-                pointer="/spec_id" if question is None else "/question",
-                detail="send exactly one of spec_id and question",
-            )
-        )
-    answer = None
-    if question is not None:
-        answer = await asked_question.ask(question, deadline=deadline)
-        if isinstance(answer, ToolResult):
-            return answer
-        spec_id = asked_question.one_dataset(answer)
-        if spec_id is None or deadline.remaining() < asked_question.MIN_READ_S:
-            return asked_question.unread_answer(answer)
-    assert spec_id is not None
-    result = await _read(
-        spec_id,
-        scope=scope,
-        stat_vars=stat_vars,
-        breakdown=breakdown,
-        place_types=place_types,
-        deadline=deadline,
-        admission=admission,
-    )
-    return result if answer is None else asked_question.with_reading(result, answer)
-
-
-async def _read(
-    spec_id: str,
-    *,
-    scope: GetDataScope | None,
-    stat_vars: StatVarsReading,
-    breakdown: Breakdown | None,
-    place_types: bool,
-    deadline: CallDeadline,
-    admission: Admission,
-) -> ToolResult:
-    """`get_data`'s result for the dataset `spec_id`, changed as the call asks."""
-    config = settings()
     if changes_dataset(scope=scope, stat_vars=stat_vars, breakdown=breakdown):
         return await read_asked(
             client=get_client(),

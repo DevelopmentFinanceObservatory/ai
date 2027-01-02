@@ -116,10 +116,8 @@ COMBINED_MCP_NAME = "dfo"
 # the server lists.
 COMBINED_MCP_INSTRUCTIONS = (
     "The Development Finance Observatory serves development-finance data: aid, debt and "
-    "economic indicators. For a question about one measure, start with `get_data` and "
-    "send it the question, which finds the dataset and reads it in one call. For several measures, or "
-    "to choose between readings, `search` turns the question into dataset definitions, each "
-    "with a spec_id that `get_data` reads. `get_data` returns a frame and a summary to cite: "
+    "economic indicators. `search` turns a data question into dataset definitions, each "
+    "with a spec_id. `get_data` fetches one as a frame and returns a summary to cite: "
     "coverage, source, and for each line of data its first, latest, lowest and highest "
     "value and its change. The rows stay on the server. `run_steps` computes rankings, "
     "totals, shares and growth over frames, so no figure needs working out by hand. To "
