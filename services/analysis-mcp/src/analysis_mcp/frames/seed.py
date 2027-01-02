@@ -8,7 +8,7 @@ this grammar version. A frame with null-valued observations is therefore not
 buildable. `sparse_coverage_frame` stands in for it: a frame with fewer rows
 than its full entity-by-time grid, that is, missing rows rather than a missing
 value in a present row. Policy language says "skips absent grid cells", not
-"skips nulls", as `dfo_analysis_engine.engine.aggregate` does.
+"skips nulls", as `dfo_analysis_engine.verbs.aggregate` does.
 
 Every fixture shares one `stat_var` vocabulary (development-finance content:
 ODA disbursements, GNI, in the tens of rows) and is registered under a

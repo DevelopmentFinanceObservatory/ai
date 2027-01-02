@@ -17,7 +17,7 @@ from common.reading.held_note import (
 )
 from common.reading.lists import joined
 from data_mcp.search.scope import ScopeAxis
-from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
+from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from pydantic import Field, model_validator
 
 from harness.cards.plan_card import titles

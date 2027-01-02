@@ -15,8 +15,9 @@ the call. Its one producer is
 - `supplied_call_meta`: the `_meta` an MCP request would carry. Every in-process
   call sends the turn's Langfuse session, user and tags, which
   `common.telemetry.mcp_middleware.LangfuseSessionMiddleware` reads. `McpResolver`
-  adds the search context and `McpExecutor` an early mint's admission, which
-  data-mcp reads through `common.telemetry.mcp_middleware.call_meta`.
+  adds the search context and `McpExecutor` the admission of an early mint or an
+  early load, which data-mcp reads through
+  `common.telemetry.mcp_middleware.call_meta`.
 - `supplied_progress`: where the call's progress goes. `get_data` reports to it in
   place of `Context.report_progress`, which has no progress token to send on.
 

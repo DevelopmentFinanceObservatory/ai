@@ -65,6 +65,7 @@ from harness.agents.planner.submit.held import resolve_intent
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
+    _answer_pin_holding,
     _choice_not_offered,
     _combination_unasked,
     _entity_dcid_unoffered,
@@ -208,6 +209,7 @@ from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     MAX_PLAN_ROUNDS,
     OPTIONAL_DECLINES_SLOT,
+    OWED_ASKS_SLOT,
     PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
     PIN_VERDICTS_SLOT,
@@ -221,6 +223,7 @@ from harness.plan.state.plan_slots import (
     WINDOWED_PINS_STATE_KEY,
     AlignedPin,
     FullHistory,
+    OwedAsk,
     PinSource,
     RefusedSpec,
     WindowedPin,
@@ -243,7 +246,13 @@ from harness.plan.terms.operations import (
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.parties import PARTY_ROLES, PartyRole, flow_side, party_role
+from harness.plan.terms.parties import (
+    PARTY_ROLES,
+    BreakdownWord,
+    PartyRole,
+    flow_side,
+    party_role,
+)
 from harness.plan.terms.records import (
     MAX_ENTITIES,
     AmbiguousEntityReading,
@@ -4566,7 +4575,10 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": TOTAL,
@@ -5493,7 +5505,10 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": None,
@@ -15601,7 +15616,8 @@ def test_a_calculation_over_a_join_answers_unsupported(
 
     assert result["outcome"] == Outcome.UNSUPPORTED.value
     assert result["code"] == ProblemCode.OPERATION_UNSUPPORTED.value
-    assert result["detail"] == {"operation": UnsupportedOperation.CALCULATION_OVER_COMBINED.value}
+    assert result["detail"]["operation"] == UnsupportedOperation.CALCULATION_OVER_COMBINED.value
+    assert result["detail"]["requirement_ids"] == ["total"]
     assert PLAN_STATE_KEY not in ctx.state
 
 
@@ -15701,6 +15717,32 @@ def test_a_translate_unsupported_answer_has_to_be_declined_too(
     else:
         assert result["code"] == ProblemCode.DECLINE_MISSING.value
         assert result["detail"] == {"operations": [operation.value]}
+
+
+@pytest.mark.parametrize(
+    ("earlier", "whole"),
+    [(None, False), ("by-ask", False), ("stored-operation", True)],
+)
+def test_an_operation_is_owed_ask_by_ask_only_where_each_refusal_named_one(
+    earlier: str | None, whole: bool
+) -> None:
+    """A session stored before the asks were kept holds the operation alone, which the plan
+    as a whole owes, whatever a later refusal names; a refusal naming no ask does the same."""
+    operation = UnsupportedOperation.CALCULATION_OVER_COMBINED
+    owed = OwedAsk(operation, "the share", ("share_of", "", "growth:absolute"))
+    state: dict[str, Any] = {}
+    if earlier == "by-ask":
+        record_unsupported(state, operation, [owed])
+    elif earlier is not None:
+        state["planner:unsupported"] = [operation.value]
+
+    record_unsupported(state, operation, [owed])
+
+    state = json.loads(json.dumps(state))
+    assert UNSUPPORTED_SLOT.read(state) == {operation}
+    assert OWED_ASKS_SLOT.read(state) == (() if whole else (owed,))
+    record_unsupported(state, operation)
+    assert OWED_ASKS_SLOT.read(state) == ()
 
 
 def _drafted_arguments(decision: DecisionFactory, requirements: RequirementPair) -> dict[str, Any]:
@@ -16053,7 +16095,7 @@ type _Shown = tuple[str, Mapping[str, int | None], tuple[str, ...]]
 def _creditor_context(
     *shown: _Shown,
     asks: Sequence[str] = _CREDITOR_ASKS,
-    by: tuple[PartyRole, ...] = ("creditor",),
+    by: tuple[BreakdownWord, ...] = ("creditor",),
     **source_fields: Any,
 ) -> _FakeToolContext:
     """A planner entry under `asks`, the first broken down by `by` when it names a party,
@@ -16880,7 +16922,17 @@ _EAC_SUMMED: dict[str, Any] = {
             "summed",
             [],
             ProblemCode.ASK_ROLE_DROPPED,
-            {"dropped": [{"ask": 0, "by": ["creditor"], "together": ["debtor", "creditor"]}]},
+            {
+                "dropped": [
+                    {
+                        "ask": 0,
+                        "by": ["creditor"],
+                        "together": ["debtor", "creditor"],
+                        "requirement_id": "summed",
+                        "lost": ["creditor"],
+                    }
+                ]
+            },
             id="creditors-summed-away",
         ),
     ],
@@ -17021,11 +17073,91 @@ _SUMMED_OVER_PARTIES = {**_EAC_SUMMED, "group_by": ["period"]}
             None,
             id="a-bare-total-whose-search-asked-for-debtors-only",
         ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [], "across": ["country"]},
+            True,
+            ["country"],
+            None,
+            id="every-place-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"destination": 120},
+            (),
+            {"entities": [], "across": ["debtor"]},
+            True,
+            ["country"],
+            None,
+            id="every-debtor-of-an-ask-by-country-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"origin": 97},
+            (),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            None,
+            None,
+            id="a-source-of-creditors-holds-no-countries",
+        ),
+        pytest.param(
+            ("country",),
+            _DEBTORS_AND_CREDITORS,
+            ("debtor",),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            ["country"],
+            None,
+            id="its-search-asked-for-the-debtors-a-country-ask-lists",
+        ),
+        pytest.param(
+            ("country",),
+            _DEBTORS_AND_CREDITORS,
+            ("creditor",),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            None,
+            None,
+            id="its-search-asked-for-creditors-and-the-ask-for-countries",
+        ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [{"name": "Kenya"}, {"name": "Uganda"}], "across": []},
+            True,
+            [],
+            ["country"],
+            id="named-places-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [{"name": "East Africa"}], "across": []},
+            False,
+            None,
+            None,
+            id="one-region-holds-no-countries",
+        ),
+        pytest.param(
+            ("country",),
+            {"destination": 120},
+            (),
+            {"entities": [{"name": "Germany"}], "across": ["recipient"]},
+            True,
+            ["country"],
+            None,
+            id="every-recipient-of-a-donor-named-with-no-role-summed-away",
+        ),
     ],
 )
 def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(
     decision: DecisionFactory,
-    by: tuple[PartyRole, ...],
+    by: tuple[BreakdownWord, ...],
     columns: Mapping[str, int | None],
     asked: tuple[str, ...],
     requirement: dict[str, Any],
@@ -17064,6 +17196,44 @@ def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(
         "operations": [UnsupportedOperation.BREAKDOWN_NOT_KEPT.value],
         **entries,
     }
+
+
+@pytest.mark.parametrize(
+    ("by", "columns", "across", "to_state"),
+    [
+        (("country",), {"observationAbout": 134}, ("country",), ()),
+        (("country",), {"destination": 120}, ("countries",), ()),
+        (("country",), {"destination": 120}, ("debtor",), ()),
+        (("country",), _DEBTORS_AND_CREDITORS, ("creditor",), (("country", None),)),
+        (("creditor", "country"), _DEBTORS_AND_CREDITORS, ("country",), (("creditor", None),)),
+        (("creditor",), {"origin": 97}, ("country",), (("creditor", "country"),)),
+    ],
+    ids=[
+        "every-place",
+        "places-read-as-debtors",
+        "debtors",
+        "creditors-alone",
+        "country-beside-an-unstated-creditor",
+        "creditors-read-as-places",
+    ],
+)
+def test_a_held_country_is_stated_only_where_no_word_covers_its_axis(
+    by: tuple[BreakdownWord, ...],
+    columns: Mapping[str, int | None],
+    across: tuple[str, ...],
+    to_state: tuple[tuple[str, str | None], ...],
+) -> None:
+    root = DatasetRequirement.model_validate(
+        {**_EAC_REQUIREMENT, "entities": [], "across": across, "decision_ids": ["measure"]}
+    )
+    ctx = _creditor_context((_EAC_SPEC, columns, ()))
+
+    holding = _answer_pin_holding(
+        {root.id: root}, [root.id], PIN_SOURCES_SLOT.read(ctx.state), by, kept=0
+    )
+
+    assert holding is not None
+    assert (holding.open, holding.to_state) == (by, to_state)
 
 
 @pytest.mark.parametrize(

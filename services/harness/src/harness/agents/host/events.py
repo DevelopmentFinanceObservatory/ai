@@ -3,14 +3,18 @@
 
 `orchestrate` emits its status line (`AgentStatus`) and the events of the
 agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
-it streams, each whole model response, and each response's tool answers.
+it streams, each whole model response, and each response's tool answers. On
+a turn's first run it may emit the cards to expect (`CardsExpected`)
+before the run's first event.
 `planner` emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
 run as they happen (`harness.agents.planner.pydantic_run`). `execute` emits
 each progress report of a plan step as the executor sends it (`StepProgress`),
 and once the run is over each step's ending (`StepSettled`), as does `seed` for
 a run it carries on (`harness.graph.nodes.resume`). `seed` also emits the turn
-state it wrote (`SeedWritten`). `GraphEvent` is their union.
+state it wrote (`SeedWritten`). The work on the session's title, which runs
+beside the graph (`harness.studio.session_title`), emits `QuestionsJudged` and
+`SessionTitled`. `GraphEvent` is their union.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from harness.wire.frames import ExpectedCard
 
 if TYPE_CHECKING:
     # `harness.agents.planner.pydantic_run` reaches this module through
@@ -45,6 +50,32 @@ class AgentStatus:
 
     text: str
     failure: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class CardsExpected:
+    """The cards the turn is likely to draw, in order
+    (`harness.graph.nodes.expected_card`)."""
+
+    cards: tuple[ExpectedCard, ...]
+
+
+@dataclass(frozen=True)
+class QuestionsJudged:
+    """The questions the open turn brought that are fit to name the session, each
+    with the index of its turn, 0 for one asked before the session began.
+    With `alone`, the ones kept from the turns before are dropped."""
+
+    fit: tuple[tuple[int, str], ...]
+    alone: bool = False
+
+
+@dataclass(frozen=True)
+class SessionTitled:
+    """The open turn's work on the session's title has finished, with a new `title`,
+    or `None` when the session keeps the one it has."""
+
+    title: str | None
 
 
 @dataclass(frozen=True)
@@ -103,6 +134,9 @@ class SeedWritten:
 
 type GraphEvent = (
     AgentStatus
+    | CardsExpected
+    | QuestionsJudged
+    | SessionTitled
     | TextDelta
     | ModelResponded
     | ToolsAnswered

@@ -55,6 +55,7 @@ from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import PLANNED_SPECS_STATE_KEY
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
@@ -69,6 +70,7 @@ from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
+    USER_WORDS_MAX_CHARS,
     ConversationState,
     land_component,
     next_manifest,
@@ -89,7 +91,11 @@ from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.slots.budgets import BUDGETS
-from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RECORDS_KEY, ORCHESTRATOR_SEARCHES_KEY
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 from harness.turn.store import TurnStatus, TurnStore
 from harness.wire.base import ErrorCode
 from harness.wire.cards import (
@@ -1364,6 +1370,35 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
         2020,
         2023,
     )
+
+
+def test_a_turn_that_ended_without_a_plan_keeps_the_blocks_its_programs_read():
+    """The next turn's planner reads the block of a series a refused program read; a
+    series only searched keeps none."""
+    searched = "spec_" + "b" * 32
+    block = _FAMILY_BLOCK
+    planned = block["spec_id"]
+    state = ConversationState(conversation_id=CONVERSATION)
+    writes.keep_turn_records(
+        state,
+        {
+            ORCHESTRATOR_SEARCHES_KEY: [
+                SearchReading.from_part(
+                    {"variable": "aid", "status": "definite", "spec_id": spec_id}
+                ).model_dump(mode="json")
+                for spec_id in (planned, searched)
+            ],
+            ORCHESTRATOR_SPECS_KEY: {planned: block, searched: {"spec_id": searched}},
+            PLANNED_SPECS_STATE_KEY: [planned],
+        },
+    )
+
+    state.close_turn(final_text="No plan was made.")
+    state.begin_turn()
+
+    assert state.turns[0]["specs"] == {planned: block}
+    assert state.earlier_block(planned) == block
+    assert state.earlier_block(searched) is None
 
 
 def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
@@ -2668,6 +2703,8 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
     }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
+    state.title, state.title_turn = "Aid to Kenya", 1
+    state.title_questions = [{"turn": 1, "words": "aid to Kenya?"}]
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
     state.pending["int_1"] = PendingInterrupt(
@@ -2729,6 +2766,8 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.price_decisions == state.turn.price_decisions
     assert loaded.turn.unit_defaults == state.turn.unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
+    assert (loaded.title, loaded.title_turn) == ("Aid to Kenya", 1)
+    assert loaded.title_questions == state.title_questions
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
     pending = loaded.pending["int_1"]
@@ -6116,3 +6155,38 @@ async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_it
 
     assert state.turn.usage.account == _ACCOUNT
     assert state.turn.usage.fetched_specs == ["spec_a"]
+
+
+def test_a_turns_record_keeps_the_users_words_apart_from_the_digest() -> None:
+    """The last turns holding the user's own words are read past a card change and a
+    record stored without the field, and the digest the models read is the same with
+    the field as without it."""
+    state = ConversationState(conversation_id="c1")
+    state.turns = [{"user": "Stored before the field", "assistant": "Yes."}]
+    for line, words in [
+        ("Aid to Kenya?", "Aid to Kenya?"),
+        ("And Uganda?", "And Uganda?"),
+        ("Changed the card (get_data {}).", ""),
+        ("And Ghana?\n(then: use net)", "And Ghana?"),
+    ]:
+        state.begin_turn()
+        state.turn.user_message, state.turn.user_words = line, words
+        state.close_turn(final_text="Done.")
+
+    assert state.earlier_user_words(2) == ["And Uganda?", "And Ghana?"]
+    assert state.earlier_user_words(9) == ["Aid to Kenya?", "And Uganda?", "And Ghana?"]
+    with_words = json.dumps(state.conversation_digest_state())
+    for turn in state.turns:
+        turn.pop("user_words", None)
+    assert json.dumps(state.conversation_digest_state()) == with_words
+
+
+def test_a_pasted_document_is_cut_in_the_words_later_turns_read() -> None:
+    state = ConversationState(conversation_id="c1")
+    state.begin_turn()
+    state.turn.user_message = state.turn.user_words = "Aid to Kenya? " + "x" * 5000
+    state.close_turn(final_text="Done.")
+
+    [words] = state.earlier_user_words(3)
+    assert words.startswith("Aid to Kenya?")
+    assert len(words) <= USER_WORDS_MAX_CHARS

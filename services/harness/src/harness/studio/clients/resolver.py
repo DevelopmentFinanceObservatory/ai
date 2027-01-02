@@ -114,19 +114,22 @@ def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str
     raise exc
 
 
-def record_get_data(record: Callable[..., None], *, background: bool) -> None:
+def record_get_data(
+    record: Callable[..., None], *, background: bool, root: str = EARLY_MINT_SPAN_NAME
+) -> None:
     """Add a `get_data` call's `dfo.tool_result` with `record`. A background
-    call (an early mint) can finish after the stream that offered it ended
-    its segment, so its observation goes into a short-lived root on the
-    turn's trace (`common.telemetry.tracing.root_if_span_ended`), and no flush of
-    that stream is left to export it. The call starts a flush and does not
-    wait for it (`start_telemetry_flush`). A mint that ends while its
-    response waits for it (`harness.pipeline.early_mint.EarlyMints.settle`) then
-    finishes inside that wait, whose own flush exports it."""
+    call (an early mint, or an early load's) can finish after the stream that
+    started it ended its segment, so its observation goes into a short-lived
+    root named `root` on the turn's trace
+    (`common.telemetry.tracing.root_if_span_ended`), and no flush of that
+    stream is left to export it. The call starts a flush and does not wait for it
+    (`start_telemetry_flush`). A mint that ends while its response waits for it
+    (`harness.pipeline.early_mint.EarlyMints.settle`) then finishes inside that wait,
+    whose own flush exports it."""
     if not background:
         record()
         return
-    with root_if_span_ended(EARLY_MINT_SPAN_NAME) as rooted:
+    with root_if_span_ended(root) as rooted:
         record(background=True)
     if rooted:
         start_telemetry_flush()

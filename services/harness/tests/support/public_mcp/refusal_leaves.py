@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from common.reading.figures import printed, unit_reading
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 

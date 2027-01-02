@@ -35,6 +35,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    RefusalKind,
     Refused,
     StepEnding,
     answer_checks,
@@ -452,26 +453,26 @@ _ROWS = [
 # (`_outcome_and_replan`), pinned as the first 16 hex digits of their
 # SHA-256. A change to either, to a code or to the prose, moves the digest.
 _BEFORE_ENDINGS = {
-    "budget-cut-off-mid-call": "831bef95e44d0dd9",
-    "statistics-unreachable-after-the-call-answered": "b6b819c8911bbb6a",
-    "budget-out-in-a-retry-delay": "831bef95e44d0dd9",
-    "a-tool-error-with-no-code": "4476276c1ddd314c",
-    "a-tool-refusal-with-a-fix": "6772a544a64f70dd",
-    "a-requirement-the-result-did-not-meet": "3ab15171e246682d",
-    "an-empty-answer": "ec26898aea45db69",
-    "a-family-not-summed": "c5409627b20e92bd",
-    "budget-cut-off-mid-call-after-a-refused-attempt": "831bef95e44d0dd9",
-    "a-resolve-anchor-transport-failure": "9d68880a174e665b",
-    "a-retryable-transport-failure-out-in-its-retry-delay": "fa2d4fd801f1195b",
-    "a-stop-raised-before-the-steps-call": "400abbd3e35af8b7",
-    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "82bacd30444a2845",
-    "a-transport-stop-no-attempt-gets-past": "9e211eb790069fa3",
-    "rolling-anchor-behind-plan": "a14ef8610e86fd25",
-    "an-anchor-fault": "eba19e8fff2159af",
-    "a-second-terminal-step-the-answer-check-refused": "6a42c286557dd001",
-    "a-terminal-step-left-standing-by-another-steps-stop": "bb2562bd527f87a6",
-    "a-resolve-anchor-refusal-of-the-data": "6b63460afab613aa",
-    "an-authorisation-expired-before-a-retry": "f88612962262555f",
+    "budget-cut-off-mid-call": "48550e86648f6169",
+    "statistics-unreachable-after-the-call-answered": "7045b953041a2cd1",
+    "budget-out-in-a-retry-delay": "48550e86648f6169",
+    "a-tool-error-with-no-code": "8495a495ebbd7390",
+    "a-tool-refusal-with-a-fix": "5652da62623e31e4",
+    "a-requirement-the-result-did-not-meet": "06ece39b8b73ad90",
+    "an-empty-answer": "60b0a6c0017003e0",
+    "a-family-not-summed": "2793ac092c735752",
+    "budget-cut-off-mid-call-after-a-refused-attempt": "48550e86648f6169",
+    "a-resolve-anchor-transport-failure": "6ae39c3822e02018",
+    "a-retryable-transport-failure-out-in-its-retry-delay": "01fbea63e1a62276",
+    "a-stop-raised-before-the-steps-call": "17b1fb106b875c21",
+    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "53a9506c66c9c34a",
+    "a-transport-stop-no-attempt-gets-past": "bf9c680801eea676",
+    "rolling-anchor-behind-plan": "d04cca56bcd9bfe0",
+    "an-anchor-fault": "a38939f37daced48",
+    "a-second-terminal-step-the-answer-check-refused": "a6b16e7664b46d87",
+    "a-terminal-step-left-standing-by-another-steps-stop": "42cc70a9820602b6",
+    "a-resolve-anchor-refusal-of-the-data": "b3c252a6ef9a628c",
+    "an-authorisation-expired-before-a-retry": "187d824ffa56593a",
 }
 
 
@@ -574,6 +575,23 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
         [],
         [line.step_id],
     )
+
+
+async def test_an_expired_approval_ends_the_run_once_its_wave_is_over(
+    request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
+) -> None:
+    """The approval expires as `pop`'s retrieval is recorded, beside `debt`'s.
+    `totals` rests on `debt` alone and is not called."""
+    del real_schemas
+    ran = _two_terminal_steps(request, _EMPTY)
+
+    _, outcome = await execute_approved_plan(
+        ran.plan, surface=ran.surface, ledger=_FaultsOnAttempt(at=2, fault=_expired), **ran.run
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert (outcome.refusal, outcome.step_id) == (RefusalKind.AUTHORISATION_EXPIRED, "pop")
+    assert [name for name, _ in ran.surface.calls] == ["get_data"]
 
 
 def _started(step_id: str, *, tool: str) -> StepProgress:

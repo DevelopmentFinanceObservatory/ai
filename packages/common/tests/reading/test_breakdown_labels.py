@@ -15,6 +15,7 @@ from common.reading.breakdown_labels import (
     MAX_LABELLED_CELLS,
     NO_LABELS,
     NODE_BATCH_DCIDS,
+    CellLabels,
     breakdown_axis,
     entity_role_columns,
     label_cells,
@@ -294,6 +295,7 @@ async def test_a_failed_place_batch_leaves_the_codes_labelled(
         )
 
     assert labels.labels == {("stat_var_crsPurpose", "CRSPurposeCode15220"): _PEACE}
+    assert labels.unread_batches == 1
     assert [record.levelno for record in caplog.records] == levels
     assert [record.exc_info is not None for record in caplog.records] == [
         level == logging.ERROR for level in levels
@@ -348,5 +350,5 @@ async def test_a_read_that_hangs_labels_nothing_by_the_deadline(
             timeout=5,
         )
 
-    assert labels == NO_LABELS
+    assert labels == CellLabels(unread_batches=2)
     assert [record.levelno for record in caplog.records] == [logging.WARNING]

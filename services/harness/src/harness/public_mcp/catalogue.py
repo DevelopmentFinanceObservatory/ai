@@ -394,7 +394,7 @@ class ChartArgs(BaseModel):
         default=None,
         description=(
             "Values of compare, or a ranked frame's members; omitted, all or past the cap "
-            "the largest."
+            "the first by the frame's ranking, else the largest."
         ),
     )
     window: ChartWindow | None = None

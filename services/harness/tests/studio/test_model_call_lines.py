@@ -72,7 +72,7 @@ from ..support.turn.conversation_state import (
     connection_reset,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 _CONVERSATION = "conv_01calls0000"
 _EDIT_MODEL = "gemini-edit-test"

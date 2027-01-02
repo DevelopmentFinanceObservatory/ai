@@ -402,7 +402,7 @@ async def test_a_stopped_runs_derived_frame_is_withheld_unlinked(
     assert outcome.step_id == "population_totals_op"
     assert [record.step_id for record in outcome.evidence] == ["debt", "pop"]
     (debt,) = (record for record in outcome.completed if record.step_id == "totals")
-    assert outcome.answers == {"totals": debt.frame_ref}
+    assert outcome.answers == {}
     assert answer_frames(outcome) == {}
     link_evidence_to_terminal_frames(surface, outcome, workflow=plan.workflow)
     assert await _assemble(store, debt.frame_ref.model_dump()) is None

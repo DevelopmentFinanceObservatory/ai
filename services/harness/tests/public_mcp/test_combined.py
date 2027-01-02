@@ -81,6 +81,7 @@ from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
+from data_mcp.get_data.statistics_digest import GetDataDigest
 from data_mcp.refusals import codes as refusals_codes
 from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.settings import Settings as DataMcpSettings
@@ -2860,8 +2861,14 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
     """With a cap of one, each call below is admitted only if the one before it
-    released its slot, whichever way it ended."""
-    app, in_flight = _probe_app(call_limit_s=LIMIT_S, max_in_flight=1)
+    released its slot, whichever way it ended. Only the held call runs under the short
+    limit, since a slow machine can take longer than that to answer the others."""
+    limits = _probe_limits(max_in_flight=1)
+    in_flight = limits.in_flight
+    parent = _probe_parent(limits, call_limit_s=LIMIT_S)
+    parent.mount(_PROBE)
+    [limit] = [m for m in parent.middleware if isinstance(m, admission.CallLimit)]
+    app = public_http_app(parent)
 
     async with (
         running_lifespan(app),
@@ -2869,6 +2876,7 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     ):
         stopped = await client.call_tool("hold", {}, raise_on_error=False)
         after_stopped = in_flight.count
+        limit._limit_s = EXTERNAL_CALL_LIMIT_S
         raised = await client.call_tool("explode", {}, raise_on_error=False)
         after_raised = in_flight.count
         admitted = await client.call_tool("quick", {}, raise_on_error=False)
@@ -4734,12 +4742,14 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         reading.clear()
         return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
 
-    real_render = mint.render_get_data_digest
+    real_compose = mint.compose_get_data_digest
 
-    def render(**kwargs: Any) -> str:
-        digest = real_render(**kwargs)
+    def compose(**kwargs: Any) -> GetDataDigest:
+        digest = real_compose(**kwargs)
         cell_labels = kwargs.get("cell_labels")
-        return f"{digest}\n\n{_LABELLED}" if cell_labels and cell_labels.labels else digest
+        if not (cell_labels and cell_labels.labels):
+            return digest
+        return dataclasses.replace(digest, text=f"{digest.text}\n\n{_LABELLED}")
 
     def jev(request: httpx2.Request) -> httpx2.Response:
         asked_while_reading.append(reading.is_set())
@@ -4758,7 +4768,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     monkeypatch.setattr(jev_, "_shared_client", shared)
     jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(mint, "render_get_data_digest", render)
+    monkeypatch.setattr(mint, "compose_get_data_digest", compose)
     result = await _get_data_served(
         monkeypatch,
         running_lifespan,

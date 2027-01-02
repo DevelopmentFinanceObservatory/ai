@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import httpx2
 import pyarrow.parquet as pq
-from dfo_analysis_engine.place_type import kind_column
+from dfo_analysis_engine.vocabulary.place_type import kind_column
 from dfo_spec_kit.registry import FLOW_ROLE_AXES
 from fastmcp.exceptions import ResourceError
 

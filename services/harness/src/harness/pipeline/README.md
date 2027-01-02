@@ -550,15 +550,20 @@ different declared version.
 step loop groups the workflow's steps into waves from `WorkflowStep.bindings`.
 A step with no unmet frame binding joins the first wave it can, and a step
 that binds another step's frame waits for the wave that step is in. Steps in
-one wave run concurrently. A stop native to one of them lets the rest of the
-wave finish before the run ends, so what it reports as completed names every
-step that finished, in the plan's own step order, not the order they happened
-to finish in. A stop in one step therefore waits for the rest of its wave. The
-failure path can take as long as the slowest sibling's own retry budget, not
-just the step that stopped. When more than one step in a wave stops, the
-outcome the run raises is the first in the wave's own step order, and its
-`also_stopped` names the rest, so a replan can act on every stale source a
-wave surfaced at once.
+one wave run concurrently, and every one of them runs to completion.
+
+**A run goes on with every step that does not rest on a stopped one.** A step
+rests on the steps it binds a frame of, and a rolling step on every retrieval
+of its group and on the group's newest period. A stop in one ask's steps
+therefore leaves the others their answers. A stop about the whole run ends it
+once its wave is over: an expired approval, data outside the approval, a changed
+tool surface, or a stop that names no step. The outcome a stopped run raises is
+the first stop met, and its `also_stopped` names the rest, so each ask gets its
+own reason and a replan can act on every stale source. `completed` names every
+step that finished, in the plan's own step order, and `answers` each terminal
+frame that stands, a derived one only once it is published with its replay
+recipe (`harness.pipeline.execution.completion.published_answers`). The run is
+recorded `failed` whatever it answers, so its key admits a new run.
 
 **A wave's concurrency is bounded.** `Settings.executor_max_concurrent_steps`
 (default 4) caps how many of one wave's steps may have their tool call in
@@ -677,8 +682,8 @@ late, ends early or misses years is recorded as `window_short` or
 states it where it misses the period the model wrote
 (`harness.graph.answer._short_series_sentences`). A step that narrows
 to left-out entities alone, a side narrowed to one or a filter keeping only
-them, stops the run as `requirement_unmet` before the first derived step, naming
-that step (`_check_left_out_narrowings`, reading the narrowings off the
+them, stops as `requirement_unmet` before the first derived step runs
+(`_left_out_narrowing_stops`, reading the narrowings off the
 compiled arguments through `harness.pipeline.surface.frame_columns.entity_narrowings`).
 
 **No in-place refresh: what a tool says can be retried is retried, and what

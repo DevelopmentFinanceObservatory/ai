@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
 from common.reading.figures import SeriesPoint, UnitReading, unit_reading
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
     counted,

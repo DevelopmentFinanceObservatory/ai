@@ -51,7 +51,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from common.mcp.refusal import RetryMode
@@ -60,9 +60,12 @@ from pydantic import ValidationError
 
 from harness.agents.host.events import (
     AgentStatus,
+    CardsExpected,
     GraphEvent,
     PlannerStarted,
+    QuestionsJudged,
     SeedWritten,
+    SessionTitled,
     StepProgress,
     StepSettled,
 )
@@ -71,6 +74,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.units.card import (
@@ -137,7 +141,7 @@ from harness.studio.translate.retries import (
     retry_key,
 )
 from harness.tools.call import HANDED_OFF
-from harness.tools.charts import cut_cards
+from harness.tools.charts import card_records, cut_cards, left_out_cards
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
@@ -155,10 +159,12 @@ from harness.wire.frames import (
     ComingCard,
     ComponentCreated,
     CompositionUpdated,
+    ExpectedCard,
     MessageDelta,
     PlanApproved,
     PlanLink,
     PlanProposed,
+    SessionTitle,
     StepProduced,
     StepStatus,
     component_created,
@@ -243,9 +249,10 @@ class EventRecords:
         self._surface_recorder = surface_recorder
 
     def recorded(self, event: SegmentEvent) -> tuple[SegmentEvent, RecordMarks]:
-        """`event` with its marks: none for a plan step's progress report,
-        which takes no calls (`Translator._translate`)."""
-        if isinstance(event, StepProgress):
+        """`event` with its marks: none for a plan step's progress report, a
+        turn's expected cards or the work on the session's title, which take no
+        calls (`Translator._translate`)."""
+        if isinstance(event, StepProgress | CardsExpected | QuestionsJudged | SessionTitled):
             return event, None
         conversation = current_conversation_id.get()
         surface = self._surface_recorder
@@ -308,7 +315,8 @@ class Translator:
       interim, and a run ends on its hand-off to the user or the planner,
       so no text of it sits above the question or the plan card;
     - an orchestrator node's own status line ("Reading your question") as a
-      running step until the next thing happens; a plan hand-back shows a
+      running step until the next thing happens, with a second running frame
+      carrying `expected_cards` when `CardsExpected` comes; a plan hand-back shows a
       failed step and then "Reading why no plan was made" when the planner
       made no plan, and "Reading the plan's results" when the plan ran,
       opened at the execute node's result so it covers `plan_done` too, with
@@ -345,6 +353,12 @@ class Translator:
         # The cards `make_charts` cut to their largest members, by id, as
         # the latest answered tools' state names them (`cut_cards`).
         self._cut: frozenset[str] = frozenset()
+        # Who the values of each card `make_charts` drew leave out, by id
+        # (`left_out_cards`).
+        self._left_out: dict[str, str] = {}
+        # The records of the cards it drew cut or in an order its call stated, by id, as the
+        # same state holds them (`card_records`).
+        self._card_records: Mapping[str, CardRecord] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -453,6 +467,8 @@ class Translator:
             case ToolsAnswered(answers=answers, state=state):
                 keep_turn_records(self._conversation, state)
                 self._cut = cut_cards(state)
+                self._left_out = left_out_cards(state)
+                self._card_records = card_records(state)
                 return await self._agent_answers(self._answered(answers), records)
             case NodeDone(node="orchestrate", label="answered", output=dict() as carried):
                 # A `full` turn's conversation as its run closed on the reply
@@ -469,6 +485,20 @@ class Translator:
         match event:
             case AgentStatus():
                 frames.extend(self._agent_status(event))
+            case CardsExpected(cards=cards):
+                frames.extend(self._cards_expected(cards))
+            case QuestionsJudged(fit=fit, alone=alone):
+                self._conversation.keep_title_questions(fit, alone=alone)
+            case SessionTitled(title=title):
+                # The segment's closing write stores both.
+                self._conversation.title_turn = self._conversation.turn_index
+                if title is not None:
+                    self._conversation.title = title
+                    frames.append(
+                        SessionTitle(
+                            event="session.title", seq=self._conversation.next_seq(), title=title
+                        )
+                    )
             case TextDelta(text=text):
                 frames.extend(self._agent_text(text))
             case ModelResponded(parts=parts):
@@ -740,6 +770,16 @@ class Translator:
         self._status.note = None
         return [self._status_frame(self._status.detail or "")]
 
+    def _cards_expected(self, cards: Sequence[ExpectedCard]) -> list[ActivityStep]:
+        """A `running` frame on the open status line carrying the cards to
+        expect, with the note or detail the line shows, since Studio
+        blanks a line's summary when a frame has none. No frame when no status
+        line is open."""
+        if self._status is None:
+            return []
+        shown = self._status.detail if self._status.note is None else self._status.note
+        return [self._status_frame(shown, expected_cards=list(cards))]
+
     def _model_switched(self) -> list[ActivityStep]:
         """Say on the running status line that the request switched to a faster
         model (`MODEL_SWITCH_NOTE`), or open a line saying so
@@ -762,7 +802,9 @@ class Translator:
             return []
         return self._end_note()
 
-    def _status_frame(self, detail: str) -> ActivityStep:
+    def _status_frame(
+        self, detail: str | None, *, expected_cards: list[ExpectedCard] | None = None
+    ) -> ActivityStep:
         assert self._status is not None
         return ActivityStep(
             event="activity.step",
@@ -771,6 +813,7 @@ class Translator:
             label=self._status.label,
             status=StepStatus.RUNNING,
             detail=detail,
+            expected_cards=expected_cards,
         )
 
     def _wire_step_id(self, step: str | None, *, seq: int) -> str:
@@ -1100,6 +1143,7 @@ class Translator:
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
+        card = replace(card, left_out=self._left_out.get(str(component.get("component_id"))))
         block = blocks.get(card.spec_id)
         card = encoded(
             card,
@@ -1195,6 +1239,7 @@ class Translator:
                 unit_card=unit_card.as_json() if unit_card is not None else None,
                 lineage=card_lineage,
                 plan=plan,
+                record=self._card_records.get(str(component["component_id"])),
             )
 
         return await self._recorder.store.change_canvas(

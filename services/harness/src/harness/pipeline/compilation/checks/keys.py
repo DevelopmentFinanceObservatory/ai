@@ -9,10 +9,11 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
+    AggregateOperation,
     FilterOperation,
     JoinOperation,
     QuotientOfOperation,
@@ -20,7 +21,7 @@ from harness.plan.terms.operations import (
     ShareOfOperation,
     Side,
 )
-from harness.plan.terms.records import EntityIn
+from harness.plan.terms.records import EntityIn, LeftOut, MemberIn
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 
 if TYPE_CHECKING:
@@ -131,9 +132,12 @@ class KeyChecks(BuildBase):
         Empty when the column is open or its source is missing. The members
         are those the column's source resolves, narrowed by any upstream
         filter (`_retained_labels`) and by the entity `side`, when given,
-        names.
+        names. Of an open column they are those a filter keeps (`_kept_members`).
         """
         source = self._role_source(role)
+        if source is not None and (kept := self._kept_members(op_id, role)) is not None:
+            nodes = [node for one in kept if (node := left_out_node(one, source)) is not None]
+            return {node.ref: node.name for node in nodes if node.ref is not None}
         if role.open or source is None:
             return {}
         retained = self._retained_labels(op_id, role)
@@ -267,8 +271,8 @@ class KeyChecks(BuildBase):
         column, then walks the chain back to its retrieval, through each
         single-input operation and from a `share_of` or `quotient_of` to its
         numerator, whose key column the result carries. It narrows
-        that set by the entity a dividing verb's numerator names and by the
-        tightest `EntityIn` predicate any
+        that set by who a sum on the way leaves out, by the entity a dividing
+        verb's numerator names and by the tightest `EntityIn` predicate any
         `FilterOperation` along the way names for it -- by the predicate's
         own `role` phrase, or, unqualified, by resolving each of its names
         against `role`'s source the way
@@ -278,10 +282,11 @@ class KeyChecks(BuildBase):
         mere presence.
 
         An open entity axis counts the members its source states, which
-        `harness.pipeline.evidence.entities.open_axes_for` admits only when counted. No
-        filter narrows one: an `EntityIn` may only name the requirement's
-        own entities, and none sits on an open axis.
+        `harness.pipeline.evidence.entities.open_axes_for` admits only when counted, or
+        those a filter keeps of it (`_kept_members`).
         """
+        if (kept := self._kept_members(op_id, role)) is not None:
+            return len(kept)
         open_axis = self._open_axis_of(role)
         if open_axis is not None:
             return open_axis.member_count or 0
@@ -301,6 +306,10 @@ class KeyChecks(BuildBase):
                 break
             if isinstance(operation, FilterOperation):
                 retained = _narrowed_by_filter(operation, role, source, retained)
+            if isinstance(operation, AggregateOperation) and operation.without:
+                nodes = (self._left_out_nodes(operation) or {}).get(role.column, ())
+                gone = {ref for node in nodes for ref in node.parties}
+                retained -= {e.label.casefold() for e in source.entities if e.ref in gone}
             if isinstance(operation, ShareOfOperation | QuotientOfOperation):
                 # A dividing verb's result carries its numerator's key column.
                 retained = _narrowed_by_side(operation.numerator, role, source, retained)
@@ -310,6 +319,26 @@ class KeyChecks(BuildBase):
                 break
             op_id = operation.input
         return retained
+
+    def _kept_members(self, op_id: str, role: ResolvedRole) -> tuple[LeftOut, ...] | None:
+        """The members the filters on the way to `op_id` keep of `role`, a side its source
+        leaves open (`harness.plan.terms.records.MemberIn`); `None` where none narrows it."""
+        kept: tuple[LeftOut, ...] | None = None
+        seen: set[str] = set()
+        while (operation := self.operations.get(op_id)) is not None and op_id not in seen:
+            seen.add(op_id)
+            if isinstance(operation, FilterOperation):
+                for one in operation.predicates:
+                    if isinstance(one, MemberIn) and roles_named((role,), one.role):
+                        held = one.members if kept is None else kept
+                        kept = tuple(each for each in held if each in one.members)
+            if isinstance(operation, ShareOfOperation | QuotientOfOperation):
+                op_id = operation.numerator.input
+            elif isinstance(operation, SINGLE_INPUT):
+                op_id = operation.input
+            else:
+                break
+        return kept
 
     def _role_source(self, role: ResolvedRole) -> SelectedSource | None:
         """The source the retrieval of `role`'s own requirement selected."""

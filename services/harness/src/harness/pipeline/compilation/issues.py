@@ -44,6 +44,9 @@ class CompileIssueCode(StrEnum):
     # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
     # which the planner repairs by naming the members or stating `across`.
     MEMBERS_NOT_READ = "members_not_read"
+    # An ask breaks down by `country` and its answer lists only the parties giving
+    # the flow (`Build._check_country_breakdowns`).
+    COUNTRY_NOT_LISTED = "country_not_listed"
     SOURCE_WIDER_THAN_REQUIREMENT = "source_wider_than_requirement"
     WINDOW_OUTSIDE_PERIOD = "window_outside_period"
     ROLLING_NEEDS_OPEN_PERIOD = "rolling_needs_open_period"

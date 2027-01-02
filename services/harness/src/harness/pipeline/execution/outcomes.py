@@ -15,6 +15,8 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, overload
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.warning_audience import warning_key
+from common.reading.one_year import OneYearChange
 from pydantic import Field, JsonValue, TypeAdapter
 
 from harness.pipeline.evidence.check import errors
@@ -117,19 +119,28 @@ class AnalysisWarning(StrictModel):
     its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
-    organisations whose accounts may overlap."""
+    organisations whose accounts may overlap. `leave_out_notes` says what the reader of a
+    sum that leaves members out must know, one for each sum. `one_year_members` says a change rests on
+    members with a figure in one of its two years alone, and `changes` are the facts of each
+    (`common.reading.one_year`), which the answer's notes word again under the plan's names."""
 
     code: str
     severity: str
     message: str
+    changes: tuple[OneYearChange, ...] = Field(default=(), exclude_if=lambda held: not held)
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
-    """`warnings` with each code kept once, at its first place."""
-    kept: dict[str, AnalysisWarning] = {}
+    """`warnings` with each kept once (`warning_key`), at its first place."""
+    kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
-        kept.setdefault(warning.code, warning)
+        kept.setdefault(warning_key(warning.code, warning.message), warning)
     return tuple(kept.values())
+
+
+# A run of list lines in a step's digest, `[start, end)` indexes into its
+# `splitlines()` (`harness.pipeline.execution.artifacts.declared_list_lines`).
+type ListLines = tuple[int, int]
 
 
 class StepRecord(StrictModel):
@@ -162,6 +173,14 @@ class StepRecord(StrictModel):
     (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
     outcome leaves out for the same reason and the ledger keeps beside it
     (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
+    `list_lines` are the runs of list lines a `get_data` digest declares, one per series
+    line with its estimates sentence
+    (`harness.pipeline.execution.artifacts.declared_list_lines`); no other tool declares
+    them. A hand-back drops them before any other line
+    (`harness.graph.nodes.plan_done._hand_back_text`), and they are `None` when the
+    result declared none.
+    A stored outcome leaves them out for the same reason, and the ledger keeps them
+    beside it (`step_list_lines`, `harness.pipeline.execution.ledger.RunRecord.list_lines`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
     the manifest's own pair for a `get_data` step whose `frame_ref` differs
@@ -175,6 +194,7 @@ class StepRecord(StrictModel):
     frame_ref: FrameRef
     manifest_ref: FrameRef | None = None
     digest: str
+    list_lines: tuple[ListLines, ...] | None = Field(default=None, exclude=True)
     row_count: int | None = None
     role_keys: tuple[str, ...] | None = None
     stat_var_count: int | None = None
@@ -231,14 +251,15 @@ class MethodChoiceNeeded(StrictModel):
     """A tool refused with a choice only the planner can make with the user.
 
     `candidates` is whatever the refusal offered to choose from, verbatim.
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
     """
 
     kind: Literal["method_choice_needed"] = "method_choice_needed"
@@ -259,14 +280,15 @@ class MethodChoiceNeeded(StrictModel):
 class Refused(StrictModel):
     """The run stopped: what stopped it, where, and what was said.
 
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
 
     `spec_id` names the source a `REQUIREMENT_UNMET` stop read, when the
     requirement has a binding, as a `RediscoveryNeeded` does. Other stops leave
@@ -309,14 +331,15 @@ class RediscoveryNeeded(StrictModel):
     nothing to rediscover, so its refusal comes back as `Refused` instead,
     after one more call when that call can get past it
     (`harness.pipeline.execution.classify.repost_recovers`).
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
     """
 
     kind: Literal["rediscovery_needed"] = "rediscovery_needed"
@@ -406,6 +429,36 @@ def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisc
         update={
             name: tuple(
                 step.model_copy(update={"warnings": warnings.get(step.step_id, ())})
+                for step in steps
+            )
+        }
+    )
+
+
+def step_list_lines(
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+) -> dict[str, tuple[ListLines, ...]]:
+    """The runs of list lines each finished step of `outcome`'s run declared
+    (`StepRecord.list_lines`), by step id, for every step that declared them, an
+    empty declaration included. A stored outcome leaves them out, so the ledger keeps
+    them beside it (`harness.pipeline.execution.ledger.RunRecord.list_lines`)."""
+    steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
+    return {step.step_id: step.list_lines for step in steps if step.list_lines is not None}
+
+
+def with_step_list_lines[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
+    outcome: Outcome, list_lines: Mapping[str, tuple[ListLines, ...]]
+) -> Outcome:
+    """`outcome` with each finished step's list lines put back from `list_lines`
+    (`step_list_lines`)."""
+    if not list_lines:
+        return outcome
+    name = "steps" if isinstance(outcome, Accepted) else "completed"
+    steps: tuple[StepRecord, ...] = getattr(outcome, name)
+    return outcome.model_copy(
+        update={
+            name: tuple(
+                step.model_copy(update={"list_lines": list_lines.get(step.step_id)})
                 for step in steps
             )
         }
@@ -541,8 +594,8 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     `cause` (`stop_cause`).
 
     `wave_remedy` is the most severe remedy (`stop_remedy`) of the stop and
-    of each stop in `outcome.also_stopped`, so a new plan gets past the wave
-    only when it gets past every stop in it, and `remedy` reads it. The step
+    of each stop in `outcome.also_stopped`, so it is a new plan only when a new
+    plan gets past every stop, and `remedy` reads it. The step
     named is the stop that decides it, the first of the most severe, so the
     step, the code, the user's words and the remedy all name one stop, the
     stop itself whenever it is among them.
@@ -555,13 +608,13 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
 
 
 def stop_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """The step `outcome` itself stopped at, without its wave's siblings or remedy.
-    It is the record each stopped step keeps (`harness.graph.nodes.execute`)."""
+    """The step `outcome` itself stopped at, without the run's other stops or
+    remedy."""
     return {**_stopped_at(outcome), "cause": stop_cause(outcome).value}
 
 
 def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """`failed_step` without its `cause` and its wave's remedy."""
+    """`failed_step` without its `cause` and its `wave_remedy`."""
     if isinstance(outcome, MethodChoiceNeeded):
         return {
             "step_id": outcome.step_id,
@@ -587,7 +640,7 @@ def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     # other reason (`EMPTY_ANSWER`, `SHAPE_MISMATCH`, ...) has no tool call
     # to report and is told by its kind (`STOP_MESSAGES`), unless it carries
     # `issues` (the `REQUIREMENT_UNMET` stops of `harness.pipeline.execution.run.Run`'s
-    # `_check_evidence` and `_check_left_out_narrowings` are their only
+    # `_check_evidence` and `_left_out_narrowing_stop` are their only
     # source). `outcome.detail` there is generic, naming no sub-check of
     # `check_evidence` and no expected or actual value, so the specific
     # `EvidenceIssueCode` and its own expected/actual detail lead instead.
@@ -810,7 +863,7 @@ def stop_terms(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[s
 
 class Remedy(StrEnum):
     """What gets past a stopped run's failure (`remedy`). The members run from
-    least to most severe, and a wave's remedy is its most severe stop's
+    least to most severe, and a run's remedy is its most severe stop's
     (`failed_step`)."""
 
     # A plan drafted afresh, from another brief or approved again.
@@ -888,6 +941,10 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "derived_input_ordinal": Remedy.REPLAN,
     "rolling_reanchor_unavailable": Remedy.REPLAN,
     "quotient_of_side_unit_unsupported": Remedy.REPLAN,
+    # What to leave out is the user's to change: the data holds it in no row of its own.
+    "left_out_member_absent": Remedy.USER,
+    "left_out_group_without_members": Remedy.USER,
+    "left_out_member_held": Remedy.USER,
     "rendering_not_recorded": Remedy.REPLAN,
     "rolling_grain_unsupported": Remedy.REPLAN,
     # No year half of the series hold, or a pairing whose sides share no key.

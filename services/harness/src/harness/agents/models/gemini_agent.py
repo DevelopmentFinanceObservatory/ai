@@ -269,6 +269,11 @@ class RecordingState:
         self._state[key] = value
         self._written[key] = None
 
+    def copy(self) -> dict[str, Any]:
+        """The state as it stands, in a dict of its own: a key written to either
+        later does not change the other."""
+        return dict(self._state)
+
     def __contains__(self, key: str) -> bool:
         return key in self._state
 

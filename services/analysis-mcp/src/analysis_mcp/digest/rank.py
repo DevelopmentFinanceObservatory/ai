@@ -14,8 +14,8 @@ from common.reading.figures import (
     unit_reading,
 )
 from common.reading.role_nouns import role_nouns
-from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.run.artifact import Exclusion, Time
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 from dfo_client_contract.analysis_summary import LIST_CAP
 
 from analysis_mcp.digest.shared import (

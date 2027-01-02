@@ -108,6 +108,7 @@ from common.mcp.refusal import (
     log_unexpected_error,
     refusal_meta,
 )
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.lists import joined
 from common.reading.waits import wait_words
 from common.service.call_limit import (
@@ -520,7 +521,8 @@ def render_plan(
     """The answer to a plan that ran. Each step in `answers` that ran prints as a block,
     `[id]`, its digest, its frame line and its `Next:` line in `next_of`, by step id;
     `answers` defaults to the plan's returned steps. Any other step that ran prints one
-    line, its digest's lead, frame and caveats (`_ok_line`). A plan with a step that did not end `ok` is an error: it opens
+    line, its digest's lead, frame and caveats (`_ok_line`), the statement of a change's
+    one-year members only where no step that reads it states it. A plan with a step that did not end `ok` is an error: it opens
     with the count of each state, prints one line per step that did not end `ok` with
     its entry's message (`_failed_line`), and closes with the line saying which steps
     to resend (`_resend_guidance`). Its envelope, with a top level derived from the
@@ -534,8 +536,18 @@ def render_plan(
     next_of = next_of or {}
     answers = plan.returns if answers is None else answers
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
+    stating = [_one_year_messages(result.result) for result in results]
     ok_lines = [
-        _ok_line(result) for result in results if result.state == "ok" and result.id not in answers
+        _ok_line(
+            result,
+            one_year=[]
+            if any(
+                said and result.id in deps for said, deps in zip(stating, plan.deps, strict=True)
+            )
+            else own,
+        )
+        for result, own in zip(results, stating, strict=True)
+        if result.state == "ok" and result.id not in answers
     ]
     blocks = [
         _block(step, outcome, next_of.get(step)) for step, outcome in _returned(answers, results)
@@ -818,19 +830,31 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
     return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
-def _ok_line(result: StepResult) -> str:
+def _one_year_messages(outcome: OpResult | None) -> list[str]:
+    """What an op's result says of the members behind its change with a figure in one of
+    the two years alone (`ONE_YEAR_MEMBERS`); empty for a result that says nothing."""
+    warnings = (outcome.structured_content or {}).get("warnings") if outcome is not None else None
+    return [
+        str(warning["message"])
+        for warning in warnings or ()
+        if isinstance(warning, Mapping) and warning.get("code") == ONE_YEAR_MEMBERS
+    ]
+
+
+def _ok_line(result: StepResult, *, one_year: Sequence[str]) -> str:
     """A step that ran and is not returned: `- {id} ({op}): {lead}. Frame: ...`, with
-    every caveat its digest lists and its warnings state in words before the frame, so
-    the frame pair ends the line."""
+    `one_year`, every caveat its digest lists and its warnings state in words before the
+    frame, so the frame pair ends the line."""
     outcome = result.result
     assert outcome is not None
     line = f"- {result.id} ({result.op}): {_lead(outcome)}"
     caveats = [
+        *one_year,
         *map(str, (outcome.meta or {}).get(RESULT_CAVEATS_META_KEY) or ()),
         *(w.detail for w in outcome.warnings if w.detail),
     ]
     if caveats:
-        line += f" Caveats: {' | '.join(caveats)}."
+        line += f" Caveats: {' | '.join(caveats).removesuffix('.')}."
     if outcome.frame_ref is not None:
         line += f" {_frame_text(outcome.frame_ref)}"
     return line

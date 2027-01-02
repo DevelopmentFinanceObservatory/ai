@@ -32,6 +32,7 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
+    Without,
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
@@ -229,6 +230,11 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         if "entities" in requirement:
             requirement["entities"] = sorted(
                 requirement["entities"], key=lambda e: (str(e.get("role")), str(e.get("name")))
+            )
+        if "without" in requirement:
+            requirement["without"] = sorted(
+                requirement["without"],
+                key=lambda one: (one["role"], one["name"], one.get("dcid") or ""),
             )
         for name in ("across", "group_by"):
             if name in requirement:
@@ -634,8 +640,10 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             by = None
             if "breakdown" in group_by:
                 by = SECTOR
+            elif requirement.get("by") is not None:
+                by = requirement["by"]
             elif "entity" in group_by:
-                by = _role_word(by_id, ref(requirement["input_id"]))
+                by = _group_side(by_id, step_id) or _role_word(by_id, ref(requirement["input_id"]))
             return Step(
                 id=step_id,
                 op=Op.AGGREGATE,
@@ -643,6 +651,13 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
+                # A name the user picked several nodes for is stated once in a draft.
+                without=tuple(
+                    Without(name=name, role=role)
+                    for name, role in dict.fromkeys(
+                        (one["name"], one["role"]) for one in requirement.get("without") or ()
+                    )
+                ),
             )
         case "rank":
             if requirement.get("among") not in (None, "population"):
@@ -777,6 +792,9 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
             case "entity_in":
                 keep += list(predicate["names"])
                 role = predicate.get("role")
+            case "member_in":
+                keep += dict.fromkeys(one["name"] for one in predicate["members"])
+                role = predicate["members"][0]["role"]
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")
     return Step(
@@ -821,6 +839,30 @@ def _step_over(requirement: Mapping[str, Any]) -> str | None:
     if len(over) > 1:
         raise InexpressibleError(f"{requirement['id']}: totals across {len(over)} parties")
     return over[0] if over else NO_PARTY
+
+
+def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None:
+    """The side whose group read by member the total `step_id` splits: the `axis` of a share
+    that reads it, itself or through filters and totals, where a read under it names such a
+    group there. Lowering splits a group only by a total stated by its side."""
+
+    def under(ref: str) -> list[str]:
+        requirement = by_id.get(ref, {})
+        if requirement.get("kind") in ("filter", "aggregate"):
+            return [ref, *under(requirement["input_id"])]
+        return [ref]
+
+    for share in by_id.values():
+        if share["kind"] != "share_of" or share.get("axis") is None:
+            continue
+        for side in ("numerator", "denominator"):
+            path = under(str(share[side].get("input_id")))
+            if step_id in path and any(
+                entity.get("members") and (entity.get("role") or "country") == share["axis"]
+                for entity in by_id.get(path[-1], {}).get("entities") or ()
+            ):
+                return str(share["axis"])
+    return None
 
 
 def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:

@@ -1,0 +1,1310 @@
+{
+  "comment": "A real `/api/search/resolve` response from dev (engine build 84de55bb4): a teacher count in Nauru; one series flagged, with other series on the topic held. Unchanged apart from this comment and the dropped `diagnostics`.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "teacher count",
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "severity": "warn",
+          "message": "No years were given, so the answer covers every year with data."
+        },
+        {
+          "code": "skills_not_matchable",
+          "severity": "warn",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+      ],
+      "timing_ms": {
+        "total": 4976,
+        "by_step": {
+          "recall": 219,
+          "phase_resolve_places": 0,
+          "phase_check_entities": 0,
+          "shape_arcs": 3,
+          "shape_probe_coverage": 6,
+          "shape_probe": 120,
+          "shape_groups": 10,
+          "shape_labels": 14,
+          "shape_admission": 3,
+          "phase_derive_shapes": 0,
+          "shape_denominators": 0,
+          "shape_quantity": 1,
+          "shape_rank": 113,
+          "shape": 451,
+          "phase_prune_and_rank": 0,
+          "jev_bind": 251,
+          "bind": 10,
+          "phase_bind": 2263,
+          "phase_settle": 4,
+          "phase_place_bindings": 1606,
+          "phase_facet_requests": 0,
+          "phase_unit_hold_shape": 0,
+          "materialise": 9,
+          "phase_materialise": 92,
+          "answer": 3,
+          "options": 1,
+          "phase_outcome": 67
+        }
+      },
+      "rendered_sentence": "No data for Nauru's teachers.",
+      "sentence_plan": [
+        {
+          "kind": "text",
+          "text": "No data for ",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "Nauru",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "'s",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": " ",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "teachers",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": ".",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        }
+      ],
+      "restatement": {
+        "variable_text": "teacher count",
+        "entities": [
+          {
+            "text": "Nauru"
+          }
+        ],
+        "sources": [],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "Nauru",
+          "refs": [
+            "country/NRU"
+          ]
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "placeholder",
+        "variable_text": "teacher count",
+        "status": "no_data",
+        "reason": "no_observations",
+        "operations": [],
+        "origin": {
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "Teacher",
+              "measured_property": "count",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "property": "collegeOrUniversityLevel",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "educationalAttainment",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "employmentStatus",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "enrollmentLevel",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "facultyType",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "gender",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "schoolGradeLevel",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "typeOfSchool",
+                "binding": {
+                  "state": "unbound"
+                }
+              }
+            ],
+            "entities": {
+              "observationAbout": [
+                "country/NRU"
+              ]
+            },
+            "requested_window": {
+              "kind": "all"
+            }
+          },
+          "assumptions": [],
+          "asked": {
+            "measure": [
+              {
+                "axis": "populationType",
+                "value": "Teacher",
+                "kind": "elected"
+              },
+              {
+                "axis": "measuredProperty",
+                "value": "count",
+                "kind": "elected"
+              }
+            ],
+            "window": "all",
+            "excluded_datasets": [],
+            "exclusions": [],
+            "warnings": []
+          },
+          "publishers": [],
+          "offers": []
+        },
+        "warnings": [
+          {
+            "code": "time_window_defaulted",
+            "severity": "warn",
+            "message": "No years were given, so the answer covers every year with data."
+          },
+          {
+            "code": "skills_not_matchable",
+            "severity": "warn",
+            "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+          }
+        ],
+        "restatement": {
+          "variable_text": "teacher count",
+          "entities": [
+            {
+              "text": "Nauru"
+            }
+          ],
+          "sources": [],
+          "operations": []
+        }
+      },
+      "status": "no_data",
+      "no_data": {
+        "reason": "no_observations",
+        "category": "absent",
+        "message": "No data for teachers. Try a different place, time period, or indicator.",
+        "gate": "no_member_has_data_at_place",
+        "flagged_match": {
+          "spec_id": "spec_1f6bfbe8edcb52e8c0c3529c5ba9dd2a",
+          "definition": {
+            "schema_version": 1,
+            "spec_id": "spec_1f6bfbe8edcb52e8c0c3529c5ba9dd2a",
+            "identity": {
+              "identity_version": "spec1",
+              "shape": {
+                "kind": "statvar_schema",
+                "population_type": "Teacher",
+                "measured_property": "count",
+                "stat_type": "measuredValue"
+              },
+              "slots": [
+                {
+                  "property": "collegeOrUniversityLevel",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "educationalAttainment",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "employmentStatus",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "enrollmentLevel",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "facultyType",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "gender",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "schoolGradeLevel",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                },
+                {
+                  "property": "typeOfSchool",
+                  "binding": {
+                    "state": "unbound"
+                  }
+                }
+              ],
+              "entities": {
+                "observationAbout": [
+                  "country/NRU"
+                ]
+              },
+              "requested_window": {
+                "kind": "all"
+              }
+            }
+          },
+          "resolved": {
+            "shape": {
+              "shape_id": "teacher_count_measuredvalue",
+              "label": "Teachers",
+              "population_type": {
+                "ref": "Teacher",
+                "label": "Teacher"
+              },
+              "measured_property": {
+                "ref": "count",
+                "label": "count"
+              },
+              "stat_type": {
+                "ref": "measuredValue",
+                "label": "measuredValue"
+              },
+              "measurement_denominator_unresolved": false,
+              "slot_keys": [
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "schoolGradeLevel",
+                    "label": "schoolGradeLevel"
+                  },
+                  "label": "school grade level"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "facultyType",
+                    "label": "facultyType"
+                  },
+                  "label": "faculty type"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "collegeOrUniversityLevel",
+                    "label": "collegeOrUniversityLevel"
+                  },
+                  "label": "college or university level"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "educationalAttainment",
+                    "label": "educationalAttainment"
+                  },
+                  "label": "educational attainment"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "gender",
+                    "label": "gender"
+                  },
+                  "label": "gender"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "typeOfSchool",
+                    "label": "typeOfSchool"
+                  },
+                  "label": "type of school"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "employmentStatus",
+                    "label": "employmentStatus"
+                  },
+                  "label": "employment status"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "enrollmentLevel",
+                    "label": "enrollmentLevel"
+                  },
+                  "label": "enrollment level"
+                },
+                {
+                  "axis": "where",
+                  "label": "place"
+                },
+                {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                {
+                  "axis": "source",
+                  "label": "data source"
+                }
+              ],
+              "member_count": 130,
+              "member_digest": "a86ed726fd5a8fa1d22ac8757637b7a7d7ab1e2142849e3b93f1870ceb49e9cc",
+              "refine_supported": true,
+              "data_commons": [
+                {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                }
+              ]
+            },
+            "slots": [
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "schoolGradeLevel",
+                    "label": "schoolGradeLevel"
+                  },
+                  "label": "school grade level"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "facultyType",
+                    "label": "facultyType"
+                  },
+                  "label": "faculty type"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "collegeOrUniversityLevel",
+                    "label": "collegeOrUniversityLevel"
+                  },
+                  "label": "college or university level"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "educationalAttainment",
+                    "label": "educationalAttainment"
+                  },
+                  "label": "educational attainment"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "gender",
+                    "label": "gender"
+                  },
+                  "label": "gender"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "typeOfSchool",
+                    "label": "typeOfSchool"
+                  },
+                  "label": "type of school"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "employmentStatus",
+                    "label": "employmentStatus"
+                  },
+                  "label": "employment status"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "enrollmentLevel",
+                    "label": "enrollmentLevel"
+                  },
+                  "label": "enrollment level"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "where",
+                  "label": "place"
+                },
+                "binding": {
+                  "kind": "value",
+                  "value": {
+                    "ref": {
+                      "ref": "country/NRU",
+                      "label": "Nauru"
+                    },
+                    "value_kind": "entity"
+                  }
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "source",
+                  "label": "data source"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              }
+            ],
+            "inapplicable_slots": [
+              "schoolGradeLevel",
+              "facultyType",
+              "collegeOrUniversityLevel",
+              "educationalAttainment",
+              "gender",
+              "typeOfSchool",
+              "employmentStatus",
+              "enrollmentLevel"
+            ],
+            "unresolved_slots": [],
+            "stat_vars": {
+              "member_count": 0,
+              "member_count_exact": false,
+              "served_count": 1
+            },
+            "entities": [
+              {
+                "ref": "country/NRU",
+                "label": "Nauru",
+                "entity_type": "Country",
+                "role": "observationAbout"
+              }
+            ],
+            "coverage": {
+              "kind": "bare",
+              "has_data": false
+            },
+            "facets": {},
+            "slot_options": [
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "schoolGradeLevel",
+                    "label": "schoolGradeLevel"
+                  },
+                  "label": "school grade level"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "ElementarySchool",
+                        "label": "Elementary School"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "HighSchool",
+                        "label": "HighSchool"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "MiddleSchool",
+                        "label": "MiddleSchool"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "Kindergarten",
+                        "label": "Kindergarten"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PrimaryEducation",
+                        "label": "PrimaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "SecondaryEducation",
+                        "label": "SecondaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "LowerSecondaryEducation",
+                        "label": "Lower Secondary Education"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PostSecondaryNonTertiaryEducation",
+                        "label": "PostSecondaryNonTertiaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PrePrimaryEducation",
+                        "label": "PrePrimaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "TertiaryEducation",
+                        "label": "TertiaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "UpperSecondaryEducation",
+                        "label": "Upper Secondary Education"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "facultyType",
+                    "label": "facultyType"
+                  },
+                  "label": "faculty type"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "SecondaryTeacher",
+                        "label": "Secondary Teacher"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "UniversityAndCollegeTeacher",
+                        "label": "University And College Teacher"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "UngradedTeacher",
+                        "label": "Ungraded Teacher"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "collegeOrUniversityLevel",
+                    "label": "collegeOrUniversityLevel"
+                  },
+                  "label": "college or university level"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "JuniorCollege",
+                        "label": "Junior college"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "educationalAttainment",
+                    "label": "educationalAttainment"
+                  },
+                  "label": "educational attainment"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "GraduateOrProfessionalDegree",
+                        "label": "GraduateOrProfessionalDegree"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "gender",
+                    "label": "gender"
+                  },
+                  "label": "gender"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "Female",
+                        "label": "Female"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "Male",
+                        "label": "Male"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "typeOfSchool",
+                    "label": "typeOfSchool"
+                  },
+                  "label": "type of school"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "NationalSchool",
+                        "label": "National school"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PrivateSchool",
+                        "label": "PrivateSchool"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PublicSchool",
+                        "label": "PublicSchool"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "employmentStatus",
+                    "label": "employmentStatus"
+                  },
+                  "label": "employment status"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "FullTimeEmployee",
+                        "label": "Full Time Employee"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "enrollmentLevel",
+                    "label": "enrollmentLevel"
+                  },
+                  "label": "enrollment level"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "LowerSecondaryEducation",
+                        "label": "Lower Secondary Education"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "PrimaryEducation",
+                        "label": "PrimaryEducation"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  },
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "UpperSecondaryEducation",
+                        "label": "Upper Secondary Education"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              }
+            ],
+            "entity_options": [],
+            "facet_options": [],
+            "rendered_sentence": "Nauru's teachers.",
+            "sentence_plan": [
+              {
+                "kind": "slot",
+                "text": "Nauru",
+                "axis": "where",
+                "segment": "heading",
+                "binding_ref": "where:",
+                "entity_refs": [],
+                "states": [
+                  "where:"
+                ]
+              },
+              {
+                "kind": "text",
+                "text": "'s",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "text",
+                "text": " ",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "teachers",
+                "axis": "what",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "collegeOrUniversityLevel",
+                "binding_ref": "how:collegeOrUniversityLevel",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "educationalAttainment",
+                "binding_ref": "how:educationalAttainment",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "employmentStatus",
+                "binding_ref": "how:employmentStatus",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "enrollmentLevel",
+                "binding_ref": "how:enrollmentLevel",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "facultyType",
+                "binding_ref": "how:facultyType",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "gender",
+                "binding_ref": "how:gender",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "schoolGradeLevel",
+                "binding_ref": "how:schoolGradeLevel",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "typeOfSchool",
+                "binding_ref": "how:typeOfSchool",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "when",
+                "segment": "heading",
+                "binding_ref": "when:",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "text",
+                "text": ".",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "source",
+                "segment": "byline",
+                "binding_ref": "source:",
+                "entity_refs": [],
+                "states": []
+              }
+            ],
+            "trace": {
+              "resolved_entities": [
+                {
+                  "ref": "country/NRU",
+                  "label": "Nauru"
+                }
+              ],
+              "resolved_sources": [],
+              "slot_filters": [
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "schoolGradeLevel",
+                      "label": "schoolGradeLevel"
+                    },
+                    "label": "school grade level"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "facultyType",
+                      "label": "facultyType"
+                    },
+                    "label": "faculty type"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "collegeOrUniversityLevel",
+                      "label": "collegeOrUniversityLevel"
+                    },
+                    "label": "college or university level"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "educationalAttainment",
+                      "label": "educationalAttainment"
+                    },
+                    "label": "educational attainment"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "gender",
+                      "label": "gender"
+                    },
+                    "label": "gender"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "typeOfSchool",
+                      "label": "typeOfSchool"
+                    },
+                    "label": "type of school"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "employmentStatus",
+                      "label": "employmentStatus"
+                    },
+                    "label": "employment status"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "enrollmentLevel",
+                      "label": "enrollmentLevel"
+                    },
+                    "label": "enrollment level"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "where",
+                    "label": "place"
+                  },
+                  "binding_kind": "value",
+                  "refs": [
+                    {
+                      "ref": "country/NRU",
+                      "label": "Nauru"
+                    }
+                  ],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "when",
+                    "label": "time window"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "source",
+                    "label": "data source"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                }
+              ],
+              "query_qualifiers": [],
+              "capability_version": "cap_a6ad8cf67663bd15",
+              "default_reading": {
+                "applied": true,
+                "removed_stat_vars": []
+              }
+            },
+            "confidence": "low",
+            "available_at_place": false,
+            "skills": [],
+            "measure_label_axes": [],
+            "measure_axis_values": []
+          }
+        },
+        "elected_count": 1,
+        "entity_terms": [],
+        "ambiguous_entities": [],
+        "source_terms": [],
+        "ambiguous_sources": [],
+        "unbound_qualifiers": [],
+        "options": []
+      }
+    }
+  ],
+  "rendered_sentence": "No data for Nauru's teachers.",
+  "sentence_plan": [
+    {
+      "kind": "text",
+      "text": "No data for ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "Nauru",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "'s",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "teachers",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

@@ -1,0 +1,842 @@
+{
+  "comment": "A real `/api/search/resolve` response from dev (engine build 84de55bb4): WHO asked for health spend per head in Kenya, Liberia and Niger; a flagged match the source has no data on. Unchanged apart from this comment and the dropped `diagnostics`.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "health expenditure per person",
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "severity": "warn",
+          "message": "No years were given, so the answer covers every year with data."
+        },
+        {
+          "code": "skills_not_matchable",
+          "severity": "warn",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+      ],
+      "timing_ms": {
+        "total": 1174,
+        "by_step": {
+          "recall": 814,
+          "phase_resolve_places": 0,
+          "phase_check_entities": 0,
+          "shape_arcs": 1,
+          "shape_probe_coverage": 5,
+          "shape_probe": 6,
+          "shape_groups": 8,
+          "shape_labels": 12,
+          "shape_admission": 4,
+          "phase_derive_shapes": 1,
+          "shape_denominators": 0,
+          "shape_quantity": 1,
+          "shape_rank": 0,
+          "shape": 40,
+          "phase_prune_and_rank": 0,
+          "jev_bind": 247,
+          "bind": 5,
+          "phase_bind": 29,
+          "phase_settle": 7,
+          "phase_place_bindings": 5,
+          "phase_facet_requests": 0,
+          "phase_unit_hold_shape": 0,
+          "materialise": 1,
+          "phase_materialise": 10,
+          "answer": 2,
+          "options": 2,
+          "phase_outcome": 11
+        }
+      },
+      "rendered_sentence": "No data for health expenditure per capita in Kenya, Liberia, and Niger. The search read only WHO.",
+      "sentence_plan": [
+        {
+          "kind": "text",
+          "text": "No data for ",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "health expenditure",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": " ",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "per capita",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": " in ",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": "Kenya, Liberia, and Niger",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": ".",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        },
+        {
+          "kind": "text",
+          "text": " The search read only WHO.",
+          "segment": "heading",
+          "entity_refs": [],
+          "states": []
+        }
+      ],
+      "restatement": {
+        "variable_text": "health expenditure per person",
+        "entities": [
+          {
+            "text": "Kenya"
+          },
+          {
+            "text": "Liberia"
+          },
+          {
+            "text": "Niger"
+          }
+        ],
+        "sources": [
+          {
+            "text": "WHO",
+            "polarity": "include"
+          }
+        ],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "Kenya",
+          "refs": [
+            "country/KEN"
+          ]
+        },
+        {
+          "text": "Liberia",
+          "refs": [
+            "country/LBR"
+          ]
+        },
+        {
+          "text": "Niger",
+          "refs": [
+            "country/NER"
+          ]
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "placeholder",
+        "variable_text": "health expenditure per person",
+        "status": "no_data",
+        "reason": "no_observations",
+        "operations": [],
+        "origin": {
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "EconomicActivity",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_denominator": {
+                "ref": "Count_Person"
+              }
+            },
+            "slots": [
+              {
+                "property": "activitySource",
+                "binding": {
+                  "state": "value",
+                  "ref": "ExpenditureActivity"
+                }
+              },
+              {
+                "property": "expenditureType",
+                "binding": {
+                  "state": "value",
+                  "ref": "HealthcareExpenditure"
+                }
+              }
+            ],
+            "entities": {
+              "observationAbout": [
+                "country/KEN",
+                "country/LBR",
+                "country/NER"
+              ]
+            },
+            "requested_window": {
+              "kind": "all"
+            }
+          },
+          "assumptions": [],
+          "asked": {
+            "measure": [
+              {
+                "axis": "populationType",
+                "value": "EconomicActivity",
+                "kind": "elected"
+              },
+              {
+                "axis": "measuredProperty",
+                "value": "amount",
+                "kind": "elected"
+              }
+            ],
+            "window": "all",
+            "excluded_datasets": [],
+            "exclusions": [],
+            "warnings": []
+          },
+          "publishers": [],
+          "offers": []
+        },
+        "warnings": [
+          {
+            "code": "time_window_defaulted",
+            "severity": "warn",
+            "message": "No years were given, so the answer covers every year with data."
+          },
+          {
+            "code": "skills_not_matchable",
+            "severity": "warn",
+            "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+          }
+        ],
+        "restatement": {
+          "variable_text": "health expenditure per person",
+          "entities": [
+            {
+              "text": "Kenya"
+            },
+            {
+              "text": "Liberia"
+            },
+            {
+              "text": "Niger"
+            }
+          ],
+          "sources": [
+            {
+              "text": "WHO",
+              "polarity": "include"
+            }
+          ],
+          "operations": []
+        }
+      },
+      "status": "no_data",
+      "no_data": {
+        "reason": "no_observations",
+        "category": "absent",
+        "message": "No data for healthcare expenditure per person. Try a different place, time period, or indicator. The search read only WHO.",
+        "gate": "no_member_has_data_at_place",
+        "flagged_match": {
+          "spec_id": "spec_b0a90d4638992405c23dfb6899613bd8",
+          "definition": {
+            "schema_version": 1,
+            "spec_id": "spec_b0a90d4638992405c23dfb6899613bd8",
+            "identity": {
+              "identity_version": "spec1",
+              "shape": {
+                "kind": "statvar_schema",
+                "population_type": "EconomicActivity",
+                "measured_property": "amount",
+                "stat_type": "measuredValue",
+                "measurement_denominator": {
+                  "ref": "Count_Person"
+                }
+              },
+              "slots": [
+                {
+                  "property": "activitySource",
+                  "binding": {
+                    "state": "value",
+                    "ref": "ExpenditureActivity"
+                  }
+                },
+                {
+                  "property": "expenditureType",
+                  "binding": {
+                    "state": "value",
+                    "ref": "HealthcareExpenditure"
+                  }
+                }
+              ],
+              "entities": {
+                "observationAbout": [
+                  "country/KEN",
+                  "country/LBR",
+                  "country/NER"
+                ]
+              },
+              "requested_window": {
+                "kind": "all"
+              }
+            }
+          },
+          "resolved": {
+            "shape": {
+              "shape_id": "economicactivity_amount_measuredvalue_per_count_person",
+              "label": "Healthcare expenditure per person",
+              "population_type": {
+                "ref": "EconomicActivity",
+                "label": "EconomicActivity"
+              },
+              "measured_property": {
+                "ref": "amount",
+                "label": "amount"
+              },
+              "stat_type": {
+                "ref": "measuredValue",
+                "label": "measuredValue"
+              },
+              "measurement_denominator": {
+                "ref": "Count_Person",
+                "label": "Total population"
+              },
+              "measurement_denominator_unresolved": false,
+              "slot_keys": [
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "activitySource",
+                    "label": "activitySource"
+                  },
+                  "label": "activity source"
+                },
+                {
+                  "axis": "how",
+                  "property": {
+                    "ref": "expenditureType",
+                    "label": "expenditureType"
+                  },
+                  "label": "expenditure type"
+                },
+                {
+                  "axis": "where",
+                  "label": "place"
+                },
+                {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                {
+                  "axis": "source",
+                  "label": "data source"
+                }
+              ],
+              "member_count": 1,
+              "member_digest": "81a72f68b71e73bfd3585c3aed2ebdc1080288837cbec2dd63e1044a2a0767c4",
+              "refine_supported": true,
+              "data_commons": [
+                {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                }
+              ],
+              "upstream": {
+                "source": {
+                  "ref": "dc/s/WorldBank",
+                  "label": "World Bank"
+                },
+                "data_commons": {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                }
+              }
+            },
+            "slots": [
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "activitySource",
+                    "label": "activitySource"
+                  },
+                  "label": "activity source"
+                },
+                "binding": {
+                  "kind": "value",
+                  "value": {
+                    "ref": {
+                      "ref": "ExpenditureActivity",
+                      "label": "ExpenditureActivity"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "expenditureType",
+                    "label": "expenditureType"
+                  },
+                  "label": "expenditure type"
+                },
+                "binding": {
+                  "kind": "value",
+                  "value": {
+                    "ref": {
+                      "ref": "HealthcareExpenditure",
+                      "label": "HealthcareExpenditure"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "where",
+                  "label": "place"
+                },
+                "binding": {
+                  "kind": "set",
+                  "values": [
+                    {
+                      "ref": {
+                        "ref": "country/KEN",
+                        "label": "Kenya"
+                      },
+                      "value_kind": "entity"
+                    },
+                    {
+                      "ref": {
+                        "ref": "country/LBR",
+                        "label": "Liberia"
+                      },
+                      "value_kind": "entity"
+                    },
+                    {
+                      "ref": {
+                        "ref": "country/NER",
+                        "label": "Niger"
+                      },
+                      "value_kind": "entity"
+                    }
+                  ]
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              },
+              {
+                "key": {
+                  "axis": "source",
+                  "label": "data source"
+                },
+                "binding": {
+                  "kind": "unbound"
+                },
+                "summable": false
+              }
+            ],
+            "inapplicable_slots": [],
+            "unresolved_slots": [],
+            "stat_vars": {
+              "member_count": 0,
+              "member_count_exact": false,
+              "served_count": 1
+            },
+            "entities": [
+              {
+                "ref": "country/KEN",
+                "label": "Kenya",
+                "entity_type": "Country",
+                "role": "observationAbout"
+              },
+              {
+                "ref": "country/LBR",
+                "label": "Liberia",
+                "entity_type": "Country",
+                "role": "observationAbout"
+              },
+              {
+                "ref": "country/NER",
+                "label": "Niger",
+                "entity_type": "Country",
+                "role": "observationAbout"
+              }
+            ],
+            "coverage": {
+              "kind": "bare",
+              "has_data": false
+            },
+            "facets": {},
+            "slot_options": [
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "activitySource",
+                    "label": "activitySource"
+                  },
+                  "label": "activity source"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "ExpenditureActivity",
+                        "label": "ExpenditureActivity"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              },
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "expenditureType",
+                    "label": "expenditureType"
+                  },
+                  "label": "expenditure type"
+                },
+                "options": [
+                  {
+                    "value": {
+                      "ref": {
+                        "ref": "HealthcareExpenditure",
+                        "label": "HealthcareExpenditure"
+                      },
+                      "value_kind": "enum_value"
+                    }
+                  }
+                ],
+                "truncated": true,
+                "source": "observed"
+              }
+            ],
+            "entity_options": [],
+            "facet_options": [],
+            "rendered_sentence": "Health expenditure per capita in Kenya, Liberia, and Niger.",
+            "sentence_plan": [
+              {
+                "kind": "slot",
+                "text": "Health expenditure",
+                "axis": "what",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": [
+                  "how:activitySource",
+                  "how:expenditureType",
+                  "axis:populationType",
+                  "axis:measuredProperty",
+                  "axis:statType"
+                ]
+              },
+              {
+                "kind": "text",
+                "text": " ",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "per capita",
+                "axis": "unit",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "activitySource",
+                "binding_ref": "how:activitySource",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "how",
+                "segment": "heading",
+                "property_dcid": "expenditureType",
+                "binding_ref": "how:expenditureType",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "text",
+                "text": " in ",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "Kenya, Liberia, and Niger",
+                "axis": "where",
+                "segment": "heading",
+                "binding_ref": "where:",
+                "entity_refs": [],
+                "states": [
+                  "where:"
+                ]
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "when",
+                "segment": "heading",
+                "binding_ref": "when:",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "text",
+                "text": ".",
+                "segment": "heading",
+                "entity_refs": [],
+                "states": []
+              },
+              {
+                "kind": "slot",
+                "text": "",
+                "axis": "source",
+                "segment": "byline",
+                "binding_ref": "source:",
+                "entity_refs": [],
+                "states": []
+              }
+            ],
+            "trace": {
+              "resolved_entities": [
+                {
+                  "ref": "country/KEN",
+                  "label": "Kenya"
+                },
+                {
+                  "ref": "country/LBR",
+                  "label": "Liberia"
+                },
+                {
+                  "ref": "country/NER",
+                  "label": "Niger"
+                }
+              ],
+              "resolved_sources": [],
+              "slot_filters": [
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "activitySource",
+                      "label": "activitySource"
+                    },
+                    "label": "activity source"
+                  },
+                  "binding_kind": "value",
+                  "refs": [
+                    {
+                      "ref": "ExpenditureActivity",
+                      "label": "ExpenditureActivity"
+                    }
+                  ],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "how",
+                    "property": {
+                      "ref": "expenditureType",
+                      "label": "expenditureType"
+                    },
+                    "label": "expenditure type"
+                  },
+                  "binding_kind": "value",
+                  "refs": [
+                    {
+                      "ref": "HealthcareExpenditure",
+                      "label": "HealthcareExpenditure"
+                    }
+                  ],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "where",
+                    "label": "place"
+                  },
+                  "binding_kind": "set",
+                  "refs": [
+                    {
+                      "ref": "country/KEN",
+                      "label": "Kenya"
+                    },
+                    {
+                      "ref": "country/LBR",
+                      "label": "Liberia"
+                    },
+                    {
+                      "ref": "country/NER",
+                      "label": "Niger"
+                    }
+                  ],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "when",
+                    "label": "time window"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                },
+                {
+                  "key": {
+                    "axis": "source",
+                    "label": "data source"
+                  },
+                  "binding_kind": "unbound",
+                  "refs": [],
+                  "provenance": "binder"
+                }
+              ],
+              "query_qualifiers": [],
+              "capability_version": "cap_a6ad8cf67663bd15",
+              "default_reading": {
+                "applied": true,
+                "removed_stat_vars": []
+              }
+            },
+            "confidence": "low",
+            "available_at_place": false,
+            "skills": [],
+            "measure_label_axes": [],
+            "measure_axis_values": []
+          }
+        },
+        "elected_count": 1,
+        "entity_terms": [],
+        "ambiguous_entities": [],
+        "source_terms": [],
+        "ambiguous_sources": [],
+        "unbound_qualifiers": [],
+        "options": []
+      }
+    }
+  ],
+  "rendered_sentence": "No data for health expenditure per capita in Kenya, Liberia, and Niger. The search read only WHO.",
+  "sentence_plan": [
+    {
+      "kind": "text",
+      "text": "No data for ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "health expenditure",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "per capita",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " in ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": "Kenya, Liberia, and Niger",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " The search read only WHO.",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

@@ -26,6 +26,7 @@ from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
 from opentelemetry import trace
 
+from data_mcp.get_data.admission import load_request_headers
 from data_mcp.settings import Settings
 from data_mcp.upstream.errors import (
     UpstreamAuthUnavailable,
@@ -323,9 +324,9 @@ class UpstreamClient:
         """GET `link`, a root-relative apis path, and yield the streamed response.
 
         The first hop goes to the apis origin this client calls, with
-        `caller_headers` and the auth provider's headers, which win over a header
-        of the same name in `headers`. A 302, 303 or 307 from it is followed once,
-        with `headers` alone. httpx keeps custom headers across a redirect it
+        `caller_headers`, `load_request_headers` and the auth provider's headers,
+        which win over a header of the same name in `headers`. A 302, 303 or 307
+        from it is followed once, with `headers` alone. httpx keeps custom headers across a redirect it
         follows itself, so automatic following would hand the ID token and the
         caller principal to the signed-URL host. Any other answer, a second
         redirect included, is yielded as it is.
@@ -359,7 +360,14 @@ class UpstreamClient:
         ) as client:
             response = await client.send(
                 client.build_request(
-                    "GET", url, headers={**hop_headers, **self.caller_headers(), **auth}
+                    "GET",
+                    url,
+                    headers={
+                        **hop_headers,
+                        **self.caller_headers(),
+                        **load_request_headers(),
+                        **auth,
+                    },
                 ),
                 stream=True,
             )
@@ -410,8 +418,9 @@ class UpstreamClient:
                 leaves, and the surface probe is clipped to it, or skipped
                 once it has passed. `None` bounds the call by the retry budget
                 alone.
-            headers: Headers sent on every attempt beside `caller_headers` and
-                the auth provider's, which win over a header of the same name.
+            headers: Headers sent on every attempt beside `caller_headers`,
+                `load_request_headers` and the auth provider's, which win over a
+                header of the same name.
             on_sent: Called once per attempt when the request body's write to
                 the connection begins (`httpcore`'s `send_request_body.started`
                 trace event), since apis may receive the whole body from then
@@ -442,6 +451,7 @@ class UpstreamClient:
         sent_headers = {
             **(headers or {}),
             **self.caller_headers(caller_required=caller_required),
+            **load_request_headers(),
             **auth,
         }
         # The budget bounds retrying, not one attempt a caller asked for.

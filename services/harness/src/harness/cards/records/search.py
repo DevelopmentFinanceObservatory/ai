@@ -29,6 +29,17 @@ def newest_per_spec_id(readings: Sequence[SearchReading]) -> list[SearchReading]
     ]
 
 
+def unmet(variable: str, *, status: str, reason: str | None, departures: Iterable[Any]) -> str:
+    """Why a search part for `variable` has no series. A part Search marks unsupported with the
+    reason `no_observations` has a dataset that holds no value for what was asked, and its
+    `year_unavailable` departure, one of the codes in `departures`, says the years asked are
+    what it lacks."""
+    if status == "unsupported" and reason != "no_observations":
+        return f"no supported dataset for {variable}"
+    years = " in the years asked" if "year_unavailable" in departures else ""
+    return f"no data for {variable}{years}"
+
+
 def refusals_in_force(
     refused: Iterable[RefusedSpec], settled: Iterable[tuple[str, datetime | None]]
 ) -> frozenset[str]:

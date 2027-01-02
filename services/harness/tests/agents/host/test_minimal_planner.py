@@ -60,7 +60,12 @@ from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.display import card_questions, decision_option_id, switchable_decision
-from harness.cards.plan_card.sentence_tables import StopCode, refusal_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import (
+    StopCode,
+    referral_reason,
+    refusal_reason,
+    refusal_sentence,
+)
 from harness.cards.records.text import SearchReading
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import ModelCall, current_model_usage
@@ -87,6 +92,7 @@ from harness.plan.state.plan_slots import (
     OPTIONAL_DECLINES_SLOT,
     PIN_SOURCES_STATE_KEY,
     PLAN_ROUNDS_SLOT,
+    PLANNED_SPECS_SLOT,
     UNSUPPORTED_SLOT,
     current_discovery_time_left,
     record_unsupported,
@@ -229,6 +235,43 @@ async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
     assert [e["spec_id"] in brief for e in earlier] == [n >= cut for n in range(len(earlier))]
     assert MALAWI_SPEC in turn.state[PIN_SOURCES_STATE_KEY]
     assert isinstance(done, Next) and done.label == "ok"
+
+
+_OTHER_SPEC, _NAMED_SPEC = "spec_" + "0" * 32, "spec_" + "1" * 32
+
+
+@pytest.mark.parametrize(
+    ("last", "label", "kept"),
+    [
+        ("unparsed", "refused", (_NAMED_SPEC,)),
+        ("refused", "refused", (_NAMED_SPEC, _OTHER_SPEC, MALAWI_SPEC)),
+        ("sound-part", "ok", (MALAWI_SPEC,)),
+        ("compiled", "ok", (MALAWI_SPEC,)),
+    ],
+)
+async def test_an_entry_keeps_the_series_it_plans_with(
+    last: str, label: str, kept: tuple[str, ...]
+) -> None:
+    """The turn's state names the series the orchestrator's brief names and every refused
+    program read, or, once a program or the sound part of one compiles, what that one read."""
+    turn = await _Turn.open(MALAWI)
+    turn.state[ORCHESTRATOR_BRIEF_KEY] += f" The user chose this source ({_NAMED_SPEC})."
+    unparsed: dict[str, Any] = {"steps": [{"id": "other", "op": "no_such_op"}]}
+    refused = {"steps": [{"id": "other", "op": "read", "spec": _OTHER_SPEC}]}
+    second = {"steps": [*refused["steps"], *MALAWI_PROGRAM["steps"]]}
+    unsound = {"steps": [*second["steps"][:-1], {**second["steps"][-1], "of": "no_such_step"}]}
+    programs = {
+        "unparsed": [unparsed] * 3,
+        "refused": [refused, unsound, refused],
+        "sound-part": [refused, second, refused],
+        "compiled": [refused, second, MALAWI_PROGRAM],
+    }
+    await turn.script([[("plan", program)] for program in programs[last]])
+
+    done = await turn.run()
+
+    assert isinstance(done, Next) and done.label == label
+    assert PLANNED_SPECS_SLOT.read(turn.state) == kept
 
 
 async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_cut() -> None:
@@ -484,13 +527,13 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     if pending:
         assert done.label == "pending_refusal"
         assert done.output["version"] == prior.version
-        assert "last_refusal" not in done.output
+        assert "asks_planned" not in done.output
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY
-        # The code the last of the three drafts was refused on, so the
-        # orchestrator can say why.
-        assert done.output["last_refusal"] == "unknown_spec"
+        # What the ask came to, so the orchestrator can say why.
+        [said] = done.output["asks_planned"]
+        assert (said["could_be_planned"], said["code"]) == (False, "unknown_spec")
 
 
 async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:
@@ -1978,6 +2021,15 @@ async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None
         "text": refusal_sentence(closing),
         "final": True,
         "code": StopCode.TRANSLATION_REPEATED,
+        "asks_planned": [
+            {
+                "number": 0,
+                "could_be_planned": False,
+                "code": "requirement_needs_repair",
+                "reason": referral_reason("requirement_needs_repair", "period_unreadable"),
+                "for_next_brief": "top_donors cannot be computed: the period cannot be read.",
+            }
+        ],
     }
     assert len(referrals) == 2
 

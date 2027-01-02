@@ -1,10 +1,10 @@
-"""`dfo_analysis_engine.place_type` holds its own copy of dfo-spec-kit's party role tables,
+"""`dfo_analysis_engine.vocabulary.place_type` holds its own copy of dfo-spec-kit's party role tables,
 which every dfo-ai service reads. Each table must match the kit's at the pinned revision, so a
 role the kit adds (IATI's `financingExtender`) reaches every service."""
 
 from __future__ import annotations
 
-import dfo_analysis_engine.place_type as engine
+import dfo_analysis_engine.vocabulary.place_type as engine
 import dfo_spec_kit.place_type as kit
 import pytest
 

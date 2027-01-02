@@ -149,7 +149,8 @@ def requests(row: Row, held: Held) -> tuple[dict[str, Any], dict[str, Any]]:
         "title": _TITLE,
         "select_json": json.dumps(select),
         "latest_periods": _LATEST_PERIODS if row.relative else None,
-        "order_by_value": row.recipe == "ranked_bar",
+        # `/mcp` states no order: a cut orders itself largest first on either surface.
+        "order": "largest_first" if row.recipe == "ranked_bar" and shown is not None else None,
     }
     mcp: dict[str, Any] = {"recipe": row.recipe, "compare": compared["name"], "title": _TITLE}
     if shown is not None:

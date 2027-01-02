@@ -12,9 +12,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
-from typing import Annotated, Literal, override
+from typing import Annotated, Literal, NamedTuple, override
 
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from common.reading.lists import joined
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -396,6 +397,27 @@ class RollingPlanError(ValueError):
         self.spec_id = spec_id
 
 
+class RequirementRefusedError(ValueError):
+    """A plan rule refused the requirements `requirement_ids`, for what its message says."""
+
+    def __init__(self, message: str, *, requirement_ids: Sequence[str]) -> None:
+        super().__init__(message)
+        self.requirement_ids = tuple(requirement_ids)
+
+
+class SideReadWholeError(RequirementRefusedError):
+    """A step reads a side whole over a result holding every member of a party nobody named
+    (`harness.plan.shapes.roles.open_on_whole_side`): `party` is that party, and
+    `dataset_id` the dataset requirement that reads each of its members."""
+
+    def __init__(
+        self, message: str, *, requirement_ids: Sequence[str], party: str, dataset_id: str
+    ) -> None:
+        super().__init__(message, requirement_ids=requirement_ids)
+        self.party = party
+        self.dataset_id = dataset_id
+
+
 class RelativePeriod(StrictModel):
     """A year stated against the newest year the data holds."""
 
@@ -543,6 +565,56 @@ class EntityIn(TaggedModel):
     )
 
 
+class LeftOut(StrictModel):
+    """One party, group or sector a sum leaves out of a side its input holds, or one party
+    a filter keeps of a side read member by member (`MemberIn`).
+
+    `name` is the question's own name for it and `role` the side it is on: a party role,
+    `country` for the places a measure is about, or a breakdown's dimension such as
+    `sector`. A group stands for its current members, in every year. `dcid` is the graph
+    node the user picked where the name fits several. A step naming several of the nodes one
+    name fits holds one of these for each.
+    """
+
+    name: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
+    role: str = Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)
+    dcid: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None, min_length=1, max_length=200, exclude_if=lambda dcid: dcid is None
+    )
+
+
+class MemberIn(TaggedModel):
+    """Keep the rows of `members`, parties of one side the input reads member by member and
+    no requirement names. Each names its side and resolves as a left-out one does, to the
+    graph node the rows hold. A name the user picked several nodes for is a member once for
+    each of them."""
+
+    kind: Literal["member_in"] = Field(
+        default="member_in", description="Tags this predicate as one on members of an open side."
+    )
+    members: tuple[LeftOut, ...] = Field(
+        min_length=1, max_length=MAX_ENTITIES, description="The members kept, all on one side."
+    )
+
+    @model_validator(mode="after")
+    def _members_of_one_side(self) -> MemberIn:
+        if len({one.role for one in self.members}) > 1:
+            raise ValueError("a `member_in` predicate keeps members of one side")
+        if len({(one.name, one.dcid) for one in self.members}) < len(self.members):
+            raise ValueError("a `member_in` predicate names each member once")
+        return self
+
+    @property
+    def role(self) -> str:
+        """The side the members are on."""
+        return self.members[0].role
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The question's name for each member, once where it stands for several nodes."""
+        return tuple(dict.fromkeys(one.name for one in self.members))
+
+
 class PlaceType(TitlelessEnum):
     """A level of place, named by its Data Commons type.
 
@@ -601,7 +673,7 @@ class PlaceLevel(TaggedModel):
 
 
 Predicate = Annotated[
-    ValueThreshold | PeriodThreshold | PeriodIn | EntityIn | PlaceLevel,
+    ValueThreshold | PeriodThreshold | PeriodIn | EntityIn | MemberIn | PlaceLevel,
     Field(discriminator="kind"),
 ]
 
@@ -766,6 +838,9 @@ class EntityCandidate(StrictModel):
     requirement and the reading as well as the candidate (`entity_pick`). The
     referral holding the reading fills it (`AmbiguousEntityReading.picked_under`),
     and it is left out of a dump while unset.
+
+    The candidate that is all of a reading's others at once
+    (`AmbiguousEntityReading.with_all`) has every one of their nodes as its `ref`.
     """
 
     ref: str
@@ -781,6 +856,10 @@ class EntityKey(StrictModel):
     role: str | None = None
 
 
+# What parts the fields of an `entity_pick` id, and the nodes of one that names several.
+_PICK_SEPARATOR = "|"
+
+
 def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
     """The id an ask offers a candidate under for the reading about `entity` in `requirement_id`.
 
@@ -791,9 +870,28 @@ def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
     "flows|donor|Congo|country/COD" and "flows|recipient|Congo|country/COD"
     are two different answers, and a later referral about the same
     requirement offers the same ids for the same readings. An entity with no
-    role leaves its field empty.
+    role leaves its field empty. A choice of several nodes at once
+    (`AmbiguousEntityReading.with_all`) names each in a field of its own.
     """
-    return f"{requirement_id}|{entity.role or ''}|{entity.name}|{choice}"
+    return _PICK_SEPARATOR.join((requirement_id, entity.role or "", entity.name, choice))
+
+
+class PickedEntity(NamedTuple):
+    """What an id of `entity_pick` names. `choices` holds several nodes where the user
+    picked all of them."""
+
+    requirement_id: str
+    entity: EntityKey
+    choices: tuple[str, ...]
+
+
+def picked_entity(pick: str) -> PickedEntity | None:
+    """What `pick` names where `entity_pick` built it, `None` for any other id."""
+    match pick.split(_PICK_SEPARATOR):
+        case [requirement_id, role, name, choice, *more]:
+            entity = EntityKey(name=name, role=role or None)
+            return PickedEntity(requirement_id, entity, (choice, *more))
+    return None
 
 
 class AmbiguousEntityReading(StrictModel):
@@ -803,11 +901,29 @@ class AmbiguousEntityReading(StrictModel):
     Each reading is one decision. Discovery sends rows by text alone, so rows
     written alike share one identity and one Search group: "aid from Congo to
     Congo" is one group, read as two readings, one per end.
+
+    `member` marks a name a sum leaves out or a filter keeps, whose picked nodes the server
+    writes on it. It is left out of a dump while unset.
     """
 
     text: str
     candidates: tuple[EntityCandidate, ...]
     entity: EntityKey
+    member: bool = Field(default=False, exclude_if=lambda member: not member)
+
+    def with_all(self) -> AmbiguousEntityReading:
+        """This reading with one more candidate, all of its others at once, where it has
+        several. A name a sum leaves out or a filter keeps takes it. A read's party does not,
+        since it is one node a name."""
+        if len(self.candidates) < 2:
+            return self
+        number = len(self.candidates)
+        every = EntityCandidate(
+            ref=_PICK_SEPARATOR.join(candidate.ref for candidate in self.candidates),
+            label=f"{'Both' if number == 2 else f'All {number}'}: "
+            f"{joined([candidate.label for candidate in self.candidates], oxford=False)}",
+        )
+        return self.model_copy(update={"candidates": (*self.candidates, every)})
 
     def picked_under(self, requirement_id: str) -> AmbiguousEntityReading:
         """This reading with each candidate's `pick` naming it within `requirement_id` (`entity_pick`)."""

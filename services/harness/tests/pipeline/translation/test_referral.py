@@ -46,6 +46,7 @@ SourceFactory = Callable[..., SelectedSource]
         ReferralKind.PINNED_SOURCE_NOT_FOUND,
         ReferralKind.ASK_NOT_UNDERSTOOD,
         ReferralKind.DISCOVERY_UNAVAILABLE,
+        ReferralKind.SEARCH_REFUSED,
         ReferralKind.NO_OPERATION_COVERS,
     ],
 )
@@ -170,7 +171,7 @@ def test_an_ambiguous_entity_carries_the_graph_nodes_it_could_name() -> None:
             kind=ReferralKind.ENTITY_NAME_AMBIGUOUS,
             reason="r",
             requirement_id="a",
-            ambiguous_entities=(group("country/COD"),),
+            ambiguous_entities=(group(),),
             repair=ENTITY_CHOICE_REPAIR,
         )
     # The settle-or-ask guidance travels with the referral, and only with it.

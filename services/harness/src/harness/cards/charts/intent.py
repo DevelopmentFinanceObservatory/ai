@@ -25,7 +25,7 @@ from dataclasses import replace
 from typing import Any
 
 from common.reading.lists import joined
-from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, count_periods
 from dfo_frame_grammar.grammar import parse_time_period
 from presentation_mcp.assembler.contract import ChartLimits
@@ -36,6 +36,7 @@ from harness.cards.charts.binding import (
     TopMembers,
     chart_draws,
     compares_members,
+    compares_only,
     cut_dimension_of,
     dimension_count,
     distinct_count,
@@ -43,6 +44,7 @@ from harness.cards.charts.binding import (
     every_series_selects,
     frame_span,
     is_facet,
+    over_cap_dimension,
     over_limits,
     pick_is_unfollowed,
     select_binding_ok,
@@ -61,6 +63,7 @@ from harness.cards.charts.facts import (
     Placement,
     Reads,
     ReadsKinds,
+    ReadsRanking,
     ReadsRolls,
     WindowDropped,
     _KindsUnknown,
@@ -75,13 +78,15 @@ from harness.cards.charts.facts import (
     stated_period,
 )
 from harness.cards.charts.rows import (
+    FrameUnread,
     Narrowed,
     PlacementFacts,
     PlacementQuery,
     Unranked,
     drawn_at_one,
 )
-from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.cards.frames.derived import PlanRanking
+from harness.pipeline.contracts import HarnessCode, RetryMode, harness_refusal
 
 
 def _moves(request: ChartRequest, facts: Known) -> bool:
@@ -351,44 +356,106 @@ def _deferred_list_check(request: ChartRequest, view: Mapping[str, Any]) -> bool
     )
 
 
+def _follows_plan(request: ChartRequest, facts: Known) -> bool:
+    """Whether the members of `request` are kept and ordered by its frame's plan: on a
+    frame whose charts follow it (`Known.follows_plan`), a chart of several members the
+    request states no direction for."""
+    return facts.follows_plan and request.stated_direction is None and request.type != "stat_card"
+
+
+def _plan_ranking(
+    request: ChartRequest,
+    view: dict[str, Any],
+    facts: Known,
+    placement: Placement,
+    *,
+    select: dict[str, Any],
+) -> PlanRanking | ReadsRanking | ChartRefusal | None:
+    """The ranking of its frame's plan that `request`, drawing `select`, follows, None for
+    none: the one its rows' read gave, else the one read alone, or that read when a chart
+    of the members of one dimension needs its direction. A ranking that could not be read
+    for now refuses the chart (`rows_unread`), to be drawn again. Where a later
+    read would fail too (`FrameUnread.passes`), as for a frame whose manifest is gone, the
+    chart is drawn as one of a frame with no ranking."""
+    if not _follows_plan(request, facts):
+        return None
+    if placement.facts is not None:
+        return placement.facts.ranking
+    compared = over_cap_dimension(select=select, view=view)
+    if (
+        request.unordered
+        or compared is None
+        or not compares_only(select=select, view=view, dimension=compared[0])
+    ):
+        return None
+    if not placement.ranking_read:
+        return ReadsRanking()
+    if isinstance(placement.ranking, FrameUnread) and placement.ranking.passes:
+        refusal = harness_refusal(
+            code=HarnessCode.TRANSIENT_UNAVAILABLE,
+            message="The ranking this chart takes its order from could not be read just now. "
+            "Draw it again.",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        )
+        return ChartRefusal(refusal=refusal, rule="rows_unread")
+    return None if isinstance(placement.ranking, FrameUnread) else placement.ranking
+
+
 def _card_order(
-    request: ChartRequest, cut: TopMembers | None, view: Mapping[str, Any]
+    request: ChartRequest,
+    cut: TopMembers | None,
+    view: dict[str, Any],
+    *,
+    select: dict[str, Any],
+    ranking: PlanRanking | None,
 ) -> dict[str, str] | None:
     """The `order` a card's intent names: None on a stat card, which draws one value.
-    A chart cut to its largest members is ranked largest first, whatever the request
-    asks; a cut line chart or table ranks at the period the cut ranked at, the one its
-    title names, since the platform's own choice among the drawn members can fall on
-    another. Any other chart is ranked as `request.order` asks, at its period on a line
-    chart or table; None names no order. A bar chart takes no period: a cut or pinned
-    one is held at its period by its window. Without a period the platform ranks at
-    the period where the most drawn series hold a value, the later on a tie; on a
-    frame of one span (`frame_span`) that is the span, so an order's period is
-    dropped there, since any other refuses."""
+    A chart cut to the members that rank first is drawn in the direction of that ranking
+    (`TopMembers.ranking`), which is the one the request states, if any
+    (`ChartRequest.stated_direction`). Any other chart takes the direction the request
+    states, or with none stated that of the plan's `ranking` (`_plan_ranking`), when the
+    members ranked are all it compares (`compares_only`). A chart neither gives a direction
+    keeps the order DFO gave it, or names none. One asked for in no order
+    (`ChartRequest.unordered`) names none, unless it is cut on a frame with no such ranking,
+    whose cut orders it. A cut line chart or table ranks at the period the cut ranked at, the one
+    its title names, since the platform's own choice among the drawn members can fall on
+    another; any other ranks at the period of `request.order`. A bar chart takes no
+    period: a cut or pinned one is held at its period by its window. Without a period
+    the platform ranks at the period where the most drawn series hold a value, the later
+    on a tie; on a frame of one span (`frame_span`) that is the span, so an order's
+    period is dropped there, since any other refuses."""
     if request.type == "stat_card":
         return None
-    at_period = request.type in {"line_chart", "table"}
-    if cut is not None:
-        order = {"by": "value", "direction": "descending"}
-        if at_period:
-            order["period"] = cut.period
-        return order
-    if request.order is None:
+    asked = request.order
+    if request.unordered and (cut is None or ranking is not None):
         return None
-    order = {"by": "value", "direction": request.order.direction}
-    if at_period and request.order.period is not None and frame_span(view) is None:
-        order["period"] = request.order.period
+    direction = None if asked is None else asked.direction
+    if cut is not None:
+        direction = cut.ranking.direction
+    elif ranking is not None and compares_only(select=select, view=view, dimension=ranking.column):
+        direction = ranking.direction
+    if direction is None:
+        return None
+    order: dict[str, str] = {"by": "value", "direction": direction}
+    if request.type not in {"line_chart", "table"}:
+        return order
+    if cut is not None:
+        order["period"] = cut.period
+    elif asked is not None and asked.period is not None and frame_span(view) is None:
+        order["period"] = asked.period
     return order
 
 
 def _intent(
     request: ChartRequest,
-    view: Mapping[str, Any],
+    view: dict[str, Any],
     facts: Known,
     *,
     basis: Basis | None,
     select: dict[str, Any],
     cut: TopMembers | None,
     read: PlacementFacts | None,
+    ranking: PlanRanking | None,
 ) -> ChartIntent:
     drawn = None if read is None else read.period_at(select)
     if request.window is not None:
@@ -402,7 +469,7 @@ def _intent(
     return ChartIntent(
         select=select,
         window=changed_window,
-        order=_card_order(request, cut, view),
+        order=_card_order(request, cut, view, select=select, ranking=ranking),
         change=change,
         period=period,
         cut=cut,
@@ -522,6 +589,8 @@ def _query(
         window=request.fixed_window,
         values=reads_values(basis),
         compare=request.compare,
+        follows_plan=_follows_plan(request, facts),
+        direction=request.stated_direction,
         limits=limits,
         table_periods=table_periods,
         kept_window=_kept_window(request, view),
@@ -594,7 +663,7 @@ def decide(
     placement: Placement,
     *,
     limits: ChartLimits,
-) -> ChartIntent | ChartRefusal | Reads | ReadsRolls | ReadsKinds | None:
+) -> ChartIntent | ChartRefusal | Reads | ReadsRolls | ReadsKinds | ReadsRanking | None:
     """The card `request` writes on a frame with `view`, its refusal, or the
     read it needs first.
 
@@ -617,13 +686,15 @@ def decide(
     rolls (`_counted`), is written as asked. A window of more periods than one
     series draws is refused (`points_over_limit`). The rows are read only when
     the card needs them: for the select written for `{}`, for that count, for
-    the period an uncut card states, or for a headline's change. A window
-    whose periods the view cannot count (`_recount_window`), on a day frame
-    that may hold days the calendar lacks or with one end counted from the
-    latest, is counted from the rows only when the most periods it can draw
-    could pass a limit (`_period_range`); a table's lists are then checked
-    against the cap those periods give (`_deferred_list_check`), and a window
-    refused unread states the least it can draw.
+    the period an uncut card states, or for a headline's change. A chart that follows the
+    ranking of the plan behind its frame (`_follows_plan`) and reads no rows asks for that
+    ranking alone (`ReadsRanking`), and one whose ranking could not be read is refused
+    (`_plan_ranking`). A window whose periods the view cannot count (`_recount_window`),
+    on a day frame that may hold days the calendar lacks or with one end counted from
+    the latest, is counted from the rows only when the most periods it can draw could
+    pass a limit (`_period_range`); a table's lists are then checked against the cap
+    those periods give (`_deferred_list_check`), and a window refused unread states the
+    least it can draw.
 
     A frame whose rows all cover one span (`frame_span`) holds one period, and every
     rule reads it so: a line chart, and a bar chart listing no dimension that draws
@@ -652,6 +723,7 @@ def decide(
             facts.reads_kinds if facts.reads_kinds is not None else placement.reads_kinds
         ),
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
+        follows_plan=facts.follows_plan,
     )
     try:
         decided = _decide(request, view, known, placement, limits=limits)
@@ -672,7 +744,7 @@ def _decide(
     placement: Placement,
     *,
     limits: ChartLimits,
-) -> ChartIntent | ChartRefusal | Reads | None:
+) -> ChartIntent | ChartRefusal | Reads | ReadsRanking | None:
     # A table whose periods the rows count again states the members it lists
     # over the cap those periods give only once they are read.
     deferred = _deferred_list_check(request, view)
@@ -755,7 +827,8 @@ def _decide(
     )
 
 
-def _first_write(
+# Each limit, read and refusal below ends the decision on its own, hence PLR0911.
+def _first_write(  # noqa: PLR0911
     request: ChartRequest,
     view: dict[str, Any],
     facts: Known,
@@ -765,10 +838,11 @@ def _first_write(
     basis: Basis | None,
     base: dict[str, Any],
     limits: ChartLimits,
-) -> ChartIntent | ChartRefusal | Reads:
+) -> ChartIntent | ChartRefusal | Reads | ReadsRanking:
     """The card first written for `request`, whose select before any cut is
-    `base`, its refusal, or the read of the members' kinds its cut needs
-    (`decide`). The select it writes, cut or not, is counted once more, and
+    `base`, its refusal, the read of the members' kinds its cut needs, or
+    that of the ranking it follows (`decide`). The select it writes, cut or not, is
+    counted once more, and
     the limits are checked in dfo-apis' order (`candidate._draw` in
     dfo-data-tools): the series, the periods of each series, then a table's
     rows."""
@@ -797,7 +871,12 @@ def _first_write(
             query=query,
             limits=limits,
         )
-    intent = _intent(request, view, facts, basis=basis, select=select, cut=cut, read=read)
+    ranking = _plan_ranking(request, view, facts, placement, select=select)
+    if isinstance(ranking, ReadsRanking | ChartRefusal):
+        return ranking
+    intent = _intent(
+        request, view, facts, basis=basis, select=select, cut=cut, read=read, ranking=ranking
+    )
     points, at_least = _drawn_points(request, intent, view, read=read, count=count)
     if points is not None and points > limits.points_per_series:
         return _points_refusal(points, limits=limits, at_least=at_least)

@@ -15,9 +15,10 @@ from harness.turn.conversation.usage import TurnUsage
 # The draft fields `serialize_durable` and `apply_delta` skip and a reload keeps
 # from the live state (`harness.turn.conversation.store.store`): the turn's spec
 # blocks (`specs`, held by the open turn's `turn_specs` rows,
-# `harness.turn.store.TurnStore.specs`), the conversation the open turn's
+# `harness.turn.store.TurnStore.specs`), the series it plans with
+# (`planned_specs`, held by the turn's cursor), the conversation the open turn's
 # orchestrator closed on (`carried`), and the removal flag.
-PROCESS_LOCAL: Final = frozenset({"specs", "carried", "removal_unreported"})
+PROCESS_LOCAL: Final = frozenset({"specs", "planned_specs", "carried", "removal_unreported"})
 
 
 @dataclass
@@ -28,7 +29,7 @@ class TurnDraft:
     # amendment and answer, and each switch on a plan card
     # (`ConversationState.add_to_turn`). `user_words` holds the user's own
     # words alone, the switches left out, and is what the turn's searches send
-    # Search as `user_message`.
+    # Search as `user_message`. The turn's record keeps `user_words` under the same name.
     user_message: str = ""
     user_words: str = ""
     final_text: str = ""
@@ -53,6 +54,10 @@ class TurnDraft:
     # `ConversationState.close_turn` keeps those its readings name under `skills`.
     skills: dict[str, str] = field(default_factory=dict)
     specs: dict[str, Any] = field(default_factory=dict)
+    # The spec ids the planner's briefs name and its programs read this turn
+    # (`harness.plan.state.plan_slots.PLANNED_SPECS_SLOT`).
+    # `ConversationState.close_turn` keeps their blocks.
+    planned_specs: tuple[str, ...] = ()
     # This turn's lasting decisions on prices, part spec_id -> decision
     # (`harness.cards.units.price_decisions`,
     # `harness.turn.slots.keys.ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a

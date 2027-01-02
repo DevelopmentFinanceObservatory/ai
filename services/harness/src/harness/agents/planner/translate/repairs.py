@@ -21,12 +21,22 @@ from harness.pipeline.translation.discovery.describe import compact_source, requ
 from harness.pipeline.translation.discovery.log import DiscoveryLog
 from harness.pipeline.translation.referral import Referral, ReferralKind, StalePin, WithheldSource
 from harness.plan.model.plan import Plan, restated_to_anchors, restated_translation
-from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    UnsupportedOperation,
+    members_named,
+)
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.plan_slots import record_optional_decline
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.operations import Translation
-from harness.plan.terms.records import EvidenceIssueCode, RollingPlanError
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    EntityKey,
+    EvidenceIssueCode,
+    RollingPlanError,
+)
 from harness.plan.terms.workflow import Workflow
 from harness.turn.price_gate import UnitNotServed
 
@@ -168,6 +178,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.KEYS_DISJOINT
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
             | CompileIssueCode.MEMBERS_NOT_READ
+            | CompileIssueCode.COUNTRY_NOT_LISTED
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
             | CompileIssueCode.ROLLING_POPULATION_UNUSABLE
@@ -258,6 +269,11 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "name the members the question needs in the dataset requirement's `entities`; where "
         "the name stands for every member of a party, as World does for countries, name no "
         "entity on that side and state the party in `across`"
+    ),
+    CompileIssueCode.COUNTRY_NOT_LISTED: (
+        "state the party receiving the flow, such as 'recipient', in the dataset "
+        "requirement's `across`, or pin a source that holds it; where the ask is about the "
+        "parties giving the flow, state that party in `across` and decline the ask's breakdown"
     ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: (
         "move the growth window inside the requirement's period, or widen the period"
@@ -488,6 +504,45 @@ def not_compiled(
     )
 
 
+def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -> dict[str, object]:
+    """The problem for names a sum of `plan` leaves out, or a filter keeps, that each fit
+    several graph nodes. Its `action` refers the plan back on the first such step as
+    `entity_name_ambiguous`, whose readings hold the nodes each name could mean."""
+    unsettled = {reading.entity for reading in readings}
+    step, does, names = next(
+        (step.id, "leaves out" if isinstance(step, AggregateRequirement) else "keeps", names)
+        for step in plan.evidence_requirements
+        if (
+            names := [
+                one.name
+                for one in members_named(step)
+                if EntityKey(name=one.name, role=one.role) in unsettled
+            ]
+        )
+    )
+    listed = ", ".join(repr(name) for name in names)
+    reason = (
+        f"{step} {does} {listed}: only the user settles which, so ask, then send {step} "
+        "again unchanged."
+    )
+    return problem(
+        ProblemCode.COMPILE_FAILED,
+        f"This translation {does} a name that fits several nodes: {listed}.",
+        outcome=Outcome.INVALID_INPUT,
+        action=Action(
+            call="return_to_planner",
+            arguments={
+                "kind": ReferralKind.ENTITY_NAME_AMBIGUOUS.value,
+                "requirement_id": step,
+                "reason": reason,
+            },
+        ),
+        # What the repeat guard tells one refusal from another by
+        # (`harness.pipeline.translation.mechanical._failure_fingerprint`).
+        detail={"refusal": {"requirement_id": step, "reason": reason}},
+    )
+
+
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
     """The problem for a retrieval that cannot be read in its part's one
     unit (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
@@ -678,7 +733,7 @@ def run_would_stop(
     """The `RUN_WOULD_STOP` problem for a read of the newest year that stopped where the run would.
 
     `detail` holds the step the run's caller would be told it failed at
-    (`harness.pipeline.execution.outcomes.failed_step`, the stop of the wave that decides it):
+    (`harness.pipeline.execution.outcomes.failed_step`, the stop that decides its remedy):
     its `step_id`, the run's own `code` and `message`, and the requirement
     that step carries out. Its `action` refers the plan back with that code
     as `stop_code`, by whose stop it is (its `cause`,
@@ -691,7 +746,7 @@ def run_would_stop(
     """
     failed = failed_step(stop)
     code, step_id = str(failed["code"]), failed["step_id"]
-    # The stop of the wave that `failed_step` names.
+    # The stop that `failed_step` names.
     named = next((each for each in (stop, *stop.also_stopped) if each.step_id == step_id), stop)
     requirement_id = getattr(named, "requirement_id", None)
     if requirement_id is None and step_id is not None:

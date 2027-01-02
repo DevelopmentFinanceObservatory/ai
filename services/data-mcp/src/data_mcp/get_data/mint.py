@@ -20,7 +20,7 @@ from common.apis.dcid import ENTITY_DCID_MARKER
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.mcp.meta_keys import FRAME_REF_META_KEY
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.mcp.warning_audience import withheld_codes
 from common.moves.rules import FrameFacts, moves_meta, moves_taker
@@ -64,6 +64,7 @@ from data_mcp.frames.series_statistics import (
 )
 from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from data_mcp.get_data.admission import (
+    BACKGROUND_ADMISSION,
     BACKGROUND_DECLINED,
     CONSTRAINT_ID_KEY,
     Admission,
@@ -92,7 +93,11 @@ from data_mcp.get_data.manifest import (
     strip_manifest,
 )
 from data_mcp.get_data.models import Breakdown
-from data_mcp.get_data.statistics_digest import render_get_data_digest, summarised
+from data_mcp.get_data.statistics_digest import (
+    GetDataDigest,
+    compose_get_data_digest,
+    summarised,
+)
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
@@ -247,15 +252,16 @@ def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None
     """The open POST of `request_key` a call joins, or `None`.
 
     `joins_outside` is true for an outside call, one under a budget that does not wait
-    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`), and for a background
-    harness call (`get_data_in_background`). Such a call joins an outside POST, else a
-    harness POST. An outside call's own deadline bounds its wait on either, and a
-    background call answers `joined` at once, since the open POST mints the frame and
-    the foreground call that follows mints it again if that POST failed. A foreground
-    harness call joins only a harness POST and otherwise sends its own: an outside POST
-    can end in a 503 or 504 under the outside deadline, while within one apis instance
-    the harness POST waits on the build the outside POST started and charges it to
-    Studio (apis `RebuildFlights.turn`), so the request is still built once there.
+    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`), and for a
+    `BACKGROUND_ADMISSION` harness call (`data_mcp.get_data.admission`). Such a call
+    joins an outside POST, else a harness POST. An outside call's own deadline bounds its
+    wait on either, and a `BACKGROUND_ADMISSION` call answers `joined` at once, since the
+    open POST mints the frame and the foreground call that follows mints it again if that
+    POST failed. Any other harness call, foreground or `BACKGROUND_LOAD`, joins only a
+    harness POST and otherwise sends its own: an outside POST can end in a 503 or 504
+    under the outside deadline, while within one apis instance the harness POST waits on
+    the build the outside POST started and charges it to Studio (apis
+    `RebuildFlights.turn`), so the request is still built once there.
     """
     for post_outside in (True, False) if joins_outside else (False,):
         open_post = _open_mint_posts.get((post_outside, request_key))
@@ -372,14 +378,14 @@ async def _persist_definition(
 async def _fetch_statistics_for_digest(
     manifest: Manifest, *, deadline: CallDeadline
 ) -> tuple[list[SeriesStatisticsModel] | None, bool]:
-    """The `(series_stats, statistics_fetch_failed)` pair `render_get_data_digest` renders from.
+    """The `(series_stats, statistics_fetch_failed)` pair `compose_get_data_digest` renders from.
 
     Only fetches when `statistics_needs_fetch(manifest.series_count)` -- a
     count of `0`, past the digest's own cap, or `None` (an old record)
     renders from `manifest.series_count` alone and never touches the
     network. An artifact fetch or Parquet-decode failure degrades to
     `(None, True)`, logged here rather than raised: the mint itself already
-    succeeded, and the frame reference `render_get_data_digest` renders
+    succeeded, and the frame reference `compose_get_data_digest` renders
     stays real and usable either way.
 
     The fetch runs only while `_STATISTICS_FLOOR_S` of `deadline` remains, and
@@ -646,7 +652,7 @@ async def _finish_mint_response(
     `options.groupby` has a `content_version` of its own, and the manifest keeps
     apis' pair, which its artifacts are read under. A failed fetch or an unconfirmed
     store write degrades this call's own digest rather than refusing it (see
-    `render_get_data_digest`'s `degraded_frame`), and `materialise_and_register` writes
+    `compose_get_data_digest`'s `degraded_frame`), and `materialise_and_register` writes
     its mint record at the end of the call. A call asking for the kinds whose frame's
     columns were never read refuses `service_unavailable` with a wait; an unusable
     artifact or manifest refuses.
@@ -682,7 +688,8 @@ async def _finish_mint_response(
         A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
         be turned into one. The successful result's text is the digest, and its `_meta`
         names the frame's pair under `FRAME_REF_META_KEY`, from which the combined server
-        writes the digest's frame line, and the frame's moves when the frame registered
+        writes the digest's frame line, the digest's series lines under
+        `DIGEST_LIST_LINES_META_KEY`, and the frame's moves when the frame registered
         (`_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
@@ -752,7 +759,7 @@ async def _finish_mint_response(
     if withheld := withheld_codes(manifest.warnings):
         logger.info("get_data: warnings withheld from the model: %s", ", ".join(withheld))
     render = functools.partial(
-        render_get_data_digest,
+        compose_get_data_digest,
         manifest=manifest,
         # This call's own resolution names an entity as the caller asked for it.
         entity_labels={**labels, **entity_labels},
@@ -772,7 +779,7 @@ async def _finish_mint_response(
     # moves during the read (`common.moves.rules.MovesTaker`). A digest that cannot render
     # hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
-    label_free: str | None = None
+    label_free: GetDataDigest | None = None
     if outcome.status == "registered":
         taker = moves_taker()
         if taker is not None:
@@ -781,7 +788,7 @@ async def _finish_mint_response(
         meta = _moves_meta(
             manifest,
             frame_ref,
-            digest=label_free,
+            digest=None if label_free is None else label_free.text,
             summarised=summarised(manifest, series_stats, fetch_failed=statistics_fetch_failed),
         )
         if taker is not None and meta is not None and label_free is not None:
@@ -789,10 +796,10 @@ async def _finish_mint_response(
     cell_labels = await _fetch_cell_labels(series_stats, known=labels, deadline=deadline)
     if label_free is not None and not cell_labels.labels:
         # No cell was labelled, so the label-free render is the digest.
-        content = label_free
+        digest = label_free
     else:
         try:
-            content = render(cell_labels=cell_labels)
+            digest = render(cell_labels=cell_labels)
         except ValueError as exc:
             return to_tool_result(
                 ToolRefusal.upstream_response_unusable(
@@ -826,12 +833,17 @@ async def _finish_mint_response(
         # The digest is the one block: the public parent ends it with the frame line. The
         # artifacts reach a caller through `export_data`, and in-process readers through
         # each artifact's `resource_uri` in structured content.
-        content=[TextContent(type="text", text=content)],
+        content=[TextContent(type="text", text=digest.text)],
         structured_content=structured_content,
         is_error=False,
         # The pair the public parent writes the digest's frame line from
-        # (`harness.public_mcp.server.middleware.shape_result`).
-        meta={**(meta or {}), FRAME_REF_META_KEY: frame_ref.model_dump(mode="json")},
+        # (`harness.public_mcp.server.middleware.shape_result`), and the series lines a
+        # reader cutting the digest drops first.
+        meta={
+            **(meta or {}),
+            FRAME_REF_META_KEY: frame_ref.model_dump(mode="json"),
+            DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines],
+        },
     )
 
 
@@ -941,14 +953,16 @@ async def _post_mint(
     Within one apis instance, two identical mints in flight share one build (apis
     `RebuildFlights`), but each still holds an apis work seat while it waits, and two
     instances build it twice, so no call posts while a POST of the same request is
-    open. A foreground harness call is the exception (`_open_post_for`). A background call answers
-    at once with `background_result` outcome `"joined"`, sending nothing: the open
-    POST mints the frame. A foreground call joins the open POST (`_joined_outcome`)
-    and takes how it ends as its own: apis' response, the POST's refusal, or the
-    `UpstreamError` it raised, which is raised here. An outside call that joins counts
-    among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
-    the combined server's in-flight slots as they do, and refuses
-    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When that POST was never
+    open. The exception is a harness call that waits for its frame while an outside POST
+    is open (`_open_post_for`). A `BACKGROUND_ADMISSION` call answers at once with
+    `background_result` outcome `"joined"`, sending nothing: the open POST mints the
+    frame. Any other call, a `BACKGROUND_LOAD` one included, joins the open POST
+    (`_joined_outcome`) and takes how it ends as its own: apis' response, the POST's
+    refusal, or the `UpstreamError` it raised, which is raised here. An outside call
+    that joins counts among the calls waiting for a mint slot (`MintLedger.joining`),
+    since it holds one of the combined server's in-flight slots as they do, and refuses
+    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When
+    that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.pipeline.early_mint`), and the run
@@ -986,7 +1000,8 @@ async def _post_mint(
     """
     request_key = json.dumps(request_body, sort_keys=True)
     outside = not current_call_budget().waits_out_sync_mint
-    joins_outside = outside or admission is not None
+    starts_only = admission == BACKGROUND_ADMISSION
+    joins_outside = outside or starts_only
     # One slot wait for the whole call, so a re-admission after a joined POST that
     # was never sent waits only what is left of it.
     slot_wait_ends = deadline.clock() + _MINT_SLOT_WAIT_S
@@ -997,7 +1012,7 @@ async def _post_mint(
         while LIFECYCLE.admitting and (
             (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None
         ):
-            if admission is not None:
+            if starts_only:
                 return background_result(spec_id=spec_id, outcome="joined")
             seat = (
                 _mint_ledger.joining(max_waiting=settings.external_mint_waiters)
@@ -1104,7 +1119,7 @@ def _post_ended(
 async def _joined_outcome(
     open_post: _OpenPost, *, spec_id: str, deadline: CallDeadline
 ) -> _MintOutcome | None:
-    """How `open_post` ended, for a foreground call that joined it, or `None` when
+    """How `open_post` ended, for a call that joined it and waits, or `None` when
     apis started nothing for it, which leaves the call to post its own: the POST was
     never written out (too little of its own deadline, no ID token, a connection that
     failed first), or apis declined it as a background mint. A POST is registered only
@@ -1238,7 +1253,7 @@ async def _send_mint(
     count. `written` learns when the request body has been written out
     (`UpstreamClient.request`'s `on_sent`).
 
-    A `"background"` `admission` sends `MINT_ADMISSION_HEADER` on the POST
+    A background `admission`, either value, sends `MINT_ADMISSION_HEADER` on the POST
     (`data_mcp.get_data.admission`), so apis admits the mint only while it has room.
 
     The current `CallBudget` sizes it. With less than `min_mint_timeout_s` left of
@@ -1347,11 +1362,13 @@ async def attempt_mint(
 ) -> ToolResult:
     """POST the `spec_id` mint and turn the result into this tool's response.
 
-    A background `admission` goes to the mint POST alone (`_post_mint`), and the
-    mint ends on apis' answer to it, with `background_result`, with no poll and
-    no frame read, or at once, outcome `"joined"`, when a POST of the same request
-    is already open. A background mint apis declines refuses with the decline named in its
-    `fix` (`data_mcp.get_data.admission.declined_in_background`). `on_sent` hears each
+    `admission` reaches apis on the mint POST alone (`_post_mint`). Under
+    `BACKGROUND_ADMISSION` the mint ends on apis' answer to that POST, with
+    `background_result`, with no poll and no frame read, or at once, outcome `"joined"`,
+    when a POST of the same request is already open. Under `BACKGROUND_LOAD` it goes on
+    to the frame as a foreground mint does. A background mint apis declines, under either,
+    refuses with the decline named in its `fix`
+    (`data_mcp.get_data.admission.declined_in_background`). `on_sent` hears each
     mint POST written out.
 
     `identity` is the stored definition's, sent in the `definition` sidecar, or `None` on
@@ -1447,8 +1464,8 @@ async def attempt_mint(
         )
         if isinstance(posted, ToolResult):
             return posted
-        if admission is not None:
-            # A background caller needs only the mint started, so it neither polls nor reads a frame.
+        if admission == BACKGROUND_ADMISSION:
+            # This caller needs only the mint started, so it neither polls nor reads a frame.
             outcome = "queued" if posted.status_code == HTTPStatus.ACCEPTED else "minted"
             return background_result(spec_id=spec_id, outcome=outcome)
         resolved = await _mint_payload_or_refusal(

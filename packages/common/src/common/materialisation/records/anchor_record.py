@@ -10,7 +10,7 @@ verb call.
 A record holds what was resolved from beside the result:
 
 - `populations`: the populations the period was taken over, in the spelling
-  `dfo_analysis_engine.rolling.canonical_populations` gives them. A population's `levels` is
+  `dfo_analysis_engine.spec.rolling.canonical_populations` gives them. A population's `levels` is
   written only when it holds a column to a level; `strict_levels` records the
   held columns that must classify every entity. A pairing population
   (`AnchorPairing`) holds the populations of a keyed verb's two sides and the
@@ -23,7 +23,7 @@ A record holds what was resolved from beside the result:
   in each of its columns. A column the series holds no value in is absent.
 
 The first three are the preimage of the key the record is stored under
-(`dfo_analysis_engine.rolling.anchor_key`), and a frame's bytes are a function of its pair,
+(`dfo_analysis_engine.spec.rolling.anchor_key`), and a frame's bytes are a function of its pair,
 so the whole record is a function of its key. `encode_anchor_record` is the
 RFC 8785 form of the record, so two writers resolving the same key write the
 same bytes, and the store keeps the first.
@@ -35,7 +35,7 @@ import json
 from typing import Annotated, Any
 
 import rfc8785
-from dfo_analysis_engine.rolling import (
+from dfo_analysis_engine.spec.rolling import (
     anchor_key,
     canonical_populations,
     canonical_roots,

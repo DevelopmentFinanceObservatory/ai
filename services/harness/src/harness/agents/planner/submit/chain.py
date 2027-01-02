@@ -94,6 +94,8 @@ from harness.agents.planner.submit.held import (
 from harness.agents.planner.submit.pins import (
     ask_list,
     entity_refs,
+    left_out_unasked,
+    owed_asks,
     pinned_sources,
     repinned_decisions,
     statement,
@@ -245,13 +247,15 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
-from harness.plan.terms.parties import PARTY_ROLES, across_party, party_role
+from harness.plan.terms.parties import COUNTRY, PARTY_ROLES, across_party, party_role
 from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     Identifier,
     OpenPeriodFault,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
+    SideReadWholeError,
     Year,
 )
 from harness.plan.terms.workflow import SelectedSource
@@ -826,7 +830,16 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         # and a first draft with no `question` is one raised above.
         cause = _unsupported_cause(exc)
         if cause is not None:
-            view.record_unsupported(cause.operation)
+            answered = {
+                answer.ask: answer.outputs
+                for answer in (*(previous.answered if previous else ()), *patch.answered)
+            }
+            view.record_unsupported(
+                cause.operation,
+                owed_asks(
+                    cause, requirements_after, answered=answered, asks=ASKS_SLOT.read(view.state)
+                ),
+            )
         unknown = _first_year_unknown_cause(exc)
         if unknown is not None:
             exc = _first_year_refusal(
@@ -1048,7 +1061,9 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     unstated what its whole totals across (`ShareWholeUnstatedError`)
     answers `_share_whole_unstated`, and decisions no
     requirement cites (`DecisionsUncitedError`) answer `_decisions_uncited`. A rolling period a rule refused
-    (`RollingPlanError`) answers `_rolling_refused`, which names the rule.
+    (`RollingPlanError`) answers `_rolling_refused`, which names the rule. A rule
+    that refused given requirements (`RequirementRefusedError`) has an empty `loc`, so
+    its error carries their ids (`_refused_requirements`).
 
     `exc.errors()` carries a `loc` tuple and, for a `model_validator` failure,
     the raised exception itself in `ctx["error"]`. Neither is JSON on its own,
@@ -1059,7 +1074,12 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     if isinstance(exc, RollingPlanError):
         return _rolling_refused(exc)
     if not isinstance(exc, ValidationError):
-        return _rule_refused(exc, proposer) or invalid_plan(f"Invalid plan data: {exc}")
+        return _rule_refused(exc, proposer) or problem(
+            ProblemCode.INVALID_PLAN,
+            f"Invalid plan data: {exc}",
+            outcome=Outcome.INVALID_INPUT,
+            detail=_refused_requirements(exc) or None,
+        )
     cause = _unsupported_cause(exc)
     if cause is not None:
         return unsupported(cause, proposer)
@@ -1077,12 +1097,32 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     ]
     if len(errors) > len(reported):
         lines.append(f"and {len(errors) - len(reported)} more")
+    named = [
+        shown | _refused_requirements(error.get("ctx", {}).get("error"))
+        for shown, error in zip(reported, errors, strict=False)
+    ]
     return problem(
         ProblemCode.INVALID_PLAN,
         f"Invalid plan data: {'; '.join(lines)}",
         outcome=Outcome.INVALID_INPUT,
-        detail={"errors": to_jsonable_python(reported, serialize_unknown=True)},
+        detail={"errors": to_jsonable_python(named, serialize_unknown=True)},
     )
+
+
+def _refused_requirements(raised: object) -> dict[str, object]:
+    """What `raised` says of the requirements it refuses, for a problem's `detail`: their
+    ids, the rule's own words as `reason`, and, for a side read whole, the party nobody
+    named and the dataset requirement reading each of its members. Empty for an error
+    naming none."""
+    if not isinstance(raised, RequirementRefusedError):
+        return {}
+    named: dict[str, object] = {
+        "requirement_ids": list(raised.requirement_ids),
+        "reason": str(raised),
+    }
+    if isinstance(raised, SideReadWholeError):
+        named |= {"party": raised.party, "dataset_requirement_id": raised.dataset_id}
+    return named
 
 
 def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | None:
@@ -1184,8 +1224,18 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
 
     `detail.dropped` holds each ask's number and the parties its answer
     drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several.
+    ask that breaks down by several, and the requirement that loses one as
+    `requirement_id`, with what it loses as `lost`, where a step under the answer keeps it. A dropped
+    `country` is kept by places named with no role, since no entity's `role` takes
+    that word.
     """
+    words = {word for roles in exc.dropped.values() for word in roles}
+    if COUNTRY not in words:
+        named_with = "that role"
+    elif len(words) == 1:
+        named_with = "no role"
+    else:
+        named_with = f"that role, or no role for {COUNTRY!r},"
     declined = UnsupportedOperation.BREAKDOWN_NOT_KEPT.value
     joint = (
         " The parties an ask lists together are one result: one output keeps them all."
@@ -1195,7 +1245,7 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
     return problem(
         ProblemCode.ASK_ROLE_DROPPED,
         f"{exc}.{joint} Keep each party to the answer: name its members as `entities` with "
-        "that role when the question names them; otherwise pin a source whose search reading "
+        f"{named_with} when the question names them; otherwise pin a source whose search reading "
         "holds it open and name it in the dataset requirement's `across`. Carry it to the "
         "output, through a rank whose `axis` is that party or no aggregate that sums it away. When "
         "the source this ask's answer pins cannot hold the party open, answer the ask "
@@ -1206,6 +1256,11 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
             "dropped": [
                 {"ask": number, "by": list(roles)}
                 | ({"together": list(exc.together[number])} if number in exc.together else {})
+                | (
+                    {"requirement_id": lost.requirement_id, "lost": list(lost.by)}
+                    if (lost := exc.lost_at.get(number)) is not None
+                    else {}
+                )
                 for number, roles in exc.dropped.items()
             ]
         },
@@ -1425,7 +1480,8 @@ def _referral_unanswered(
 
     A patch replaces a requirement whole, and a proposal clears the referral, so a
     plan proposed over an `unsupported_ask` or `requirement_unmeetable`
-    referral would drop what the referral names and go on to translate. Every
+    referral would drop what the referral names and go on to translate. Which node a
+    name a sum leaves out means is the user's too (`left_out_unasked`). Every
     other kind is the planner's to settle, so the call goes through. The
     refusal points at the tool that asks the user, since `propose_plan` is
     what it stops. `referral` is the pending one as the planner reads it
@@ -1434,7 +1490,7 @@ def _referral_unanswered(
     if (
         existing is None
         or referral is None
-        or referral.kind not in USER_DECIDES
+        or not (referral.kind in USER_DECIDES or left_out_unasked(existing, referral, view))
         or view.answers_since_referral().answered
     ):
         return None

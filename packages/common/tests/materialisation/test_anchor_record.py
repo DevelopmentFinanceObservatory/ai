@@ -12,7 +12,7 @@ from common.materialisation.records.anchor_record import (
     encode_anchor_record,
 )
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from dfo_analysis_engine.rolling import anchor_key
+from dfo_analysis_engine.spec.rolling import anchor_key
 from pydantic import ValidationError
 
 _SPEC = "spec_" + "a" * 32

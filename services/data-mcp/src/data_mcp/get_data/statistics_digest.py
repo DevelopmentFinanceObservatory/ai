@@ -1,8 +1,9 @@
-"""The get_data digest, with its series lines: `render_get_data_digest`."""
+"""The get_data digest, with its series lines: `compose_get_data_digest`."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from common.apis.composite import manifest_components
@@ -62,7 +63,23 @@ STATISTICS_UNFETCHED = (
 )
 
 
-def render_get_data_digest(
+@dataclass(frozen=True, slots=True)
+class GetDataDigest:
+    """A get_data digest and where its list lines sit.
+
+    Attributes:
+        text: The digest a model reads.
+        list_lines: One run per series, its line and any estimates sentence, as
+            `[start, end)` pairs of 0-based indices into `text.splitlines()`
+            (`common.mcp.meta_keys.DIGEST_LIST_LINES_META_KEY`). Empty when the digest
+            lists no series.
+    """
+
+    text: str
+    list_lines: tuple[tuple[int, int], ...]
+
+
+def compose_get_data_digest(
     *,
     manifest: Manifest,
     entity_labels: Mapping[str, str],
@@ -75,8 +92,9 @@ def render_get_data_digest(
     description: VersionDescription | None = None,
     summed: SummedFamily | None = None,
     cell_labels: CellLabels = NO_LABELS,
-) -> str:
-    """Render `manifest` into the model-facing digest for `get_data`.
+) -> GetDataDigest:
+    """Render `manifest` into the model-facing digest for `get_data`, with the lines
+    of its series section marked as list lines.
 
     Args:
         manifest: The stripped mint-route manifest this call retrieved.
@@ -123,7 +141,8 @@ def render_get_data_digest(
         years worth stating (`held_line`), any dropped-role, remint or degraded-fetch
         notes, and the remaining warnings a model reads (`common.mcp.warning_audience`).
         The warnings and caveats print in full within the budgets `budgeted_notes`
-        keeps, and a last line counts the rest by kind.
+        keeps, and a last line counts the rest by kind. `list_lines` holds one run
+        per series.
     """
     family = None if summed is None else family_name(summed, manifest.citation)
     # Only the warnings a model reads render (`for_model`).
@@ -170,18 +189,20 @@ def render_get_data_digest(
     sections.extend(notes.coverage)
     if note := period_note(manifest.coverage.model_dump(mode="json")):
         sections.append(note)
+    series: list[str] = []
+    series_at = 0
     if listed:
-        sections.append(
-            _series_lines(
-                listed,
-                readings,
-                coverage=manifest.coverage,
-                labels=entity_labels,
-                summed_ref=None if summed is None else summed.ref,
-                family=family,
-                cell_labels=cell_labels,
-            )
+        series = _series_lines(
+            listed,
+            readings,
+            coverage=manifest.coverage,
+            labels=entity_labels,
+            summed_ref=None if summed is None else summed.ref,
+            family=family,
+            cell_labels=cell_labels,
         )
+        series_at = len(sections)
+        sections.append("\n".join(series))
     elif statistics_fetch_failed and _within_cap(manifest.series_count):
         sections.append(STATISTICS_UNFETCHED)
     elif manifest.series_count and manifest.series_count > STATISTICS_SERIES_CAP:
@@ -210,7 +231,30 @@ def render_get_data_digest(
     sections.extend(notes.other)
     if notes.rest is not None:
         sections.append(notes.rest)
-    return "\n\n".join(sections)
+    return GetDataDigest(
+        text=_SECTION_BREAK.join(sections),
+        list_lines=_series_runs(sections, series_at, series),
+    )
+
+
+# What separates two sections of the digest.
+_SECTION_BREAK = "\n\n"
+
+
+def _series_runs(
+    sections: Sequence[str], index: int, series: Sequence[str]
+) -> tuple[tuple[int, int], ...]:
+    """The `[start, end)` lines of each entry of `series`, joined by newlines as
+    `sections[index]`, in the sections joined by `_SECTION_BREAK`, counted as
+    `str.splitlines` counts them."""
+    before = "".join(section + _SECTION_BREAK for section in sections[:index])
+    start = len(before.splitlines())
+    runs = []
+    for entry in series:
+        end = start + len(entry.splitlines())
+        runs.append((start, end))
+        start = end
+    return tuple(runs)
 
 
 def _source_names(manifest: Manifest, description: VersionDescription | None) -> dict[str, str]:
@@ -298,12 +342,12 @@ def _series_lines(
     summed_ref: str | None,
     family: str | None,
     cell_labels: CellLabels,
-) -> str:
+) -> list[str]:
     """One line per series through `common.reading.figures.series_summary`, headed by
     what tells it apart from the others: its value of each role whose values differ
     (`_role_header`), the StatVar when several are listed, the unit when units differ,
     and any other facet value that differs. A lone series has no header and starts
-    "First"."""
+    "First". A series with estimates carries its estimates sentence on a second line."""
     reported = [series.reported for series in listed]
     varying = _varying_roles(reported)
     several_stat_vars = len({series.stat_var for series in reported}) > 1
@@ -326,7 +370,7 @@ def _series_lines(
         if series.estimates is not None:
             line += "\n" + _estimates_sentence(series.estimates, reading)
         lines.append(line)
-    return "\n".join(lines)
+    return lines
 
 
 def _cell_name(role: str, ref: str, *, labels: Mapping[str, str], cell_labels: CellLabels) -> str:

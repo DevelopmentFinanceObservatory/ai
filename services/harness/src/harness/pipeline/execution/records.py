@@ -127,20 +127,18 @@ type StepEndedCallback = Callable[[StepEnding], None]
 type CancelEndsRun = Callable[[], bool]
 
 
-class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an outcome, not an error
-    """Carries the outcome that ends a run out of the step loop.
+# What stopped one step, or the whole run when it names no step.
+type Stop = MethodChoiceNeeded | Refused | RediscoveryNeeded
 
-    `siblings` holds the other stops the same wave produced, wave order,
-    when `outcome` is the wave's first and so the one a run raises
-    (`Run.execute`); empty for every stop that is not a wave's first.
+
+class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an outcome, not an error
+    """Carries a stop out of the step or the step loop it was met in.
+
+    A run raises one for all it met (`Run.execute`): `outcome` is the first
+    and `siblings` the rest, in the order met. A single step's has none.
     """
 
-    def __init__(
-        self,
-        outcome: MethodChoiceNeeded | Refused | RediscoveryNeeded,
-        *,
-        siblings: tuple[MethodChoiceNeeded | Refused | RediscoveryNeeded, ...] = (),
-    ) -> None:
+    def __init__(self, outcome: Stop, *, siblings: tuple[Stop, ...] = ()) -> None:
         super().__init__(outcome.kind)
         self.outcome = outcome
         self.siblings = siblings
@@ -273,7 +271,7 @@ class HeldAnchor(StrictModel):
     calls and checks whatever the steps are called. `result` is what
     `resolve_anchor` answered, and `left_out` the entities each retrieval left
     out, in the order of the group's `roots`, which the check of the steps
-    narrowing to them reads (`Run._check_left_out_narrowings`).
+    narrowing to them reads (`Run._left_out_narrowing_stops`).
     """
 
     key: str

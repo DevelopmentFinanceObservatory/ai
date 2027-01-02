@@ -594,7 +594,9 @@ async def test_a_no_data_part_counts_the_indicators_it_checked_naming_none() -> 
     assert result.is_error is False
     assert result.meta is not None
     assert result.meta[SEARCH_ENVELOPE_META_KEY] == envelope
-    assert "Checked 6,310 matching indicators. None has data for this ask." in text_of(result)
+    assert "Checked 6,310 matching indicators. None matches every term asked for." in text_of(
+        result
+    )
 
 
 # Refusal paths

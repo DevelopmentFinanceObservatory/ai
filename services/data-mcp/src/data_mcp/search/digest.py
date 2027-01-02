@@ -2,7 +2,8 @@
 
 The envelope carries one part per variable asked, in query order. Each part
 is shaped by its own status (`definite`/`candidates`/`no_data`/`unsupported`),
-rendered as its own block. A part's own warnings render inside its block, a
+rendered as its own block. A part's departures, Search's own sentences, and
+its own warnings render inside its block, a
 refused part (`unsupported`, or `no_data` that never resolved the ask) limited
 to warnings about the caller's own input. Beneath
 every block come the skills the envelope attaches to its specs, then the
@@ -40,6 +41,7 @@ from data_mcp.search.answer import (
     measure_choice,
     model_diagnostics_warnings,
     model_part_warnings,
+    part_departures,
     scope_choices,
     shown_skill_ids,
 )
@@ -72,9 +74,15 @@ _ROLE_COLUMNS: dict[str, str] = {
     "provider": "financingProvider",
 }
 
-# The sentence a no-data part that offers nothing opens its last section with,
-# before the server's pointer to what DFO holds.
+# The sentences a no-data part that offers nothing may open its last section with,
+# before the server's pointer to what DFO holds, and the reasons that allow each.
+# Any other reason, and a new one, gets the pointer alone.
 _NOTHING_HELD = "If no wording fits, tell the user DFO does not hold this."
+_NOTHING_HELD_REASONS = frozenset(
+    {"variable_not_resolved", "no_observations", "no_matching_slice", "binding_mismatch"}
+)
+_NOT_IN_SOURCE = "Not in the asked source; another may have it. Search again without the source."
+_NOT_IN_SOURCE_REASONS = _NOTHING_HELD_REASONS | {"qualifier_not_bound"}
 
 # A skill's description is written to be matched against, so it renders on
 # one line, cut at this many characters.
@@ -108,8 +116,11 @@ def render_digest(
     its `sentence_plan` tokens of segment `coverage` (`_answered_line`); an
     envelope with none has no leading line. A part whose ask named
     sources ends its block with one line saying which it asked for and
-    which it excluded (`_sources_line`). Each
-    part's own warnings render inside its block, each only when a model reads
+    which it excluded (`_sources_line`). Each departure Search states on a
+    part that did not refuse (`part_departures`) renders inside its block as
+    Search's own sentence, verbatim, unless a warning the block prints
+    discloses it (`_DISCLOSED_BY`). Each
+    part's own warnings render after the departures, each only when a model reads
     it (`common.mcp.warning_audience`) and without the spec_id of the block it
     sits in, and a refused part (`_is_refusal`)
     limits its warnings to those about the caller's own input or the
@@ -148,6 +159,20 @@ def _answered_line(envelope: Mapping[str, Any]) -> str | None:
     return text.strip() or None
 
 
+# The warning codes that disclose each departure code Search raises beside a
+# warning, mirroring the `FactsByWarning` tables dfo-apis keeps for
+# `search.engine.departures.surviving_facts`: a departure prints only when no
+# warning the block prints discloses it, so it reads once.
+_DISCLOSED_BY: Mapping[str, frozenset[str]] = {
+    "measure_not_applied": frozenset({"query_qualifier_dropped"}),
+    "breakdown_not_applied": frozenset({"query_qualifier_dropped"}),
+    "direction_discarded": frozenset({"direction_discarded"}),
+    "closest_match": frozenset({"elected_shape_no_data", "family_total_absent"}),
+    "entity_unavailable": frozenset({"un_system_unavailable", "withheld_by_registry"}),
+    "year_unavailable": frozenset({"date_coverage_partial", "deflator_missing_omitted"}),
+}
+
+
 def _render_part(index: int, part: Mapping[str, Any], *, multi: bool, sources_pointer: str) -> str:
     status = part.get("status")
     if status == "no_data":
@@ -161,10 +186,16 @@ def _render_part(index: int, part: Mapping[str, Any], *, multi: bool, sources_po
     if multi:
         body = f"{_part_label(index, part)}\n{body}"
     own = (part.get("spec") or {}).get("spec_id") if status == "definite" else None
-    warnings = _warning_lines(
-        model_part_warnings(part), own=own, departures=part.get("departures") or ()
-    )
-    return "\n\n".join([body, *warnings]) if warnings else body
+    model_warnings = model_part_warnings(part)
+    warnings = _warning_lines(model_warnings, own=own, departures=part.get("departures") or ())
+    warned = {code for warning in model_warnings if (code := warning.get("code"))}
+    departures = [
+        d["text"]
+        for d in part_departures(part)
+        if not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
+    ]
+    notes = [*departures, *warnings]
+    return "\n\n".join([body, *notes]) if notes else body
 
 
 def _sources_line(part: Mapping[str, Any]) -> str | None:
@@ -255,8 +286,8 @@ def _render_no_data_part(part: Mapping[str, Any], *, sources_pointer: str) -> st
     candidate (`_ambiguous_entity_lines`, `_ambiguous_source_lines`), since
     Search's message names them without the dcid a resend needs. A part that
     offers nothing, no nearby reading, no flagged match and no ambiguity, ends
-    by saying DFO may not hold the data and where to read what it holds
-    (`sources_pointer`).
+    by saying where to read what DFO holds (`sources_pointer`), led where the
+    reason allows by what was not found (`_exit_sentence`).
     """
     no_data = part.get("no_data") or {}
     reason = no_data.get("reason")
@@ -264,31 +295,82 @@ def _render_no_data_part(part: Mapping[str, Any], *, sources_pointer: str) -> st
     entity_lines = _ambiguous_entity_lines(part)
     source_lines = _ambiguous_source_lines(no_data.get("ambiguous_sources") or [])
     ambiguous = bool(entity_lines or source_lines)
+    unread = _unread_clause(part)
     sections: list[str] = []
     if not ambiguous:
-        sections.append(_no_data_header(no_data))
+        sections.append(_no_data_header(no_data, unread=unread is not None))
     sections.extend(entity_lines)
     sections.extend(source_lines)
-    if checked := _checked_count(no_data):
+    checked = _checked_count(no_data)
+    if checked and not unread:
+        # An unapplied term leaves the indicators' data unread for this ask.
+        one, none = (
+            ("It does not match every term asked for.", "None matches every term asked for.")
+            if reason == "qualifier_not_bound"
+            else ("It has no data for this ask.", "None has data for this ask.")
+        )
         sections.append(
-            "Checked 1 matching indicator. It has no data for this ask."
+            f"Checked 1 matching indicator. {one}"
             if checked == 1
-            else f"Checked {checked:,} matching indicators. None has data for this ask."
+            else f"Checked {checked:,} matching indicators. {none}"
         )
     nearest_real = (no_data.get("nearest_real") or [])[:NEAREST_REAL_CAP]
     sections.extend(_nearest_real_line(spec) for spec in nearest_real)
     flagged_match = no_data.get("flagged_match")
     if flagged_match:
-        gate = no_data.get("gate")
-        sections.append(_flagged_match_line(flagged_match, reason=reason, gate=gate))
+        sections.append(_flagged_match_line(flagged_match, part, unread=unread))
         if reason == "qualifier_not_bound":
             sections.extend(_unbound_qualifier_lines(unbound_qualifiers))
     if not (nearest_real or flagged_match or ambiguous):
-        sections.append(f"{_NOTHING_HELD} {sources_pointer}")
+        lead = _exit_sentence(part)
+        sections.append(f"{lead} {sources_pointer}" if lead else sources_pointer)
     return "\n\n".join(sections)
 
 
-def _no_data_header(no_data: Mapping[str, Any]) -> str:
+def _asked_sources(part: Mapping[str, Any]) -> list[str]:
+    """The wording of each source the part's ask named to read from."""
+    sources = (part.get("restatement") or {}).get("sources") or []
+    return [
+        truncate_value(str(source["text"]))
+        for source in sources
+        if source.get("polarity") != "exclude" and source.get("text")
+    ]
+
+
+def _unread_clause(part: Mapping[str, Any]) -> str | None:
+    """What a no-data part may say in place of "no data" where Search did not read
+    everything asked for, or None where it did."""
+    codes = {warning.get("code") for warning in part.get("warnings") or []}
+    if "un_system_unavailable" in codes:
+        who = joined(_asked_sources(part)) or "the UN System"
+        return f"but {who} could not be read in full."
+    if "withheld_by_registry" in codes:
+        return "but data held by a source DFO does not admit was not read."
+    return None
+
+
+def _outside_the_years(part: Mapping[str, Any]) -> bool:
+    """Whether the series has data only outside the years asked, which the part's
+    `year_unavailable` departure states."""
+    return any(d.get("code") == "year_unavailable" for d in part.get("departures") or [])
+
+
+def _exit_sentence(part: Mapping[str, Any]) -> str | None:
+    """What a no-data part that offers nothing may say was not found.
+
+    None where the reason does not show an absence, something asked for was not read
+    or falls outside the years asked, or the ask excluded a source and named none."""
+    reason = (part.get("no_data") or {}).get("reason")
+    if _unread_clause(part) or _outside_the_years(part):
+        return None
+    if _asked_sources(part):
+        return _NOT_IN_SOURCE if reason in _NOT_IN_SOURCE_REASONS else None
+    if (part.get("restatement") or {}).get("sources"):
+        return None
+    return _NOTHING_HELD if reason in _NOTHING_HELD_REASONS else None
+
+
+def _no_data_header(no_data: Mapping[str, Any], *, unread: bool) -> str:
     """Search's `message` for a `no_data` part, else a header naming no reason code."""
     if message := no_data.get("message"):
         return capitalised(str(message))
@@ -296,6 +378,8 @@ def _no_data_header(no_data: Mapping[str, Any]) -> str:
         return "Search could not resolve this ask."
     if no_data.get("reason") == "qualifier_not_bound" and no_data.get("flagged_match"):
         return _unapplied_phrase_header(no_data.get("unbound_qualifiers") or [])
+    if unread:
+        return "Search resolved this ask but could not read all its data."
     return "Search resolved this ask but found no data."
 
 
@@ -776,21 +860,44 @@ def _named_entities(spec: Mapping[str, Any]) -> list[tuple[str, str | None]]:
     return named
 
 
-def _place_gate_sentence(spec: Mapping[str, Any]) -> str:
+def _place_gate_sentence(
+    spec: Mapping[str, Any], sources: Sequence[str], *, checked: int, outside_years: bool
+) -> str:
     """What the place gate says of `spec`: the entities it has no data for, each with the
     side of the flow it was read on, and, where one sits on a side, the same name on the
     other side as the role to check: "but it has no data for France as a recipient.
     Check the role each name plays, such as France as a provider, or search without
-    it." A match that names no labelled entity reads the generic sentence."""
+    it." With no side to check, it says only that this series has no data for them.
+    With `sources` asked for, it says they have none and to search without them. A
+    match that names no labelled entity reads the generic sentence. Where the data
+    falls `outside_years`, it says only that the years asked have none. More than
+    one series `checked` reads as the series checked."""
     named = _named_entities(spec)
-    if not named:
-        return _GATE_SENTENCES[_PLACE_GATE]
     texts = [f"{label} as a {role_nouns(side)[0]}" if side else label for label, side in named]
-    pronoun = "it" if len(named) == 1 else "them"
-    head = f"but it has no data for {joined(texts)}."
     sided = next(((label, side) for label, side in named if side), None)
+    series, have = ("the series checked", "have") if checked > 1 else ("this one series", "has")
+    if outside_years:
+        if sources:
+            who, verb = joined(sources), "has" if len(sources) == 1 else "have"
+        else:
+            who, verb = (series, have) if checked > 1 else ("it", "has")
+        places = f" for {joined(texts)}" if texts else ""
+        return f"but {who} {verb} no data{places} in the years asked."
+    if sources:
+        verb = "has" if len(sources) == 1 else "have"
+        places = f" for {joined(texts)}" if texts else ""
+        head = f"but {joined(sources)} {verb} no data on it{places}."
+    elif not named:
+        return _GATE_SENTENCES[_PLACE_GATE]
+    elif sided is None:
+        return (
+            f"but {series} {have} no data for {joined(texts)}; that says nothing of other series."
+        )
+    else:
+        head = f"but it has no data for {joined(texts)}."
     if sided is None:
-        return f"{head} Search again without {pronoun}, or name another place."
+        return f"{head} Search again without the source, or for another indicator from it."
+    pronoun = "the source" if sources else "it" if len(named) == 1 else "them"
     label, side = sided
     other = role_nouns(_OTHER_SIDE[side])[0]
     return (
@@ -799,19 +906,25 @@ def _place_gate_sentence(spec: Mapping[str, Any]) -> str:
     )
 
 
-def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> str:
+def _flagged_match_line(
+    spec: Mapping[str, Any], part: Mapping[str, Any], *, unread: str | None
+) -> str:
     """One line naming the elected variable a no_data outcome flagged as its nearest match.
 
-    `gate` and `reason` are read from the outer `no_data` object, never from
+    `gate` and `reason` are read from the part's `no_data` object, never from
     `spec` itself: `flagged_match` is a plain Spec with no `gate` key of its
     own. `role_incompatible` and `qualifier_not_bound` each carry their own
     wording and no gate (the refusal fires before an availability verdict);
     every other reason that flags a match fires because a quality gate
     rejected it, so the gate's sentence (`_GATE_SENTENCES`) only renders when
     `gate` is set, and an unknown gate reads `_UNKNOWN_GATE_SENTENCE`. The place
-    gate names the entities the match resolved and the role to check
-    (`_place_gate_sentence`).
+    gate names the entities the match resolved and the role to check, and any
+    gate names the sources asked for (`_place_gate_sentence`). Where something
+    asked for was `unread`, a gate reads as that clause.
     """
+    no_data = part.get("no_data") or {}
+    reason, gate = no_data.get("reason"), no_data.get("gate")
+    sources = _asked_sources(part)
     spec_id = spec.get("spec_id", "")
     prefix = f"A same-variable match exists [{spec_id}]"
     if reason == "role_incompatible":
@@ -820,10 +933,21 @@ def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> s
         line = f"{prefix} but does not satisfy every requested qualifier."
         sentence = (spec.get("resolved") or {}).get("rendered_sentence")
         return f'{line} It shows: "{sentence}"' if sentence else line
+    if gate and unread:
+        return f"{prefix} {unread}"
     if gate == _PLACE_GATE:
-        return f"{prefix} {_place_gate_sentence(spec)}"
+        sentence = _place_gate_sentence(
+            spec,
+            sources,
+            checked=_checked_count(no_data),
+            outside_years=_outside_the_years(part),
+        )
+        return f"{prefix} {sentence}"
     if gate:
-        return f"{prefix} {_GATE_SENTENCES.get(str(gate), _UNKNOWN_GATE_SENTENCE)}"
+        line = f"{prefix} {_GATE_SENTENCES.get(str(gate), _UNKNOWN_GATE_SENTENCE)}"
+        if sources:
+            line += f" Only {joined(sources)} was read, so also try without the source."
+        return line
     return f"{prefix}."
 
 

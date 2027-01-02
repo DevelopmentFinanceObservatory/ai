@@ -58,6 +58,7 @@ from harness.plan.shapes.rules import (
     roles_named,
     select_role,
     shape_spans_years,
+    sides_kept,
     spans_years,
     stays,
 )
@@ -66,6 +67,7 @@ from harness.plan.terms.records import (
     DenominatorScope,
     GrowthChange,
     Identifier,
+    MemberIn,
     Period,
     PeriodIn,
     PeriodThreshold,
@@ -434,7 +436,9 @@ def aggregated(
     by_entity: bool,
     by_period: bool,
     by_breakdown: bool = False,
+    by: str | None = None,
     kept_open: Collection[str] = (),
+    left_out_of: Collection[str] = (),
     step_id: Identifier | None,
 ) -> FrameShape:
     """The shape `aggregate` produces, reducing `shape` by `reduction` per entity and/or period.
@@ -465,9 +469,9 @@ def aggregated(
     span the aggregate writes is named for `step_id`, and one it keeps
     keeps its name (`FrameShape.span_of`).
 
-    A group by entity keeps apart the open dimensions `kept_open` names by
-    role, as the aggregate summing a whole's open side keeps each party its
-    part leaves open (`harness.plan.checks.references.WholeSum`).
+    `sides_kept` says which dimensions a group by entity keeps, from the one
+    side `by` states, the open ones `kept_open` names, and the sides
+    `left_out_of` names, whose members the sum leaves some of out.
     """
     period = shape.period
     if by_period:
@@ -480,7 +484,7 @@ def aggregated(
             period = None
     drift = shape.drift if period is not None else FIXED
     if by_entity:
-        roles = tuple(role for role in shape.roles if not role.open or role.role in kept_open)
+        roles = sides_kept(shape.roles, by=by, kept_open=kept_open, left_out_of=left_out_of)
     elif by_breakdown:
         roles = tuple(role for role in shape.roles if role.breakdown)
     else:
@@ -859,6 +863,7 @@ def filtered(
     narrowed_roles: Sequence[str | None],
     years: YearFilter,
     levelled_role_keys: Sequence[tuple[Identifier, str | None]] = (),
+    members: Sequence[MemberIn] = (),
 ) -> FrameShape:
     """The shape `filter` produces: everything `shape` carries, plus what got narrowed.
 
@@ -877,7 +882,9 @@ def filtered(
     (`spans_years`), since a single period has no gap between periods, and
     always keeps `limited`. A `PICKED` frame narrowed to one year is a
     plain `OBSERVATION`: every row left is in that year. A filter leaves
-    the roles of `levelled_role_keys` (`level_filter`) at one level. Every
+    the roles of `levelled_role_keys` (`level_filter`) at one level. Each of
+    `members` keeps parties it names of an open dimension, which is a named
+    one from there on, holding one value where it keeps one party. Every
     filter keeps the place-type column its input carries. A
     value threshold over rows labelled with their own years leaves years
     only the data decides (`PeriodDrift.decided_by_data`). Over a span it
@@ -891,10 +898,17 @@ def filtered(
         for role in roles_named(shape.roles, phrase)
     ]
     levelled = set(levelled_role_keys)
+    kept = {_role_key(role): one for one in members for role in roles_named(shape.roles, one.role)}
     roles = tuple(
         replace(
             role,
-            narrowed=role.narrowed or narrows_every_role or role in named,
+            narrowed=role.narrowed
+            or narrows_every_role
+            or role in named
+            or _role_key(role) in kept,
+            open=role.open and _role_key(role) not in kept,
+            single=role.single
+            or (_role_key(role) in kept and len(kept[_role_key(role)].members) == 1),
             levelled=role.levelled or _role_key(role) in levelled,
             mixed_levels=False if _role_key(role) in levelled else role.mixed_levels,
         )

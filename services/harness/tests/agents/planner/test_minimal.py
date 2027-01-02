@@ -44,6 +44,7 @@ from harness.agents.planner.carried import MAX_PROBLEMS
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.program import load_program
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import MAX_SKILLS, SKILL_DESCRIPTION_CHARS, render_brief
 from harness.agents.planner.prompt.declaration import (
@@ -55,6 +56,7 @@ from harness.agents.planner.prompt.declaration import (
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     KEPT_KINDS,
+    SAY_CHARS,
     UNMAPPED,
     UNMAPPED_REPAIR,
     WORDS,
@@ -62,20 +64,20 @@ from harness.agents.planner.prompt.refusals import (
     repairable_codes,
     translation_problems,
 )
-from harness.agents.planner.run import NO_CALL_NUDGE
+from harness.agents.planner.run import NO_CALL_NUDGE, MinimalRun
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode, referral_reason
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
-from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import current_earlier_blocks
+from harness.plan.state.plan_slots import PLAN_STATE_KEY, current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
@@ -98,7 +100,7 @@ from ...support.agents.planner_entry import (
     run_minimal,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 # One translation of a scripted run: given production's translation and the call,
 # what the entry's translation answers.
@@ -275,6 +277,98 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
     assert problem["fix"] == [{"id": "oda_total", "op": "aggregate", "of": "oda"}, each]
 
 
+def _noting_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[dict[str, Any], agent.MinimalRun]]:
+    """Each run of the planner with the state it left."""
+    runs: list[tuple[dict[str, Any], agent.MinimalRun]] = []
+    planner = planner_adapter.run_minimal_planner
+
+    async def noting(state: dict[str, Any], **kwargs: Any) -> Any:
+        run = await planner(state, **kwargs)
+        runs.append((state, run))
+        return run
+
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", noting)
+    return runs
+
+
+# A program refused as it is lowered: its one step reads a step it does not hold.
+_FAULTY = {"steps": [{"id": "total", "op": "aggregate", "of": "nowhere", "ask": [0]}]}
+
+
+@pytest.mark.parametrize("then", ["repeated", "refused", "no-call"])
+async def test_a_compiled_draft_is_kept_while_its_unexplained_decline_is_asked_about(
+    monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    """The answer asks once about the decline. The plan stands where the draft is sent again,
+    and where the model sends no other that compiles."""
+    task_id = "comparison-uganda-health-education-aid"
+    program = await base_program(task_id)
+    program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
+    program["declined"] = [{"ask": 1, "why": "in words"}]
+    runs = _noting_runs(monkeypatch)
+
+    later = {"repeated": [program], "refused": [_FAULTY, _FAULTY], "no-call": []}[then]
+    _, model = await run_minimal(
+        [[("plan", draft)] for draft in (program, *later)], task_id=task_id
+    )
+
+    ((state, run),) = runs
+    ((asked,),) = [answered["problems"] for answered in _answers(model.requests[1])]
+    assert (asked["code"], asked["asks"]) == (agent.DECLINE_UNEXPLAINED, [1])
+    assert run.problems[agent.DECLINE_UNEXPLAINED] == 1
+    assert run.ending == "compiled"
+    assert run.closing is None
+    assert load_program(state, run.plan) is not None
+    stored = json.loads(state[PLAN_STATE_KEY])
+    assert [d["code"] for d in stored["declined"]] == ["no_operation_covers"]
+
+
+async def test_a_decline_no_code_explains_stands_on_the_last_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task_id = "comparison-uganda-health-education-aid"
+    program = await base_program(task_id)
+    program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
+    program["declined"] = [{"ask": 1, "why": "in words"}]
+    runs = _noting_runs(monkeypatch)
+
+    await run_minimal([[("plan", d)] for d in (_FAULTY, _FAULTY, program)], task_id=task_id)
+
+    ((_, run),) = runs
+    assert run.ending == "compiled"
+    assert agent.DECLINE_UNEXPLAINED not in run.problems
+
+
+async def test_every_ask_declined_for_no_reason_a_code_states_is_asked_about_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal([[("plan", declined)]] * 3)
+
+    ((_, run),) = runs
+    assert len(model.requests) == 2
+    assert run.problems == {agent.DECLINE_UNEXPLAINED: 1}
+    assert run.closing is not None
+    assert run.closing["code"] == ProblemCode.NOTHING_TO_PLAN
+
+
+def test_a_dropped_side_no_step_is_known_to_lose_is_said_with_its_ask() -> None:
+    code = ProblemCode.ASK_ROLE_DROPPED.value
+
+    [problem] = admission_problems(
+        {"code": code, "detail": {"dropped": [{"ask": 1, "by": ["recipient"]}]}},
+        {"answered": [{"ask": 1, "outputs": ["change"]}]},
+        ("total", "share", "change"),
+    )
+
+    assert (problem["step"], problem["code"]) == ("change", code)
+    said = problem["say"].removeprefix(WORDS[code])
+    assert "Ask 1" in said and "recipient" in said
+    assert len(problem["say"]) < SAY_CHARS
+
+
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """How each run the entry makes ends (`harness.agents.host.answers.ended`), in order."""
     ends: list[Any] = []
@@ -292,16 +386,16 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ends = _ends(monkeypatch)
-    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
+    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b", "ask": [0]}]}
     run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry names the code the third counted call was refused on, never the
-    # refusal of the extra call after it.
+    # The entry's ask fails on the code the third counted call was refused on, never on
+    # the refusal of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
-    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+    assert [said["code"] for said in ends[-1].asks] == [counted]
 
 
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
@@ -320,7 +414,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
-    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+    assert [said["code"] for said in ends[-1].asks] == [last]
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
@@ -535,21 +629,29 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
 
 
 @pytest.mark.parametrize(
-    ("prior_declined", "outcome"),
-    [(1, ("ok", None)), (0, ("invalid_input", "decline_unearned"))],
-    ids=["carried", "new-same-code"],
+    ("prior_declined", "code", "why", "outcome"),
+    [
+        (1, "unsupported_ask", "unsupported_ask", ("ok", None)),
+        (1, "no_operation_covers", "in words", ("ok", None)),
+        (0, "unsupported_ask", "unsupported_ask", ("invalid_input", "decline_unearned")),
+    ],
+    ids=["carried", "carried-in-words", "new-same-code"],
 )
 async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
-    monkeypatch: pytest.MonkeyPatch, prior_declined: int, outcome: tuple[str, str | None]
+    monkeypatch: pytest.MonkeyPatch,
+    prior_declined: int,
+    code: str,
+    why: str,
+    outcome: tuple[str, str | None],
 ) -> None:
-    """The whole-program redraft declines ask 1 as `unsupported_ask`. Where the prior
-    plan declined ask 1 the redraft carries that decline; where it declined ask 0 with
+    """The whole-program redraft declines ask 1 for `why`. Where the prior plan declined
+    ask 1 as `code` the redraft carries that decline, and no answer asks about it; where it declined ask 0 with
     the same code, the redraft's decline is new and nothing in the entry earned it,
     and the plan the user changed, declines naming no ask and all, stays on record."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
-    program["declined"] = [{"ask": 1, "why": "unsupported_ask"}]
+    program["declined"] = [{"ask": 1, "why": why}]
     tasks = recordings.load_every_task()
     (task,) = [task for task in tasks if task.id == task_id]
     assert task.amendment is not None
@@ -566,7 +668,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     prior["declined"] = [
         {
             "ask": prior["asks"][prior_declined],
-            "code": "unsupported_ask",
+            "code": code,
             "ask_ref": prior_declined,
         },
         {"ask": "a total over every year", "code": "no_operation_covers"},
@@ -587,11 +689,13 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", noting)
 
-    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
+    run, model = await run_minimal([[("plan", program)]], task_id=task_id)
 
     assert [(p["outcome"], p["code"]) for p in run.fields["proposals"]][:1] == [outcome]
     if outcome[1] is not None:
         assert load_plan(states[-1]) == Plan.model_validate(prior)
+    else:
+        assert len(model.requests) == 1
 
 
 async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_asks(
@@ -810,10 +914,15 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     assert run.budget_closed == reported
 
 
-def _search_answering(window: bool) -> Any:
+def _search_answering(found: str) -> Any:
     """A tools surface over the recording's that answers `search` with the Malawi
-    task's recorded envelope, whose source holds 1960 to 2024, or with a refusal."""
+    task's recorded envelope, whose source holds 1960 to 2024, or, by `found`, with no data, with
+    two readings that fit, or not at all."""
     envelope = recordings.load_recording(MALAWI)["searches"][0]["envelope"]
+    if found in ("no_data", "candidates"):
+        [part, *_] = envelope["parts"]
+        held = {"specs": [part["spec"]] * 2} if found == "candidates" else {}
+        envelope = {**envelope, "parts": [{"part_id": 0, "status": found, found: held}]}
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -831,26 +940,48 @@ def _search_answering(window: bool) -> Any:
             if op != "search":
                 return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
-            if not window:
-                return ToolCallResult(is_error=True, text="no data")
+            if found == "outage":
+                raise ToolSurfaceUnavailableError("no answer", retryable=True)
+            if found in ("refused", "unreached"):
+                mode = "retry_after_delay" if found == "unreached" else "correct_and_retry"
+                refusal = {"retry_mode": mode}
+                return ToolCallResult(is_error=True, text="no", structured_content=refusal)
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
 
     return Surface
 
 
 @pytest.mark.parametrize(
-    ("window", "years", "period"),
+    ("found", "years", "expected"),
     [
-        (True, {}, {"start": 1960, "end": 2024}),
-        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
-        (True, {"from": "latest-4"}, {"start": 2020, "end": 2024}),
-        (False, {}, None),
+        ("found", {}, {"start": 1960, "end": 2024}),
+        ("found", {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
+        ("found", {"from": "latest-4"}, {"start": 2020, "end": 2024}),
+        ("no_data", {}, "no_data_found"),
+        ("candidates", {}, "window_unknown"),
+        ("refused", {}, "search_refused"),
+        ("unreached", {}, "discovery_unavailable"),
+        ("outage", {}, "discovery_unavailable"),
     ],
-    ids=["found", "to-latest", "from-latest-n", "not_found"],
+    ids=[
+        "found",
+        "to-latest",
+        "from-latest-n",
+        "no-data",
+        "unsettled",
+        "refused",
+        "unreached",
+        "outage",
+    ],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, str], period: dict[str, int] | None
+    monkeypatch: pytest.MonkeyPatch,
+    found: str,
+    years: dict[str, str],
+    expected: dict[str, int] | str,
 ) -> None:
+    """An outage and an unsettled reading are told apart from data that does not exist, to the
+    model and to the user."""
     program = {
         "steps": [
             {
@@ -864,15 +995,25 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
-    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(window))
+    runs: list[MinimalRun] = []
+    ended = planner_adapter.ended
+    monkeypatch.setattr(planner_adapter, "ended", lambda ran: runs.append(ran) or ended(ran))
+    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(found))
 
-    if window:
+    if found == "found":
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
-        assert read["period"] == period
+        assert read["period"] == expected
     else:
         (answer,) = _answers(model.requests[1])
-        assert [p["code"] for p in answer["problems"]] == ["no_data_found"]
-        assert [p["code"] for p in run.fields["proposals"]] == ["no_data_found"]
+        [problem] = answer["problems"]
+        assert problem["code"] == expected and "user_why" not in problem
+        assert [p["code"] for p in run.fields["proposals"]] == [expected]
+        [outcome] = runs[0].ask_outcomes
+        assert outcome.code == expected
+        no_data = referral_reason(ReferralKind.NO_DATA)
+        assert (outcome.why == no_data) is (found == "no_data")
+        late = referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE)
+        assert (outcome.why == late) is (expected == "discovery_unavailable")
 
 
 @pytest.mark.parametrize(
@@ -964,7 +1105,7 @@ async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing
             }
         ]
     }
-    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering(True))
+    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering("found"))
 
     (answer,) = _answers(model.requests[1])
     assert [(p["step"], p["code"]) for p in answer["problems"]] == [("oda", "bad_field")]
@@ -1231,6 +1372,7 @@ def test_each_referral_kind_has_new_words_or_a_kept_shape() -> None:
 # The compile issues a `requirement_needs_repair` problem names a change for; any
 # other repairable issue says `UNMAPPED_REPAIR`.
 _REPAIRED = {
+    "country_not_listed",
     "input_shape_unsupported",
     "keys_disjoint",
     "members_not_read",
@@ -1239,6 +1381,8 @@ _REPAIRED = {
     "rank_reduction_required",
     "share_axis_required",
     "share_key_unknown",
+    "share_part_outside_whole",
+    "unknown_entity",
     "window_outside_period",
 }
 

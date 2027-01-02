@@ -19,7 +19,7 @@ import pytest
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.compilation.rolling import RollingBound
+from harness.pipeline.compilation.rolling import RollingBound, anchor_groups
 from harness.pipeline.execution.classify import (
     MAX_ATTEMPTS_PER_STEP,
     Disposition,
@@ -262,7 +262,11 @@ async def test_a_newest_period_before_the_plans_stops_the_run_before_any_rolling
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN
+    # Every step of the group stands on the period, so each has the stop.
     assert outcome.step_id == "change"
+    assert [(stop.step_id, stop.payload) for stop in outcome.also_stopped] == [
+        ("newest", outcome.payload)
+    ]
     assert outcome.payload is not None
     assert outcome.payload.code == ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN
     assert classify_refusal(outcome.payload) is Disposition.STOP
@@ -369,7 +373,10 @@ async def test_the_resolution_is_retried_and_reported_like_a_steps_call(
 async def test_a_resolution_that_never_answers_stops_the_run_before_any_rolling_step(
     rolling_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
+    """Each group of rolling steps asks for its own newest period, with its own attempts."""
     plan = rolling_plan()
+    assert plan.workflow is not None
+    groups = anchor_groups(plan.workflow)
     surface = _surface(
         plan,
         real_schemas,
@@ -382,7 +389,7 @@ async def test_a_resolution_that_never_answers_stops_the_run_before_any_rolling_
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
     assert outcome.step_id == "change"
-    assert len(_calls(surface, "resolve_anchor")) == MAX_ATTEMPTS_PER_STEP
+    assert len(_calls(surface, "resolve_anchor")) == MAX_ATTEMPTS_PER_STEP * len(groups)
     assert [record.step_id for record in outcome.completed] == ["debt"]
     assert not _calls(surface, "growth") and not _calls(surface, "filter")
 

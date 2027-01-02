@@ -74,6 +74,35 @@ UNSUPPORTED_SLOT: Final[Slot[frozenset[UnsupportedOperation], Iterable[Unsupport
     Slot(UNSUPPORTED_STATE_KEY, load=_operations, dump=_codes)
 )
 
+
+class OwedAsk(NamedTuple):
+    """An ask an `unsupported` answer left owed, by its text: the operation the answer named,
+    and the refused step's `calculation` (`harness.agents.planner.submit.pins.owed_asks`),
+    `None` where only a decline settles the ask."""
+
+    operation: UnsupportedOperation
+    ask: str
+    calculation: tuple[str, ...] | None
+
+
+def _owed_asks(raw: Any) -> tuple[OwedAsk, ...]:
+    """The asks `OWED_ASKS_SLOT` stores, each as its operation's code, text and calculation."""
+    return tuple(
+        OwedAsk(UnsupportedOperation(code), ask, None if parts is None else tuple(parts))
+        for code, ask, parts in raw or ()
+    )
+
+
+# The session-state slot holding the asks each operation in `UNSUPPORTED_SLOT` is owed
+# by. An operation it holds none for, as when a refusal named no ask or the session
+# stored only the operation, is owed by the plan as a whole. Unset while empty.
+OWED_ASKS_STATE_KEY = "planner:owed_asks"
+OWED_ASKS_SLOT: Final[Slot[tuple[OwedAsk, ...], Iterable[OwedAsk] | None]] = Slot(
+    OWED_ASKS_STATE_KEY,
+    load=_owed_asks,
+    dump=lambda owed: [[each.operation.value, each.ask, each.calculation] for each in owed or ()],
+)
+
 # The session-state slot saying whether the planner's current entry opened
 # with the user's own amendment of the plan at the approval card.
 # `harness.agents.host.adapter.PlannerAdapter` writes it with `PLAN_ROUNDS_STATE_KEY`
@@ -95,6 +124,16 @@ PICKS_WARNED_SLOT: Final[Slot[Sequence[str] | None, Sequence[str]]] = Slot(PICKS
 PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
 PICKS_WARNED_ONE_TOTAL_SLOT: Final[Slot[Sequence[str] | None, Sequence[str]]] = Slot(
     PICKS_WARNED_ONE_TOTAL_STATE_KEY
+)
+
+# The spec ids of the series the turn plans with, in the order first named
+# (`harness.agents.planner.run`): an entry adds those the orchestrator's brief names,
+# each program sent adds its reads', and one that compiles leaves its own alone. A turn's record keeps their blocks
+# (`harness.turn.conversation.state.ConversationState.close_turn`), so a later turn can
+# plan with them when no program compiled.
+PLANNED_SPECS_STATE_KEY = "planner:planned_specs"
+PLANNED_SPECS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    PLANNED_SPECS_STATE_KEY, load=tuple_of_list, dump=list
 )
 
 # The session-state slot holding the option the user picked for a planner
@@ -934,9 +973,20 @@ class NewQuestionSource(TitlelessEnum):
     ANSWER = "answer"
 
 
-def record_unsupported(state: SessionState, operation: UnsupportedOperation) -> None:
-    """Add `operation` to the `unsupported` answers of the planner's current entry."""
-    UNSUPPORTED_SLOT.write(state, UNSUPPORTED_SLOT.read(state) | {operation})
+def record_unsupported(
+    state: SessionState, operation: UnsupportedOperation, owed: Sequence[OwedAsk] = ()
+) -> None:
+    """Add `operation` to the `unsupported` answers of the planner's current entry, owed by
+    the asks `owed`. The plan as a whole owes it once any answer naming it gave no ask."""
+    earlier = UNSUPPORTED_SLOT.read(state)
+    held = OWED_ASKS_SLOT.read(state)
+    by_ask = bool(owed) and (
+        operation not in earlier or any(each.operation is operation for each in held)
+    )
+    asks = [*held, *owed] if by_ask else [e for e in held if e.operation is not operation]
+    if tuple(asks) != held:
+        OWED_ASKS_SLOT.write(state, list(dict.fromkeys(asks)))
+    UNSUPPORTED_SLOT.write(state, earlier | {operation})
 
 
 def record_optional_decline(
@@ -1015,3 +1065,5 @@ def clear_unsupported(state: SessionState) -> None:
     OPTIONAL_DECLINES_SLOT.write(state, ())
     TERMINAL_DECLINES_SLOT.write(state, ())
     REDUCTION_REFUSED_ASKS_SLOT.write(state, ())
+    if OWED_ASKS_SLOT.read(state):
+        OWED_ASKS_SLOT.write(state, ())

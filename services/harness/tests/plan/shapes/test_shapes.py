@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from dfo_analysis_engine.place_type import PLACE_LEVELS
+from dfo_analysis_engine.vocabulary.place_type import PLACE_LEVELS
 from harness.plan.shapes.roles import (
     SEVERAL,
     aggregated,
@@ -2406,7 +2406,7 @@ def test_a_level_filter_reads_only_a_frame_that_still_carries_place_types():
 
 def test_a_plan_states_exactly_the_levels_analysis_mcp_keeps():
     # A PlaceLevel compiles to analysis-mcp's place_level predicate, whose level
-    # is one of dfo_analysis_engine.place_type.PLACE_LEVELS.
+    # is one of dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS.
     assert {level.value for level in PlaceType} == PLACE_LEVELS
 
 

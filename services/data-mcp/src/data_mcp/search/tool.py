@@ -216,12 +216,17 @@ class SearchPart(BaseModel):
                 "for 'which creditors' or 'by creditor'; use only for an origin or destination "
                 "side of a flow, never a side one of the entities names. A total across a side "
                 "sends none and names the population the user asked for as an entity: "
-                "'all donors' covers official and private donors, and a donor "
-                "side left unnamed on DAC2a covers official donors only. For a named population, "
+                "on official-finance measures (DAC2a, CRS flows 10 and 60) 'all donors' and a "
+                "donor side left unnamed read the official donors only, which search says, and "
+                "'official donors' is the whole donor side. A private donor named on ODA gets no "
+                "data. On other measures 'all donors' covers official and private donors, and "
+                "where they list private donors search refuses 'official donors' "
+                "(`entity_role_not_admitted`): open the donor side and keep the rows whose "
+                "`financingProvider_party_kind` is `party` and `financingProvider_party_class` "
+                "is `official`. For a named population, "
                 "search binds the source's published total. Where the source publishes none, "
                 "search says so and returns the members, whose sum is "
-                "the total. Where the source holds no series of that total, such as 'official "
-                "donors' on the CRS, search finds no data"
+                "the total"
             ),
         )
     )
@@ -576,20 +581,19 @@ async def search(
     "which creditors" ask. A total across a side sends no `open_roles` and
     names the population the user asked for. "Total aid to Ethiopia from all
     donors" is `{"variable": "aid", "entities": [{"text": "Ethiopia", "role":
-    "recipient"}, {"text": "all donors", "role": "donor"}]}`, which covers
-    official and private donors. A donor side left unnamed on DAC2a covers
-    official donors only, and "official donors" stays official. For a named
+    "recipient"}, {"text": "all donors", "role": "donor"}]}`. On
+    official-finance measures (DAC2a, CRS flows 10 and 60), "all donors" and a
+    donor side left unnamed read the official donors only, which search says,
+    and "official donors" is the whole donor side. A private donor named on
+    ODA gets no data. On other measures "all donors" covers official and
+    private donors, and where they list private donors search refuses
+    "official donors" (`entity_role_not_admitted`): open the donor side, read
+    it with get_data, and keep the rows whose `financingProvider_party_kind`
+    is `party` and `financingProvider_party_class` is `official`. For a named
     population, search binds the source's published total. Where the source
     publishes none, search says so and returns the members, whose sum is the
     total. A party whose members several reporting organisations file comes
-    back as those members; sum them from `get_data`. Where the source holds
-    no series of that total, such as "official donors" on the CRS, search
-    finds no data. Search lists "official donors"
-    member by member only where the dataset holds no private donors, and
-    otherwise refuses `entity_role_not_admitted`: open the donor side, read it
-    with get_data and its party columns, and keep the rows whose
-    `financingProvider_party_kind` is `party` and
-    `financingProvider_party_class` is `official`.
+    back as those members; sum them from `get_data`.
     "Who are Kenya's top 5 creditors?" is `{"variable": "external debt",
     "entities": [{"text": "Kenya", "role": "debtor"}], "open_roles":
     ["creditor"]}`. A flow role may contain countries and organisations, so

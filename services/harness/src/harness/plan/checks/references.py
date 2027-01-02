@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import NamedTuple
 
 from harness.plan.terms.records import Identifier, StrictModel, TitlelessEnum
 
@@ -124,13 +125,23 @@ class ShareWholeUnstatedError(ValueError):
         )
 
 
+class LostSide(NamedTuple):
+    """The requirement under an answer that loses parties its inputs keep, and those parties."""
+
+    requirement_id: str
+    by: tuple[str, ...]
+
+
 class AskRoleDroppedError(ValueError):
     """A plan answers an ask without keeping a party the ask breaks its answer down by.
 
     `dropped` holds each such ask's dropped parties (`roles_not_kept`) and
     `together` every party of each of those asks that breaks down by both
     parties of a flow, which one output keeps at once, each in the word its
-    `AskBreakdown.by` holds. `propose_plan` (`harness.agents.planner.tools.propose`) answers
+    `AskBreakdown.by` holds. `lost_at` names, for each ask whose answer rests on
+    a step that keeps such a party, the requirement that loses it and
+    which it loses; an ask it
+    leaves out rests on none that does. `propose_plan` (`harness.agents.planner.tools.propose`) answers
     it with a typed problem naming each ask and party, so the model keeps
     the party or declines that part.
     """
@@ -141,9 +152,11 @@ class AskRoleDroppedError(ValueError):
         asks: Sequence[str],
         dropped: Mapping[int, Sequence[str]],
         together: Mapping[int, Sequence[str]] | None = None,
+        lost_at: Mapping[int, LostSide] | None = None,
     ) -> None:
         self.dropped = {number: tuple(roles) for number, roles in dropped.items()}
         self.together = {number: tuple(roles) for number, roles in (together or {}).items()}
+        self.lost_at = dict(lost_at or {})
         named = "; ".join(
             f"ask {number} ({asks[number]!r}) by {', '.join(roles)}"
             + (

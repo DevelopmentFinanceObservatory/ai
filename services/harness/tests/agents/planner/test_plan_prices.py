@@ -71,6 +71,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
+from harness.plan.terms.workflow import LeftOutNode
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import (
@@ -81,6 +82,7 @@ from harness.turn.price_gate import (
     _PlanRead,
     _series_source,
     _Why,
+    moved_source,
 )
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -1099,7 +1101,8 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     publisher code; its series in constant 2024 US dollars, resolved over
     other years, serves one StatVar and states no code. The plan's retrieval
     reads the series as Search states it: no exact code, and no StatVar
-    reading for the rule to set."""
+    reading for the rule to set. A source moved to a series keeps the nodes of
+    the members a step leaves out."""
     family = _family(_US_TOTAL)
     conversation = await _conversation(family, fetches={family["spec_id"]: _TREND})
     conversation.translation.searched_as = _as_family
@@ -1112,6 +1115,9 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     assert workflow is not None
     (source,) = [source for source in workflow.sources if source.spec_id == retrieved]
     assert (source.exact_codes, source.stat_var_reading_set_by) == ((), None)
+    without = (LeftOutNode(name="France", role="recipient", ref="country/FRA"),)
+    searched = source.model_copy(update={"left_out_nodes": without})
+    assert moved_source(searched, family).left_out_nodes == without
 
 
 async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit() -> None:

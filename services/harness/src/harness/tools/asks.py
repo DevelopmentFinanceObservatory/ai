@@ -8,20 +8,26 @@ from typing import TYPE_CHECKING, Any
 
 from common.mcp.echoed_text import quoted_value
 from data_mcp.refusals.codes import ToolErrorCode
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harness.cards.records.search import SETTLED_STATUSES
+from harness.cards.records.search import SETTLED_STATUSES, unmet
 from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import HarnessCode, measure_choice
 from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
-from harness.plan.model.text import MAX_ASK_CHARS
+from harness.plan.model.text import MAX_ASK_CHARS, cut_user_text
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
     PartyRole,
     column_party_roles,
+    flow_side,
+    flow_word,
     party_among,
     party_role,
+    without_repeated_country,
     words_for_one_party,
 )
 from harness.tools.arguments import invalid_arguments
@@ -30,6 +36,7 @@ from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.recall import REMOVAL_KEYS, quoted_list
 from harness.turn.slots.asks import (
     AskQuestion,
+    LeftPart,
     PendingAsk,
     PendingPlan,
     UnitAsk,
@@ -53,11 +60,13 @@ class AskedOutput(BaseModel):
     those it totals across."""
 
     text: str = Field(description="the output in the user's terms, one short line")
-    by: list[PartyRole] = Field(
+    by: list[BreakdownWord] = Field(
         default=[],
         description=(
             "each party the output lists one by one, in the words search takes as "
-            'open_roles: ["creditor"] for "debt service by creditor"; empty for a total '
+            'open_roles: ["creditor"] for "debt service by creditor"; or "country", which is '
+            "no open_roles word, for a measure with no flow: "
+            '["country"] for "inflation by country"; empty for a total '
             "or a figure about named parties. Parties listed together are shown together "
             "in one output; an output per party is an ask per party"
         ),
@@ -77,7 +86,8 @@ class AskedOutput(BaseModel):
             'across several years: a total, an average, a peak or a low over them ("the '
             'total between 2015 and 2022", "in total, over all years", "the year aid '
             'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a figure for each year and for one year, and for a total or a "
+            "it false for a change, growth or drop between two years, even beside each year's "
+            "figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),
@@ -88,6 +98,12 @@ class AskedOutput(BaseModel):
     def _bare_text(cls, value: Any) -> Any:
         """Read an ask sent as its text alone as one with no parties."""
         return {"text": value} if isinstance(value, str) else value
+
+    @field_validator("by")
+    @classmethod
+    def _country_named_once(cls, by: list[BreakdownWord]) -> list[BreakdownWord]:
+        """Drop `country` beside a receiving word, the same party (`without_repeated_country`)."""
+        return list(without_repeated_country(by))
 
     @model_validator(mode="after")
     def _one_party_a_side(self) -> AskedOutput:
@@ -113,10 +129,14 @@ class AskedOutput(BaseModel):
         One ask is one output, whose flow has one party on each side, so two
         words on one side name one party (`harness.plan.terms.parties.same_party`):
         `by: ["donor"]` beside `over: ["creditor"]` lists and totals the
-        giving party.
+        giving party, and `by: ["country"]` beside `over: ["recipient"]` the
+        receiving one (`harness.plan.terms.parties.flow_word`).
         """
-        listed = [role for role in dict.fromkeys(self.by) if party_among(role, self.over)]
-        totalled = [role for role in dict.fromkeys(self.over) if party_among(role, self.by)]
+        by = [flow_word(word) for word in self.by]
+        listed = [
+            word for word in dict.fromkeys(self.by) if party_among(flow_word(word), self.over)
+        ]
+        totalled = [role for role in dict.fromkeys(self.over) if party_among(role, by)]
         if listed:
             raise ValueError(
                 f"`by` lists {', '.join(listed)} and `over` totals across "
@@ -173,7 +193,10 @@ def breakdowns_missing(
     for debt needs an ask naming each. A role column, held open by a word
     naming a side alone (`harness.plan.terms.parties.open_party`), is named by any word
     on its side (`harness.plan.terms.parties.same_party`): a reading that held `origin`
-    open is answered by `by: ["creditor"]`. The refusal names the party as
+    open is answered by `by: ["creditor"]`. Each ask by `country` names one receiving
+    party no ask names in its own word, so it names none where the readings held more
+    of them than there are such asks.
+    The refusal names the party as
     its reading does (`_held_party_repair`), under `party` in its `invalid`
     entry. The refusal counts against the turn's
     invalid-call budget (`invalid_arguments`), so a model that disputes it
@@ -187,16 +210,34 @@ def breakdowns_missing(
             text = reading.text or reading.spec_id
             for role in reading.open_roles:
                 held.setdefault(role, text)
+    unnamed = [
+        role
+        for role in held
+        if not (role in named if party_role(role) == role else party_among(role, named))
+    ]
+    by_country = sum(COUNTRY in ask.by for ask in asks)
+    receiving = {role for role in unnamed if flow_side(role) == "receiving"}
+    # The role column, `destination`, is any of the parties on its side.
+    if by_country and sum(party_role(role) == role for role in receiving) <= by_country:
+        unnamed = [role for role in unnamed if role not in receiving]
     problems = [
         (
             {"loc": "asks", "type": "breakdown_missing", "party": column_party_roles(role)},
             f"asks: this turn's search held {column_party_roles(role)} open for {text!r}, and "
-            f"no ask names it; {_held_party_repair(role)}",
+            f"no ask names it; {_held_party_repair(role)}"
+            + (_NOT_THE_COUNTRY if COUNTRY in named and flow_side(role) == "giving" else ""),
         )
-        for role, text in held.items()
-        if not (role in named if party_role(role) == role else party_among(role, named))
+        for role, text in ((role, held[role]) for role in unnamed)
     ]
     return invalid_arguments(call, "plan", problems) if problems else None
+
+
+# Added where an ask by `country` leaves out the party giving the flow: adding that
+# party beside `country` would list every pair of the two.
+_NOT_THE_COUNTRY = (
+    '. "country" names the side receiving the flow, so where that ask lists each party '
+    'giving it, put the party in place of "country"'
+)
 
 
 def _held_party_repair(role: str) -> str:
@@ -218,6 +259,59 @@ def _held_party_repair(role: str) -> str:
         "`by` of the ask whose answer lists each of them, or to the `over` of the ask whose "
         "answer totals across them"
     )
+
+
+class LeftOutPart(BaseModel):
+    """One part of the user's question the `plan` call does not plan."""
+
+    text: str = Field(description="the part in the user's words, one short line")
+    why: str = Field(description="why it is left out, as a short clause the user reads")
+    search: str = Field(
+        default="",
+        description="the variable a search sent for it, word for word; empty when none did",
+    )
+
+    @field_validator("text", "why")
+    @classmethod
+    def _stated(cls, value: str) -> str:
+        """The words as the card quotes them, cut to an ask's length. Blank ones are refused."""
+        if not (words := value.strip().rstrip(".")):
+            raise ValueError("say it in words")
+        return cut_user_text(words, MAX_ASK_CHARS)
+
+
+def parts_left_out(state: SessionState, parts: Sequence[LeftOutPart]) -> list[LeftPart]:
+    """Each of `parts` with why: what search answered for the variable it names, where the
+    turn's newest reading of those words found no data, else the call's own reason."""
+    newest = {
+        reading.text.strip().casefold(): reading
+        for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
+        if (reading := SearchReading.model_validate(stored)).text
+    }
+    return [
+        LeftPart(
+            ask=part.text,
+            reason=_search_reason(newest.get(part.search.strip().casefold())) or part.why,
+        )
+        for part in parts
+    ]
+
+
+def _search_reason(reading: SearchReading | None) -> str | None:
+    """Why `reading` has no series, `None` where it found one. A part Search could not read
+    (`category` `unresolved`) says nothing of what DFO holds."""
+    if reading is None or reading.status not in ("no_data", "unsupported"):
+        return None
+    if reading.category == "unresolved":
+        return f"search found no match for {reading.text}"
+    departures = [departure.code for departure in reading.departures]
+    found = unmet(
+        str(reading.text),
+        status=reading.status,
+        reason=reading.refusal_code,
+        departures=departures,
+    )
+    return f"search found {found}"
 
 
 def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:

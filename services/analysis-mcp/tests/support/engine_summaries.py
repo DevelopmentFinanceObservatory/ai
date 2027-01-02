@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from dfo_analysis_engine.calls import VerbCall
+from dfo_analysis_engine.run.calls import VerbCall
 from dfo_client_contract.analysis_summary import (
     bound_result,
     check_wire_summary,

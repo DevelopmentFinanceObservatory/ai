@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from common.canonical import canonical_digest
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.deadline import canonical

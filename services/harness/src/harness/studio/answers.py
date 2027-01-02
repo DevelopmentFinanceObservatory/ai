@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from harness.agents.host.decision_pick import is_decision_choice
 from harness.agents.orchestrator.run import loads_as_history
+from harness.agents.planner.offer import OFFER_OPTION_PREFIX
 from harness.cards.records.chips import (
     CHIP_STALE_NOTE,
     is_count_choice,
@@ -32,12 +33,18 @@ from harness.cards.units.offer import (
     whole_units,
 )
 from harness.cards.units.place_options import PlaceOptionsReader, RolePlaces
+from harness.graph.nodes.expected_card import EARLIER_QUESTIONS
 from harness.graph.seeds import seeds_slot
 from harness.pipeline.stated_scope import LICENCE_SLOT
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
-from harness.turn.conversation.state import ConversationState, tool_error_response
+from harness.turn.conversation.state import (
+    TITLE_QUESTIONS_KEPT,
+    ConversationState,
+    cut_words,
+    tool_error_response,
+)
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
     APPLY_CHOICE_SLOT,
@@ -577,6 +584,7 @@ def turn_opening(
         if arm == "full"
         else None
     )
+    authored = body.authored
     inputs = TurnInput(
         message=text,
         history=arm,
@@ -589,6 +597,13 @@ def turn_opening(
             else None
         ),
         conversation_tail=json.dumps(carried[1]) if carried is not None else None,
+        earlier_questions=conversation.earlier_user_words(EARLIER_QUESTIONS),
+        authored_message=cut_words(authored.message) if authored is not None else None,
+        authored_earlier=(
+            [cut_words(words) for words in authored.earlier[-TITLE_QUESTIONS_KEPT:]]
+            if authored is not None
+            else []
+        ),
     )
     state: dict[str, Any] = {"surface": body.surface.value}
     # The orchestrator's planner renders the earlier turns' readings;
@@ -709,7 +724,8 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
     names an option's label, which Search would read as scope the user
     stated, so it is no user's words, nor is the pick of an option of the
     question about a stated choice Search left out, whose label code wrote
-    (`harness.pipeline.translation.stated_drop`). An approval, a rejection and a skip add
+    (`harness.pipeline.translation.stated_drop`), or of the question whether to go on
+    with some asks (`harness.agents.planner.offer`). An approval, a rejection and a skip add
     none."""
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:
@@ -718,7 +734,7 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
         assert answers is not None  # `_elicitation_refusal` admits no answer without them
         user_words = not any(
             isinstance(answer, OptionAnswer)
-            and answer.option_id.startswith(STATED_DROP_OPTION_PREFIX)
+            and answer.option_id.startswith((STATED_DROP_OPTION_PREFIX, OFFER_OPTION_PREFIX))
             for answer in answers.values()
         )
         return [(line, user_words) for line in _answered_lines(pending, answers)]

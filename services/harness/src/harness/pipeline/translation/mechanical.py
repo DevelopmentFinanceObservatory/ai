@@ -193,6 +193,8 @@ def _aggregate(requirement: AggregateRequirement, discovered: Mapping[str, str])
         input=requirement.input_id,
         reduction=requirement.reduction,
         group_by=requirement.group_by,
+        by=requirement.by,
+        without=requirement.without,
     )
 
 
@@ -344,16 +346,16 @@ def _action_of(payload: Mapping[str, object]) -> Action | None:
     return Action.model_validate(raw) if raw else None
 
 
-# `discover_source`'s own problem codes for a data-service failure rather
-# than a data answer. With no `action`, `_settle_discovery` turns either into
-# a transient `ReferralKind.DISCOVERY_UNAVAILABLE` referral rather than the
-# internal failure a shape it cannot resolve becomes. An answer that carries
+# The referral each of `discover_source`'s own problem codes for a search that
+# gave no data answer becomes, where it carries no `action`: a transient one
+# for a service that did not answer, and one the planner acts on for a refusal. An answer that carries
 # an `action` follows it instead: a `SURFACE_UNAVAILABLE` for a call never
 # issued carries a `return_to_planner` action marked `not_issued`
 # (`harness.pipeline.translation.discovery.discover_source._unavailable`).
-_NAMED_FAILURE_CODES = frozenset(
-    {ProblemCode.SURFACE_UNAVAILABLE.value, ProblemCode.SEARCH_REFUSED.value}
-)
+_NAMED_FAILURES: Mapping[object, ReferralKind] = {
+    ProblemCode.SURFACE_UNAVAILABLE.value: ReferralKind.DISCOVERY_UNAVAILABLE,
+    ProblemCode.SEARCH_REFUSED.value: ReferralKind.SEARCH_REFUSED,
+}
 
 
 def _spec_id_of(answer: Mapping[str, object]) -> str | None:
@@ -417,9 +419,9 @@ def _settle_discovery(
     Returns the discovered `spec_id` to continue with, or a `_Stopped`
     naming the result the whole translation ends on: the referral a
     complete `return_to_planner` action names, a `source_ambiguous` one
-    included; a `discovery_unavailable` referral,
-    raised here rather than by an `action`, when a data-service failure is
-    what stopped it (`_NAMED_FAILURE_CODES`); or an internal failure for
+    included; a `discovery_unavailable` or `search_refused` referral,
+    raised here rather than by an `action`, when a search that did not
+    answer or was refused is what stopped it (`_NAMED_FAILURES`); or an internal failure for
     anything else the answer does not resolve to a single source with no
     action attached.
 
@@ -449,17 +451,14 @@ def _settle_discovery(
     spec_id = _spec_id_of(answer)
     if spec_id is not None:
         return spec_id
-    if answer.get("code") in _NAMED_FAILURE_CODES:
-        # A service the search timed out on, or that refused the call
-        # outright -- a fact about the data service right now, not about
-        # the requirement's own content, so `requirement_unmeetable` would
-        # mislabel it and send the planner off rewriting a requirement that
-        # was never the problem.
+    if (failure := _NAMED_FAILURES.get(answer.get("code"))) is not None:
+        # The search gave no answer about the data, so `requirement_unmeetable`
+        # would claim one.
         reason = str(answer.get("message") or "discover_source could not reach the data service")
         return _Stopped(
             core.return_to_planner(
                 state=state,
-                kind=ReferralKind.DISCOVERY_UNAVAILABLE,
+                kind=failure,
                 reason=reason,
                 requirement_id=requirement_id,
             )
