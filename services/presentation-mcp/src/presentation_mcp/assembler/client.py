@@ -25,7 +25,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
@@ -908,6 +908,9 @@ class PlatformAssembler:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        if headers and PRINCIPAL_HEADER in headers:
+            # The workload's token beside the principal: dfo-apis takes either as proof.
+            request_headers.update(service_token_headers(request_headers))
         request_headers.update(headers or {})
         call_budget_s = max(self._retry_budget_s, self._read_timeout_s)
 
