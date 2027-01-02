@@ -149,6 +149,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
@@ -1086,6 +1087,7 @@ class Translator:
                         unit_card=card,
                         plan=plan,
                         part=record.part,
+                        plan_step=record.plan_step,
                     )
                 )
         if releases:
@@ -1178,6 +1180,7 @@ class Translator:
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
         part: str | None = None,
+        plan_step: PlanStepRef | None = None,
     ) -> list[Any]:
         """Frames for `component`, which passed the `component.created` wire
         contract (`created` is the frame `_record_frames` built from it).
@@ -1210,6 +1213,7 @@ class Translator:
             unit_card=unit_card,
             plan=plan,
             part=part,
+            plan_step=plan_step,
         )
         if landed != "created":
             return [created]
@@ -1226,6 +1230,7 @@ class Translator:
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
         part: str | None = None,
+        plan_step: PlanStepRef | None = None,
     ) -> Literal["created", "held"]:
         """`harness.turn.conversation.state.land_component` on the current
         conversation, inside the store's card write
@@ -1251,6 +1256,7 @@ class Translator:
                 lineage=card_lineage,
                 plan=plan,
                 part=part,
+                plan_step=plan_step,
                 record=self._record_of(component),
             )
 

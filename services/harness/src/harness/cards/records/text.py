@@ -38,6 +38,7 @@ from harness.plan.search.scope_choices import ServedScope, block_dataset
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles
 from harness.plan.terms.records import (
     AmbiguousSourceReading,
+    LeftOut,
     StatVarReading,
     StrictModel,
 )
@@ -730,16 +731,31 @@ def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasi
     return AlignedBasis(name=part_name(reading, block), scope_options=reading.scope_options)
 
 
+def left_out_of_all(reads: Sequence[Sequence[LeftOut]]) -> tuple[LeftOut, ...]:
+    """What every one of `reads` leaves out, as the first names it. Two name one thing when
+    they hold the same graph node or the same words."""
+    first, *others = reads or ((),)
+
+    def among(one: LeftOut, read: Sequence[LeftOut]) -> bool:
+        return any(
+            one.name.casefold() == other.name.casefold()
+            or (one.dcid is not None and one.dcid == other.dcid)
+            for other in read
+        )
+
+    return tuple(dict.fromkeys(one for one in first if all(among(one, read) for read in others)))
+
+
 def aligned_bases(
     plans: Sequence[Mapping[str, Any]],
     *,
     read: Collection[str | None],
     drawn: Collection[str] | None = None,
-) -> list[AlignedBasis]:
+) -> dict[str, AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
-    `read` names, the newest plan's for each, in the order the plans first
-    name them, and only those `drawn` names where it is given. A windowed copy of
-    a compile is that compile."""
+    `read` names, by the compile's spec_id, the newest plan's for each, in the order
+    the plans first name them, and only those `drawn` names where it is given. A windowed
+    copy of a compile is that compile."""
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():
@@ -752,7 +768,7 @@ def aligned_bases(
             )
             if compiled not in read and source["spec_id"] not in read:
                 bases[compiled] = AlignedBasis.model_validate(source["aligned_basis"])
-    return list(bases.values())
+    return bases
 
 
 # How the basis line opens and joins one part's clauses.
@@ -772,6 +788,9 @@ TURN_CARD_SPECS = "specs"
 # The key of a `turn.components` entry listing the datasets the card draws, each by the
 # spec_id a fetch or a plan's record names it by (`harness.turn.conversation.digest.card_reads`).
 TURN_CARD_READS = "reads"
+# The key of a `turn.components` entry naming the plan step whose frame the card draws: the
+# plan's revision and the step's id (`harness.turn.slots.frames.PlanStepRef`).
+TURN_CARD_STEP = "plan_step"
 
 
 def drawn_datasets(

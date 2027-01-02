@@ -81,7 +81,7 @@ from harness.cards.charts.rows import (
 )
 from harness.cards.frames.ranking import Direction
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
-from harness.cards.records.text import TURN_CARD_READS
+from harness.cards.records.text import TURN_CARD_READS, TURN_CARD_STEP
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.plan.state.slot import SessionState, Slot, view_of_dict
@@ -183,7 +183,12 @@ def _note_charted(
     part = frame.get("part")
     if part is None and component_id is None:
         return
-    entry = {"component_id": component_id, TURN_CARD_READS: [part] if part is not None else []}
+    step = frame_plan_ref(frame) if component_id is not None else None
+    entry = {
+        "component_id": component_id,
+        TURN_CARD_READS: [part] if part is not None else [],
+        **({TURN_CARD_STEP: list(step)} if step is not None else {}),
+    }
     charted = ORCHESTRATOR_CHARTED_SLOT.read(state)
     if entry not in charted:
         ORCHESTRATOR_CHARTED_SLOT.write(state, [*charted, entry])

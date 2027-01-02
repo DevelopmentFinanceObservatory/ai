@@ -62,8 +62,9 @@ def closing_frames(
     answered = (bool(final_text) or shown_cards) and not set_aside
     # Every line on the turn's data speaks for the parts its cards draw, or for every part
     # used where there is no card or one draws data no part names.
+    cards = conversation.turn_cards_described()
     drawn = drawn_datasets(
-        conversation.turn_cards_described(),
+        cards,
         conversation.turn.readings,
         plans=conversation.turn.plans,
     )
@@ -88,6 +89,7 @@ def closing_frames(
                 specs=conversation.turn.specs,
                 plans=conversation.turn.plans,
                 drawn=drawn,
+                cards=cards,
             )
             if answered
             else None

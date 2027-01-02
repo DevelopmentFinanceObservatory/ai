@@ -256,7 +256,7 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
         "flow_scope": ("flow_scope:inclusive", "asked"),
     }
     (source,) = record["plans"][0]["sources"]
-    (basis,) = aligned_bases(record["plans"], read=())
+    (basis,) = aligned_bases(record["plans"], read=()).values()
     assert "scope" not in source["aligned_basis"]
     assert basis.scope_options == reading.scope_options
 

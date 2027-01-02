@@ -45,6 +45,7 @@ from harness.cards.records.text import (
     args,
     cut,
     first_line,
+    left_out_of_all,
     period_basis,
     periods,
     reading,
@@ -54,12 +55,24 @@ from harness.cards.records.text import (
 from harness.pipeline.contracts import requested_range
 from harness.pipeline.execution.ledger import RunStatus
 from harness.plan.model.decisions import PlanStatus, ResolvedBy
-from harness.plan.model.plan import Plan, plan_revision
-from harness.plan.model.requirements import DatasetRequirement, Decline, UnsupportedOperation
+from harness.plan.model.plan import Plan, plan_origins, plan_revision
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Decline,
+    EvidenceRequirement,
+    UnsupportedOperation,
+    inputs_of,
+)
 from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.families import stat_var_count
-from harness.plan.terms.records import ResolvedSourceMention, StrictModel
+from harness.plan.terms.records import (
+    BreakdownDimension,
+    LeftOut,
+    ResolvedSourceMention,
+    StrictModel,
+)
 from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
 
 # How many characters of a decision rationale or warning detail, a reading's
@@ -228,7 +241,10 @@ class PlanRecord(StrictModel):
     question the plan does not compute. `run_id` is the run of the run
     ledger the plan executed as, left out when the plan admitted none, so a
     later turn reads an `EXECUTING` record's status from that run
-    (`with_run_status`).
+    (`with_run_status`). `sectors_left_out` holds, by step id and then by the spec_id of each
+    dataset the step reads, the sectors its figures leave out of that dataset; it is empty
+    for a plan that leaves none out, and the basis line reads it
+    (`harness.cards.records.chips.basis_line`).
 
     A record ignores keys it does not declare, so a ledger record written by
     a release that adds a field still loads in one that does not.
@@ -248,6 +264,9 @@ class PlanRecord(StrictModel):
     warnings: tuple[PlanWarning, ...]
     outputs: tuple[str, ...]
     steps: tuple[PlanStep, ...]
+    sectors_left_out: dict[str, dict[str, tuple[LeftOut, ...]]] = Field(
+        default_factory=dict, exclude_if=lambda left_out: not left_out
+    )
     run_id: str | None = Field(default=None, exclude_if=lambda run_id: run_id is None)
 
     @classmethod
@@ -309,6 +328,7 @@ class PlanRecord(StrictModel):
                 aligned_bases=aligned_bases or {},
                 series=series or {},
             ),
+            sectors_left_out=_sectors_left_out(plan),
             decisions=tuple(
                 PlanDecision(
                     slot=decision.slot,
@@ -604,6 +624,44 @@ def _sources(
             series_options=served.options if served is not None else None,
         )
     return tuple(seen.values())
+
+
+def _sectors_left_out(plan: Plan) -> dict[str, dict[str, tuple[LeftOut, ...]]]:
+    """`PlanRecord.sectors_left_out` of `plan`. A sector a step counts anywhere, as in the
+    whole of a share whose part leaves it out, is not among those it leaves out."""
+    assert plan.workflow is not None and plan.translation is not None
+    origins = plan_origins(plan)
+    read_from = {
+        binding.requirement_id: source.spec_id
+        for binding in plan.workflow.evidence_bindings
+        if (source := plan.workflow.source_of(binding.step_id)) is not None
+    }
+
+    # A copy the split added reads for the dataset the model wrote, the one `sources` names.
+    spec_ids = {
+        read: read_from.get(origins.get(read, read), spec_id) for read, spec_id in read_from.items()
+    }
+
+    def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[LeftOut, ...]]:
+        if isinstance(requirement, DatasetRequirement):
+            return {spec_ids[requirement.id]: ()} if requirement.id in spec_ids else {}
+        own = (
+            tuple(one for one in requirement.without if one.role == BreakdownDimension.SECTOR)
+            if isinstance(requirement, AggregateRequirement)
+            else ()
+        )
+        reads: dict[str, list[tuple[LeftOut, ...]]] = {}
+        for one in inputs_of(requirement):
+            for spec_id, names in beneath(plan.requirement(one)).items():
+                reads.setdefault(spec_id, []).append((*names, *own))
+        return {spec_id: left_out_of_all(names) for spec_id, names in reads.items()}
+
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    found = {
+        step.id: beneath(plan.requirement(operations[step.operation_id].requirement_id))
+        for step in plan.workflow.steps
+    }
+    return found if any(names for reads in found.values() for names in reads.values()) else {}
 
 
 def _source_text(source: PlanSource, *, measure: bool) -> str:
